@@ -225,13 +225,14 @@ export function ProjectBatchExportReviewDialog({
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
       else if (earlierVersionCount(photo) > 0) edited += 1;
-      if (state === 'needs-check') needsCheck += 1;
+      // A photo the person fixed by hand is settled: the status band does not count it either.
+      if (state === 'needs-check' && !fixedPhotoIds?.has(photo.id)) needsCheck += 1;
       const original = projectExportOriginalHandle(photo);
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
     return { kept, edited, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
-  }, [activeDocuments, lookStates, unsavedPhotoIds]);
+  }, [activeDocuments, fixedPhotoIds, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
   const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
   const showDimensions = draft.longEdgePreset === 'full' && usesSavedAppearance;

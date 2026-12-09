@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { PROJECT_METHOD_AUTHORING, projectMethodAuthoringReserveMicros, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import type { LibraryProject } from '@/lib/library/types';
@@ -31,6 +32,11 @@ export interface ProjectMethodEngineCardProps {
   readonly onRunChange: (run: LastProjectMethodRun | null) => void;
   readonly onUseOnDevice: () => void;
   readonly onAuthored: (result: Authored, previews: readonly ProjectMethodPreview[]) => Promise<'matches-current' | 'cannot-prepare' | void>;
+  /**
+   * Where the card's one primary (Show Sample Previews, then Share Samples and Write) goes: the dialog footer, so the
+   * request step has a single main button. Without it the primary stays in the card.
+   */
+  readonly actionHost?: HTMLElement | null;
 }
 
 export function useProjectMethodAuthoringConnection(enabled = true) {
@@ -70,7 +76,7 @@ export function useProjectMethodAuthoringConnection(enabled = true) {
 const authoringCap = () => Math.min(PROJECT_METHOD_AUTHORING.capMicros,
   generalImageSessionSetup.get()?.maxModelCostMicros ?? PROJECT_METHOD_AUTHORING.capMicros);
 
-export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored }: ProjectMethodEngineCardProps) {
+export function ProjectMethodEngineCard({ engine, project, samples, request, readSource, readSourceQuietly, lastRun, canUseAuthoredSettings, onBusy, onRunChange, onUseOnDevice, onAuthored, actionHost }: ProjectMethodEngineCardProps) {
   const { connection, client, checkingAuthoring, capMicros, canReserve, recipient } = engine;
   const recipientCopy = projectMethodEngineRecipientCopy(recipient);
   const [previews, setPreviews] = useState<readonly ProjectMethodPreview[] | null>(null);
@@ -190,6 +196,10 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
   });
 
   if (!__AGENTIC_PROVIDERS__) return null;
+  const primary = previews && previewsMatch
+    ? <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
+    : activity === 'preparing' ? null
+      : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>;
   const showFallback = !activity && (refusal || client && !canReserve || canUseAuthoredSettings);
   const status = activity === 'preparing' ? COPY.enginePreparing : activity === 'writing' ? COPY.engineWriting(call)
     : activity === 'trial' ? COPY.enginePreparingTrial : refusal;
@@ -217,12 +227,7 @@ export function ProjectMethodEngineCard({ engine, project, samples, request, rea
       <p className="text-[11px] text-primary">{recipientCopy.cap(capMicros)}</p>
       <p className="text-[11px] text-secondary">{recipientCopy.capHelp}</p>
       <p className="text-[11px] text-secondary" data-project-method-engine-when="true">{COPY.engineWhen}</p>
-      <div className="flex flex-wrap gap-2">
-        {previews && previewsMatch
-          ? <button className={PRIMARY} disabled={activity !== null || !request.trim()} onClick={() => void confirm()} type="button">{COPY.engineConfirm}</button>
-          : activity === 'preparing' ? null
-            : <button className={PRIMARY} disabled={activity !== null || !validSampleCount} onClick={() => void prepare()} type="button">{COPY.engineReviewShare}</button>}
-      </div>
+      {actionHost ? (primary ? createPortal(primary, actionHost) : null) : <div className="flex flex-wrap gap-2">{primary}</div>}
       {!activity && !validSampleCount ? <p className="text-[11px] text-secondary">{COPY.requestSamplesNeeded}</p> : null}
       {!activity && previews && !request.trim() ? <p className="text-[11px] text-secondary">{COPY.engineDescriptionNeeded}</p> : null}
     </> : null}

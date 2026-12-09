@@ -6,7 +6,7 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { denseList } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { BrandPolicyV1, StudioDigest, StudioReferenceRoleV1 } from '@/lib/automation/studio/contracts';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 
 import { studioExitCopy, studioStageCopy } from './creativeStudioCopy';
@@ -128,7 +128,7 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
 }
 
 export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onPublished }: { active: boolean; focusRequest: number; onClose: () => void; onPause?: () => void; onPublished?: () => void }) {
-  const actions = useCanvasActions();
+  const actions = useCanvasActionsView();
   const [stage, setStage] = useState<Stage>('brief');
   const [objective, setObjective] = useState('');
   const [audience, setAudience] = useState('');

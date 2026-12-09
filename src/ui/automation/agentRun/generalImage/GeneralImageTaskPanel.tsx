@@ -11,6 +11,7 @@ import { generalImageConnection } from './generalImageConnection';
 import { expectedEngineDurationLabel, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
@@ -27,7 +28,7 @@ import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collection
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent, ReactNode } from 'react';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageRemovalSeed, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
@@ -49,13 +50,13 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { askPointerScopeSentenceV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
+import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
-import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
+import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
@@ -87,8 +88,8 @@ import {
   GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
-import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
+import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { generalImageDraftSettle } from './generalImageDraftSettle';
 import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
@@ -98,7 +99,7 @@ import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
-import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 
 export interface GeneralImageTaskPanelProps {
@@ -168,15 +169,16 @@ export const QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS = 500_000;
 export const REGIONAL_CROP_1K_HOLD_MICROS = 150_000;
 export const REGIONAL_CROP_2K_HOLD_MICROS = 200_000;
 
-/** Lowered per-image hold for regional crop-only sends; whole-photo sends always retain `service.maxCostMicrosPerCall`. */
+/**
+ * Lowered per-image hold for regional crop-only sends: the most such a call may reserve, which is the 2K amount on a
+ * recipient that may step a large crop up. Whole-photo sends always retain `service.maxCostMicrosPerCall`.
+ */
 export function regionalImageHoldMicros(service: GeneralImageWorkerStatus['imageService']): number {
-  if (!service) return 0;
-  const regionalCap = service.provider === 'gemini' && /-2k-/u.test(service.executionRevision)
-    ? REGIONAL_CROP_2K_HOLD_MICROS
-    : REGIONAL_CROP_1K_HOLD_MICROS;
-  return Math.min(service.maxCostMicrosPerCall, regionalCap);
+  return service ? regionalImageDisclosedHoldMicros(service) : 0;
 }
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
+/** How long a discarded draft waits, with "Discarded · Undo", before its request stops and the panel closes. */
+export const GENERAL_IMAGE_DISCARD_UNDO_MS = 10_000;
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
@@ -220,6 +222,16 @@ function writeTaskDetailsOpen(open: boolean): void {
 export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  // A discard of a settled draft waits GENERAL_IMAGE_DISCARD_UNDO_MS with the request untouched, so Undo brings the draft
+  // back exactly as it was. The stop runs when the wait ends, when the panel goes (the next request replaces it), or never.
+  const [discardPending, setDiscardPending] = useState(false);
+  const discardStop = useRef<(() => void) | null>(null);
+  const latestFinishDiscard = useRef<(() => void) | null>(null);
+  const refocusAfterUndo = useRef(false);
+  // The first draft made after a direction took effect: the drafts that existed then, and the first one that did not.
+  const [directed, setDirected] = useState<Readonly<{ taskId: string; known: ReadonlySet<string>; draftId: string | null }> | null>(null);
+  const lastPendingDirection = useRef<Readonly<{ taskId: string | null }> | null>(null);
+  const directionWithdrawn = useRef(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
   const [retryOpen, setRetryOpen] = useState(false);
@@ -542,8 +554,19 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     candidateId: selected && selected.hardChecks === 'passed' ? selected.id : null,
     activeResultPhase: ['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing'].includes(livePhase),
     container: panelElement,
+    stop: state.view ? generalImageStopNotice(state.view) : null,
   });
+  // The question waits on the task's own time limit: tick the clock so the card's time left stays current.
+  const questionDeadlineAt = livePhase === 'needs-input' ? liveDeadlineAt : null;
+  useEffect(() => {
+    if (questionDeadlineAt === null) return undefined;
+    setClockNow(Date.now());
+    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [questionDeadlineAt]);
   const question = state.view?.question ?? null;
+  /** The whole-photo stop takes one of its own choices only: no typed answer, and the cost sits with the send. */
+  const wholePhotoStop = question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline;
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
@@ -595,7 +618,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     allowImageServices,
     perImageMicros,
     view: state.view,
-  });
+    remainingAllowanceMicros: activeRemainingAllowance,
+    maxCallHoldMicros: imageService?.maxCostMicrosPerCall ?? null,
+  }, typicalImageMicros);
   const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const sendCardHoldSummary = holdSummaryFor('send-card', cardRegionalCropScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
@@ -673,7 +698,43 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     void controller.refreshSpendLedger?.();
     return controller.subscribe(update);
   }, [state.controller]);
+  // A pending discard still stops its request when the panel goes; declared before dispose so it runs first.
+  useEffect(() => () => { const stop = discardStop.current; discardStop.current = null; stop?.(); }, []);
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
+  useEffect(() => { latestFinishDiscard.current = finishDiscard; });
+  useEffect(() => {
+    if (!discardPending) return;
+    const timer = window.setTimeout(() => latestFinishDiscard.current?.(), GENERAL_IMAGE_DISCARD_UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [discardPending]);
+  // A request that turns active during the Undo wait would keep working behind the notice: stop it at once.
+  const viewActiveNow = !!state.view && (ACTIVE.has(state.view.phase) || !!state.view.imageVariantsPending || !!state.view.transitionPending);
+  useEffect(() => {
+    if (discardPending && viewActiveNow) latestFinishDiscard.current?.();
+  }, [discardPending, viewActiveNow]);
+  useEffect(() => {
+    if (discardPending || !refocusAfterUndo.current || !panelElement) return;
+    refocusAfterUndo.current = false;
+    panelElement.querySelector<HTMLElement>('[data-general-image-action-bar]')?.focus({ preventScroll: true });
+  }, [discardPending, panelElement]);
+  useEffect(() => {
+    const view = state.view;
+    if (!view) return;
+    const previous = lastPendingDirection.current;
+    lastPendingDirection.current = view.pendingDirection ? { taskId: view.taskId } : null;
+    if (view.pendingDirection && !previous) directionWithdrawn.current = false;
+    if (directed && directed.taskId !== view.taskId) { setDirected(null); return; }
+    // A queued direction leaves the queue at the safe point that applies it; a withdrawn one is not marked.
+    if (previous && !view.pendingDirection && view.taskId !== null && previous.taskId === view.taskId) {
+      if (directionWithdrawn.current) directionWithdrawn.current = false;
+      else setDirected({ taskId: view.taskId, known: new Set(view.candidates.map(candidate => candidate.id)), draftId: null });
+      return;
+    }
+    if (directed && directed.draftId === null) {
+      const draftId = firstDraftWithDirection(directed.known, view.candidates);
+      if (draftId) setDirected({ ...directed, draftId });
+    }
+  }, [state.view, directed]);
   useEffect(() => useEditorStore.subscribe((next, previous) => {
     if (generalImageFollowups(state.controller) && previous.document && next.document?.id !== previous.document.id && sourceCapture?.binding.documentId === previous.document.id) {
       generalImageFollowups(state.controller)?.discard();
@@ -890,7 +951,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   /** A capture taken whole because the Ask mark points at an object to remove (askAreaPointer). */
-  const pointedCapture = useRef<Readonly<{ capture: GeneralImageCapture; pointer: AskAreaPointerV1 }> | null>(null);
+  const pointedCapture = useRef<Readonly<{ capture: GeneralImageCapture; pointer: AskAreaPointerV1; seed: GeneralImageRemovalSeed | null }> | null>(null);
   async function capturePhoto(selection: 'ignore' | 'editable' | 'protected') {
     if (loadingAsset || (assets.length >= MAX_ASSETS && !assets.some(asset => asset.role === 'source'))) return;
     const request = new AbortController();
@@ -903,6 +964,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         ? readAskPointedRemovalV1(goal, resolveActiveAskArea(liveDocument), liveDocument.width, liveDocument.height) : null;
       // The mark points at the object; the engine outlines it on the whole photo, so the mark is not the edit area.
       const captureSelection = pointer ? 'ignore' : selection;
+      // The device's outline of that object goes with the request as the engine's removal target (never a fence).
+      const pointedMask = pointer && liveDocument ? resolveActiveAskArea(liveDocument).featheredMask : null;
+      const outline = pointedMask ? await askPointedObjectOutlineV1(pointedMask, request.signal) : null;
+      const seed = outline && liveDocument ? askRemovalSeedV1(outline, liveDocument.width, liveDocument.height) : null;
       const capture = allowImageServices
         ? await captureCurrentPhoto(captureSelection, request.signal, undefined, true)
         : await captureCurrentPhoto(captureSelection, request.signal);
@@ -913,7 +978,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       setAssets(previous => [...previous.filter(asset => asset.role !== 'source'), capture.asset]);
       setSourceCapture(capture);
       setSelectionNeedsRecapture(false);
-      pointedCapture.current = pointer ? Object.freeze({ capture, pointer }) : null;
+      pointedCapture.current = pointer ? Object.freeze({ capture, pointer, seed }) : null;
       if (selection !== 'ignore' && !capture.selectionMask && !pointer) setSelectionChoice('ignore');
       setError(null);
     } catch {
@@ -1003,6 +1068,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (expressActive && allowImageServices) return;
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const pointed = pointedCapture.current?.capture === sourceCapture && isAskPointableRemovalV1(goal) ? pointedCapture.current.pointer : null;
+    const removalSeed = pointed ? pointedCapture.current!.seed : null;
     const submittedGoal = individualSource ? collectionIndividualRequestGoal(goal, individualCriteria)
       : pointed ? describeAskPointedRemovalV1(goal, pointed) : goal;
     if (individualSource && submittedGoal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { setError(INDIVIDUAL_COPY.requestTooLong); return; }
@@ -1083,6 +1149,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
         ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
         ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
+        ...(removalSeed ? { removalSeed } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { requireInitialPlan: true, selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {
@@ -1159,13 +1226,39 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     setError(RESULT_COPY.draftPreviewFailed);
   }
-  function discardResult() {
-    setDismissed(true);
+  function stopDiscarded(controller: GeneralImageTaskController | null) {
     revisionHandoff?.session.stop();
-    if (generalImageFollowups(state.controller)) generalImageFollowups(state.controller)!.discard();
-    else { state.controller?.rejectReplayedProgram?.(); state.controller?.stop(); }
+    if (generalImageFollowups(controller)) generalImageFollowups(controller)!.discard();
+    else { controller?.rejectReplayedProgram?.(); controller?.stop(); }
+  }
+  function finishDiscard() {
+    discardStop.current = null;
+    setDiscardPending(false);
+    setDismissed(true);
+    stopDiscarded(state.controller);
     if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'discarded' });
     else { revokeCapture(); onClose(); }
+  }
+  /**
+   * Discard hides a settled draft and offers Undo for GENERAL_IMAGE_DISCARD_UNDO_MS before anything stops. A running
+   * request stops at once (it would keep working and spending), as do revisions and collection hand-offs.
+   */
+  function discardResult() {
+    const controller = state.controller;
+    const view = state.view;
+    if (!discardPending && !revisionHandoff && !activeCollectionHandoff && controller && controller === currentController.current
+      && view && selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending) {
+      discardStop.current = () => stopDiscarded(controller);
+      setDiscardPending(true);
+      return;
+    }
+    finishDiscard();
+  }
+  function undoDiscard() {
+    if (!discardPending) return;
+    discardStop.current = null;
+    refocusAfterUndo.current = true;
+    setDiscardPending(false);
   }
   function undoKeep() {
     keptUndo.undo();
@@ -1271,6 +1364,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       return;
     }
     const outcome = controller.steer(text);
+    if (outcome === 'started') {
+      const live = controller.getSnapshot();
+      if (live.taskId !== null) setDirected({ taskId: live.taskId, known: new Set(live.candidates.map(candidate => candidate.id)), draftId: null });
+    }
     if (outcome === 'refused') {
       setError(selected?.upscale ? UPSCALE_COPY.first : directionRefusal(controller.getSnapshot()));
     } else {
@@ -1788,17 +1885,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const draftSettledMicros = view
     ? (view.spendSnapshot ? view.spendSnapshot.settledMicros + (view.spendSnapshot.unmatchedMicros ?? 0) : view.imageCostMicros)
     : 0;
-  const draftSpendCapMicros = effectiveAllowance ?? maxCostMicros;
-  const draftSettledSpendLabel = view && presentedSelected && (draftSettledMicros > 0 || (allowImageServices && !ACTIVE.has(view.phase))) && draftSpendCapMicros > 0
-    ? RESULT_COPY.settledSpendOfCap(generalImageMoney(draftSettledMicros), generalImageMoney(draftSpendCapMicros))
+  // The pill names the spend ("$0.13 image generation · 1 try used") and is hidden at $0; each paid try leaves a receipt.
+  const draftSettledSpendLabel = view && presentedSelected
+    ? generalImageSettledSpendPill(draftSettledMicros, view.imageReceipts?.length ?? 0)
     : null;
   const draftComparison: GeneralImageDraftComparisonControl | null = localDraftCandidate && enhancedDraftCandidate && presentedSelected
     ? {
         active: isPaidDraftCandidate(presentedSelected) ? 'enhanced' : 'local',
         localLabel: RESULT_COPY.localDraftToggle,
-        enhancedLabel: draftSettledMicros > 0
-          ? RESULT_COPY.enhancedDraftToggle(generalImageMoney(draftSettledMicros))
-          : RESULT_COPY.enhancedDraftReady,
+        enhancedLabel: generalImageEnhancedToggleLabel(draftSettledMicros, typicalImageMicros),
         enhancedPending: deferredLocalCandidate !== null,
         onSelect: mode => {
           setDeferredUpgrade(null);
@@ -1859,7 +1954,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && view.terminalReason === 'provider-unavailable' && !view.modelRefusalCause;
   const canRetry = !lostWorkerConnection && generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
-  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices }) : null;
+  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices,
+    wholePhotoBlocked: generalImageWholePhotoBlock(allowImageServices ? imageService : null, imageService ? wholePhotoMinimumHoldMicros(imageService) : null, maxCostMicros) }) : null;
   const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   // One element, mounted in exactly one of two places below depending on whether the draft has a layer program.
@@ -2049,6 +2145,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (resultPhase && selected?.reviewRevision === view.intentRevision) for (const note of verificationNotes) checkLines.push(<p data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>);
   }
   if (dismissed) return null;
+  if (discardPending) return <section className="flex shrink-0 items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-secondary"
+    aria-label={COPY.discardedPending} data-general-image-discard-pending="true">
+    <span role="status">{COPY.discardedPending}</span>
+    <span aria-hidden="true">·</span>
+    <button type="button" data-general-image-discard-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} autoFocus onClick={undoDiscard}>{COPY.undoDiscard}</button>
+  </section>;
   return (
     <section ref={setPanelElement} className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
       aria-labelledby={`${id}-title`} data-general-image-task="true"
@@ -2088,7 +2190,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             requiredImageHoldMicros={cardRequiredImageHoldMicros}
             regionalCropScope={cardRegionalCropScope}
             rememberedAllowance={cardRememberedAllowanceBelowHold}
-            typicalImageMicros={typicalImageMicros}
             remainingImageAllowanceMicros={activeRemainingAllowance}
             paidHoldSummary={sendCardHoldSummary}
             regionData={sendRegionData}
@@ -2161,6 +2262,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
+                  {view.deadlineAt !== null ? <p data-general-image-question-time-left="true" className="text-[11px] leading-4 text-secondary">{generalImageQuestionTimeLeft(view.deadlineAt - clockNow)}</p> : null}
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
                   {question.detail ? <p className="break-words text-[12px] leading-5 text-secondary">{question.detail}</p> : null}
                   {pointQuestionKey ? <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={view.transitionPending}
@@ -2197,30 +2299,36 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       ) : null}
                     </div>
                   ) : null}
-                  <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>
+                  {wholePhotoStop ? null : <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>}
                   {questionReferences?.taskId === view.taskId && questionReferences.revision === view.intentRevision && questionReferences.assets.length ? <div className="grid gap-1">
                     <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.referenceSharing}</p>
                     {questionReferences.assets.map(asset => <div key={asset.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 break-words text-[12px]">{asset.name}</span><button type="button" className={ASK_CONTROL_CLASS} disabled={loadingAsset || view.transitionPending} onClick={() => setQuestionReferences(previous => previous ? { ...previous, assets: previous.assets.filter(item => item.id !== asset.id) } : null)}>{SETUP_COPY.remove}</button></div>)}
                   </div> : null}
-                  <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>
-                  <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
+                  {wholePhotoStop ? null : <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>}
+                  {wholePhotoStop ? null : <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
                     const current = state.controller?.getSnapshot();
                     if (current?.taskId === view.taskId && current.phase === 'needs-input' && !current.transitionPending
                       && current.intentRevision === view.intentRevision && current.question?.text === question.text) setDirection(current.goal);
-                  }}>{RECOVERY_COPY.useOriginal}</button>
+                  }}>{RECOVERY_COPY.useOriginal}</button>}
                   {/* MAGIC1 E3, from facts only: this request was sent without previews and the model is asking. */}
                   {!sharePreviews && !sourceSeed && !revisionHandoff ? <div data-general-image-blind="true" className="flex flex-wrap items-center gap-2 border-t border-accent-muted pt-2">
                     <p className="text-[12px] leading-5 text-primary">{SEND_COPY.blindQuestion}</p>
                     <button type="button" className={`${direction.trim() ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
                     <GeneralImagePaidHoldDisclosure entry="let-it-see" summary={letItSeeHoldSummary} inline />
                   </div> : null}
-                  {/* The options' cost ends their row, so it reads as theirs and not as a repeat of the line above. */}
-                  <div className="flex flex-wrap items-center gap-2">
+                  {/* The options' cost ends their row, so it reads as theirs and not as a repeat of the line above. At the
+                      whole-photo stop only the send is paid, so the cost sits in the send's own row. */}
+                  {wholePhotoStop ? question.options.map(option => <div key={option} className="flex flex-wrap items-center gap-2"
+                    data-general-image-whole-photo-stop={option === PIXEL_LOCK_COPY.wholePhotoHoldOption ? 'send' : 'no-send'}>
+                    <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                      onClick={() => void answer(option)}>{option}</button>
+                    {option === PIXEL_LOCK_COPY.wholePhotoHoldOption ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline /> : null}
+                  </div>) : <div className="flex flex-wrap items-center gap-2">
                     {question.options.map(option => <button key={option} type="button"
                       className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
                       onClick={() => void answer(option)}>{option}</button>)}
                     {question.options.length > 0 ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline /> : null}
-                  </div>
+                  </div>}
                 </section>
               ) : null}
               {/* A result reads top to bottom: what changed, at most two things to check, then the actions. */}
@@ -2523,7 +2631,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
         keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
@@ -2531,7 +2639,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
         onResume={text => void resume(text)} onSendDirection={() => sendDirection()}
-        onWithdrawDirection={() => state.controller?.withdrawDirection()}
+        onWithdrawDirection={() => { directionWithdrawn.current = true; state.controller?.withdrawDirection(); }}
+        withDirection={!!selected && !!view && directed?.taskId === view.taskId && directed.draftId === selected.id}
         onKeep={review => void keepCandidate(review)}
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}

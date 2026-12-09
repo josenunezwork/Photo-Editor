@@ -65,6 +65,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   get doctorCommand() { return engineSetupCommand(repositoryFolder, 'engine:doctor'); },
   copyDoctor: 'Copy Doctor Command',
   copy: 'Copy Command',
+  /** The one-command row every state that isn't ready shows, so the fix is never behind a disclosure. */
+  fixIt: 'Fix it',
   copyRestart: 'Copy Restart Command',
   copied: 'Copied',
   copyFailed: 'Could not copy. Type the command above in a terminal on this computer.',
@@ -124,3 +126,26 @@ export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Re
   capacity: { label: 'Engine Full', sentence: ENGINE_CONNECTION_COPY.capacity, next: 'check', live: false },
   replay: { label: 'Engine Replay', sentence: ENGINE_CONNECTION_COPY.replay, next: null, live: false },
 });
+
+/** The one copyable command that fixes each state that isn't ready: start it, restart it, or run the doctor. */
+export type EngineFixCommand = 'start' | 'restart' | 'doctor';
+export const ENGINE_FIX_COMMANDS: Readonly<Partial<Record<EngineConnectionState, EngineFixCommand>>> = Object.freeze({
+  absent: 'start',
+  'origin-refused': 'restart',
+  'proof-required': 'restart',
+  found: 'doctor',
+  'model-missing': 'doctor',
+  'runtime-unavailable': 'doctor',
+  interrupted: 'restart',
+  capacity: 'restart',
+});
+
+/**
+ * Transport phases that re-check by themselves when the window regains focus or shortly after a command is copied,
+ * so the person never has to press Check after fixing the engine in Terminal. A connected transport (model missing,
+ * runtime unavailable) and an interrupted one already refresh on focus and on a timer.
+ */
+export const ENGINE_RECHECK_PHASES: ReadonlySet<EngineConnection['phase']> = new Set(['absent', 'origin-refused', 'proof-required', 'found', 'capacity']);
+/** How long after Copy Command the indicator re-checks, and the shortest gap between two automatic re-checks. */
+export const ENGINE_RECHECK_AFTER_COPY_MS = 4_000;
+export const ENGINE_RECHECK_DEBOUNCE_MS = 2_000;

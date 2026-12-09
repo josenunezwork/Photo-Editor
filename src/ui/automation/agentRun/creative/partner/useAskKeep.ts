@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { holdCanvasPresentation } from '@/lib/shell/canvasPresentationHold';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 
 /** Presentation guard only; every Keep is revalidated at the host's private boundary. */
@@ -52,13 +53,18 @@ export interface AskKeepOptions {
  */
 function draftChangesNothing(view: CreativeAssignmentViewV1): boolean {
   const operations = view.currentDraft?.graph.operations ?? [];
-  return operations.length > 0 && operations.every(operation => {
-    if (operation.kind === 'invert') return operation.enabled === false;
-    const fields = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind] ?? [];
-    const values = operation as unknown as Readonly<Record<string, unknown>>;
-    return fields.length > 0 && fields.every(field => (values[field] ?? 0) === 0);
-  });
+  return operations.length > 0 && operations.every(askOperationChangesNothing);
 }
+
+/** One draft operation that "Undo that" (or strength at 0 %) left at zero, so it is not on the photo. */
+export function askOperationChangesNothing(operation: CreativeAssignmentDraftOperation): boolean {
+  if (operation.kind === 'invert') return operation.enabled === false;
+  const fields = CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind] ?? [];
+  const values = operation as unknown as Readonly<Record<string, unknown>>;
+  return fields.length > 0 && fields.every(field => (values[field] ?? 0) === 0);
+}
+
+type CreativeAssignmentDraftOperation = NonNullable<CreativeAssignmentViewV1['currentDraft']>['graph']['operations'][number];
 
 /**
  * The one Keep gesture's state and action, lifted out of the decision slot so that a second control (MAGIC1's bar over
@@ -83,7 +89,11 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
     const review = view.publicationReview;
     if (!canKeep || !review || pendingRef.current === review.reviewId) return;
     pendingRef.current = review.reviewId; setPendingReview(review.reviewId); setFailure(null);
+    // The Keep releases the draft's preview before it renders and proves the full-size result; the hold keeps the
+    // draft's frame on screen until the Keep settles, so the photo never flashes back to how it was.
+    const releaseHold = holdCanvasPresentation();
     const finish = () => {
+      releaseHold();
       if (pendingRef.current !== review.reviewId) return;
       pendingRef.current = null; setPendingReview(null);
     };
@@ -94,6 +104,7 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
         finish();
       });
       // A synchronous host acknowledges by replacing the current view/review.
+      else releaseHold();
     } catch {
       setFailure(ASK_COPY.failedAction); finish();
     }

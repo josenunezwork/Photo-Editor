@@ -177,6 +177,50 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
   if (failures.length) throw new Error(`Production chunk evaluation failed:\n${failures.join('\n')}`);
 }
 
+export interface ChunkEvaluationArgs {
+  readonly staticOnly: boolean;
+  readonly dist: string;
+}
+
+/** `--static-only` falls back to GIMPSHOP_BUILD_OUT_DIR; the full mode keeps its old `argv[2] ?? dist` resolution. */
+export function parseChunkEvaluationArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ChunkEvaluationArgs {
+  let staticOnly = false;
+  const positional: string[] = [];
+  for (const arg of argv) {
+    if (arg === '--static-only') staticOnly = true;
+    else if (arg.startsWith('--')) throw new Error(`Unknown option ${arg}. Usage: check-chunk-evaluation.ts [--static-only] [dist]`);
+    else positional.push(arg);
+  }
+  if (positional.length > 1) throw new Error(`Expected at most one dist directory, got ${String(positional.length)}.`);
+  const fallback = staticOnly ? (env.GIMPSHOP_BUILD_OUT_DIR?.trim() || 'dist') : 'dist';
+  return { staticOnly, dist: resolve(positional[0] ?? fallback) };
+}
+
+/** Reads only the emitted manifest; no server and no browser. */
+export function staticEditorCoreImportCycle(dist: string): string[] | undefined {
+  const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8')) as Manifest;
+  return editorCoreImportCycle(manifest);
+}
+
+export async function runChunkEvaluationCli(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  deps: { full: (dist: string) => Promise<void>; log: (line: string) => void } = { full: checkChunkEvaluation, log: line => { console.log(line); } },
+): Promise<number> {
+  const args = parseChunkEvaluationArgs(argv, env);
+  if (!args.staticOnly) {
+    await deps.full(args.dist);
+    return 0;
+  }
+  const cycle = staticEditorCoreImportCycle(args.dist);
+  if (cycle) {
+    deps.log(`Static editor-core import cycle\n${cycle.join(' → ')}`);
+    return 1;
+  }
+  deps.log(`Chunk evaluation (static only): no editor-core import cycle in ${args.dist}`);
+  return 0;
+}
+
 if (!process.env.VITEST) {
-  await checkChunkEvaluation(resolve(process.argv[2] ?? 'dist'));
+  process.exitCode = await runChunkEvaluationCli(process.argv.slice(2), process.env);
 }

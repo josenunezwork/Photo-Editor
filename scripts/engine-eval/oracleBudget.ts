@@ -1,7 +1,7 @@
 /** Paired, offline stage substitutions on the registered planted removal banks. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
@@ -22,10 +22,11 @@ import {
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
 } from './rehearseStructuredRemoval';
 import { isEntryModule } from '../lib/isEntryModule';
+import { planVariants, type PlantVariant, type VariantBaseCase } from './oracleBudgetVariants';
 
 const exec = promisify(execFile);
 const here = fileURLToPath(new URL('.', import.meta.url));
-type Case = RehearsalCase & { readonly sha256: string };
+type Case = RehearsalCase & { readonly sha256: string; readonly variantOf?: string };
 type ParametersTruth = {
   colour: [number, number, number]; opacity: number; shadow: [number, number, number, number, number, number] | null;
   opaque: boolean; singleCast: boolean; hasCompanion: boolean;
@@ -184,7 +185,8 @@ export function physicalFeatures(
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
   crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string) {
   const path = await developmentPath(join(directory, item.id));
-  const mode = rehearsalMaskMode(item, sampler);
+  // A variant moved the mark, so no saved SAM response matches its pixels: it grounds on the simulated SAM mask.
+  const mode = item.variantOf ? { kind: 'simulation' } as const : rehearsalMaskMode(item, sampler);
   if (mode.kind === 'fixture') await developmentPath(join(sampler, `${item.id}.json.gz`));
   const source = await developmentPath(join(path, 'marked.png'));
   const ground = await groundCase(item, path, mode, source);
@@ -339,6 +341,8 @@ async function main() {
     prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
     // Private directory outside the repository; every main-arm draft is saved there for draftChoiceEval.ts.
     'dump-candidates': { type: 'string' },
+    // Seeded plant variants of every registered case: N more marks per case, ids `<case>-v<k>-s<seed>`.
+    variants: { type: 'string' }, seed: { type: 'string', default: '1' },
   } });
   if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
     throw new Error('Worker identifiers must refer to development resources.');
@@ -362,13 +366,20 @@ async function main() {
   // The published study ran at 1024m. A dump feeds selector work, so it renders at the memory a person gets.
   const memory = dump ? DRAFT_CHOICE_DUMP_MEMORY : '1024m';
   const banksPath = await writable('banks');
+  const variantCount = values.variants === undefined ? 0 : Number(values.variants);
+  const seed = Number(values.seed);
+  if (values.variants !== undefined && !(Number.isInteger(variantCount) && variantCount >= 1)) {
+    throw new Error('--variants takes a whole number of at least 1.');
+  }
+  const variantsPath = variantCount ? join(banksPath, `variants-n${variantCount}-s${seed}`) : null;
+  const plantVariants = variantsPath !== null && !await exists(variantsPath);
+  const python = await developmentPath(join(here, 'oracleBudget.py'));
   if (!values.prepared) {
     if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
     const photos = await developmentPath(values.photos);
-    const python = await developmentPath(join(here, 'oracleBudget.py'));
     await exec('python3', ['-I', '-c', 'import numpy, scipy, PIL']);
     await exec('python3', ['-I', python, '--photos', photos, '--out', banksPath]);
-  } else if (values.photos) {
+  } else if (values.photos && !plantVariants) {
     await developmentPath(values.photos);
     throw new Error('Use either --prepared or --photos.');
   }
@@ -376,10 +387,30 @@ async function main() {
   const v1Cases = await readJson<Case[]>(join(v1, 'cases.json'));
   if (v1Cases.length !== 52 || new Set(v1Cases.map(item => item.id)).size !== 52
       || v1Cases.some(item => !/^[a-z][a-z0-9-]+-[0-9]{2}$/.test(item.id))) throw new Error('Expected 52 unique v1 cases.');
-  const groups = [
+  const v2Cases = await readPhysicsCases<Case>(v2);
+  const groups: { path: string; sampler: string; cases: Case[] }[] = [
     { path: v1, sampler: await developmentPath(join(here, 'rehearsal-sam-fixtures')), cases: v1Cases },
-    { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: await readPhysicsCases<Case>(v2) },
+    { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: v2Cases },
   ];
+  if (variantsPath) {
+    const plan = planVariants([...v1Cases, ...v2Cases] as unknown as VariantBaseCase[], variantCount, seed);
+    if (plantVariants) {
+      if (!values.photos || !isAbsolute(values.photos)) throw new Error('Planting variants needs the absolute development photo root.');
+      const planPath = variantsPath + '.plan.json';
+      await writeFile(planPath, JSON.stringify(plan, null, 2) + '\n');
+      await exec('python3', ['-I', python, '--photos', await developmentPath(values.photos), '--banks', banksPath,
+        '--variants-plan', planPath, '--out', variantsPath], { maxBuffer: 16 * 1024 * 1024 });
+    }
+    const cases = await readJson<(Case & { variant: Pick<PlantVariant, 'k' | 'seed' | 'offset' | 'parameters'> })[]>(
+      join(variantsPath, 'cases.json'));
+    const planned = JSON.stringify(plan.variants.map(({ id, baseId, sourceSha256, offset, parameters }) =>
+      ({ id, baseId, sourceSha256, offset, parameters })));
+    if (planned !== JSON.stringify(cases.map(row => ({ id: row.id, baseId: row.variantOf, sourceSha256: row.sha256,
+      offset: row.variant.offset, parameters: row.variant.parameters })))) {
+      throw new Error(`${variantsPath} was planted from a different plan; plant into a new --seed or --out.`);
+    }
+    groups.push({ path: await developmentPath(variantsPath), sampler: '', cases });
+  }
   const runName = values.case ? 'smoke' : 'study';
   const crops = await writable(runName === 'study' ? 'crops' : 'smoke-crops');
   await mkdir(crops, { recursive: true });
@@ -390,58 +421,103 @@ async function main() {
   const resultPath = await writable(runName + '.json');
   const temporary = await writable(runName + '.json.tmp');
   type Result = Awaited<ReturnType<typeof runCase>>;
-  type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number; cases: Result[] };
-  const selected = groups.flatMap(group => group.cases.filter(item => !values.case || values.case.includes(item.id))
-    .map(item => ({ ...group, item })));
-  const expected = values.case?.length ?? 80;
-  if (selected.length !== expected) throw new Error('A requested development case is missing or duplicated.');
+  type Row = Result | SkippedCase;
+  type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number;
+    variants?: { count: number; seed: number } | null; cases: Row[] };
+  const named = (item: Case) => !values.case || values.case.includes(item.id)
+    || (item.variantOf !== undefined && values.case.includes(item.variantOf));
+  const selected = groups.flatMap(group => group.cases.filter(named).map(item => ({ ...group, item })));
+  const known = new Set(groups.flatMap(group => group.cases.map(item => item.id)));
+  if (values.case ? values.case.some(id => !known.has(id)) || new Set(values.case).size !== values.case.length
+    : selected.length !== 80 * (1 + variantCount)) throw new Error('A requested development case is missing or duplicated.');
   if (values.resume && (!values.prepared || values.case)) throw new Error('Resume requires --prepared on the full banks.');
+  const variants = variantCount ? { count: variantCount, seed } : null;
   const previous = values.resume ? await readJson<Receipt>(resultPath) : null;
   if (previous && (previous.revision !== rev.trim() || previous.image !== image.trim()
+    || JSON.stringify(previous.variants ?? null) !== JSON.stringify(variants)
     || previous.cases.some((row, i) => row.id !== selected[i]?.item.id || row.sha256 !== selected[i]?.item.sha256))) {
-    throw new Error('The partial receipt belongs to different code, images, or cases.');
+    throw new Error('The partial receipt belongs to different code, images, variants or cases.');
   }
-  const results = previous?.cases ?? [];
+  const results: Row[] = previous?.cases ?? [];
   if (dump) {
     for (const row of results) {
-      if (!await hasDraftChoiceCase(dump, row.id)) throw new Error(`Resume found no dumped drafts for ${row.id}.`);
+      if (!('skipped' in row) && !await hasDraftChoiceCase(dump, row.id)) throw new Error(`Resume found no dumped drafts for ${row.id}.`);
     }
   }
   let maxMeasuredCharacters = previous?.maxMeasuredCharacters ?? 0;
   const started = performance.now();
   const report = async (complete: boolean) => {
     await writeFile(temporary, JSON.stringify({
-      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters,
+      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters, variants,
       elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
     }, null, 2) + '\n');
     await rename(temporary, resultPath);
     if (dump) {
       await writeDraftChoiceManifest(dump, {
         revision: rev.trim(), image: image.trim(), memory, complete: complete && !values.case,
-        cases: results.map(row => ({ id: row.id,
-          candidates: row.arms.main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length })),
+        cases: results.flatMap(row => 'skipped' in row ? [] : [{ id: row.id,
+          candidates: row.arms.main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length }]),
+        skipped: results.flatMap(row => 'skipped' in row ? [{ id: row.id, reason: row.skipped.reason }] : []),
       });
     }
   };
   const seen = new Set(results.map(row => row.id));
-  for (const group of groups) {
-    const cases = selected.filter(item => item.path === group.path && !seen.has(item.item.id));
-    if (!cases.length) continue;
+  for (const { item, path, sampler } of selected.filter(entry => !seen.has(entry.item.id))) {
+    const caseStarted = performance.now();
+    // One sandbox per case: a memory kill ends that case only, and no case inherits another's worker memory.
     const backend = createWorker(image.trim(), values['docker-context'], driver, memory);
     const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], memory) : undefined;
-    try {
-      for (const { item } of cases) {
-        const result = await runCase(item, group.path, group.sampler, backend, crops, plain, dump);
-        results.push(result);
-        maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
-        await report(false);
-        process.stdout.write(`${item.id} main=${result.scores.main.loss.toFixed(2)} all=${result.scores.all.loss.toFixed(2)} floor=${result.scores.floor.loss.toFixed(2)}\n`);
-      }
-    } finally {
-      await Promise.all([backend.backend.close(), plain?.close()]);
-    }
+    const row: Row = await isolateSandboxKill(item, memory,
+      () => runCase(item, path, sampler, backend, crops, plain, dump),
+      () => [backend.backend.close(), ...(plain ? [plain.close()] : [])]);
+    results.push(row);
+    if (!('skipped' in row)) maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
+    await report(false);
+    const seconds = ((performance.now() - caseStarted) / 1000).toFixed(1);
+    process.stdout.write('skipped' in row ? `${item.id} SKIPPED ${row.skipped.reason} ${seconds}s\n`
+      : `${item.id} main=${row.scores.main.loss.toFixed(2)} all=${row.scores.all.loss.toFixed(2)} floor=${row.scores.floor.loss.toFixed(2)} ${seconds}s\n`);
   }
   await report(true);
+}
+
+async function exists(path: string) {
+  return access(await developmentPath(path, true)).then(() => true, () => false);
+}
+
+/** A case whose sandbox was killed (exit 137 is the memory limit): recorded with its reason, and the run goes on. */
+export interface SkippedCase {
+  readonly id: string; readonly group: string; readonly sha256: string; readonly variantOf?: string;
+  readonly skipped: { readonly kind: 'sandbox-killed'; readonly reason: string };
+}
+
+const KILLED = /Offline sandbox exited with (137|SIGKILL)\b/;
+
+/**
+ * Runs one case and then closes its sandboxes. When the case failed and a sandbox exited with a kill, the case becomes
+ * a skipped row; any other failure (a code error, a changed replay, a refused request) still stops the run.
+ */
+export async function isolateSandboxKill<T>(item: Pick<Case, 'id' | 'group' | 'sha256' | 'variantOf'>, memory: string,
+  run: () => Promise<T>, close: () => Promise<unknown>[]): Promise<T | SkippedCase> {
+  let failure = null as { error: unknown } | null;
+  let result = null as T | null;
+  try {
+    result = await run();
+  } catch (error) {
+    failure = { error };
+  }
+  const closed = await Promise.allSettled(close());
+  const exit = closed.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
+  const killed = exit && KILLED.test(String((exit.reason as Error)?.message ?? exit.reason));
+  if (failure && killed) {
+    const during = failure.error instanceof Error ? failure.error.message : String(failure.error);
+    return {
+      id: item.id, group: item.group, sha256: item.sha256, ...(item.variantOf ? { variantOf: item.variantOf } : {}),
+      skipped: { kind: 'sandbox-killed', reason: `${(exit.reason as Error).message} (memory limit ${memory}) after: ${during}` },
+    };
+  }
+  if (failure) throw failure.error;
+  if (exit) throw exit.reason;
+  return result as T;
 }
 
 if (isEntryModule(import.meta.url)) await main();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   generalImageLayerProgramReplyAllowed,
+  layerProgramFindingTarget,
   parseGeneralImageLayerProgramReply,
   parseLayerProgram,
   type GeneralImageLayerProgramContext,
@@ -121,6 +122,7 @@ const admitted = [
   { name: 'move a post layer into pre', base: program([badgeFill], [tone('l-warm')]), reply: diff({ removeLayerIds: ['l-warm'], upsertPre: [tone('l-warm', 0.2)] }) },
   { name: 'add a tone layer to a ground-composite program', base: program([groundComposite]), reply: diff({ upsertPost: [tone('l-tone')] }) },
   { name: 'drop ground-composite and crop', base: program([groundComposite, tone('l-tone')]), reply: diff({ removeLayerIds: ['l-ground'], reframe: crop, keepReframe: false, intent: [{ id: 'n-crop', layerId: 'reframe', say: 'Crop it.' }] }) },
+  { name: 'an in-place upsert of a later layer over an earlier kept one', base: program([badgeFill, { ...badgeFill, id: 'l-touch' }]), reply: diff({ upsertPre: [touchUp] }) },
   { name: 'crop a program without ground-composite', base: program([badgeFill]), reply: diff({ reframe: crop, keepReframe: false, intent: [{ id: 'n-crop', layerId: 'reframe', say: 'Crop it.' }] }) },
 ] as const;
 
@@ -181,5 +183,76 @@ describe('ground-composite with a reframe', () => {
 
   it('is still admitted without a reframe', () => {
     expect(admission(plan([groundComposite], [], null), planContext)).toEqual({ admitted: true, reasons: [] });
+  });
+});
+
+describe('merged diff order', () => {
+  // pre = [L1, L2 over L1]; re-pointing L1 over L2 in place yields a forward reference and a two-layer cycle.
+  const l1: Layer = { ...badgeFill, id: 'L1' };
+  const l2: Layer = { ...badgeFill, id: 'L2', over: 'L1' };
+  const base = program([l1, l2]);
+  const cycle = diff({ upsertPre: [{ ...l1, over: 'L2' }] });
+
+  it('refuses an in-place upsert that points over a later kept layer, with the plan sentence', () => {
+    for (const context of [diffContext(base), startingContext(base)]) {
+      expect(admission(cycle, context)).toEqual({ admitted: false, reasons: ['layer.over must reference an earlier layer id'] });
+    }
+  });
+
+  it('would leave both layers unrepairable once applied', () => {
+    const applied = applyLayerProgramDiff(base, cycle, 1);
+    expect(applied.pre.map(layer => layer.id)).toEqual(['L1', 'L2']);
+    expect(layerProgramFindingTarget(applied, 'L1')).toBeNull();
+    expect(layerProgramFindingTarget(applied, 'L2')).toBeNull();
+  });
+
+  it('refuses a kept layer over a parent that was removed and re-added at the end', () => {
+    const reply = diff({ removeLayerIds: ['L1'], upsertPre: [l1] });
+    expect(applyLayerProgramDiff(base, reply, 1).pre.map(layer => layer.id)).toEqual(['L2', 'L1']);
+    expect(admission(reply, diffContext(base))).toEqual({ admitted: false, reasons: ['layer.over must reference an earlier layer id'] });
+  });
+});
+
+describe('repair admission with ground-composite', () => {
+  const doubt = { layerId: 'l-tone', primitive: 'seam', about: 'where', box: null, from: 'review', gating: true, note: 'Missed.' } as const;
+  const repairContext = (currentProgram: LayerProgram): GeneralImageLayerProgramContext => ({
+    mode: 'repair', scene, refusedRungs: [], currentProgram,
+    repair: { targetLayerId: 'l-tone', doubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] },
+  });
+  const repair = (reframe: ReframeSpec | null) => ({
+    kind: 'layer-program-repair', targetLayerId: 'l-tone', queries: [], replacementLayers: [tone('l-tone', 0.3)], reframe, summary: 'Repair.',
+  });
+
+  it('refuses a repair that adds a crop to a program holding ground-composite in pre', () => {
+    expect(admission(repair(crop), repairContext(program([groundComposite, tone('l-tone')])))).toEqual({
+      admitted: false, reasons: ['ground-composite cannot be combined with a reframe. Drop the reframe or the ground-composite layer'],
+    });
+  });
+
+  it('still admits the same crop without ground-composite, and the same repair without a crop', () => {
+    expect(admission(repair(crop), repairContext(program([badgeFill, tone('l-tone')])))).toEqual({ admitted: true, reasons: [] });
+    expect(admission(repair(null), repairContext(program([groundComposite, tone('l-tone')])))).toEqual({ admitted: true, reasons: [] });
+  });
+});
+
+describe('plan and diff layer refusals carry their reason', () => {
+  const unknownPart: Layer = { ...tone('l-odd'), where: { part: 'mystery_part' } };
+  const planContext: GeneralImageLayerProgramContext = { mode: 'plan', scene, refusedRungs: [] };
+  const plan = (pre: readonly Layer[], post: readonly Layer[]) => ({
+    kind: 'layer-program-plan', queries: [], pre, post, reframe: null, summary: 'Edit it.',
+    intent: [...pre, ...post].map(layer => ({ id: `i-${layer.id}`, layerId: layer.id, say: 'Edit it.' })),
+  });
+
+  it('names the unknown part in a plan pre or post layer', () => {
+    for (const reply of [plan([unknownPart], []), plan([], [unknownPart])]) {
+      expect(admission(reply, planContext)).toEqual({ admitted: false, reasons: ['unknown part mystery_part'] });
+    }
+  });
+
+  it('names the unknown part in a diff upsert, pre or post', () => {
+    const base = program([badgeFill]);
+    for (const reply of [diff({ upsertPre: [unknownPart] }), diff({ upsertPost: [unknownPart] })]) {
+      expect(admission(reply, diffContext(base))).toEqual({ admitted: false, reasons: ['unknown part mystery_part'] });
+    }
   });
 });

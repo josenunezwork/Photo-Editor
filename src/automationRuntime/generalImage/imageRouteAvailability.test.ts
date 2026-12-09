@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readImageRouteAvailable, readImageRouteBlocker, regionalImageCallCeilingMicros, type ImageRouteAvailabilityInput } from './imageRouteAvailability';
+import { geminiTransportRevision, isGemini2KRevision, isGeminiAutoSizeRevision, readImageRouteAvailable, readImageRouteBlocker, regionalImageCallCeilingMicros, type ImageRouteAvailabilityInput } from './imageRouteAvailability';
 
 const gemini = { provider: 'gemini', model: 'gemini-image', executionRevision: 'gemini-image-jpeg-full-frame-auto-v4', maxCostMicrosPerCall: 1_500_000 };
 const ready: ImageRouteAvailabilityInput = { imageService: gemini, serviceAvailability: 'available', imageServicesAllowed: true, remainingHeadroomMicros: 150_000 };
@@ -24,4 +24,15 @@ it.each([
   const input = { ...ready, ...change } as ImageRouteAvailabilityInput;
   expect(readImageRouteBlocker(input)).toBe(blocker);
   expect(readImageRouteAvailable(input)).toBe(false);
+});
+
+it('reads the transport through the Nano Banana 3 and hard-mask suffixes', () => {
+  expect(geminiTransportRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1')).toBe('gemini-image-jpeg-full-frame-auto-v4');
+  expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1')).toBe(true);
+  expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1')).toBe(true);
+  expect(geminiTransportRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1')).toBe('gemini-image-jpeg-full-frame-auto-v4');
+  expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1')).toBe(true);
+  expect(isGemini2KRevision('gemini-image-jpeg-full-frame-2k-v2-nb3-v1-mask-v1')).toBe(true);
+  // A mask suffix without the model suffix is not a known revision and keeps matching nothing.
+  expect(isGeminiAutoSizeRevision('gemini-image-jpeg-full-frame-auto-v4-mask-v1')).toBe(false);
 });

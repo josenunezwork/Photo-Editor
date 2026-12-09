@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight } from 'lucide-react';
@@ -268,17 +268,61 @@ interface DropdownProps {
   triggerTooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
 
+/** The live items of one Dropdown, read by its content only while the menu is open. */
+interface DropdownItemsStore {
+  get: () => Pick<DropdownProps, 'beforeSelect' | 'items'>;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function useDropdownItemsStore(items: DropdownItem[], beforeSelect: DropdownProps['beforeSelect']): DropdownItemsStore {
+  const [store] = useState(() => {
+    let current: Pick<DropdownProps, 'beforeSelect' | 'items'> = { beforeSelect, items };
+    const listeners = new Set<() => void>();
+    return {
+      get: () => current,
+      publish: (next: Pick<DropdownProps, 'beforeSelect' | 'items'>) => {
+        if (next.items === current.items && next.beforeSelect === current.beforeSelect) return;
+        current = next;
+        listeners.forEach((listener) => listener());
+      },
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+    };
+  });
+  // After commit, so an open menu re-renders with the items of the render that
+  // committed, never with ones a discarded render produced.
+  useLayoutEffect(() => { store.publish({ beforeSelect, items }); });
+  return store;
+}
+
+/**
+ * Item lists are usually rebuilt on every render of their owner (the menu bar
+ * rebuilds ~250 leaves on each document change), so the closed Radix tree is
+ * memoised apart from them: it re-renders only when its trigger or placement
+ * changes, and the content, mounted only while open, reads the items itself.
+ * Give `trigger` a stable identity (memoise it) to get the saving.
+ */
 export function Dropdown({
-  trigger,
   items,
   beforeSelect,
+  ...shell
+}: DropdownProps) {
+  const store = useDropdownItemsStore(items, beforeSelect);
+  return <DropdownShell {...shell} store={store} />;
+}
+
+const DropdownShell = memo(function DropdownShell({
+  trigger,
   align = 'start',
   side = 'bottom',
+  store,
   triggerDisabled = false,
   triggerDisabledLabel,
   triggerTooltip,
   triggerTooltipSide = 'bottom',
-}: DropdownProps) {
+}: Omit<DropdownProps, 'items' | 'beforeSelect'> & { store: DropdownItemsStore }) {
   // Armed by a `managesFocusOnClose` item and consumed by the single close that
   // follows it. Radix's submenu content already prevents its own close-auto-focus,
   // so only this root content has to be taught the exception.
@@ -334,17 +378,21 @@ export function Dropdown({
           side={side}
           sideOffset={4}
         >
-          <DropdownItems
-            beforeSelect={beforeSelect}
-            items={items}
+          <DropdownStoreItems
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;
             }}
+            store={store}
           />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
+});
+
+function DropdownStoreItems({ onManagedFocusSelect, store }: { onManagedFocusSelect: () => void; store: DropdownItemsStore }) {
+  const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
+  return <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />;
 }
 
 interface SubmenuIndicatorProps {

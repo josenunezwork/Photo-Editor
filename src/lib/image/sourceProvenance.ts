@@ -13,8 +13,10 @@ export async function createRasterSourceProvenance(
   file: File,
   importMode: RasterSourceImportMode,
   content?: ArrayBuffer,
+  /** SHA-256 of `file`'s bytes, lowercase hex, when the caller has already hashed them. */
+  knownSha256?: string,
 ): Promise<RasterSourceProvenance> {
-  const sourceBytes = content ?? await file.arrayBuffer();
+  const known = knownSha256 !== undefined && SHA_256_HEX_PATTERN.test(knownSha256) ? knownSha256 : null;
 
   return {
     version: 1,
@@ -24,7 +26,7 @@ export async function createRasterSourceProvenance(
       type: sourceMediaType(file),
       byteSize: file.size,
       lastModified: validTimestamp(file.lastModified) ? file.lastModified : null,
-      fingerprint: await fingerprintBytes(sourceBytes),
+      fingerprint: known ? { algorithm: 'sha-256', value: known } : await fingerprintFile(file, content),
     },
     capabilities: {
       pixelStorage: 'embedded',
@@ -53,6 +55,8 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
 
   const fingerprint = original.fingerprint;
   const lastModified = original.lastModified;
+  // Null is a fingerprint the open could not take (the file was gone); undefined is a malformed one.
+  const parsedFingerprint = fingerprint === null ? null : parseFingerprint(fingerprint);
 
   if (lastModified !== null && !isValidTimestampValue(lastModified)) {
     return undefined;
@@ -64,10 +68,7 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
     || typeof original.type !== 'string'
     || original.type.length === 0
     || !isNonNegativeSafeInteger(original.byteSize)
-    || !isRecord(fingerprint)
-    || !isFingerprintAlgorithm(fingerprint.algorithm)
-    || typeof fingerprint.value !== 'string'
-    || !validFingerprintValue(fingerprint.algorithm, fingerprint.value)
+    || parsedFingerprint === undefined
     || capabilities.pixelStorage !== 'embedded'
     || capabilities.originalFileBytes !== 'not-retained'
     || capabilities.linkedFile !== 'not-linked'
@@ -84,10 +85,7 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
       type: original.type,
       byteSize: original.byteSize,
       lastModified,
-      fingerprint: {
-        algorithm: fingerprint.algorithm,
-        value: fingerprint.value,
-      },
+      fingerprint: parsedFingerprint,
     },
     capabilities: {
       pixelStorage: 'embedded',
@@ -119,8 +117,9 @@ export function sourceByteSizeLabel(byteSize: number): string {
 }
 
 export function sourceFingerprintLabel(provenance: RasterSourceProvenance): string {
-  const { algorithm, value } = provenance.original.fingerprint;
-  return algorithm.toUpperCase() + ' · ' + value.slice(0, 12) + '…';
+  const fingerprint = provenance.original.fingerprint;
+  if (!fingerprint) return 'Unavailable';
+  return fingerprint.algorithm.toUpperCase() + ' · ' + fingerprint.value.slice(0, 12) + '…';
 }
 
 function sourceMediaType(file: File): string {
@@ -141,20 +140,54 @@ function sourceMediaType(file: File): string {
   return extension && inferred[extension] ? inferred[extension] : 'application/octet-stream';
 }
 
-async function fingerprintBytes(buffer: ArrayBuffer): Promise<RasterSourceProvenance['original']['fingerprint']> {
-  const subtle = globalThis.crypto?.subtle;
+type SourceFingerprint = RasterSourceProvenance['original']['fingerprint'];
 
-  if (subtle) {
+function parseFingerprint(value: unknown): NonNullable<SourceFingerprint> | undefined {
+  if (!isRecord(value) || !isFingerprintAlgorithm(value.algorithm) || typeof value.value !== 'string') return undefined;
+  return validFingerprintValue(value.algorithm, value.value) ? { algorithm: value.algorithm, value: value.value } : undefined;
+}
+
+/**
+ * Fingerprints the file's bytes, synchronously up to the `digest` call, which copies the bytes when it is
+ * called: the open hands `content` to the decode worker in the same task, right after this starts. An
+ * empty buffer for a non-empty file (handed over already) is never hashed: the file is read again, and if
+ * that read fails the fingerprint is null rather than the hash of an empty file.
+ */
+function fingerprintFile(file: File, content: ArrayBuffer | undefined): Promise<SourceFingerprint> {
+  const intact = (buffer: ArrayBuffer | undefined): ArrayBuffer | undefined => (
+    buffer !== undefined && (buffer.byteLength > 0 || file.size === 0) ? buffer : undefined
+  );
+  const reread = async (): Promise<ArrayBuffer | undefined> => {
     try {
-      const digest = await subtle.digest('SHA-256', buffer);
-      return { algorithm: 'sha-256', value: bytesToHex(new Uint8Array(digest)) };
+      return intact(await file.arrayBuffer());
     } catch {
-      // A deterministic, explicitly labelled non-cryptographic fallback is preferable to
-      // losing provenance when SubtleCrypto is unavailable or blocked by the host context.
+      return undefined;
     }
-  }
+  };
+  const fallback = async (buffer: ArrayBuffer): Promise<SourceFingerprint> => {
+    // A deterministic, explicitly labelled non-cryptographic fallback is preferable to
+    // losing provenance when SubtleCrypto is unavailable or blocked by the host context.
+    const bytes = intact(buffer) ?? await reread();
+    return bytes ? { algorithm: 'fnv1a-32', value: fnv1a32(new Uint8Array(bytes)) } : null;
+  };
+  const hash = (buffer: ArrayBuffer): Promise<SourceFingerprint> => {
+    if (!intact(buffer)) return reread().then((read) => (read ? hash(read) : null));
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) return fallback(buffer);
+    let digest: Promise<ArrayBuffer>;
+    try {
+      digest = subtle.digest('SHA-256', buffer);
+    } catch {
+      return fallback(buffer);
+    }
+    return digest.then(
+      (result): SourceFingerprint => ({ algorithm: 'sha-256', value: bytesToHex(new Uint8Array(result)) }),
+      () => fallback(buffer),
+    );
+  };
 
-  return { algorithm: 'fnv1a-32', value: fnv1a32(new Uint8Array(buffer)) };
+  const bytes = intact(content);
+  return bytes ? hash(bytes) : reread().then((read) => (read ? hash(read) : null));
 }
 
 function bytesToHex(bytes: Uint8Array): string {

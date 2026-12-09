@@ -23,6 +23,9 @@ import { SCENE_MODEL_GRID } from '@/lib/automation/generalImage/sceneModelTypes'
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import type { GeneralImageImageService } from '../generalImageWorker/mixedBackend';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { geminiHardMaskMarginPx, planGeminiHardMaskWindow } from '../generalImageWorker/geminiHardMask';
 import { PAID_REMOVAL_RELIGHT_PER_1024_PX } from '@/automationRuntime/generalImage/layerProgramFlow';
 import jpeg from 'jpeg-js';
 import { geminiRegionalMaskImageNeeded } from '../generalImageWorker/geminiEditInput';
@@ -34,12 +37,12 @@ import {
   prepareGeminiFullFrameMask,
   type GeminiFocusWindow,
 } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX, GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 
 const W = 1200, H = 900;
 /** Wire part boxes are on the scene model's 0..10,000 grid. */
 const G = SCENE_MODEL_GRID;
-const MODEL = 'gemini-nano-banana-2.1';
+const MODEL = GEMINI_IMAGE_DEFAULT_MODEL;
 const PROVIDER_HOST = /generativelanguage\.googleapis\.com/u;
 /**
  * A short plug lead: a thin diagonal core (the mask gate alone would keep a mask image for it) whose relight-fattened zone
@@ -169,6 +172,8 @@ export interface DryRunScenario {
   readonly expect: 'accepted' | 'refused';
   /** Whether the mask image must be on the wire. */
   readonly maskImage: boolean;
+  /** 'hard-mask' leaves the service on its default mask mode and answers with a PNG at the base's size; else the envelope chain. */
+  readonly transport?: 'hard-mask';
 }
 
 export const PAID_PIPELINE_DRY_RUN_SCENARIOS: readonly DryRunScenario[] = [
@@ -184,6 +189,8 @@ export const PAID_PIPELINE_DRY_RUN_SCENARIOS: readonly DryRunScenario[] = [
     scene: 'two-marks', reply: 'clean', brief: 'structured', expect: 'accepted', maskImage: true },
   { name: 'long-shadow-clean', describes: 'a long lead under low light: the reply also removes its long cast shadow, which the zone must take whole',
     scene: 'long-shadow', reply: 'clean', brief: 'structured', expect: 'accepted', maskImage: false },
+  { name: 'cable-hard-mask', describes: 'the default removal path: an isolated lead goes as the tagged hard mask, PNG base and mask out, PNG reply in',
+    scene: 'cable', reply: 'clean', brief: 'structured', expect: 'accepted', maskImage: true, transport: 'hard-mask' },
 ];
 
 export interface DryRunScenarioResult {
@@ -193,6 +200,8 @@ export interface DryRunScenarioResult {
   readonly refusal: string | null;
   readonly posts: number;
   readonly sentImages: number;
+  /** Set on the scenario that ran the default tagged hard mask. */
+  readonly transport?: 'hard-mask';
   readonly targetMentions: number | null;
   /** The edit instruction exactly as serialized in the POST. */
   readonly instruction: string | null;
@@ -311,7 +320,7 @@ function measureResult(result: Uint8Array, scene: Scene, zoneMask: Uint8Array, c
 }
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-type WirePart = { type: string; text?: string; mime_type?: string; data?: string };
+type WirePart = { type: string; text?: string; mime_type?: string; data?: string; annotations?: readonly { reference_type?: string }[] };
 
 /** `wrapService` lets the cassette bank file the call with the real archive writer (withPaidResponseArchive). */
 export async function runPaidPipelineDryRunScenario(
@@ -323,6 +332,7 @@ export async function runPaidPipelineDryRunScenario(
   const posts: string[] = [];
   const urls: string[] = [];
   let reply = null as Buffer | null;
+  const hard = scenario.transport === 'hard-mask';
   const fetcher = (async (url: RequestInfo | URL, init?: RequestInit) => {
     urls.push(String(url));
     if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${MODEL}` }] }), { status: 200 });
@@ -331,25 +341,35 @@ export async function runPaidPipelineDryRunScenario(
     return new Response(JSON.stringify({
       status: 'completed', model: MODEL,
       usage: { total_input_tokens: 1200, total_output_tokens: 1290, total_thought_tokens: 0 },
-      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: reply.toString('base64') }] }],
+      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: hard ? 'image/png' : 'image/jpeg', data: reply.toString('base64') }] }],
     }), { status: 200 });
   }) as typeof fetch;
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-dry-run-key', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-dry-run-key', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto',
+    // The envelope scenarios walk the JPEG carrier, mask gate and mask-free brief; the hard-mask scenario leaves the
+    // service on its default, which sends an isolated removal as the tagged hard mask.
+    ...(hard ? {} : { regionalMask: 'envelope' as const }) });
   const imageService = await adapter.status(new AbortController().signal);
   const service = options.wrapService ? options.wrapService(adapter as unknown as GeneralImageImageService) : adapter as unknown as GeneralImageImageService;
   const { request, maskRgba, softRgba } = await buildRequest(scenario, scene, imageService);
 
   // The carrier the service will plan (same inputs); checked below against the source image it really sent.
   const avoid = geminiPlaneComponentBoxes(softRgba, W, H, 1, GEMINI_AVOID_BISECT_MIN_PIXELS);
-  const plan = selectGeminiFullFramePlan(W, H, maskRgba, request.prompt, '1K', 'auto', false, scene.source, true, request.patchKind, avoid);
+  const plan = selectGeminiFullFramePlan(W, H, maskRgba, request.prompt, '1K', 'auto', MODEL, scene.source, true, request.patchKind, avoid);
   if (!plan?.focus) return { name: scenario.name, issues: ['the synthetic crop has no regional focus plan'], outcome: 'refused', refusal: null, posts: 0, sentImages: 0, targetMentions: null, instruction: null, metrics: {} };
   const focus = plan.focus;
-  reply = renderReply(scenario.reply, scene.truth, focus);
+  // The hard mask sends the planned crop grown to the model's minimum, at its own size; the reply is a PNG on that grid.
+  const hardWindow = hard ? planGeminiHardMaskWindow(focus, scene.source) : null;
+  if (hard && !hardWindow) issues.push('the scene has no hard-mask window');
+  reply = hardWindow
+    ? Buffer.from(encodeRgba8Png({ width: hardWindow.width, height: hardWindow.height, data: cropGeminiFocusWindow(scene.truth, hardWindow) }))
+    : renderReply(scenario.reply, scene.truth, focus);
 
   let resultPixels = null as Uint8Array | null;
   let refusal = null as string | null;
+  let receipt = null as { measurements?: Readonly<Record<string, number>>; costStatus?: string; chargedMicros?: number } | null;
   try {
     const result = await service.imageEdit(request, new AbortController().signal);
+    receipt = result as typeof receipt;
     resultPixels = decodeGeneralImagePixels(result.pixels);
   } catch (error) {
     refusal = error instanceof Error ? error.message || error.name : String(error);
@@ -363,7 +383,22 @@ export async function runPaidPipelineDryRunScenario(
   // The serialized POST: prompt text, image parts, mask bytes and geometry.
   let sentImages = 0, targetMentions = null as number | null, sentInstruction = null as string | null;
   const body = posts[0] ? JSON.parse(posts[0]) as { input: WirePart[]; response_format?: { image_size?: string } } : null;
-  if (body) {
+  let sentMask = null as Uint8Array | null;
+  if (body && hardWindow) {
+    // The tagged pair: the base is the grown crop itself, lossless; the mask is binary on the same grid.
+    const images = body.input.filter(part => part.type === 'image');
+    sentImages = images.length;
+    sentInstruction = body.input.find(part => part.type === 'text')?.text ?? null;
+    if (images.map(part => part.annotations?.[0]?.reference_type).join() !== 'base_image,mask') issues.push('the hard-mask POST is not a tagged base image and mask');
+    if ((body as { response_format?: { mime_type?: string } }).response_format?.mime_type !== 'image/png') issues.push('the hard-mask POST does not ask for a PNG reply');
+    const base = await decodeRgba8Png(Buffer.from(images[0]?.data ?? '', 'base64')).catch(() => null);
+    const expected = cropGeminiFocusWindow(scene.source, hardWindow);
+    if (!base || base.width !== hardWindow.width || base.height !== hardWindow.height || !base.data.every((value, i) => value === expected[i])) issues.push('the sent base is not the planned hard-mask crop, byte for byte');
+    const mask = await decodeRgba8Png(Buffer.from(images[1]?.data ?? '', 'base64')).catch(() => null);
+    if (!mask || mask.width !== hardWindow.width || mask.height !== hardWindow.height) issues.push('the sent mask is not on the base grid');
+    else if (!mask.data.every((value, i) => i % 4 === 3 ? value === 255 : value === 0 || value === 255)) issues.push('the sent mask is not binary');
+    else sentMask = mask.data;
+  } else if (body) {
     const images = body.input.filter(part => part.type === 'image');
     sentImages = images.length;
     const instruction = body.input.find(part => part.type === 'text' && /Edit Image 1 in place/u.test(part.text ?? ''))?.text ?? '';
@@ -416,8 +451,32 @@ export async function runPaidPipelineDryRunScenario(
     if (metrics.stippleRatio !== undefined && metrics.stippleRatio > limits.stippleRatio) issues.push(`stipple over the written core (high-pass ${metrics.stippleRatio}x the truth's > ${limits.stippleRatio})`);
     if (metrics.shadowLeft !== undefined && metrics.shadowLeft > limits.shadowLeft) issues.push(`the zone cut the target's cast shadow: ${Math.round(metrics.shadowLeft * 100)}% of it is left (> ${Math.round(limits.shadowLeft * 100)}%)`);
     if (metrics.darkDrift !== undefined && Math.abs(metrics.darkDrift) > limits.darkDrift) issues.push(`the written core drifted in the dark area (${metrics.darkDrift} levels, limit ${limits.darkDrift})`);
+    if (hardWindow && sentMask) {
+      // The composite writes only where the sent mask, grown by its own boundary margin, allowed the model to edit.
+      const margin = geminiHardMaskMarginPx(hardWindow.width, hardWindow.height);
+      const editable = new Uint8Array(hardWindow.width * hardWindow.height);
+      for (let i = 0; i < editable.length; i++) editable[i] = sentMask[i * 4]! ? 1 : 0;
+      const allowed = dilateSquare(editable, hardWindow.width, hardWindow.height, margin);
+      let outsideMask = 0, written = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const p = (y * W + x) * 4;
+        if (resultPixels[p] === scene.source[p] && resultPixels[p + 1] === scene.source[p + 1] && resultPixels[p + 2] === scene.source[p + 2]) continue;
+        written++;
+        const wx = x - hardWindow.x, wy = y - hardWindow.y;
+        if (wx < 0 || wy < 0 || wx >= hardWindow.width || wy >= hardWindow.height || !allowed[wy * hardWindow.width + wx]) outsideMask++;
+      }
+      metrics = { ...metrics, writtenPixels: written, outsideSentMask: outsideMask };
+      if (written === 0) issues.push('the hard-mask reply wrote nothing');
+      if (outsideMask > 0) issues.push(`${outsideMask} pixels changed outside the sent mask and its margin`);
+    }
   }
-  return { name: scenario.name, issues, outcome, refusal, posts: posts.length, sentImages, targetMentions, instruction: sentInstruction, metrics };
+  if (hard) {
+    // The receipt: the default revision names the removal hard mask, the call is measured as one, and spend settles from usage.
+    if (!imageService.executionRevision.endsWith(GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX)) issues.push(`the default service revision ${imageService.executionRevision} does not name the removal hard mask`);
+    if (receipt?.measurements?.regionalHardMask !== 1) issues.push('the receipt does not record a hard-mask call');
+    if (receipt?.costStatus !== 'actual' || !(receipt.chargedMicros! > 0)) issues.push(`the receipt does not settle spend from usage (${String(receipt?.costStatus)}, ${String(receipt?.chargedMicros)})`);
+  }
+  return { name: scenario.name, issues, outcome, refusal, posts: posts.length, sentImages, ...(hard ? { transport: 'hard-mask' as const } : {}), targetMentions, instruction: sentInstruction, metrics };
 }
 
 export interface PaidPipelineDryRunReport {

@@ -3,8 +3,9 @@ import { Worker } from 'node:worker_threads';
 import { ImageServiceFailure } from './imageServiceFailure';
 
 const MAX_JPEG_BYTES = 16 * 1024 * 1024;
-/** The ten documented 2K canvases (GEMINI_2K_CANVASES); the decoder worker keeps the same list. */
-const GEMINI_2K_DECODE_SIZES: ReadonlySet<string> = new Set(['2048x2048', '1696x2528', '2528x1696', '1792x2400', '2400x1792', '1856x2304', '2304x1856', '1536x2752', '2752x1536', '3168x1344']);
+/** The ten documented 2K canvases of 2.1 (GEMINI_2K_CANVASES) and Nano Banana 3 (GEMINI_NANO_BANANA_3_2K_CANVASES); the decoder worker keeps the same list. */
+const GEMINI_2K_DECODE_SIZES: ReadonlySet<string> = new Set(['2048x2048', '1696x2528', '2528x1696', '1792x2400', '2400x1792', '1856x2304', '2304x1856', '1536x2752', '2752x1536', '3168x1344',
+  '1664x2496', '2496x1664', '1752x2336', '2336x1752', '1817x2272', '2272x1817', '1530x2720', '2720x1530', '3061x1312']);
 const DECODE_TIMEOUT_MS = 15_000;
 const FRAME_MARKERS = new Set([0xc0, 0xc1, 0xc2]);
 const OTHER_FRAMES = new Set([0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);

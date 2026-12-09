@@ -9,8 +9,10 @@ import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePar
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
-import { useId, useState, type ReactNode, type Ref } from 'react';
-import { LoaderCircle } from 'lucide-react';
+import { askOperationChangesNothing } from './useAskKeep';
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 function normalizeUnmetWording(text: string): string {
@@ -74,6 +76,15 @@ export function formatAskReplySentence(text: string | null | undefined): string 
 }
 
 /**
+ * A settled turn's one-line draft name ("Blurred, 7.2 px") reads as the bar, the kept line and History name it, with no
+ * closing period; the live reply line stays a sentence, and a reply of more than one sentence stays one.
+ */
+export function formatAskDraftName(text: string | null | undefined): string | null {
+  const sentence = formatAskReplySentence(text);
+  return sentence && !/[.!?…]\s/u.test(sentence) ? sentence.replace(/(?<!\.\.)\.$/u, '') : sentence;
+}
+
+/**
  * What Ask says after the latest request: the view's own reply line (a description of the draft, or a hint when the
  * request changed nothing), formatted as a complete sentence. Kept and undone have their own lines; nothing while the
  * photo changed or a Keep settles.
@@ -124,11 +135,13 @@ export interface AskConversationProps {
   readonly acknowledged?: Readonly<{ id: string; text: string }> | null;
 }
 
+const ASK_WORKING_ENERGY = energyView('working');
+
 /** Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. */
 export function AskWorking({ line, action }: Readonly<{ line: string; action: ReactNode }>) {
   return <div data-ask-working="true" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 animate-pop-in">
     <p className="flex min-w-0 items-center gap-1.5 break-words text-[13px] leading-5 text-primary">
-      <LoaderCircle data-ask-working-mark="true" className="shrink-0 text-ask motion-safe:animate-spin" size={14} aria-hidden="true" />
+      <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={ASK_WORKING_ENERGY} /></span>
       <span>{line}</span>
     </p>
     {action}
@@ -136,13 +149,25 @@ export function AskWorking({ line, action }: Readonly<{ line: string; action: Re
 }
 
 export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null }: AskConversationProps) {
+  // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
+  // Only a change to `kept` while mounted plays it; reopening Ask on an old receipt does not.
+  const wasKept = useRef(replyKind === 'kept');
+  useEffect(() => {
+    const kept = replyKind === 'kept';
+    if (kept && !wasKept.current) {
+      const photo = document.getElementById('canvas-workspace')?.getBoundingClientRect();
+      if (photo && photo.width > 0) playEnergyDrain({ x: photo.left + photo.width / 2, y: photo.top + photo.height / 2 }, document.querySelector('[data-ask-panel-rail-button="history"]'));
+    }
+    wasKept.current = kept;
+  }, [replyKind]);
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const unmet = showDraftDetails && latestMessage?.replyDrafted !== false && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const draftGraph = showDraftDetails && view.publication !== 'committed' ? view.currentDraft?.graph : null;
-  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.flatMap(operation =>
+  // A step "Undo that" set to zero is still in the graph but not on the photo, so it is not listed as a draft step.
+  const draftSteps = draftGraph ? [...new Set(draftGraph.operations.filter(operation => !askOperationChangesNothing(operation)).flatMap(operation =>
     view.brief?.clauses.filter(clause => clause.support === 'executable' && clause.operation?.kind === operation.kind
       && (clause.scope.kind === 'whole-photo' ? operation.scope.kind === 'whole-photo'
         : operation.scope.kind === 'region' && clause.scope.regionId === operation.scope.regionId)).map(clause => clause.wording) ?? []
@@ -184,7 +209,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       </details> : null}
       {/* An earlier exchange's reply is Ask's words, so it sits under the bubble at the left, not inside it. */}
       {message.discarded ? <p className="justify-self-stretch truncate px-1 text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="justify-self-stretch truncate px-1 text-[12px] leading-5 text-secondary">{formatAskReplySentence(message.reply)}</p> : null}
+        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply) ?? message.reply} className="justify-self-stretch truncate px-1 text-[12px] leading-5 text-secondary">{(message.replyDrafted ? formatAskDraftName : formatAskReplySentence)(message.reply)}</p> : null}
     </li>; })}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
       <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>

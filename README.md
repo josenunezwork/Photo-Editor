@@ -20,13 +20,13 @@
   <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a split wipe takes eight mismatched supplier photos to one white look" width="800" />
 </a>
 
-**[Watch the full showcase video (1:34, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
+**[Watch the full showcase video (1:36, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
 single messy photos, pointing at an object and saying what to change, a suggested look run across an eight-photo catalogue, and the layered editor. It is a
 real, unstaged recording: every result is the app's own output from that take. The image engine planned with
 Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
 
-[Full quality (2880×1800, 60 fps, 45 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
+[Full quality (2880×1800, 60 fps, about 57 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
@@ -52,6 +52,10 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
+<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green. Then one brush stroke along a white sneaker outlines the whole shoe, “make this black” is typed, and the shoe turns black with its mesh and laces still visible" width="800" />
+
+*Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. White objects go dark and keep their texture.*
+
 The feature counts below come from the runtime registries:
 
 - **62 operations** — tone, colour, blur, sharpen, noise, pixel, stylize and distort.
@@ -62,6 +66,10 @@ The feature counts below come from the runtime registries:
 |---|---|
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
+
+<img src="./docs/readme/clip-live-slider.gif" alt="A candle photo in the Pro workspace: the pointer drags the Exposure slider in the Inspector's effect stack up and then down, and the photo brightens and darkens live as it moves" width="720" />
+
+*Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
 **File formats.** Open PNG, JPEG, WebP and HEIC/HEIF (phone photos, decoded on the device with
 their colour profile), plus any other image type your browser can decode.
@@ -95,12 +103,12 @@ See [The Project Hub](./docs/manual/project-hub.md).
 
 ### Project methods: one edit for a whole catalogue
 
-<a href="./docs/readme/readme-make-consistent.jpg">
-  <img src="./docs/readme/readme-make-consistent.jpg" alt="Reviewing a look’s results: before and after pairs on a white background, with Keep and Hold for each photo and the Ready and Need a check tabs" width="800" />
-</a>
-
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
+
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look for a project of supplier photos: its Before and After sample pairs fill in on one white background, then a tap on the Soft Shadow chip updates the pairs in place" width="800" />
+
+*A look suggested from three sample photos: tap a change and the sample pairs update before anything runs.*
 
 - In a project, **Looks…** in the header lets you open saved looks or choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
@@ -129,10 +137,6 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 ### Ask and the image engine
 
-<a href="./docs/readme/readme-ask-draft.jpg">
-  <img src="./docs/readme/readme-ask-draft.jpg" alt="Ask beside a product photo after the request “Make it warmer”: an on-device draft on the photo with a strength slider, Before, Discard and Keep" width="800" />
-</a>
-
 **Ask** opens beside a photo. Type a request such as "too dark" or "noir with a vignette", or
 pick a suggested starting point. Ask shows a draft on the photo. Adjust it with "more" or "less",
 hold **Before** or drag the before-and-after divider on the photo to compare, then choose **Keep** to apply editable operations at full size as one
@@ -148,6 +152,10 @@ npm run engine:doctor   # check what the engine needs
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
+
+<img src="./docs/readme/clip-remove.gif" alt="A green mug on a wooden table with a spoon beside it: one Point click on the spoon outlines the whole spoon, “remove this” is typed and sent, and the engine's result shows the table with the spoon and its shadow gone and the crumbs around it still there" width="800" />
+
+*Click the spoon and type “remove this”: the engine plans the edit, one paid image call (Nano Banana 3) fills the gap, and nothing outside it changes (the 88 s wait is cut).*
 
 The engine only works with the separate `agentic` build. The default and hosted builds cannot
 connect to it. See [General image editing](./docs/manual/general-image-editing.md) and the

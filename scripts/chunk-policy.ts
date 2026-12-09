@@ -378,6 +378,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agent-reviewed-areas',
+  'agent-ask-context',
   'agent-ask-draft',
   'agent-ask-replay',
   'agent-ask-export',
@@ -529,6 +530,7 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-upscale',
   'segmentation-worker-math',
   'objectSegmentation.worker',
+  'promptSegmentation.worker',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */

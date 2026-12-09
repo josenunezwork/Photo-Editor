@@ -6,9 +6,9 @@ import { geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeed
 import { paidPatchPrompt } from './paidPatchPrompt';
 
 const model = 'gemini-nano-banana-2.1';
-const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
+const catalog = (name: string) => new Response(JSON.stringify({ models: [{ name: `models/${name}` }] }), { status: 200 });
 type Part = { type: string; text?: string; mime_type?: string };
-type Body = { input: Part[]; response_format: { image_size: string; aspect_ratio: string } };
+type Body = { input: Part[]; response_format: { image_size: string; aspect_ratio: string }; generation_config?: Record<string, unknown> };
 
 /** Textured synthetic photo; `mask`, `core` and `protect` are predicates on source pixels. */
 function scene(width: number, height: number, mask: (x: number, y: number) => boolean, core?: (x: number, y: number) => boolean, protect?: (x: number, y: number) => boolean) {
@@ -27,14 +27,15 @@ function scene(width: number, height: number, mask: (x: number, y: number) => bo
   };
 }
 
-async function send(fields: ReturnType<typeof scene>, extra: Partial<GeneralImageServiceRequest> = {}): Promise<{ body: Body | null; error: unknown }> {
+async function send(fields: ReturnType<typeof scene>, extra: Partial<GeneralImageServiceRequest> = {}, editModel: 'gemini-nano-banana-2.1' | 'gemini-nano-banana-3' = model): Promise<{ body: Body | null; error: unknown }> {
   const sent: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
-    if (init?.method !== 'POST') return catalog();
+    if (init?.method !== 'POST') return catalog(editModel);
     sent.push(String(init.body));
     return new Response('{}', { status: 500 });
   });
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+  const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto',
+    regionalMask: 'envelope' }); // this file pins the envelope's mask gate and carrier; the removal hard mask has its own file
   const imageService = await adapter.status(new AbortController().signal);
   let error: unknown = null;
   await adapter.imageEdit({
@@ -131,5 +132,14 @@ describe('aspect-matched 2K regional carrier', () => {
     const { body, error } = await send(scene(2000, 1600, large), { quality: undefined, maxCostMicros: 150_000 });
     expect(body).toBeNull();
     expect(error).toMatchObject({ dispatch: 'notSent', reason: 'allowance-insufficient' });
+  });
+
+  it('on Nano Banana 3 the same large crop reaches 2K on its own 1:1 carrier, without max_output_tokens', async () => {
+    const { body } = await send(scene(2000, 1600, large), { quality: undefined, maxCostMicros: 200_000 }, 'gemini-nano-banana-3');
+    expect(body?.response_format).toEqual(expect.objectContaining({ image_size: '2K', aspect_ratio: '1:1' }));
+    expect(body?.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+    expect(images(body)).toEqual(['image/jpeg']);
+    const small2 = await send(scene(2000, 1600, small), { quality: undefined, maxCostMicros: 200_000 }, 'gemini-nano-banana-3');
+    expect(small2.body?.response_format.image_size).toBe('1K');
   });
 });

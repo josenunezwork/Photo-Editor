@@ -6,26 +6,33 @@
  *
  * Supported: strips or tiles, chunky or planar; compression none, LZW, Deflate (8 and 32946),
  * PackBits; horizontal predictor; unsigned integer samples of 8 or 16 bits (and 1/2/4 bits for
- * greyscale and palette); WhiteIsZero, BlackIsZero, RGB, palette and CMYK (InkSet CMYK); one
+ * greyscale and palette); IEEE floating-point samples (SampleFormat 3) of 32 or 16 bits; WhiteIsZero, BlackIsZero, RGB, palette and CMYK (InkSet CMYK); one
  * extra sample as alpha, associated (un-premultiplied here) or unassociated/unspecified (GIMP's
  * default reading of an unspecified extra sample).
  *
  * Conversions to the 8-bit surface:
  *   - 16-bit samples: round(v * 255 / 65535), after un-premultiplying associated alpha at full depth.
  *   - CMYK: the naive device conversion R = (255 - C)(255 - K) / 255 (likewise G from M, B from Y),
- *     rounded. The editor has no CMYK conversion of its own (CMYK JPEG is decoded by the browser).
+ *     rounded. The editor has no CMYK conversion of its own (CMYK JPEG is decoded by the browser),
+ *     and an embedded CMYK profile is not applied.
  *   - Palette: a 16-bit colour map entry is read as v >> 8, as libtiff and GIMP do.
- *   - An embedded ICC profile (tag 34675) is not applied: the pixels are read as sRGB and `warnings`
- *     says so (the document colour summary does too, `colorProfile.extractTiffProfile`).
+ *   - Embedded ICC profile (tag 34675): a matrix/TRC RGB or grey profile is applied (tiffIcc.ts),
+ *     at the source's full depth, to 8-bit sRGB. An sRGB-equivalent profile changes nothing. A
+ *     corrupt or unsupported profile never fails the decode: sRGB is assumed and `warnings` says so.
+ *   - Floating-point samples: linear light (the TIFF and GIMP convention). With an RGB/grey profile
+ *     they go through it; without one they are read as linear sRGB. Clipped to 0..1 in linear light,
+ *     then sRGB-encoded. Alpha is clipped to 0..1.
  *
  * Not supported (TiffDecodeError 'unsupported'): BigTIFF, JPEG/old-JPEG/CCITT compression, YCbCr
- * and CIELab, floating-point or signed samples, FillOrder 2.
+ * and CIELab, signed samples, the floating-point predictor (3), FillOrder 2.
  *
  * Every loop is bounded by the input length or the declared output size, so a corrupt or truncated
  * file throws a TiffDecodeError instead of hanging. Chunk byte ranges may not overlap, so decode work
  * and memory follow the file's own bytes, not a header that reuses one strip many times.
  */
 import { Unzlib } from 'fflate';
+
+import { createSrgbConverter, notAppliedWarning, resolveTiffProfile, tiffProfileChannels, type SrgbConverter, type TiffColourProfile } from './tiffIcc';
 
 export type TiffDecodeErrorCode = 'not-tiff' | 'truncated' | 'corrupt' | 'unsupported' | 'too-large';
 
@@ -43,9 +50,11 @@ export interface DecodedTiff {
   readonly height: number;
   /** Straight-alpha RGBA, 8 bits per channel, row-major, Orientation applied. */
   readonly data: Uint8Array;
-  /** The file's bits per sample before conversion (8 or 16, or 1/2/4 for greyscale/palette). */
+  /** The file's bits per sample before conversion (8 or 16, or 1/2/4 for greyscale/palette; 32 or 16 for float). */
   readonly sourceBitsPerSample: number;
-  /** Non-fatal problems (an embedded colour profile that was not applied). Empty for a clean decode. */
+  /** What happened to the embedded ICC profile, if any. */
+  readonly colourProfile: TiffColourProfile;
+  /** Non-fatal problems (an unreadable profile). Empty for a clean decode. */
   readonly warnings: readonly string[];
 }
 
@@ -53,7 +62,8 @@ export interface DecodedTiff {
 const MAX_DIMENSION = 32_767;
 /**
  * 2^28 pixels: well beyond a GPU texture, but bounded. Peak memory is (2 x samples + 4) bytes per pixel
- * (the 16-bit sample intermediate plus the RGBA result); an allocation the engine refuses is 'too-large'.
+ * (the 16-bit sample intermediate, 4 x samples for float, plus the RGBA result); an allocation the
+ * engine refuses is 'too-large'.
  */
 const MAX_PIXELS = 268_435_456;
 const MAX_IFD_ENTRIES = 4_096;
@@ -283,14 +293,25 @@ interface Layout {
   readonly samples: number;
   readonly planar: boolean;
   readonly little: boolean;
+  /** IEEE floating-point samples (32 or 16 bits). */
+  readonly float: boolean;
 }
 
 /** Unpacks one decoded row into `target` (sample values) and undoes the horizontal predictor. */
 function unpackRow(
   source: Uint8Array, offset: number, layout: Layout, samplesInRow: number, stride: number, predictor: boolean,
-  target: Uint16Array, targetOffset: number,
+  target: Uint16Array | Float32Array, targetOffset: number,
 ): void {
   const { bits } = layout;
+  if (layout.float) {
+    const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
+    for (let index = 0; index < samplesInRow; index += 1) {
+      target[targetOffset + index] = bits === 32
+        ? view.getFloat32(offset + index * 4, layout.little)
+        : halfToFloat(view.getUint16(offset + index * 2, layout.little));
+    }
+    return;
+  }
   if (bits === 8) {
     for (let index = 0; index < samplesInRow; index += 1) target[targetOffset + index] = source[offset + index]!;
   } else if (bits === 16) {
@@ -312,6 +333,27 @@ function unpackRow(
       target[targetOffset + index] = (target[targetOffset + index]! + target[targetOffset + index - stride]!) & mask;
     }
   }
+}
+
+/** IEEE 754 binary16 to a JS number. */
+function halfToFloat(half: number): number {
+  const sign = half & 0x8000 ? -1 : 1;
+  const exponent = (half >> 10) & 0x1f;
+  const fraction = half & 0x3ff;
+  if (exponent === 0) return sign * fraction * 2 ** -24;
+  if (exponent === 31) return fraction ? Number.NaN : sign * Infinity;
+  return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
+}
+
+/** The raw bytes of the ICC profile tag, or null; a tag pointing outside the file is reported, not thrown. */
+function readIccBytes(reader: Reader, entry: Entry | undefined): { bytes: Uint8Array | null; warning?: string } {
+  if (!entry || entry.count === 0) return { bytes: null };
+  if (TYPE_SIZE[entry.type] !== 1) return { bytes: null, warning: notAppliedWarning('Its field type is not a byte type.') };
+  const end = entry.valueOffset + entry.count;
+  if (!Number.isSafeInteger(end) || end > reader.bytes.length) {
+    return { bytes: null, warning: notAppliedWarning('It lies beyond the end of the file.') };
+  }
+  return { bytes: reader.bytes.subarray(entry.valueOffset, end) };
 }
 
 export function decodeTiff(bytes: Uint8Array): DecodedTiff {
@@ -342,8 +384,16 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   const predictor = get(TAG.predictor, 1);
   const planar = get(TAG.planarConfig, 1) === 2;
   if (get(TAG.fillOrder, 1) !== 1) throw new TiffDecodeError('unsupported', 'TIFF FillOrder 2 is not supported.');
-  if (readValues(reader, entries.get(TAG.sampleFormat), 8).some((value) => value !== 1)) {
-    throw new TiffDecodeError('unsupported', 'Floating-point or signed TIFF samples are not supported.');
+  const formats = readValues(reader, entries.get(TAG.sampleFormat), 8);
+  const float = formats.length > 0 && formats.every((value) => value === 3);
+  if (!float && formats.some((value) => value !== 1)) {
+    throw new TiffDecodeError('unsupported', 'Signed or mixed-format TIFF samples are not supported.');
+  }
+  if (float && bits !== 32 && bits !== 16) {
+    throw new TiffDecodeError('unsupported', `${bits}-bit floating-point TIFF samples are not supported.`);
+  }
+  if (float && predictor !== 1) {
+    throw new TiffDecodeError('unsupported', `TIFF predictor ${predictor} is not supported for floating-point samples.`);
   }
   if (predictor !== 1 && !(predictor === 2 && (bits === 8 || bits === 16))) {
     throw new TiffDecodeError('unsupported', `TIFF predictor ${predictor} is not supported.`);
@@ -361,14 +411,23 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
       throw new TiffDecodeError('unsupported', `TIFF photometric interpretation ${photometric} is not supported.`);
   }
   const subByteOk = colourSamples === 1 && samples === 1 && (bits === 1 || bits === 2 || bits === 4);
-  if (samples < colourSamples || !(bits === 8 || bits === 16 || subByteOk)) {
+  if (float && photometric === 3) throw new TiffDecodeError('unsupported', 'Floating-point palette TIFFs are not supported.');
+  if (samples < colourSamples || !(bits === 8 || bits === 16 || subByteOk || (float && bits === 32))) {
     throw new TiffDecodeError('unsupported', `TIFF with ${samples} × ${bits}-bit samples is not supported.`);
   }
   const extra = readValues(reader, entries.get(TAG.extraSamples), 8);
   const hasAlpha = samples > colourSamples;
   const associated = hasAlpha && extra[0] === 1;
 
-  const layout: Layout = { width, height, bits, samples, planar, little: reader.little };
+  const layout: Layout = { width, height, bits, samples, planar, little: reader.little, float };
+
+  const icc = readIccBytes(reader, entries.get(TAG.iccProfile));
+  const resolved = resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
+  const warnings = [icc.warning, resolved.warning].filter((warning): warning is string => warning !== undefined);
+  // Integer samples with no usable profile keep the exact untagged conversion below (no converter).
+  const converter = resolved.profile || float
+    ? createSrgbConverter(resolved.profile, float ? 1 : (1 << bits) - 1, float)
+    : null;
 
   // Chunk geometry: strips are full-width tiles.
   const tiled = entries.has(TAG.tileWidth);
@@ -426,13 +485,13 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   for (let index = 1; index < ranges.length; index += 1) {
     if (ranges[index]![0] < ranges[index - 1]![1]) throw new TiffDecodeError('corrupt', 'The TIFF image data chunks overlap.');
   }
-  let values: Uint16Array;
+  let values: Uint16Array | Float32Array;
   try {
-    values = new Uint16Array(width * height * samples);
+    values = float ? new Float32Array(width * height * samples) : new Uint16Array(width * height * samples);
   } catch {
     throw new TiffDecodeError('too-large', `The TIFF is too large to open (${width} × ${height}).`);
   }
-  const row = new Uint16Array(chunkWidth * samplesPerRowPixel);
+  const row = float ? new Float32Array(chunkWidth * samplesPerRowPixel) : new Uint16Array(chunkWidth * samplesPerRowPixel);
 
   for (let chunk = 0; chunk < chunkCount; chunk += 1) {
     const plane = Math.floor(chunk / (across * down));
@@ -458,20 +517,20 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   }
 
   const rgba = toRgba(values, layout, photometric, colourSamples, hasAlpha, associated,
-    photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : []);
-  const warnings = (entries.get(TAG.iccProfile)?.count ?? 0) > 0
-    ? ['The embedded color profile was not applied; the colors were read as sRGB.']
-    : [];
-  return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, warnings };
+    photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : [], converter);
+  return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
 }
 
 function toRgba(
-  values: Uint16Array, layout: Layout, photometric: number, colourSamples: number,
-  hasAlpha: boolean, associated: boolean, colorMap: readonly number[],
+  values: Uint16Array | Float32Array, layout: Layout, photometric: number, colourSamples: number,
+  hasAlpha: boolean, associated: boolean, colorMap: readonly number[], converter: SrgbConverter | null,
 ): Uint8Array {
-  const { width, height, samples, bits } = layout;
-  const max = (1 << bits) - 1;
-  const to8 = (value: number) => Math.round((value * 255) / max);
+  const { width, height, samples, bits, float } = layout;
+  // Float samples are nominally 0..1; integer samples 0..2^bits - 1.
+  const max = float ? 1 : (1 << bits) - 1;
+  const to8 = float
+    ? (value: number) => Math.round((value > 0 ? (value < 1 ? value : 1) : 0) * 255)
+    : (value: number) => Math.round((value * 255) / max);
   const out = new Uint8Array(width * height * 4);
   const levels = 1 << bits;
   if (photometric === 3 && colorMap.length < 3 * levels) throw new TiffDecodeError('corrupt', 'The TIFF palette is missing.');
@@ -502,13 +561,17 @@ function toRgba(
     }
     if (associated) {
       for (let channel = 0; channel < 3; channel += 1) {
-        colour[channel] = alphaRaw === 0 ? 0 : Math.min(max, (colour[channel]! * max) / alphaRaw);
+        colour[channel] = alphaRaw <= 0 ? 0 : Math.min(max, (colour[channel]! * max) / alphaRaw);
       }
     }
     const target = pixel * 4;
-    out[target] = to8(colour[0]!);
-    out[target + 1] = to8(colour[1]!);
-    out[target + 2] = to8(colour[2]!);
+    if (converter) {
+      converter.convert(colour[0]!, colour[1]!, colour[2]!, out, target);
+    } else {
+      out[target] = to8(colour[0]!);
+      out[target + 1] = to8(colour[1]!);
+      out[target + 2] = to8(colour[2]!);
+    }
     out[target + 3] = to8(alphaRaw);
   }
   return out;

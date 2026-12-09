@@ -1570,6 +1570,41 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
   });
 
+  it('scrubs the Zoom label into one zoom on release, and Escape leaves the zoom where it was', () => {
+    // jsdom ships no PointerEvent; without one fireEvent drops `clientX`.
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    try {
+      useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
+      renderReadyBar('zoom');
+      act(() => useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } }));
+      const zoom = screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
+      const grip = zoom.closest('label')?.querySelector('[data-scrub-label]') as HTMLElement;
+      expect(grip?.textContent).toBe('Zoom');
+      const before = useEditorStore.getState().viewport;
+
+      fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+      fireEvent.pointerMove(grip, { clientX: 140, pointerId: 1 });
+      expect(zoom.value).toBe('60');
+      // Nothing zooms while dragging: the draft settles once on release.
+      expect(useEditorStore.getState().viewport).toBe(before);
+      fireEvent.pointerUp(grip, { clientX: 140, pointerId: 1 });
+      expect(useEditorStore.getState().viewport.zoom).toBe(0.6);
+
+      const settled = useEditorStore.getState().viewport;
+      fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 2 });
+      fireEvent.pointerMove(grip, { clientX: 200, pointerId: 2 });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(grip, { clientX: 200, pointerId: 2 });
+      expect(useEditorStore.getState().viewport).toBe(settled);
+      expect(zoom.value).toBe('60');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('converts typed zoom percentages, rejects an empty edit, and reflects viewport clamps', () => {
     useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
     renderReadyBar('zoom');

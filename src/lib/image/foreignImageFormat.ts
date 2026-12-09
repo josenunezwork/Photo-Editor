@@ -5,7 +5,10 @@
  * fetched once such a file is actually opened. TIFF is not handled here: it has its own on-demand
  * decoder (`tiffDecoder.ts`, routed by `openableImageFile.ts`).
  */
+import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
+
 export type ForeignImageFormat = 'heic';
+export type ForeignImageSurface = Exclude<ForeignImageDecodeReply, { png: File }>;
 
 /** Brands that say the picture is HEVC-coded (still, sequence and their multi-layer and scalable forms). */
 const HEVC_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs']);
@@ -55,22 +58,60 @@ export function hasForeignImageExtension(name: string): boolean {
 
 const decodable = new WeakMap<File, Promise<File>>();
 
+async function sniffFile(file: File): Promise<ForeignImageFormat | null> {
+  return sniffForeignImageFormat(new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer()));
+}
+
+/**
+ * Decodes in a worker of the page's own. Null means decode in place: there is no page here (code
+ * already in a worker, or a test), or the worker failed, and decoding in place then either opens the
+ * photo or refuses it with the decoder's own error.
+ */
+export async function decodeForeignImageOffThread(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply | null> {
+  if (typeof document === 'undefined' || typeof Worker !== 'function') return null;
+  try {
+    return await (await import('./decodeWorkerClient')).decodeForeignImageInWorker(request);
+  } catch (error) {
+    if (error instanceof Error && error.name === 'ImageDecodeStalledError') throw error;
+    return null;
+  }
+}
+
 /**
  * Returns `file` unchanged when the browser can decode it, or a lossless PNG of its first image
- * (same name, `image/png`) when it is HEIC. One conversion per `File` object.
+ * (same name, `image/png`) when it is HEIC. One conversion per `File` object, made in a worker
+ * where there is one: on the page's thread a phone photo blocks input for seconds.
  */
 export function toBrowserDecodableImageFile(file: File): Promise<File> {
   let pending = decodable.get(file);
   if (!pending) {
     pending = (async () => {
-      const head = new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer());
-      const format = sniffForeignImageFormat(head);
+      const format = await sniffFile(file);
       if (!format) return file;
+      const reply = await decodeForeignImageOffThread({ foreign: 'png', file });
+      if (reply && 'png' in reply) return reply.png;
       const { decodeForeignImageToPngFile } = await import('./foreignImageDecode');
       return decodeForeignImageToPngFile(file, format);
     })();
-    decodable.set(file, pending);
-    pending.catch(() => { if (decodable.get(file) === pending) decodable.delete(file); });
+    remember(file, pending);
   }
   return pending;
+}
+
+function remember(file: File, pending: Promise<File>): void {
+  decodable.set(file, pending);
+  pending.catch(() => { if (decodable.get(file) === pending) decodable.delete(file); });
+}
+
+/**
+ * The opened surface of a HEIC, decoded and colour-converted in a worker with no PNG crossing to the
+ * page. Null sends the caller to `toBrowserDecodableImageFile`: the file is not HEIC, was already
+ * converted, is larger than `maxTextureSize` (its PNG is then ready for the resize), or there is no worker.
+ */
+export async function decodeForeignImageSurface(file: File, maxTextureSize: number | undefined): Promise<ForeignImageSurface | null> {
+  if (decodable.has(file) || typeof document === 'undefined' || typeof Worker !== 'function' || !(await sniffFile(file))) return null;
+  const reply = await decodeForeignImageOffThread({ foreign: 'surface', file, ...(maxTextureSize ? { maxTextureSize } : {}) });
+  if (!reply || !('png' in reply)) return reply;
+  if (!decodable.has(file)) remember(file, Promise.resolve(reply.png));
+  return null;
 }

@@ -318,7 +318,7 @@ export async function proveDuplicateStoredCopy(
         if (storedFile.size !== source.file.size) continue;
         const storedHash = await sha256Blob(storedFile);
         if (storedHash !== incomingHash) continue;
-        decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker);
+        decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
         if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
           const currentDocuments = await readCurrentDocuments();
           if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
@@ -333,7 +333,7 @@ export async function proveDuplicateStoredCopy(
       const loaded = await loadProjectDocumentSnapshot(candidate.tileDocumentId);
       if (!loaded) continue;
       if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
-      decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker);
+      decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
       if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
         const currentDocuments = await readCurrentDocuments();
         if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {

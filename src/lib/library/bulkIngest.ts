@@ -42,7 +42,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -439,7 +439,7 @@ async function ingestAsHandle(
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker);
+  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -473,7 +473,7 @@ async function ingestAsSnapshot(
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind, decodeWorker);
+  const snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
 
   if (!snap.composite) {
     return 'no composite preview';
@@ -557,7 +557,7 @@ export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnap
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
   const sourceByteHash = await computeSourceByteHash(file);
-  const snap = await readSnapshot(file, kind);
+  const snap = await readSnapshot(file, kind, undefined, sourceByteHash);
   if (!snap.composite) throw new Error('no composite preview');
   const thumbnail = pixelsToLibraryThumbnail(snap.composite);
   const receipt = await saveProjectDocumentSnapshotAtIdV1({
@@ -603,7 +603,7 @@ export async function readLinkedLayeredFileComposite(file: File): Promise<PixelB
     && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
     // Converted to sRGB from the file's colour profile, as the editor open path does.
     const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
-    return decodeForeignImageToSrgbPixels(file);
+    return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
   }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;

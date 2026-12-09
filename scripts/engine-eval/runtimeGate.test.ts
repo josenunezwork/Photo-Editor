@@ -242,7 +242,7 @@ describe('paid carrier cassette replay check', () => {
   it('passes on the committed synthetic bank with every verdict pinned, offline', async () => {
     const check = await runPaidCarrierCassetteReplayCheck();
     expect(check.reason).toBeNull();
-    expect(check.executed).toMatchObject({ acceptedCassettes: 6, refusedCassettes: 4 });
+    expect(check.executed).toMatchObject({ acceptedCassettes: 8, refusedCassettes: 4 });
     expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
   }, 90_000);
 
@@ -253,10 +253,19 @@ describe('paid carrier cassette replay check', () => {
       throw new Error('stricter drift');
     } });
     expect(stricter.passed).toBe(false);
-    expect(stricter.reason).toMatch(/verdict changed on 10 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
+    expect(stricter.reason).toMatch(/verdict changed on 12 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
     const looser = await runPaidCarrierCassetteReplayCheck({ compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) });
     expect(looser.reason).toMatch(/alignment-outside-mask-refusal: recorded refused\(alignment-outside-mask\) now replays refused\(-\)/);
   }, 120_000);
+
+  it('fails, naming the cassette, when the generator produces one the manifest does not pin, and still fails on one no longer generated', async () => {
+    const { generateBank } = await import('./generatePaidCarrierCassetteBank');
+    const extra = await runPaidCarrierCassetteReplayCheck({ generate: async dir => [...await generateBank(dir), { name: 'unpinned-extra', verdict: 'accepted' } as Awaited<ReturnType<typeof generateBank>>[number]] });
+    expect(extra.passed).toBe(false);
+    expect(extra.reason).toMatch(/unpinned-extra: generated but not pinned in the manifest/);
+    const missing = await runPaidCarrierCassetteReplayCheck({ generate: async dir => (await generateBank(dir)).slice(1) });
+    expect(missing.reason).toMatch(/in the manifest but no longer generated/);
+  }, 180_000);
 
   it('commits verdicts only: the manifest is synthetic and no image sits beside it', async () => {
     const { readdir } = await import('node:fs/promises');

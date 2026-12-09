@@ -6,7 +6,14 @@ import { decodeImageInWorker } from './decodeWorkerClient';
 import { decodeToDocument } from './open';
 import type { ResourceManager } from '@/engine/ResourceManager';
 
-vi.mock('./decodeWorkerClient', () => ({ decodeImageInWorker: vi.fn() }));
+vi.mock('./decodeWorkerClient', () => {
+  const decodeImageInWorker = vi.fn();
+  // The preview and the full-size decode share one session; both go through the same recorded decoder here.
+  return {
+    decodeImageInWorker,
+    createImageDecodeSession: () => ({ decode: (request: unknown) => decodeImageInWorker(request), dispose: vi.fn() }),
+  };
+});
 vi.mock('./afterImagePaint', () => ({ afterImagePaint: vi.fn() }));
 afterEach(() => vi.unstubAllGlobals());
 

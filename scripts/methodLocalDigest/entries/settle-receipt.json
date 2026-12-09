@@ -1,14 +1,14 @@
 {
-  "base": "c09d32ca4af3ace6998800717bda1cf6e62f352999f9eee092389414ddae1fee",
-  "accepted": "03dcb964d718a04ded9b066f9fa4f66700314f42282d40e1ebee82040e518e7f",
+  "base": "b115d754c8955b167426b52bac38cd383321bb95e1336550737ab8921e09de54",
+  "accepted": "95801fa7b5b04ad138c30c053c5f607211363d47ffaccd655f43efb6624f3200",
   "declarations": [
     {
-      "lane": "tl4-sweepreach",
+      "lane": "askhandoff",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "estimateStudioSweepField gains an optional second argument { profile: 'mid-tone' } that only measureGeneralImageOperationScene (the studio-shadow offer) passes; with no argument the border gate (min channel < 150 or spread > 34 refuses) and every later step run exactly as before, and no saved-Look, catalogue or Make These Consistent caller passes the argument (git grep). sweepLinearLuminance is a new pure export. Every existing plainBackgroundCutout test passes unchanged, and the light-sweep studio-shadow digests in studioShadowRaster.tint.test.ts stay identical."
+      "reason": "Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []

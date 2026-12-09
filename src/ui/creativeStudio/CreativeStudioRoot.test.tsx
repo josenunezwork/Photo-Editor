@@ -42,12 +42,12 @@ function Harness({ actions = null, children }: { actions?: StudioActions | null;
 }
 
 function GatewayStudioHarness({ actions }: { actions: StudioActions }) {
-  const { setActions } = useCanvasActionsRegistry();
+  const { setActions, publishActionsView } = useCanvasActionsRegistry();
   const [generation, setGeneration] = useState(1); const [busy, setBusy] = useState(false);
   useAgentCanvasGateway({
     activeDocumentTabId: 'tab-source', commands: actions as unknown as AgentCanvasGatewayCommands,
     creativeStudioRendererGeneration: generation, documentTabs: emptyDocumentTabs, documentTabsBusy: busy,
-    register: setActions, renderPrecision: 'uint8',
+    register: setActions, publishView: publishActionsView, renderPrecision: 'uint8',
   });
   return <><button onClick={() => setBusy(value => !value)} type="button">Toggle Gateway Busy</button><button onClick={() => setGeneration(value => value + 1)} type="button">Restore Canvas Generation</button><CreativeStudioRoot active focusRequest={generation} onClose={vi.fn()} /></>;
 }

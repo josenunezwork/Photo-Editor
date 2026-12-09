@@ -7,6 +7,7 @@ import {
   toggleAskAreaToolMode,
   useActiveAskArea,
 } from './askAreaState';
+import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
@@ -83,9 +84,12 @@ export function AskAreaComposerBar({
 }: AskAreaComposerBarProps) {
   const openDocument = useEditorStore((s) => s.document);
   const area = useActiveAskArea(openDocument);
+  const download = useAskAreaSelectorDownload();
   if (!openDocument) return null;
 
-  const toolHint = area.finding
+  const toolHint = download
+    ? ASK_AREA_COPY.selectorDownload(Math.floor((100 * download.loaded) / Math.max(1, download.total)))
+    : area.finding
     ? ASK_AREA_COPY.findingObject
     : area.pendingRequest !== null && area.toolMode !== 'idle'
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
@@ -131,7 +135,30 @@ export function AskAreaComposerBar({
           <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
             {toolHint}
           </p>
-          {area.pendingRequest !== null && area.toolMode !== 'idle' ? (
+          {download ? (
+            <span
+              role="progressbar"
+              data-ask-area-selector-progress="true"
+              aria-label={ASK_AREA_COPY.selectorDownloadLabel}
+              aria-valuemin={0}
+              aria-valuemax={download.total}
+              aria-valuenow={download.loaded}
+              className="h-1 w-24 overflow-hidden rounded-full bg-hover"
+            >
+              <span className="block h-full rounded-full bg-ask transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${(100 * download.loaded) / Math.max(1, download.total)}%` }} />
+            </span>
+          ) : null}
+          {download ? (
+            <button
+              type="button"
+              data-ask-area-selector-cancel="true"
+              title={ASK_AREA_COPY.selectorCancelTooltip}
+              className="focus-ring ask-focus-ring inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
+              onClick={() => download.cancel()}
+            >
+              {ASK_AREA_COPY.cancelPendingDrag}
+            </button>
+          ) : area.pendingRequest !== null && area.toolMode !== 'idle' ? (
             <button
               type="button"
               data-ask-area-cancel="true"

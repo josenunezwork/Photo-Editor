@@ -6,12 +6,12 @@ import {
   generalImageLayerProgramReplyAllowed,
   generalImageLayerProgramSchema,
   isPersonSuppliedGeneralImageReference,
-  LAYER_PROGRAM_ADJUST_OPS,
   LAYER_PROGRAM_ADJUST_PARAM_RULES,
-  LAYER_PROGRAM_TONE_ADJUST_OPS,
+  layerProgramOfferedAdjustOps,
   layerProgramOfferedOperations,
   layerProgramOfferedQueryKinds,
   layerProgramRepairFamilies,
+  layerProgramRepairOffersExtension,
   layerProgramTurnUsesSurfaceFacts,
   withoutPartSurfaceFacts,
 } from '@/lib/automation/generalImage/layerProgramContract';
@@ -2112,7 +2112,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
   if (request.layerProgram) {
     const lp = request.layerProgram;
-    const allowedAdjustOps = lp.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+    // A repair scoped away from tone declares the five tone ops (plus any the program runs): the schema's enum.
+    const allowedAdjustOps = layerProgramOfferedAdjustOps(lp);
     const adjustParams = Object.fromEntries(allowedAdjustOps.map(op => [op, LAYER_PROGRAM_ADJUST_PARAM_RULES[op]]));
     // repair-compression is offered when the scene measured JPEG artefacts or the person's words ask for it, and
     // repair-glare only on wording about reflected light, so neither crowds the menu (or the schema) of other requests.
@@ -2187,7 +2188,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const extraQueries = lp.mode === 'repair' || lp.mode === 'diff' ? REPAIR_QUERY_HINTS.filter(([kind]) => layerProgramOfferedQueryKinds(lp).includes(kind)) : [];
     const repairQueryHint = (extraQueries.length > 0 ? ` Queries may also be ${extraQueries.map(([, hint]) => hint).join('; ')}.` : '')
       + (lp.mode === 'repair' || lp.mode === 'diff' ? INNER_RING_HINT : '');
-    const extensionHint = (singular: boolean) => !repairFamilies || repairFamilies.includes('geometry')
+    const extensionHint = (singular: boolean) => layerProgramRepairOffersExtension(lp)
       ? ` For ${singular ? 'an extension-only layer' : 'extension-only layers'} keep where={part:"frame-extension"}${singular ? ' in every replacement' : ''} and leave the frame intact.` : '';
     // Same literal as REPAIR_FINDING_STRIP_ID (generalImageProgramTask.ts); the worker does not import across that boundary.
     const repairStripId = 'repair-finding-before-after-diff4x';

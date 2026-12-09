@@ -1,5 +1,6 @@
 import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { useEditorStore } from '@/state/editorStore';
 import type { Selection } from '@/model/Selection';
 import {
@@ -762,7 +763,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (incumbent) await refuseReplacement(proposed.reason); else stageRefused(proposed.reason);
         return;
       }
-      if (proposed.drafts.length < 1 || proposed.drafts.length > 2) { stageRefused('capacity'); return; }
+      // A stage owes one draft, or two with a revision; any other count is a broken plan, not a full draft.
+      if (proposed.drafts.length < 1 || proposed.drafts.length > 2) { stageRefused(recordCreativeAssignmentRefusalV1('draft-proposal', 'invalid-plan')); return; }
       const candidates: RetainedCandidate[] = [];
       const attemptedDigests: string[] = [];
       let selected: RetainedCandidate | null = null;
@@ -788,7 +790,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const evicted = [...retained.values()].find((item) => item.draft.branchId !== selected?.draft.branchId
             && item.draft.branchId !== state.view.currentDraft?.branchId
             && !candidates.some((candidate) => candidate.draft.branchId === item.draft.branchId));
-          if (!evicted) { stageRefused('capacity'); return; }
+          if (!evicted) { stageRefused(recordCreativeAssignmentRefusalV1('retained-drafts', 'capacity')); return; }
           retained.delete(evicted.draft.branchId); release(evicted.attempt);
         }
         const branchRequest = { ...request, attempt: branchAttempt, currentDraft: selected?.draft ?? request.currentDraft };
@@ -1822,8 +1824,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const firstKeep = baselineGraph !== null
             && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0;
           const latestText = steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '';
-          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session.
-          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
+          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session. A marked area's
+          // binding is offered too; restoreUndoneKeep refuses it unless the host has re-bound it to the restored photo.
+          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.protection === null && latestText.trim().length > 0
             ? Object.freeze({
                 width: state.view.source.width,
                 height: state.view.source.height,
@@ -1943,7 +1946,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!before || !reference || !after || !basisBefore || !basisAfter) return false;
         restored.push(mapDraftStep({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }, stepProgram));
       }
-      if (!graph) return false;
+      const restoredSource = state.view.source;
+      if (!graph || graph.regions.some(region => !assignmentSourcesMatchV1(region.source, restoredSource))) return false;
       const restoredBrief = parseCreativeAssignmentBriefV1({
         version: 'creative-assignment-v1',
         assignmentId: state.view.assignmentId,

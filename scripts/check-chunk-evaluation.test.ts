@@ -1,9 +1,15 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   chunkEvaluationConcurrency,
   chunkEvaluationOrders,
   editorCoreImportCycle,
   evaluateChunkOrders,
+  parseChunkEvaluationArgs,
+  runChunkEvaluationCli,
+  staticEditorCoreImportCycle,
   type ChunkEvaluationOrder,
 } from './check-chunk-evaluation';
 
@@ -143,5 +149,85 @@ describe('evaluateChunkOrders', () => {
     await expect(evaluateChunkOrders(makeOrders(1), async () => [], 0)).rejects.toThrow('concurrency');
     await expect(evaluateChunkOrders(makeOrders(1), async () => [], -1)).rejects.toThrow('concurrency');
     await expect(evaluateChunkOrders(makeOrders(1), async () => [], 1.5)).rejects.toThrow('concurrency');
+  });
+});
+
+describe('parseChunkEvaluationArgs', () => {
+  it('keeps the full mode and its dist resolution when no flag is given', () => {
+    expect(parseChunkEvaluationArgs([], {})).toEqual({ staticOnly: false, dist: resolve('dist') });
+    expect(parseChunkEvaluationArgs(['dist-agentic'], {})).toEqual({ staticOnly: false, dist: resolve('dist-agentic') });
+    // Full mode never read GIMPSHOP_BUILD_OUT_DIR; it stays that way.
+    expect(parseChunkEvaluationArgs([], { GIMPSHOP_BUILD_OUT_DIR: 'dist-x' })).toEqual({ staticOnly: false, dist: resolve('dist') });
+  });
+
+  it('turns on the static-only mode, with the positional dist, then GIMPSHOP_BUILD_OUT_DIR, then dist', () => {
+    expect(parseChunkEvaluationArgs(['--static-only'], {})).toEqual({ staticOnly: true, dist: resolve('dist') });
+    expect(parseChunkEvaluationArgs(['--static-only'], { GIMPSHOP_BUILD_OUT_DIR: 'dist-x' })).toEqual({ staticOnly: true, dist: resolve('dist-x') });
+    expect(parseChunkEvaluationArgs(['dist-y', '--static-only'], { GIMPSHOP_BUILD_OUT_DIR: 'dist-x' })).toEqual({ staticOnly: true, dist: resolve('dist-y') });
+  });
+
+  it('rejects unknown flags and a second positional instead of guessing', () => {
+    expect(() => parseChunkEvaluationArgs(['--static'], {})).toThrow('Unknown option');
+    expect(() => parseChunkEvaluationArgs(['a', 'b'], {})).toThrow('one dist');
+  });
+});
+
+describe('staticEditorCoreImportCycle', () => {
+  const writeManifest = (manifest: unknown): string => {
+    const dist = mkdtempSync(join(tmpdir(), 'chunk-eval-static-'));
+    mkdirSync(join(dist, '.vite'));
+    writeFileSync(join(dist, '.vite', 'manifest.json'), JSON.stringify(manifest));
+    return dist;
+  };
+
+  it('reports the static cycle from a manifest on disk', () => {
+    const dist = writeManifest({
+      core: { file: 'assets/editor-core-a.js', imports: ['shell'] },
+      shell: { file: 'assets/shell-a.js', imports: ['core'] },
+    });
+    try {
+      expect(staticEditorCoreImportCycle(dist)).toEqual(['assets/editor-core-a.js', 'assets/shell-a.js', 'assets/editor-core-a.js']);
+    } finally { rmSync(dist, { recursive: true, force: true }); }
+  });
+
+  it('returns undefined when the manifest has no cycle', () => {
+    const dist = writeManifest({
+      core: { file: 'assets/editor-core-a.js', imports: ['shell'] },
+      shell: { file: 'assets/shell-a.js', dynamicImports: ['core'] },
+    });
+    try {
+      expect(staticEditorCoreImportCycle(dist)).toBeUndefined();
+    } finally { rmSync(dist, { recursive: true, force: true }); }
+  });
+});
+
+describe('runChunkEvaluationCli', () => {
+  const writeManifest = (manifest: unknown): string => {
+    const dist = mkdtempSync(join(tmpdir(), 'chunk-eval-cli-'));
+    mkdirSync(join(dist, '.vite'));
+    writeFileSync(join(dist, '.vite', 'manifest.json'), JSON.stringify(manifest));
+    return dist;
+  };
+
+  it('static-only exits 1 with the cycle printed, 0 without, and never starts the browser check', async () => {
+    const cyclic = writeManifest({
+      core: { file: 'assets/editor-core-a.js', imports: ['shell'] },
+      shell: { file: 'assets/shell-a.js', imports: ['core'] },
+    });
+    const clean = writeManifest({ core: { file: 'assets/editor-core-a.js' } });
+    try {
+      let fullRuns = 0;
+      const lines: string[] = [];
+      const deps = { full: async () => { fullRuns++; }, log: (line: string) => { lines.push(line); } };
+      expect(await runChunkEvaluationCli(['--static-only', cyclic], {}, deps)).toBe(1);
+      expect(lines.join('\n')).toContain('assets/editor-core-a.js → assets/shell-a.js → assets/editor-core-a.js');
+      expect(await runChunkEvaluationCli(['--static-only'], { GIMPSHOP_BUILD_OUT_DIR: clean }, deps)).toBe(0);
+      expect(fullRuns).toBe(0);
+      expect(await runChunkEvaluationCli([clean], {}, deps)).toBe(0);
+      expect(fullRuns).toBe(1);
+    } finally {
+      rmSync(cyclic, { recursive: true, force: true });
+      rmSync(clean, { recursive: true, force: true });
+    }
   });
 });

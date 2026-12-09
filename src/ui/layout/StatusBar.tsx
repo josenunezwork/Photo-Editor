@@ -3,6 +3,7 @@ import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState,
 import {
   useEditorStore,
 } from '@/state/editorStore';
+import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -22,11 +23,12 @@ import {
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
 import { toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
-import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -205,7 +207,7 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
 function StatusBarCursorField() {
   // Cursor coordinates change on every pointermove; isolating the subscription
   // here prevents the whole status bar from re-deriving memory and layer copy.
-  const cursor = useEditorStore((state) => state.cursor);
+  const cursor = useCanvasPointer();
   return (
     <span className={statusBarFieldClass('cursor')}>
       {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
@@ -214,7 +216,7 @@ function StatusBarCursorField() {
 }
 
 export function StatusBar() {
-  const canvasActions = useCanvasActions();
+  const canvasActions = useCanvasActionsView();
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
@@ -266,6 +268,7 @@ export function StatusBar() {
     hasDocument: document !== null,
     hasSelection,
     quickMaskActive,
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed) }),
   });
 
   if (!document) {

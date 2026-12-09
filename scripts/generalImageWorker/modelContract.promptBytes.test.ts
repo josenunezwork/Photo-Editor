@@ -93,6 +93,11 @@ const familyTurns: Record<string, GeneralImageModelRequest> = {
   background: familyRepair(familyLayers.background),
   geometry: familyRepair(null),
   unscoped: familyRepair(familyLayers.unscoped),
+  // tl10-offertrim: a frame-extension post layer under an expand frame, the reframe frozen.
+  extension: request({ mode: 'repair', scene, refusedRungs: [], currentProgram: { ...program,
+    reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto', expand: { left: 0, top: 0, right: 250, bottom: 0 } },
+    post: [{ id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' }, source: { fill: 'match-ring' }, detail: 'none' }] },
+  repair: { ...repairBase, frozenLayerIds: ['reframe'], targetLayerId: 'outpaint', doubt: { ...doubt, layerId: 'outpaint' } } }),
 };
 
 function measure(req: GeneralImageModelRequest) {
@@ -118,7 +123,7 @@ describe('LayerProgram agy prompt bytes', () => {
     const measured = Object.fromEntries(Object.entries(familyTurns).map(([family, req]) => [family, measure(req).total]));
     console.info(`[repair-family-bytes] ${JSON.stringify(measured)}`);
     expect(measured).toEqual(FAMILY_PINNED);
-    for (const family of ['removal', 'tone', 'mark', 'background', 'geometry']) expect(measured[family]).toBeLessThan(measured.unscoped!);
+    for (const family of ['removal', 'tone', 'mark', 'background', 'geometry', 'extension']) expect(measured[family]).toBeLessThan(measured.unscoped!);
   });
 });
 
@@ -213,12 +218,20 @@ describe('LayerProgram operations offer', () => {
 // tl2-harmonizewire (main 8b14e4dd7: plan 23777, plan-narrow 22334, repair 22923, repair-findings 23567, diff 23966): levels,
 // hue-saturation and color-balance declarations (+497 B) and their one-line guidance, minus sepia, posterize, threshold,
 // invert-perceptual and the adjust-tone-colour patch op (schema -582 B, menu -188 B): net -113 to -760 B per turn.
+// tl10-defshoist (2026-12-08, main 869f02fbc: plan 23630, plan-narrow 21540, diff 23594; repair, repair-findings, point
+// and review unchanged): plan turns share part refs and rects under $defs as repair and diff do, and every sharing turn
+// adds rgb; a leaf used once is written inline instead. The schema accepts the same values: plan -2548 B, diff -489 B.
+// tl10-offertrim (2026-12-08, main 5d4a2a42d: plan 21082, plan-narrow 18992, repair 14422, repair-findings 15089, diff 23105;
+// point and review unchanged): `blend` left the patch layer schema (-347 B on every plan, diff and repair turn), and a
+// repair with no tone target offers and declares the five tone adjust ops (schema -131 B, declarations -1799 B).
+// tl11-personselgate (2026-12-08, main 88a6443f5: plan 20735, plan-narrow 18645): a scene without the person's mark
+// (this fixture has none) leaves the person-selection query out of the plan schema, -177 B; every other turn unchanged.
 const PINNED = {
-  plan: { total: 23630, schema: 15394, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 21540, schema: 15263, declarations: 723, metadata: 2830 },
-  repair: { total: 14422, schema: 7912, declarations: 2522, metadata: 2013 },
-  'repair-findings': { total: 15089, schema: 8100, declarations: 2522, metadata: 2188 },
-  diff: { total: 23594, schema: 15013, declarations: 2522, metadata: 3328 },
+  plan: { total: 20558, schema: 12322, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 18468, schema: 12191, declarations: 723, metadata: 2830 },
+  repair: { total: 12145, schema: 7434, declarations: 723, metadata: 2013 },
+  'repair-findings': { total: 12812, schema: 7622, declarations: 723, metadata: 2188 },
+  diff: { total: 22758, schema: 14177, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -235,7 +248,16 @@ const PINNED = {
 // schema (no production host resolves it), -182 B on every turn that offers queries beyond find; a logo turn splits
 // corner-inset into its own source variant without finish or box (+148 B), so the mark repair is -34 B. Geometry
 // offers only find and is byte-identical, as are point and review.
-const FAMILY_PINNED = { removal: 14422, tone: 12287, mark: 15714, background: 14451, geometry: 13907, unscoped: 22679 };
+// tl10-defshoist (2026-12-08, main 869f02fbc: tone 12287, mark 15714, background 14451, geometry 13907, unscoped 22679;
+// removal unchanged): rgb is shared where a turn uses it twice, and a leaf used once is inline (tone and background
+// -31 B, mark -299 B, geometry and unscoped -489 B).
+// tl10-offertrim (2026-12-08, main 5d4a2a42d: removal 14422, tone 12256, mark 15415, background 14420, geometry 13418,
+// unscoped 22190, extension 13573): no turn offers `blend` (-347 B each); removal, mark, background and both geometry
+// repairs offer and declare the five tone adjust ops (-1930 B more); a reframe repair drops fill, inpaint and the
+// extension hint (-847 B more), and a frame-extension repair sends reframe null (-2722 B more).
+// tl11-personselgate (2026-12-08, main 88a6443f5: tone 11909, background 12143): without the person's mark the tone and
+// background repairs leave out person-selection, -177 B each; removal, mark, geometry, unscoped and extension unchanged.
+const FAMILY_PINNED = { removal: 12145, tone: 11732, mark: 13138, background: 11966, geometry: 10294, unscoped: 21843, extension: 8574 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,

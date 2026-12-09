@@ -1,7 +1,11 @@
 import { expect, it } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
-import { askSetProjectLookSettings, askSetToProjectLook, sameAskSetProjectLookSettings } from './askSetToProjectLook';
+import type { LibraryProject } from '@/lib/library/types';
+import {
+  askSetProjectLookCandidates, askSetProjectLookSamples, askSetProjectLookSettings, askSetToProjectLook,
+  pickAskSetLookSamples, replaceAskSetLookSample, sameAskSetProjectLookSettings, toggleAskSetLookSample,
+} from './askSetToProjectLook';
 
 const intent = readAskSetRequest('put all products on white, fill 88% of the frame, 1000 × 1000',
   { availableSetCount: 3 })!;
@@ -37,4 +41,22 @@ it('rejects conversions that would silently lose a requested effect or change th
   const settings = askSetProjectLookSettings(intent, size)!;
   expect(sameAskSetProjectLookSettings(settings, { ...settings, size: { ...size } })).toBe(true);
   expect(sameAskSetProjectLookSettings(settings, { ...settings, margin: 0.1 })).toBe(false);
+});
+
+const doc = (id: string) => ({ id, title: id, addedAt: 1, thumbnail: null, layerCount: 1, width: 8, height: 8,
+  source: { kind: 'snapshot' as const, tileDocumentId: id } });
+
+it('offers every kept photo as a candidate but defaults to three, and lets the person pick up to five', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ids.map(doc) } as unknown as LibraryProject;
+  const originals = new Map(project.documents.map(photo => [photo.id, { photo }]));
+  expect(askSetProjectLookCandidates(project, originals).map(({ photo }) => photo.id)).toEqual(ids);
+  expect(askSetProjectLookSamples(project, originals).map(({ photo }) => photo.id)).toEqual(['a', 'b', 'c']);
+  let picked: readonly string[] = ['a', 'b', 'c'];
+  for (const id of ['d', 'e', 'f']) picked = toggleAskSetLookSample(picked, id);
+  expect(picked).toEqual(['a', 'b', 'c', 'd', 'e']);
+  expect(toggleAskSetLookSample(picked, 'b')).toEqual(['a', 'c', 'd', 'e']);
+  expect(replaceAskSetLookSample(picked, 'b', 'g')).toEqual(['a', 'g', 'c', 'd', 'e']);
+  expect(replaceAskSetLookSample(picked, 'b', 'c')).toBe(picked);
+  expect(pickAskSetLookSamples(askSetProjectLookCandidates(project, originals), ['g', 'a']).map(({ photo }) => photo.id)).toEqual(['a', 'g']);
 });

@@ -108,9 +108,9 @@ describe('Gemini routed identity', () => {
 });
 
 describe('launcher Gemini image route', () => {
-  const models = { models: [{ name: 'models/gemini-nano-banana-2.1' }, { name: `models/${GEMINI_IMAGE_LITE_MODEL}` }] };
+  const models = { models: [{ name: 'models/gemini-nano-banana-3' }, { name: 'models/gemini-nano-banana-2.1' }, { name: `models/${GEMINI_IMAGE_LITE_MODEL}` }] };
   const base = ['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000'];
-  async function firstModelSent(args: readonly string[]): Promise<string | null> {
+  async function firstModelSent(args: readonly string[], structuralModel = 'gemini-nano-banana-3'): Promise<string | null> {
     let model: string | null = null;
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
       if (init?.method !== 'POST') return Response.json(models);
@@ -119,16 +119,17 @@ describe('launcher Gemini image route', () => {
     });
     const backend = createGeneralImageLauncherBackend({ ...generalImageLauncherBackendConfiguration(args), plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker', fetcher);
     const status = await backend.status(signal());
-    expect(status.imageService).toMatchObject({ model: STRUCTURAL.model, maxCostMicrosPerCall: STRUCTURAL.maxCostMicrosPerCall });
+    expect(status.imageService).toMatchObject({ model: structuralModel, maxCostMicrosPerCall: STRUCTURAL.maxCostMicrosPerCall });
     const width = 1400, height = 1000, rgba = new Uint8Array(width * height * 4).fill(200), mask = new Uint8Array(rgba.length);
     for (let y = 450; y < 520; y++) for (let x = 650; x < 740; x++) mask[(y * width + x) * 4 + 3] = 255;
     await backend.imageEdit({ ...request(), source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 's', name: 's', role: 'source' }, mask: { ...encodeGeneralImagePixels(width, height, mask)!, id: 'm', name: 'm', role: 'mask' }, imageService: status.imageService! }, signal()).catch(() => undefined);
     return model;
   }
 
-  it('keeps a default 1K removal on 2.1 (Lite lost on truth error live) and routes it to Lite with --gemini-image-model lite-first', async () => {
-    expect(await firstModelSent(base)).toBe('gemini-nano-banana-2.1');
-    expect(await firstModelSent([...base, '--gemini-image-model', 'nano-banana-2.1'])).toBe('gemini-nano-banana-2.1');
+  it('sends a default 1K removal to Nano Banana 3, keeps a saved 2.1 choice on 2.1, and routes it to Lite with --gemini-image-model lite-first', async () => {
+    expect(await firstModelSent(base)).toBe('gemini-nano-banana-3');
+    expect(await firstModelSent([...base, '--gemini-image-model', 'nano-banana-3'])).toBe('gemini-nano-banana-3');
+    expect(await firstModelSent([...base, '--gemini-image-model', 'nano-banana-2.1'], 'gemini-nano-banana-2.1')).toBe('gemini-nano-banana-2.1');
     expect(await firstModelSent([...base, '--gemini-image-model', 'lite-first'])).toBe(GEMINI_IMAGE_LITE_MODEL);
     expect(() => generalImageLauncherBackendConfiguration([...base, '--gemini-image-model', 'pro'])).toThrow('--gemini-image-model');
   });

@@ -12,6 +12,7 @@ vi.mock('@/ui/primitives', () => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => canvasActionsMock.current,
+  useCanvasActionsView: () => canvasActionsMock.current,
 }));
 vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,
@@ -25,21 +26,24 @@ import {
   toolHintText,
 } from '@/lib/shell/toolHints';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
+import { createTextContent, type Layer } from '@/model/Layer';
+import { toolPressBlockCopy } from '@/ui/canvas/hooks/toolPressBlockCopy';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasPointer } from '@/state/canvasPointerStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
 import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
   canvasActionsMock.current = null;
+  publishCanvasPointer(null);
   useEditorStore.setState({
     activeTool: 'move',
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -60,7 +64,6 @@ afterEach(() => {
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -179,7 +182,7 @@ describe('StatusBar', () => {
     expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
-  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', () => {
+  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', async () => {
     const selection = rasterizeRectangle(
       { x: 1, y: 2, w: 4, h: 2 },
       { antialias: false, height: 10, width: 20 },
@@ -192,7 +195,6 @@ describe('StatusBar', () => {
       canvasSize: { dpr: 2, height: 300, width: 500 },
       compareEffectsEnabled: true,
       compareEffectsSplit: 0.25,
-      cursor: { x: 7, y: 8 },
       document,
       experienceMode: 'pro',
       history,
@@ -206,6 +208,7 @@ describe('StatusBar', () => {
       },
       viewport: { panX: 12, panY: 14, zoom: 0.75 },
     });
+    publishCanvasPointer({ x: 7, y: 8 });
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
@@ -227,10 +230,13 @@ describe('StatusBar', () => {
 
     act(() => {
       useEditorStore.setState({
-        cursor: null,
         history: nextHistory,
         viewport: { panX: 12, panY: 14, zoom: 2 },
       });
+    });
+    await act(async () => {
+      publishCanvasPointer(null);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     });
 
     expect(screen.queryByText(initialMemoryLabel)).toBeNull();
@@ -361,6 +367,26 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: { type: document.layers[0]!.type, locked: document.layers[0]!.locked, vector: Boolean(document.layers[0]!.vector) }, editingMask: false, hasDocument: true, hasSelection: false }));
+  });
+
+  // The hint used to promise "Drag to paint pixels" over a layer the press
+  // refuses. It now says the same reason the canvas cursor shows.
+  it.each([
+    ['a hidden layer', 'brush', (layer: Layer) => ({ ...layer, visible: false }), null, toolPressBlockCopy.hidden],
+    ['a text layer', 'brush', (layer: Layer) => ({ ...layer, text: createTextContent(20, 10) }), null, toolPressBlockCopy.text],
+    ['a layer mask', 'smudge', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+    ['a layer mask', 'heal', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+  ] as const)('over %s the %s hint says why the press is refused', (_name, activeTool, change, target, reason) => {
+    const base = createBlankDocument(20, 10, 'Refusal', 300);
+    const document = updateLayer(base, base.activeLayerId!, change);
+    useEditorStore.setState({
+      activeTool, document, experienceMode: 'pro', quickMaskActive: false,
+      activeEditTarget: target ? { kind: target, layerId: base.activeLayerId! } : null,
+    });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: ' + reason + '.');
+    expect(screen.queryByText(/Drag/)).toBeNull();
   });
 
   // A shape or path layer is `type: 'raster'` with a sidecar, so the hint's

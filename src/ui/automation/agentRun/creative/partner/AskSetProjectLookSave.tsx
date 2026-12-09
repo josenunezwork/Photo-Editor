@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listProjectMethods, saveProjectRecipeMethod, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
@@ -15,7 +15,10 @@ import {
 import { rgbaPreviewDataUrl } from '@/ui/projects/project-methods-lazy/projectMethodPreviewThumb';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as COPY } from './askSetProjectLookCopy';
-import { askSetToProjectLook, type AskSetProjectLookOffer } from './askSetToProjectLook';
+import {
+  ASK_SET_LOOK_MIN_SAMPLES, askSetToProjectLook, pickAskSetLookSamples, replaceAskSetLookSample, toggleAskSetLookSample,
+  type AskSetProjectLookOffer,
+} from './askSetToProjectLook';
 
 interface PreparedLook {
   readonly fence: GeneralImageMethodFence;
@@ -23,9 +26,11 @@ interface PreparedLook {
   readonly trials: readonly ProjectSampleTrial[];
   readonly learnedMarks: boolean;
   readonly markLearningDocumentIds?: readonly string[];
+  /** The picked photo ids these trials were run on, so a stale pick can never be saved. */
+  readonly pickKey: string;
 }
 
-function LookSample({ sample, title }: { readonly sample: ProjectSampleTrial; readonly title: string }) {
+function LookSample({ sample, title, swap }: { readonly sample: ProjectSampleTrial; readonly title: string; readonly swap?: ReactNode }) {
   const result = sample.trial?.result;
   const candidate = result?.status === 'checks-passed' ? result.candidate : result?.draft;
   const bounds = result?.status === 'checks-passed' ? result.receipt.measurements?.sourceBounds : undefined;
@@ -33,6 +38,7 @@ function LookSample({ sample, title }: { readonly sample: ProjectSampleTrial; re
   return <li className="grid min-w-0 content-start gap-2 rounded border border-border bg-panel-raised p-2">
     <ProjectMethodComparison title={title} comparison={comparison} afterFallback={COPY.sampleUnavailable} />
     {sample.reason ? <p className="text-[12px] text-secondary">{sample.reason}</p> : null}
+    {swap}
   </li>;
 }
 
@@ -48,12 +54,19 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const lifetime = useRef<AbortController | null>(null);
-  const { project, samples, isCurrent } = offer;
-  const canSave = prepared?.trials.length === samples.length
+  const { project, isCurrent } = offer;
+  const candidates = offer.candidates ?? offer.samples;
+  const [picked, setPicked] = useState<readonly string[]>(() => offer.samples.map(({ photo }) => photo.id));
+  const samples = useMemo(() => pickAskSetLookSamples(candidates, picked), [candidates, picked]);
+  const pickKey = samples.map(({ photo }) => photo.id).join('\n');
+  const canSave = samples.length >= ASK_SET_LOOK_MIN_SAMPLES && prepared?.pickKey === pickKey
+    && prepared.trials.length === samples.length
     && prepared.trials.every(sample => sample.trial?.result.status === 'checks-passed');
 
   useEffect(() => {
     const abort = new AbortController();
+    setPrepared(null);
+    if (samples.length < ASK_SET_LOOK_MIN_SAMPLES) return () => abort.abort();
     lifetime.current = abort;
     const prepare = async () => {
       const [version, list, incarnation] = await Promise.all([
@@ -76,13 +89,13 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       if (!isCurrent()) throw new Error(COPY.changed);
       // Kept heads can lose the corner marks the old samples still have. Apply must learn from the live project.
       const markLearningDocumentIds = samples.every(({ photo }) => heads.get(photo.id) === photo) ? ids : undefined;
-      setPrepared({ fence: list.fence, version, trials, learnedMarks: marks.templates.length > 0, markLearningDocumentIds });
+      setPrepared({ fence: list.fence, version, trials, learnedMarks: marks.templates.length > 0, markLearningDocumentIds, pickKey });
     };
     void prepare().catch(error => {
       if (!abort.signal.aborted) setMessage(error instanceof Error && error.message === COPY.changed ? COPY.changed : COPY.readFailed);
     });
     return () => abort.abort();
-  }, [isCurrent, offer.settings, project, samples]);
+  }, [isCurrent, offer.settings, pickKey, project, samples]);
 
   const save = async () => {
     const signal = lifetime.current?.signal;
@@ -123,7 +136,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   };
 
   const close = () => { if (!savingRef.current) onClose(); };
-  return <Dialog open title={COPY.title} description={COPY.review(offer.settings.size)} dismissable={!saving}
+  return <Dialog open title={COPY.title} description={COPY.review(offer.settings.size, samples.length)} dismissable={!saving}
     showCloseButton={!saving} surfaceWidthClass="w-[min(920px,calc(100vw-32px))]" onOpenChange={open => { if (!open) close(); }}
     footer={<>
       <button type="button" className={ASK_CONTROL_CLASS} disabled={saving} onClick={close}>{COPY.cancel}</button>
@@ -137,14 +150,38 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         <input id={nameId} className="focus-ring rounded border border-border bg-input px-2 py-1.5" maxLength={80}
           value={name} onChange={event => setName(event.currentTarget.value)} disabled={saving} />
       </label>
+      {candidates.length > ASK_SET_LOOK_MIN_SAMPLES ? <fieldset className="grid gap-1 text-[12px]" disabled={saving}>
+        <legend className="mb-1">{COPY.pickLegend} <span className="text-secondary">{COPY.pickCount(picked.length)}</span></legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {candidates.map(({ photo }) => {
+            const on = picked.includes(photo.id);
+            return <label key={photo.id} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={on} disabled={!on && picked.length >= 5}
+                onChange={() => setPicked(current => toggleAskSetLookSample(current, photo.id))} />
+              {photo.title}
+            </label>;
+          })}
+        </div>
+        {picked.length >= 5 ? <p className="text-secondary">{COPY.pickFull}</p> : null}
+        {picked.length < ASK_SET_LOOK_MIN_SAMPLES ? <p role="status">{COPY.pickTooFew}</p> : null}
+      </fieldset> : null}
       {message ? <p role="status" className="text-[12px]">{message}</p> : null}
-      {prepared ? <>
+      {prepared?.pickKey === pickKey ? <>
         {!canSave ? <p role="status" className="text-[12px]">{COPY.checksFailed}</p> : null}
         <ul className="grid gap-2 md:grid-cols-3">
-          {prepared.trials.map(sample => <LookSample key={sample.refId} sample={sample}
-            title={samples.find(({ photo }) => photo.id === sample.refId)?.photo.title ?? sample.refId} />)}
+          {prepared.trials.map(sample => {
+            const title = samples.find(({ photo }) => photo.id === sample.refId)?.photo.title ?? sample.refId;
+            const others = candidates.filter(({ photo }) => !picked.includes(photo.id));
+            return <LookSample key={sample.refId} sample={sample} title={title}
+              swap={others.length > 0 ? <select aria-label={COPY.swapWith(title)} value="" disabled={saving}
+                className="focus-ring rounded border border-border bg-input px-1.5 py-1 text-[12px]"
+                onChange={event => { const next = event.currentTarget.value; if (next) setPicked(current => replaceAskSetLookSample(current, sample.refId, next)); }}>
+                <option value="">{COPY.swapPlaceholder}</option>
+                {others.map(({ photo }) => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
+              </select> : null} />;
+          })}
         </ul>
-      </> : !message ? <p role="status" className="text-[12px]">{COPY.preparing}</p> : null}
+      </> : !message && samples.length >= ASK_SET_LOOK_MIN_SAMPLES ? <p role="status" className="text-[12px]">{COPY.preparing}</p> : null}
     </div>
   </Dialog>;
 }

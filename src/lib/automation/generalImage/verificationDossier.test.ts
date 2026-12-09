@@ -3,9 +3,12 @@ import type { ProductReviewFact } from './productReviewMeasurements';
 import type { RemovalDraftDefectScores, RemovalDraftDefectWitness, RemovalDraftHotspot } from './sources/removalFloorTrigger';
 import {
   buildVerificationDossier,
+  isVerificationDossierLine,
+  VERIFICATION_DOSSIER_HEADER,
   VERIFICATION_DOSSIER_MAX_CHARS,
   VERIFICATION_DOSSIER_MAX_LISTED_HOTSPOTS,
   verificationDossierChars,
+  verificationDossierLineLayerId,
 } from './verificationDossier';
 
 const scores: RemovalDraftDefectScores = {
@@ -68,5 +71,21 @@ describe('buildVerificationDossier', () => {
     expect(dossier.lines.filter(line => line.includes('Witness hotspot')).length).toBeLessThanOrEqual(VERIFICATION_DOSSIER_MAX_LISTED_HOTSPOTS);
     expect(dossier.lines.every(line => !line.includes('xxxx'))).toBe(true);
     expect(dossier.hotspots).toHaveLength(8 * 3 + 2);
+  });
+});
+
+describe('isVerificationDossierLine', () => {
+  it('matches every layer line the dossier writes, and nothing else', () => {
+    const dossier = buildVerificationDossier({ width: 200, height: 100, productFacts: [fact(true)],
+      witnesses: [{ layerId: 'l1', witness: witness(true, [spot('contour-segment', 10, false)]) }] });
+    expect(dossier.lines[0]).toBe(VERIFICATION_DOSSIER_HEADER);
+    expect(dossier.lines.slice(1).map(line => [isVerificationDossierLine(line), verificationDossierLineLayerId(line)]))
+      .toEqual([[true, 'l1'], [true, 'l1'], [true, 'l1']]);
+    expect(dossier.lines.some(line => line.startsWith('[l1] Product '))).toBe(true);
+    for (const other of [VERIFICATION_DOSSIER_HEADER, '[l1] 1019/1024 matte pixels changed at the measured threshold, mean delta 141.27/255.',
+      '[l1] Measured leftover mark ink: 4 px before a local touch-up, 0 px after.', 'Outside the edit matte: 0 changed pixels (max channel delta 0/255).']) {
+      expect(isVerificationDossierLine(other)).toBe(false);
+      expect(verificationDossierLineLayerId(other)).toBeNull();
+    }
   });
 });

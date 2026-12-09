@@ -55,6 +55,19 @@ it('shows the soft shadow toggle as pressed with a check, and plain when off', (
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
 });
 
+it('reads the look summary\'s size from the same value as the Size chip', () => {
+  // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
+  const { unmount } = renderPanel();
+  expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.originalSize(4000, 3000));
+  unmount();
+  setup({ settings: { ...settings, size: { width: 2000, height: 2000 } } });
+  renderPanel();
+  expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('false');
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.size(2000, 2000));
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('Original size');
+});
+
 it('gives both frames of a pair the same hairline and radius', () => {
   renderPanel();
   const frames = [...document.querySelectorAll('[data-catalogue-look-proposal-sample="a"] figure')];

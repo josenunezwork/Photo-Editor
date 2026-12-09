@@ -36,6 +36,7 @@ import type {
 } from './agentDocumentGeometryResources';
 import type { AgentDocumentGeometryResourceCodec } from './agentDocumentGeometryResourceCodec';
 import type { DocumentResourcePage } from './documentResourcePage';
+import type { ResidentCheckpointTargets } from './incrementalResourceCheckpoint';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Resource Types and Paging — Texture ownership, exact History identity, and local resource pages.
@@ -988,6 +989,17 @@ export class ResourceManager {
       : null;
     if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
     return { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection };
+  }
+
+  /**
+   * The resident textures a context checkpoint must hold, in snapshot order,
+   * with the byte length a full snapshot of them has. Throws like
+   * {@link captureSnapshot} when that exceeds `maxBytes`.
+   */
+  residentCheckpointTargets(maxBytes: number): ResidentCheckpointTargets {
+    const byteLength = this.residentSnapshotByteLength(validateRawSnapshotByteLimit(maxBytes));
+    const resources = [...this.resources].map(([id, resource]) => ({ id, texture: resource.texture, mask: resource.mask }));
+    return { byteLength, resources, selection: this.selection };
   }
 
   /**

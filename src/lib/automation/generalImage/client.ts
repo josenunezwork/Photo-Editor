@@ -2,6 +2,7 @@ import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { describeLayerProgramRejection, parseGeneralImageLayerProgramContext, parseLayerProgram, generalImageLayerProgramReplyAllowed } from './layerProgramContract';
 import {
+  GeneralImageLayerSourceTransportError as LayerSourceTransportError,
   parseGeneralImageLayerSourceRequest,
   parseGeneralImageLayerSourceResult,
 } from './layerSourceProtocol';
@@ -66,7 +67,6 @@ const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
 const MAX_BUSY_RETRIES = 6;
 const REQUEST_ID_HEADER = 'X-Gimpshop-Request-Id';
-class LayerSourceTransportError extends Error {}
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
 
@@ -83,6 +83,16 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * A layer-source failure the client never resends, still the transport class so a competition sets aside only this
+ * candidate: the worker answered 5xx (it has answered), or the connection dropped on a worker without request
+ * receipts (it cannot deduplicate a resend).
+ */
+class LayerSourceUnretriedError extends LayerSourceTransportError {}
+
+/** How a request's connection failure is typed: not a layer-source call, a receipted one (resent once), or one without receipts (never resent). */
+type LocalFill = false | 'receipted' | 'unreceipted';
+
 function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   let requestReceiptsSupported = false;
   const taskRequestIds = new Map<string, string>();
@@ -95,21 +105,19 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     taskRequestIds.set(body.taskId, id);
     return { [REQUEST_ID_HEADER]: id };
   }
-  async function connectedFetch(url: string, init: RequestInit, requestLocal = false): Promise<Response> {
-    try { return await fetch(url, init); }
-    catch (error) {
-      if (requestLocal && !init.signal?.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
-      if (!requestLocal && (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
-      throw error;
-    }
+  function connectionFailed(error: unknown, signal: AbortSignal | null | undefined, requestLocal: LocalFill): never {
+    if (requestLocal === 'receipted' && !signal?.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
+    if (requestLocal !== 'receipted' && (!signal?.aborted || signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
+    if (requestLocal === 'unreceipted' && !signal?.aborted) throw new LayerSourceUnretriedError('The local fill connection was interrupted.', { cause: error });
+    throw error;
   }
-  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal, requestLocal = false) {
+  async function connectedFetch(url: string, init: RequestInit, requestLocal: LocalFill = false): Promise<Response> {
+    try { return await fetch(url, init); }
+    catch (error) { return connectionFailed(error, init.signal, requestLocal); }
+  }
+  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal, requestLocal: LocalFill = false) {
     try { return await reader.read(); }
-    catch (error) {
-      if (requestLocal && !signal.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
-      if (!requestLocal && (!signal.aborted || signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
-      throw error;
-    }
+    catch (error) { return connectionFailed(error, signal, requestLocal); }
   }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   let binaryTransport = false;
@@ -190,7 +198,10 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     if (status === 409 && path.startsWith('image-edit') && isExactDataRecord(value) && value.code === 'task-unavailable') {
       throw new GeneralImageImageServiceError('input', 'notSent');
     }
-    const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
+    const named = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? value.code : null;
+    const code = named ? ` (${status} ${named})` : ` (${status})`;
+    // A worker whose compute failed has answered: this candidate failed, not the request or the connection.
+    if (path === 'layer-source' && status >= 500) throw new LayerSourceUnretriedError(`The local fill worker failed${code}.`, { cause: { status, code: named } });
     throw new Error(`The local image worker refused the request${code}.`);
   }
   const fallbackResponseCache = new ImagePacketCache();
@@ -203,7 +214,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     maxBytes: number,
     requestSignal: AbortSignal,
-    requestLocal = false,
+    requestLocal: LocalFill = false,
   ): Promise<unknown> {
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -241,7 +252,8 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     return decodeImagePacket(packetBytes, fallbackResponseCache);
   }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>, acceptProfile?: string): Promise<unknown> {
-    const requestLocal = path === 'layer-source' && requestReceiptsSupported;
+    // Only a worker that deduplicates by request receipt may be resent a dropped layer-source call.
+    const requestLocal: LocalFill = path !== 'layer-source' ? false : requestReceiptsSupported ? 'receipted' : 'unreceipted';
     const packetInput = body !== null && binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = body === null ? null : packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -327,7 +339,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     maxBytes: number,
     requestSignal: AbortSignal,
-    requestLocal = false,
+    requestLocal: LocalFill = false,
   ): Promise<unknown> {
     try {
       return await readBinaryPacketBody(reader, maxBytes, requestSignal, requestLocal);
@@ -637,7 +649,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(GENERAL_IMAGE_LIMITS.taskTimeoutMs)]);
       const execute = () => request('layer-source', sent, deadline, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       const result = await execute().catch(error => {
-        if (!(error instanceof LayerSourceTransportError) || deadline.aborted) throw error;
+        if (!(error instanceof LayerSourceTransportError) || error instanceof LayerSourceUnretriedError || deadline.aborted) throw error;
         return execute();
       });
       return admitted(parseGeneralImageLayerSourceResult(result));

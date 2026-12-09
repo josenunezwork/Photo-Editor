@@ -45,6 +45,15 @@ export interface VerificationDossier {
 const EMPTY: VerificationDossier = Object.freeze({ lines: Object.freeze([]), hotspots: Object.freeze([]) });
 
 const HEADER = 'Verification dossier (device evidence, not a verdict: confirm each item at 1:1 before reporting it; an advisory hotspot alone is not a defect):';
+/** The first line of every non-empty dossier. */
+export const VERIFICATION_DOSSIER_HEADER = HEADER;
+
+/** A layer line this dossier writes: a removal witness, a witness hotspot or a product-protection concern. */
+const DOSSIER_LAYER_LINE = /^\[([^\]]+)\] (?:Removal witness |Witness hotspot |Product )/u;
+/** True for a layer line the dossier writes (removal witness, witness hotspot, product protection); false for the header. */
+export const isVerificationDossierLine = (line: string): boolean => DOSSIER_LAYER_LINE.test(line);
+/** The layer a dossier layer line names; null for the header and for any line the dossier did not write. */
+export const verificationDossierLineLayerId = (line: string): string | null => DOSSIER_LAYER_LINE.exec(line)?.[1] ?? null;
 
 const fixed = (value: number, digits: number) => Number(value.toFixed(digits)).toString();
 const pct = (fraction: number) => `${Math.round(fraction * 100)}%`;

@@ -145,6 +145,15 @@ const cspBuildMode: CspBuildMode = hostedBuild ? 'hosted' : agenticBuild ? 'agen
 // post-build rewriting on that same directory instead of silently inspecting
 // or modifying the default dist output.
 const buildOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist';
+
+/** GIMPSHOP_TERSER_WORKERS (integer 1-16) sets Terser's worker count; anything else keeps 2. Output bytes do not depend on it. */
+export function terserWorkerCount(value: string | undefined): number {
+  const trimmed = value?.trim() ?? '';
+  if (!/^\d{1,2}$/u.test(trimmed)) return 2;
+  const parsed = Number(trimmed);
+  return parsed >= 1 && parsed <= 16 ? parsed : 2;
+}
+
 const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
  * This production artifact replaces any historical offline worker. It owns no
  * fetches: activation clears GIMPshop caches, unregisters, and reloads clients
@@ -453,6 +462,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/objectSegmentationPort.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
   { chunk: 'objectSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts' },
+  // Ask's promptable object selector (Point and Brush marks): its own worker, reached only from the Ask mark path.
+  // Its three model files are fetched on the first mark and never ship in the build.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/askObjectSelector.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/promptObjectModel.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
@@ -1150,12 +1170,37 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // seams; they must never acquire a static dependency on these optional roots.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerMarkRemoval.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
+  // Keep-only: the candidate adapter imports these on demand at Keep. Unpinned, Rollup puts them in a
+  // precached chunk that statically imports agent-run; in agent-run every Ask open pays for them.
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
+  // The project Context body (lazy in CreativePartnerWorkspaceHost) and the modules only it reaches. Exact, not a
+  // `context/` prefix: contextCopy, the return card and open questions stay in agent-run for their eager callers.
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectContextHandoffReview.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectContextSelectionControls.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SavedContextDraftAction.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SavedContextWordsReview.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/contextSelectionCopy.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/projectContextController.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/projectContextSelectionReviewModel.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/savedContextWordsCopy.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
@@ -1809,7 +1854,7 @@ export default defineConfig(({ command }) => {
     // Safe Terser compression recovers space for the reachable Autopilot flow
     // without moving optional code into install or increasing byte budgets.
     minify: 'terser',
-    terserOptions: { compress: { passes: 2 }, maxWorkers: 2 },
+    terserOptions: { compress: { passes: 2 }, maxWorkers: terserWorkerCount(process.env.GIMPSHOP_TERSER_WORKERS) },
     outDir: buildOutDir,
     // The production evaluation smoke imports each emitted application chunk before warming its peers.
     manifest: true,

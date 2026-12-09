@@ -82,6 +82,7 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const result = await prepareCatalogueMethod({
     ...input,
     colorDecoder,
+    ...(logoRetry ? { releaseRetryOfRemoveLook: true } : {}),
     ...(work.captureProgram ? { onProgramRendered: (program: LayerProgram, placement?: CataloguePlacedMarkMeasurement) => { capturedProgram = { program, placement }; } } : {}),
     ...(subject ? { subject } : {}),
     ...(sessions ? { capabilitySessions: sessions } : {}),

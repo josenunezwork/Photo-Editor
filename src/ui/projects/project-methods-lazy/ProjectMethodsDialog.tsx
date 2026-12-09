@@ -592,6 +592,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const runMethod = saved?.find(method => method.methodId === runTarget?.version.methodId);
   const runEntry = runMethod?.versions.find(entry => entry.version.contentDigest === runTarget?.version.contentDigest);
   const savedLooks = staleLookId && saved ? [...saved].sort((a, b) => Number(b.methodId === staleLookId) - Number(a.methodId === staleLookId)) : saved;
+  // One filled button in the saved-looks list: the first look that can be applied here owns it, and New Look steps back.
+  const primaryApplyId = newPhotoLimit || (fixedScope && fixedScope.length === 0) ? undefined
+    : savedLooks?.find(method => !method.versions.at(-1)!.stale)?.methodId;
   const savedGroupState = useMemo(() => {
     if (newPhotoLimit || fixedScope || projectSizeSplit.groups.length < 2 || !savedLooks?.length) return null;
     const covered = new Set<ProjectMethodSizeGroup>();
@@ -1324,7 +1327,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             }} type="button">{COPY.reviewTitle}</button> : null}
             <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
             <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
-            <button className={PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
+            <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
         {fixedScope ? <p className="text-[12px] text-secondary">{COPY.runSelection(fixedScope.length)}{fixedScope.length < 3 ? ` · ${COPY.tooFewInGroup}` : ''}</p> : null}
@@ -1342,6 +1345,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <ul className="grid gap-2">
           {(savedLooks ?? []).map(method => {
             const latest = method.versions.at(-1)!;
+            const applyIsPrimary = method.methodId === primaryApplyId;
             const progress = coverage?.get(method.methodId);
             const newPhotoIds = newPhotoIdsFor(method.methodId);
             const waitingCount = waitingPhotoIdsFor(method.methodId).length;
@@ -1428,7 +1432,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {latest.stale ? !fixedScope && <button aria-describedby={titleId} className={TINTED} onClick={() => void retryStale(method, latest)} type="button">{COPY.retryStaleLook}</button> : fixedScope ? (
-                    !newPhotoLimit && fixedScope.length > 0 ? <button aria-describedby={titleId} className={TINTED} onClick={() => { pendingAutoNewScope.current = false; setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null
+                    !newPhotoLimit && fixedScope.length > 0 ? <button aria-describedby={titleId} className={applyIsPrimary ? PRIMARY : TINTED} onClick={() => { pendingAutoNewScope.current = false; setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null
                   ) : newPhotoLimit ? (
                     uncoveredInNotice?.length ? <button aria-describedby={titleId} className={PRIMARY} onClick={() => {
                       pendingAutoNewScope.current = false;
@@ -1438,10 +1442,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       {uncoveredInNotice.length === newPhotoIds?.length ? COPY.applyNew(uncoveredInNotice.length) : COPY.applyWaiting(uncoveredInNotice.length)}
                     </button> : null
                   ) : <>
-                    {newPhotoIds?.length ? <button aria-describedby={titleId} className={TINTED} onClick={() => openRun(method.methodId, latest, 'new')} type="button">
+                    {newPhotoIds?.length ? <button aria-describedby={titleId} className={applyIsPrimary ? PRIMARY : TINTED} onClick={() => openRun(method.methodId, latest, 'new')} type="button">
                       {COPY.applyNew(newPhotoIds.length)}
                     </button> : null}
-                    <button aria-describedby={titleId} className={newPhotoIds?.length ? BUTTON : TINTED} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
+                    <button aria-describedby={titleId} className={newPhotoIds?.length ? BUTTON : applyIsPrimary ? PRIMARY : TINTED} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
                     {savedSettings && latest.version.definition.schema === 'general-image-method-v6' ? (
                       <button aria-describedby={titleId} className={GHOST} onClick={() => editLookSettings(method, latest, true)}
                         title={EDIT_COPY.editLookHelp} type="button">{EDIT_COPY.editLook}</button>

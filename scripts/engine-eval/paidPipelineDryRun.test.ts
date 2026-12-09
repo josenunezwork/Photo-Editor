@@ -32,6 +32,7 @@ describe('paid pipeline dry run', () => {
       expect(byName.get(name)?.targetMentions, name).toBe(1);
     }
     expect(byName.get('two-marks-mask')?.sentImages).toBe(2);
+    expect(byName.get('two-marks-mask')?.transport).toBeUndefined();
     // The structured brief's keep-list reaches the wire whole; the finding fallback stays a surface clause.
     expect(byName.get('cable-clean')?.instruction).toContain('where the cable was, and the ceramic bowl left intact');
     expect(byName.get('cable-no-trace-brief')?.instruction).toContain('continuing unbroken where the white cable was');
@@ -54,13 +55,24 @@ describe('paid pipeline dry run', () => {
     expect(item?.outcome).toBe('accepted');
     expect(item?.metrics.shadowLeft).toBe(0);
   });
+
+  it('runs the default removal as a tagged hard mask end to end: PNG out, PNG reply composed inside the sent mask, receipt settled', () => {
+    const item = report.scenarios.find(scenario => scenario.name === 'cable-hard-mask');
+    expect(item?.issues).toEqual([]);
+    expect(item?.transport).toBe('hard-mask');
+    expect(item?.outcome).toBe('accepted');
+    expect(item?.sentImages).toBe(2);
+    expect(item?.metrics.writtenPixels).toBeGreaterThan(0);
+    expect(item?.metrics.outsideSentMask).toBe(0);
+    expect(item?.metrics.outsideZoneChanged).toBe(0);
+  });
 });
 
 describe('paid-pipeline-dry-run runtime gate check', () => {
   it('passes on the current chain and reports what it executed', async () => {
     const check = await runPaidPipelineDryRunCheck();
     expect(check.reason).toBeNull();
-    expect(check.executed).toMatchObject({ scenarios: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, posts: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, refusedReplies: 1, maskImagesSent: 1 });
+    expect(check.executed).toMatchObject({ scenarios: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, posts: PAID_PIPELINE_DRY_RUN_SCENARIOS.length, refusedReplies: 1, maskImagesSent: 1, hardMaskCalls: 1 });
     expect(check.metrics).toMatchObject({ networkCalls: 0, issues: 0 });
   }, 120_000);
 });

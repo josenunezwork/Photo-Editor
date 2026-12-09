@@ -1,4 +1,5 @@
 import { isSizedProductFrameV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
+import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
@@ -16,14 +17,14 @@ import {
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import { readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
-import { isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { isAskMarkedArea, rebindAskMarkedAreaAfterUndo, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
@@ -32,7 +33,7 @@ import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/crea
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
-import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import type { CreativeAssignmentRestorableKeepV1, CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
@@ -210,6 +211,50 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   };
   let markedAreaCache: Readonly<{ mask: Float32Array; sourceDigest: string; revision: number; region: CreativeAssignmentRegionV1 }> | null = null;
   const markedAreaAcceptanceIds = new Set<string>();
+  /** Binds a marked mask (or the editor selection it is) to this source as a region, cached for the next request. */
+  const adoptMarkedArea = async (mask: Float32Array, selection: Selection | null, attempt: CreativeAssignmentAttemptV1, signal: AbortSignal) => {
+    const adapter = native;
+    if (!adapter?.adoptLocalMarkedRegion) return refused('unsupported');
+    const alpha8 = selection
+      ? regionSelectionMaskV1(selection, attempt.source.width, attempt.source.height, Number.MAX_SAFE_INTEGER)
+      : new Uint8Array(mask.length);
+    if (!alpha8) return refused('needs-target');
+    if (!selection) for (let index = 0; index < mask.length; index += 1) alpha8[index] = Math.max(0, Math.min(255, Math.round(mask[index]! * 255)));
+    const adopted = await adapter.adoptLocalMarkedRegion({ attempt, alpha8 }, signal);
+    if (adopted.code !== 'accepted') return adopted;
+    if (signal.aborted || native !== adapter || !environmentCurrent()) return refused('stale-source');
+    markedAreaAcceptanceIds.add(adopted.region.acceptanceId);
+    markedAreaCache = Object.freeze({ mask, sourceDigest: attempt.source.sourceDigest, revision: attempt.source.revision, region: adopted.region });
+    return adopted;
+  };
+  /**
+   * The mark each offered Keep used, so Undo can bring an area edit back as a draft: the region that Keep bound, the
+   * adopted mask, and what the person marked (an Ask mark or the editor selection), captured as the Keep started.
+   */
+  type KeptMark = Readonly<{ region: CreativeAssignmentRegionV1; mask: Float32Array; askMark: Float32Array | null; selection: Selection | null }>;
+  let keepingMark: KeptMark | null = null;
+  const keptMarks = new WeakMap<CreativeAssignmentRestorableKeepV1, KeptMark>();
+  /**
+   * The restored photo is a new source, so the Keep's region is bound afresh from the same mask and every reference
+   * to the old binding is swapped for it. Refused (the Undo stays plain) when the mark is no longer the one this Keep
+   * used: an Ask mark cleared or redrawn since, or a different editor selection.
+   */
+  const restoreMarkedKeep = async (snapshot: CreativeAssignmentRestorableKeepV1, mark: KeptMark): Promise<boolean> => {
+    const document = read()?.document, view = controller.client.getView(), input = view.inputContext;
+    if (!document || !view.source || !environmentCurrent()) return false;
+    if (mark.askMark ? !rebindAskMarkedAreaAfterUndo(mark.askMark, document) : document.selection !== mark.selection) return false;
+    // Only the source and origin bind an adopted region; a freshly admitted photo has no input context yet.
+    const attempt: CreativeAssignmentAttemptV1 = Object.freeze({ sessionId, assignmentId, intentRevision: input?.intentRevision ?? 0,
+      workEpoch: input?.workEpoch ?? 0, attemptId: createId('cp-restore-mark'), source: view.source, parentBranchId: null, origin: 'local' });
+    const adopted = await adoptMarkedArea(mark.mask, mark.askMark ? null : mark.selection, attempt, new AbortController().signal);
+    if (adopted.code !== 'accepted' || disposed || recovering || publishing) return false;
+    const from = mark.region, to = adopted.region;
+    const rebind = (value: unknown): unknown => value === from.regionId ? to.regionId
+      : Array.isArray(value) ? value.map(rebind)
+        : value !== null && typeof value === 'object' ? (value as { acceptanceId?: unknown }).acceptanceId === from.acceptanceId ? to
+          : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rebind(item)])) : value;
+    return controller.host.restoreUndoneKeep?.(rebind(snapshot) as CreativeAssignmentRestorableKeepV1) ?? false;
+  };
   // Automatic light-background protection: the private subject region, the mask it was expanded from
   // (kept so a later area mask can be intersected with it), and whether an explicit area choice
   // ("only the background", "the whole photo instead", "including the background") has replaced it.
@@ -589,7 +634,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           operations: graph.operations, submittedIds: new Set([...submitted, clauseId]),
         });
         const next = parseCreativeAssignmentBriefV1({ ...brief, clauses });
-        if (!next) return refused('capacity');
+        if (!next) return refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ clauses })));
         brief = next;
         submitted.add(clauseId);
         continue;
@@ -668,7 +713,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const priorBackgroundWording = subjectCorrection
         ? correctedBackgroundWordingV1(request.brief, request.graph, request.attempt.source) : null;
       const correctedWording = subjectCorrection?.replacement ?? priorBackgroundWording;
-      const subjectRequest = correctedWording ? { ...request, text: correctedWording } : request;
+      // With an object marked, “make it green” or a bare “green” names it as plainly as “make this green”.
+      const markedRecolor = hasMarkedAskArea && !correctedWording && !readSubjectBackgroundRequest(request.text, 'local')
+        ? readMarkedSubjectRecolorWordingV1(request.text) : null;
+      const subjectRequest = correctedWording ? { ...request, text: correctedWording } : markedRecolor ? { ...request, text: markedRecolor } : request;
       let targets = readSubjectBackgroundRequest(subjectRequest.text, request.attempt.origin, request.attempt.source);
       const palette = !targets && request.attempt.origin === 'local' && stepOffset === undefined && request.currentDraft
         ? readSubjectRecolorFollowUp(request.text) : null;
@@ -774,7 +822,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         });
         return brief
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-          : refused('capacity');
+          : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
       type LayoutOperation = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' | 'crop' }>;
       const interpretLayout = (value: LayoutOperation, replaceKind?: 'crop' | 'frame-subject') => {
@@ -811,7 +859,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           instanceId,
           result: graph && brief
             ? { code: 'interpreted' as const, graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-            : refused('capacity'),
+            : refused(recordCreativeAssignmentRefusalV1('whole-photo-step-plan', creativeAssignmentParseRefusalV1({ operations, regions: activeRegions, clauses: consolidated }))),
         };
       };
       const choice = request.attempt.origin === 'local' ? readSquareCropChoiceV1(request.text) : null;
@@ -915,7 +963,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
                 });
                 return brief
                   ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-                  : refused('capacity');
+                  : refused(recordCreativeAssignmentRefusalV1('sky-needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
               }
               if (!alpha8) return refused('unsupported');
               if (native !== adapter || !environmentCurrent()) return refused('stale-source');
@@ -996,7 +1044,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidated });
             return brief
               ? { code: 'interpreted', graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
-              : refused('capacity');
+              : refused(recordCreativeAssignmentRefusalV1('square-frame-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
           }
           const adapter = native;
           const preparation = await loadSubjectBackground();
@@ -1256,27 +1304,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ) {
             markedAreaRegion = markedAreaCache.region;
           } else {
-            const alpha8 = selection
-              ? regionSelectionMaskV1(selection, request.attempt.source.width, request.attempt.source.height, Number.MAX_SAFE_INTEGER)
-              : new Uint8Array(markedMask.length);
-            if (!alpha8) return refused('needs-target');
-            if (!selection) {
-              for (let index = 0; index < markedMask.length; index += 1) {
-                alpha8[index] = Math.max(0, Math.min(255, Math.round(markedMask[index]! * 255)));
-              }
-            }
-            const adapterForMark = native;
-            const adopted = await adoptMarked.call(adapterForMark, { attempt: request.attempt, alpha8 }, signal);
+            const adopted = await adoptMarkedArea(markedMask, selection, request.attempt, signal);
             if (adopted.code !== 'accepted') return adopted;
-            if (signal.aborted || native !== adapterForMark || !environmentCurrent()) return refused('stale-source');
             markedAreaRegion = adopted.region;
-            markedAreaAcceptanceIds.add(markedAreaRegion.acceptanceId);
-            markedAreaCache = Object.freeze({
-              mask: markedMask,
-              sourceDigest: request.attempt.source.sourceDigest,
-              revision: request.attempt.source.revision,
-              region: markedAreaRegion,
-            });
           }
         }
         const sample = await readSample();
@@ -1314,7 +1344,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               regions = [...regions, markedAreaRegion];
             }
           }
-          if (!regions.some(item => item.regionId === markedAreaRegion!.regionId)) return refused('capacity');
+          if (!regions.some(item => item.regionId === markedAreaRegion!.regionId)) return refused(recordCreativeAssignmentRefusalV1('marked-area-region-cap', 'capacity'));
           interpretGraph = { ...interpretGraph, regions };
           interpretScope = { kind: 'region', regionId: markedAreaRegion.regionId };
         }
@@ -1461,17 +1491,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const protectedClauseId = `intent-${request.attempt.intentRevision}-protection`;
       let interpreted: Awaited<ReturnType<typeof stages.interpretPhotoStep>>;
       if (compound?.unboundProtection) {
-        const brief = parseCreativeAssignmentBriefV1({
-          ...request.brief,
-          clauses: consolidateCreativeAssignmentClausesV1({
-            clauses: [...request.brief.clauses, {
-              clauseId: protectedClauseId, wording: compound.unboundProtection, required: true, acceptanceMethod: 'human',
-              operation: null, scope: request.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [],
-            }],
-            operations: request.graph.operations, submittedIds: new Set([protectedClauseId]),
-          }),
+        const clauses = consolidateCreativeAssignmentClausesV1({
+          clauses: [...request.brief.clauses, {
+            clauseId: protectedClauseId, wording: compound.unboundProtection, required: true, acceptanceMethod: 'human',
+            operation: null, scope: request.scope, support: 'needs-clarification', assessment: 'unserved', dependsOn: [], conflictsWith: [],
+          }],
+          operations: request.graph.operations, submittedIds: new Set([protectedClauseId]),
         });
-        interpreted = brief ? { code: 'interpreted', brief, graph: request.graph, submittedClauseIds: [protectedClauseId] } : refused('capacity');
+        const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses });
+        interpreted = brief ? { code: 'interpreted', brief, graph: request.graph, submittedClauseIds: [protectedClauseId] }
+          : refused(recordCreativeAssignmentRefusalV1('protected-brief', creativeAssignmentParseRefusalV1({ clauses })));
       } else if (compound && compound.steps.length > 1
         && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
@@ -2398,12 +2427,28 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
     refersToKeep: text => !disposed && (controller.host.refersToKeep?.(text) ?? false),
-    peekRestorableKeep: () => disposed ? null : (controller.host.peekRestorableKeep?.() ?? null),
-    restoreUndoneKeep: snapshot => !disposed && !recovering && !publishing && (controller.host.restoreUndoneKeep?.(snapshot) ?? false),
+    peekRestorableKeep: () => {
+      const held = disposed ? null : controller.host.peekRestorableKeep?.() ?? null;
+      if (!held?.graph.regions.length) return held;
+      const mark = keepingMark;
+      if (!mark || held.graph.regions.length !== 1 || held.graph.regions[0]!.acceptanceId !== mark.region.acceptanceId) return null;
+      keptMarks.set(held, mark);
+      return held;
+    },
+    restoreUndoneKeep: snapshot => {
+      if (disposed || recovering || publishing) return false;
+      const mark = snapshot ? keptMarks.get(snapshot) : undefined;
+      return mark && snapshot ? restoreMarkedKeep(snapshot, mark) : controller.host.restoreUndoneKeep?.(snapshot) ?? false;
+    },
     rememberEarlierKeep: read => { if (!disposed) controller.host.rememberEarlierKeep?.(read); },
     async keep(review) {
       releaseReviewedPreview();
       const view = controller.client.getView();
+      const markDocument = read()?.document ?? null, area = markDocument ? resolveActiveAskArea(markDocument) : null;
+      const markRegion = view.currentDraft?.graph.regions.length === 1 ? view.currentDraft.graph.regions[0]! : null;
+      keepingMark = markedAreaCache && markRegion?.acceptanceId === markedAreaCache.region.acceptanceId && area?.hasArea
+        ? Object.freeze({ region: markRegion, mask: markedAreaCache.mask, askMark: area.source === 'ask' ? area.featheredMask : null,
+          selection: area.source === 'selection' ? markDocument!.selection : null }) : null;
       const original = nativeReview;
       if (view.currentDraft && projectBriefGraphBlock(mapProjectBriefRules(currentAskProject()?.brief), view.currentDraft.graph, lightBackgroundRegion?.regionId ?? null)) {
         return { code: 'refused' as const, reviewId: review.reviewId, reason: 'unsupported' as const };

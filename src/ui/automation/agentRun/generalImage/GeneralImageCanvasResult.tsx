@@ -2,7 +2,7 @@ import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -28,6 +28,8 @@ import {
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
+import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
@@ -239,6 +241,11 @@ export function GeneralImageCanvasProgress({
   const changedMask = useMemo(() => generalImagePartialMask(sourceCapture?.asset ?? null, !suppressWaitTreatment ? partialPreview?.pixels ?? null : null, sourceCapture?.selectionMask ?? editableMask), [sourceCapture, suppressWaitTreatment, partialPreview, editableMask]);
   const changedMaskUrl = useResultUrl(changedMask);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  // The light takes its tones from the captured photo: sampled once per capture, never per frame.
+  const waiting = !suppressWaitTreatment && photoStep !== null;
+  const energyTones = useMemo(() => waiting ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [waiting, sourceCapture]);
+  useEffect(() => publishEnergyPhotoTone(energyTones?.a || null), [energyTones]);
+  const shapeOutline = useMemo(() => waiting && editableMask ? askEnergyOutlineUrl(editableMask, decodeGeneralImagePixels(editableMask)) : null, [waiting, editableMask]);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   const presented = host !== null && openDocument !== null && openDocument.id === documentId;
   useDraftPresence(presented);
@@ -299,21 +306,13 @@ export function GeneralImageCanvasProgress({
         ...(changedMaskUrl ? { maskImage: `url(${changedMaskUrl})`, WebkitMaskImage: `url(${changedMaskUrl})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' } : {}),
       }}>
         <img alt={COPY.partialAlt} src={partialUrl} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ opacity: partialOpacity, transition: reducedMotion ? 'none' : 'opacity 300ms cubic-bezier(0.2, 0, 0, 1)' }} />
-        {showWait && !reducedMotion && changedMaskUrl ? <div aria-hidden="true" data-general-image-photo-sheen="changed" className="engine-photo-sheen absolute inset-0 overflow-hidden"><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
       </div>
     </div> : null}
-    {showWait && !partialDrawn && !reducedMotion ? <div className="absolute overflow-hidden" style={photoFrame}>
-      <div aria-hidden="true" data-general-image-photo-sheen={maskValid || areaPreview.areaEdit ? 'masked' : 'full'} className={areaPreview.areaEdit && areaPreview.frameStyle ? 'engine-photo-sheen absolute overflow-hidden' : 'engine-photo-sheen absolute inset-0 overflow-hidden'} style={{
-        ...(areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : {}),
-        ...(maskValid ? {
-          maskImage: `url(${maskUrl})`,
-          WebkitMaskImage: `url(${maskUrl})`,
-          maskSize: '100% 100%',
-          WebkitMaskSize: '100% 100%',
-        } : {}),
-      }}>
-        <div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" />
-      </div>
+    {/* One moving thing on the photo: light outside the frame Ask is working in. No colour is laid over the photo. */}
+    {showWait ? <div data-general-image-photo-energy={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} className="absolute" style={photoFrame}>
+      {/* A marked shape gets the light on its own outline; without one the light takes the area's frame or the photo's edge. */}
+      <EnergyEdge view={askEnergyForPhotoStep(photoStep)} tints={energyTones} on={(maskValid && shapeOutline) || (areaPreview.areaEdit && areaPreview.frameStyle) ? 'area' : 'photo'}
+        outline={maskValid ? shapeOutline : null} style={areaPreview.areaEdit && areaPreview.frameStyle ? { inset: 'auto', ...areaPreview.frameStyle } : undefined} />
     </div> : null}
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
@@ -334,7 +333,7 @@ export function GeneralImageCanvasProgress({
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
-      <span aria-hidden="true" data-general-image-photo-pill-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
+      <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.photoStep[photoStep]}</span>
       {timingLabel ? <span className="numeric text-secondary">{timingLabel}</span> : null}
     </div> : null}
@@ -734,6 +733,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
+  const keepTones = useMemo(() => showKeepProgress ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [showKeepProgress, sourceCapture]);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
   const [failed, setFailed] = useState<ResultPicture | null>(null);
   const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
@@ -859,6 +859,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     || (areaEdit !== null
       ? areaEdit.requestWidth < areaEdit.cropRect.width || areaEdit.requestHeight < areaEdit.cropRect.height
       : pixels.width < openDocument.width || pixels.height < openDocument.height);
+  const reveal = askEnergyReveal(areaFrame, frame);
   const activeReveal = before || comparing || swapPending || (shown && revealedId.current !== null && revealedId.current !== shown.candidateId) ? 'settled' : revealState;
   const placement = generalImageResultPlacement(frame, bounds, { width: bounds.barWidth, height: bounds.barHeight });
   const activeSplit = comparing && controlsOnPhoto && !swapPending ? split : 0;
@@ -874,10 +875,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
   if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
-    <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
+    <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
         before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
-      {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaFrame ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaFrame ?? undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
+      {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
+      {showKeepProgress ? <EnergyEdge view={askEnergyForKeep(true, keepProgress)} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} /> : null}
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
         role="img"
@@ -900,7 +902,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
-      <span aria-hidden="true" data-general-image-keep-progress-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
+      <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}

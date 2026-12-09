@@ -4,6 +4,7 @@ import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/im
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
@@ -25,11 +26,16 @@ interface SpendLedgerPorts {
   readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
 }
 
+/** A paid call's place in one turn: that turn's own first call (`extraHoldMicros` null), or an extra slot with this worst-case hold. */
+type TurnSlot = Readonly<{ turn: number; extraHoldMicros: number | null }>;
+
 interface InFlightImageEdit {
   readonly assignmentId: string | null;
   readonly taskId: string | null;
   readonly reserved: number;
   readonly count: number;
+  /** The turn slot this call took; given back only when the call was never sent or never billed. */
+  readonly slot?: TurnSlot;
   readonly kind: 'single' | 'variants';
   readonly priorReservationIds: ReadonlySet<string>;
   readonly callAbort: AbortController;
@@ -59,6 +65,40 @@ export function createGeneralImageSpendLedger(
     taskImageCalls: 0,
     turnPaidImageCalls: 0,
     turnPaidImageCallLimit: 1,
+    /** The current turn's free slots (paidTurnCalls.ts); `turnPaidImageCallLimit` counts every planned slot. */
+    turnFirstFree: true,
+    turnFreeExtraHolds: [] as number[],
+    /** The hold the person was shown for the turn's first call (`planTurn`, `agreeFirstCallHold`); null until the turn is planned. */
+    turnFirstHoldMicros: null as number | null,
+  };
+  let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
+  let turnPlanned = false;
+  let turnEmptyGiveBack = false;
+  let turnSequence = 0;
+  let lastTurnSlot = null as TurnSlot | null;
+  const remainingTurnImages = () => Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls);
+  /**
+   * What the paid controls read for the turn in progress. `remainingExtraHolds` appears only while an extra slot is
+   * free, so a one-call turn's view is the same object shape as before.
+   */
+  const pendingPaidTurn = () => Object.freeze({
+    remainingImages: remainingTurnImages(), pausedProposalImages: null,
+    ...(state.turnFreeExtraHolds.length > 0 ? { remainingExtraHolds: Object.freeze([...state.turnFreeExtraHolds]) } : {}),
+  });
+  const takeTurnSlot = (slot: 'first' | number): TurnSlot => {
+    state.turnPaidImageCalls += 1;
+    if (slot === 'first') {
+      state.turnFirstFree = false;
+      return { turn: turnSequence, extraHoldMicros: null };
+    }
+    return { turn: turnSequence, extraHoldMicros: state.turnFreeExtraHolds.splice(slot, 1)[0]! };
+  };
+  /** Gives a never-sent or never-billed call's place back, to the turn that owned it only: a late answer from an earlier turn frees nothing in this one. */
+  const freeTurnSlot = (slot: TurnSlot | null | undefined): void => {
+    if (!slot || slot.turn !== turnSequence) return;
+    state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
+    if (slot.extraHoldMicros === null) state.turnFirstFree = true;
+    else state.turnFreeExtraHolds.push(slot.extraHoldMicros);
   };
   let pollAfterStopPending = false;
   const inFlightLedgerSync = new Map<string, Promise<GeneralImageSpendLedgerSnapshot | null>>();
@@ -422,7 +462,8 @@ export function createGeneralImageSpendLedger(
     } else if (outcome.kind === 'notSent') {
       if (ports.view().taskId === activeCall.taskId) {
         state.taskImageCeilings -= activeCall.reserved;
-        state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - activeCall.count);
+        if (activeCall.kind === 'single') freeTurnSlot(activeCall.slot);
+        else state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - activeCall.count);
       }
     } else {
       const entry: GeneralImageSpendCallEntry = Object.freeze({
@@ -509,11 +550,18 @@ export function createGeneralImageSpendLedger(
     const { signal, onDelivered } = run;
     const reserved = request.maxCostMicros;
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
+    // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
+    // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
+    const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(), reserved) : null;
+    if (freeSlot === null) {
+      throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
+    }
     state.imageHeldMicros += reserved;
     recomputeAssignmentReserved();
     state.taskImageCeilings += reserved;
     state.taskImageCalls += 1;
-    state.turnPaidImageCalls += 1;
+    const slot = takeTurnSlot(freeSlot);
+    lastTurnSlot = slot;
     const reservationAssignment = ports.view().assignmentId;
     const reservationTask = ports.view().taskId;
     const inFlight: InFlightImageEdit = {
@@ -521,6 +569,7 @@ export function createGeneralImageSpendLedger(
       taskId: reservationTask,
       reserved,
       count: 1,
+      slot,
       kind: 'single',
       priorReservationIds: snapshotPriorReservationIds(),
       callAbort: new AbortController(),
@@ -632,7 +681,7 @@ export function createGeneralImageSpendLedger(
       ports.set({
         imageCostMicros: state.assignmentReserved,
         imageHeldMicros: state.imageHeldMicros,
-        pendingPaidTurn: Object.freeze({ remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null }),
+        pendingPaidTurn: pendingPaidTurn(),
         imageReceipts: [...(ports.view().imageReceipts ?? []), receipt],
       });
       if (worker.spendLedger) void syncFromWorkerLedger();
@@ -648,14 +697,12 @@ export function createGeneralImageSpendLedger(
         if (classified?.dispatch === 'notSent') {
           state.taskImageCeilings -= reserved;
           state.taskImageCalls = Math.max(0, state.taskImageCalls - 1);
-          state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
+          freeTurnSlot(slot);
         } else if (errReceipt) {
           const charge = errReceipt.chargedMicros;
           state.assignmentSettled += charge;
           state.taskImageCeilings -= reserved - charge;
-          if (canAutoRetryPaidImageFailure(errReceipt)) {
-            state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
-          }
+          if (canAutoRetryPaidImageFailure(errReceipt)) freeTurnSlot(slot);
         } else {
           state.assignmentSettled += reserved;
         }
@@ -671,7 +718,7 @@ export function createGeneralImageSpendLedger(
           ports.set({
             imageCostMicros: state.assignmentReserved,
             imageHeldMicros: state.imageHeldMicros,
-            pendingPaidTurn: Object.freeze({ remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null }),
+            pendingPaidTurn: pendingPaidTurn(),
             ...(errReceipt ? { imageReceipts: [...(ports.view().imageReceipts ?? []), errReceipt] } : {}),
             notice: { kind: 'image-provider-refused', text },
           });
@@ -679,7 +726,7 @@ export function createGeneralImageSpendLedger(
           ports.set({
             imageCostMicros: state.assignmentReserved,
             imageHeldMicros: state.imageHeldMicros,
-            pendingPaidTurn: Object.freeze({ remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null }),
+            pendingPaidTurn: pendingPaidTurn(),
             ...(errReceipt ? { imageReceipts: [...(ports.view().imageReceipts ?? []), errReceipt] } : {}),
           });
         }
@@ -953,26 +1000,75 @@ export function createGeneralImageSpendLedger(
     stoppedBatchPriorReservationIds = null;
   }
 
-  function startTurn(limit: number) {
+  /**
+   * Begins a turn: its own first call, plus the extra slots its routes declared (`1` is a one-call turn). The
+   * extras are not usable until `planTurn` gives them holds.
+   */
+  function startTurn(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+    turnDeclaredExtras = extraSlots === 1 ? [] : extraSlots;
+    turnPlanned = false;
+    turnEmptyGiveBack = false;
+    turnSequence += 1;
+    lastTurnSlot = null;
     state.turnPaidImageCalls = 0;
-    state.turnPaidImageCallLimit = limit;
+    state.turnPaidImageCallLimit = 1;
+    state.turnFirstFree = true;
+    state.turnFreeExtraHolds = [];
+    state.turnFirstHoldMicros = null;
   }
 
-  function releaseTurnPaidCallSlot() {
-    state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
-    ports.set({ pendingPaidTurn: Object.freeze({
-      remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null,
-    }) });
+  /**
+   * Gives the turn's extra slots their holds, for as many as fit the allowance beside the first call's largest
+   * hold. The first plan fixes the turn; a later one can only drop slots, and nothing changes once a call is
+   * reserved: what a person was shown never grows because an earlier call settled below its hold.
+   */
+  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, firstCallHoldMicros: number | null = null) {
+    if (state.turnPaidImageCalls > 0 || maxCallHoldMicros === null) return;
+    // The first call is held to a smaller amount shown for it (a marked area's line); a later plan can only lower
+    // that, and `agreeFirstCallHold` raises it. Null means the control showed the service's own per-call hold: that
+    // is read again on every run, so a hold the service raised between two runs of a turn stops nothing.
+    const shown = firstCallHoldMicros === null ? null : Math.min(firstCallHoldMicros, maxCallHoldMicros);
+    if (!turnPlanned) state.turnFirstHoldMicros = shown;
+    else if (state.turnFirstHoldMicros !== null && shown !== null) state.turnFirstHoldMicros = Math.min(state.turnFirstHoldMicros, shown);
+    const holds = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
+    state.turnFreeExtraHolds = turnPlanned ? holds.slice(0, state.turnFreeExtraHolds.length) : [...holds];
+    turnPlanned = true;
+    state.turnPaidImageCallLimit = 1 + state.turnFreeExtraHolds.length;
   }
 
-  function startTask(limit: number) {
+  /**
+   * The person agreed to a control that showed this hold for the turn's next call (the whole-photo re-ask, Send, an
+   * answer, Continue all show the service's per-call hold): a first call not yet reserved may now hold that much.
+   */
+  function agreeFirstCallHold(holdMicros: number) {
+    if (state.turnFirstHoldMicros !== null && state.turnFirstFree) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
+  }
+
+  function turnSlots() {
+    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: state.turnFirstHoldMicros };
+  }
+
+  /**
+   * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
+   * in a one-call turn. In a turn shown as "up to N tries" the retry must instead fit a slot still free, so the
+   * turn never sends more calls than were shown. Returns whether the place was given back.
+   */
+  function releaseTurnPaidCallSlot(): boolean {
+    if (turnEmptyGiveBack || state.turnPaidImageCallLimit > 1 || lastTurnSlot?.turn !== turnSequence) return false;
+    turnEmptyGiveBack = true;
+    freeTurnSlot(lastTurnSlot);
+    ports.set({ pendingPaidTurn: pendingPaidTurn() });
+    return true;
+  }
+
+  function startTask(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
     state.taskImageCeilings = 0;
     state.taskImageCalls = 0;
-    startTurn(limit);
+    startTurn(extraSlots);
     clearStop();
   }
 
-  function startAssignment(allowance: number, reuse: boolean, turnLimit: number) {
+  function startAssignment(allowance: number, reuse: boolean, extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
     state.assignmentAllowance = allowance;
     if (!reuse) {
       state.assignmentSettled = 0;
@@ -983,7 +1079,7 @@ export function createGeneralImageSpendLedger(
       clearOpenImageCalls(true);
     }
     state.imageServiceBlocked = null;
-    startTask(turnLimit);
+    startTask(extraSlots);
     recomputeAssignmentReserved();
   }
 
@@ -1004,6 +1100,10 @@ export function createGeneralImageSpendLedger(
     get state(): Readonly<typeof state> { return state; },
     startTurn,
     releaseTurnPaidCallSlot,
+    planTurn,
+    agreeFirstCallHold,
+    turnSlots,
+    pendingPaidTurn,
     startTask,
     startAssignment,
     viewFields,

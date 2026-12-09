@@ -13,12 +13,11 @@ import { labPlanes, type LabPlanes } from './removalWitnessKernel';
  * reason) when the untouched surface holds matching blobs at more than `CLUTTER_DENSITY_MULTIPLE` times the removed
  * set's density: on such a surface "a speck like the removed ones" is the grain, not a miss.
  *
- * Not wired into any flow. The intended call (wave 4) runs on the removal working grid (<= ~1024 px long side),
- * with full-frame masks on that grid:
- *
- *   const removedMatte = fullFrameAlpha(matte);
- *   detectUnmaskedSiblings({ before, after: draft, removedMatte, protectedMask, surfaceMask,
- *     searchBox: unmaskedSiblingsSearchBox(removedMatte, before.width, before.height) })
+ * Called by `missedSiblingHotspots.ts`, the removal witness's advisory `missed-sibling` read (critic crops and the
+ * verification dossier only), on the working grid with full-frame masks on that grid and
+ * `searchBox: unmaskedSiblingsSearchBox(removedMatte, width, height)`. That caller, not this detector, decides whether
+ * a matte is a set of instances at all: every component of the matte is learned here as an instance, so a
+ * single-object matte with stray fragments must not reach it.
  *
  * `clusters[].box` is on the 0..10000 frame grid (x0, y0, x1, y1), ready for critic crops and repair findings.
  *
@@ -106,7 +105,9 @@ const MIN_INSTANCES = 2;
 const MIN_STEP_DE = 2;
 const Z_PIXEL = 3;
 const Z_PEAK = 4.5;
-const COLOR_SIM_MIN = 0.75;
+/** A match's Lab step must point this closely along the removed instances' step (cosine). */
+export const UNMASKED_SIBLING_COLOR_SIM_MIN = 0.75;
+const COLOR_SIM_MIN = UNMASKED_SIBLING_COLOR_SIM_MIN;
 /** Allowed chroma departure from the scaled signature chroma, as a share of max(signature chroma, 0.4 x |step|). */
 const CHROMA_TOLERANCE = 0.5;
 const SCALE_LO = 0.35;

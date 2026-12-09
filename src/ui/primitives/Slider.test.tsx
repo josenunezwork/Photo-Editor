@@ -34,6 +34,13 @@ describe('Slider', () => {
     expect(onCommit).toHaveBeenCalledWith(72);
   });
 
+  it('shows a horizontal-drag cursor over the whole band, and not-allowed when disabled', () => {
+    // Radix takes a press anywhere in the band and drags from it, so the arrow cursor undersold it.
+    const enabled = render(<Slider ariaLabel="Opacity" label="Opacity" onCommit={() => {}} value={40} />);
+    expect(enabled.container.firstElementChild?.className).toContain('cursor-ew-resize');
+    expect(enabled.container.firstElementChild?.className).toContain('data-[disabled]:cursor-not-allowed');
+  });
+
   it('raises the hit band and both thumbs on a coarse pointer, leaving the desktop density alone', () => {
     // Layer opacity, the most-dragged control in the Layers panel, measured 14x14 in a 20px band
     // on the touch tablet. jsdom does no layout, so this is a class pin: Radix's Root takes

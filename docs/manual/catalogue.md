@@ -33,8 +33,16 @@ resume may use different numbers. `--dry-run` checks the originals, Look and out
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
 on the command line prints usage and exits 0.
 
-Use a flat folder of PNG/JPEG originals and an existing private output parent outside that
-folder. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
+Use a flat folder of PNG, JPEG or WebP originals and an existing private output parent outside that
+folder. Prepare reads PNG and JPEG; WebP (and `.jpe`) originals go straight to Method, which decodes
+them. Other entries are not processed but are listed under `skipped` in the dry-run plan and in
+`report.json`: TIFF, HEIC, AVIF and other photo formats (`unsupported-format`) and subfolders
+(`subfolder-not-read`) count in `skippedPhotos` and make the exit code 2; other files are listed as
+`not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and use a fresh `--out`.
+`--recursive` reads subfolders too: each folder that holds originals is released into the same
+relative folder under `--out` with its own `report.json`, every folder gets the same canvas size,
+and `release-tree.json` at the top sums them up and lists unreadable entries by relative path. Each
+folder is its own set for tone matching. `--recursive` cannot be combined with `--paid-outline`. Without `--look`, the fallback Look is white, 7.5% margin, keep shadow, with JPEG
 quality 95 for Prepare, and its square size comes from the folder: the largest of 1000, 1200,
 1600 or 2000 px that is no longer than the 25th-percentile long edge of the originals (read from
 headers; originals under 800 px count only when none reach it). A folder of 1000 px originals
@@ -56,15 +64,21 @@ reasons), and `logo kept: removal unsafe` advisories. Reason groups can overlap;
 stay held. Method sees only held originals that Prepare has not already released.
 
 Rerun the same command to resume. It checks the original file hashes and Look before reusing the
-existing stage journals, which verify their own outputs. Changed sources or settings need a fresh
-output directory. Exit **0** means every photo released; **2** means the run completed with holds;
+existing stage journals, which verify their own outputs. Prepare's source logo check also keeps the
+set's learned corner marks and each "nothing to clean" answer under `prepared/mark-guard/`, keyed by
+file contents, so a resume rechecks only photos that had a mark or a hold. Changed sources or settings need a fresh
+output directory. When the Look removes logos, Method sets a small detached piece in a corner of a plain backdrop aside as a
+logo before it counts products (receipt `cornerMarksSetAside`), so a badged photo is no longer held as
+"more than one product"; a mark pressed against the product is still not removed. Exit **0** means every photo released; **2** means the run completed with holds or skipped photos;
 **1** means invalid inputs or an incomplete run. An interrupted stage writes `complete: false` and
 exit code 1 in the combined report when possible. Do not publish an incomplete report. The commands
 below remain available for listing metadata, custom Prepare specs, and manual stage execution.
 
 ## Batch quickstart for a local folder
 
-Run from this checkout with its npm dependencies installed. Set `PHOTO_INPUT` to a flat folder
+Run from this checkout with its npm dependencies installed. `automation:agent-preflight` checks
+the agent tools (Codex, agy, Node); the catalogue's own stage requirements (Chromium with WebGL2,
+NumPy/SciPy) are checked at the start of every Prepare run and saved as `preflight.json`. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
 and input JSON live there, while originals stay unchanged. No credentials or provider are needed.
 
@@ -87,7 +101,7 @@ writeFileSync(join(process.env.BATCH_WORK, 'spec.json'), JSON.stringify({
   sizes: [{ name: 'square', width: 2000, height: 2000 }],
   format: 'jpeg', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null,
   filename: '{listingId}-{n}.{ext}',
-  blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'],
+  blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'],
   stages: { separation: 'editor', tone: 'match' }
 }, null, 2));
 JS
@@ -177,7 +191,8 @@ to learn shared marks.
 
 ## Audit a folder before a run
 
-`audit-set` reads a flat folder of PNG/JPEG originals, derives the Look target a run would use,
+`audit-set` reads a flat folder of PNG, JPEG or WebP originals (`--recursive`: subfolders too, as
+one set, photos named by relative path), derives the Look target a run would use,
 and lists the photos that drift from the set. It is local, makes no provider request and writes
 nothing unless `--out` is given.
 
@@ -213,7 +228,9 @@ for the smallest (1000 px) canvas is told it needs a cleaner original. Photos th
 not appear. A source is listed as too small only when its long edge times 1.25 falls short of the canvas, so a
 1300 px source does not appear under a 1600 px canvas (1300 x 1.25 = 1625).
 The JSON `drift` rows carry the measured value, set median and limit for each reason. `Target` needs at
-least three measured photos; fewer print a note instead. Unreadable files are listed as `Unreadable:`.
+least three measured photos; fewer print a note instead. Unreadable files are listed as `Unreadable:`,
+including photos whose header cannot be read (left out of the size rule), photos in formats the run does
+not read, and subfolders.
 
 ## Report the release and the remaining holds
 
@@ -453,8 +470,11 @@ set; consistency reports differing layout policies and the manifest shows each p
 resume with the desired spec to converge the whole set. Removed listings drop out of the current
 manifest; older attempt/output bytes remain as evidence and are never deleted automatically.
 
-A writer lock prevents simultaneous work in one output directory. After a crash, inspect the PID in
-`catalogue.lock`, ensure that process stopped, then remove only that lock to resume. Do not edit saved
+A writer lock prevents simultaneous work in one output directory. Each run claims a file named
+`<pid>-<id>` in the output's `.batch-locks/` folder; a later run removes a claim whose process has
+stopped, so after Ctrl-C or a crash rerunning the same command resumes without manual cleanup. A
+claim whose process is still running refuses the new run. Older outputs may hold a legacy
+`catalogue.lock`, which is honoured the same way. Do not edit saved
 output bytes in place: if their digest differs, resume creates a fresh attempt and retains the
 damaged evidence. Keep the source folder and fix/relink its image, then select the listing again.
 Concurrent shards must use distinct output roots; there is no automatic shard-merging command.

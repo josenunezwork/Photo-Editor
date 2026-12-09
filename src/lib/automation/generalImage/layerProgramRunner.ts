@@ -206,6 +206,12 @@ export interface RetainedProgramPatchLayer {
   readonly workingSource: Raster | null;
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
+  /**
+   * The draft's pixels in `roi` right after this layer ran (preview only): the patch as the draft showed it, after
+   * detail transfer, the write limit and `blend`. The removal witness reads it to take a later adjustment's writes
+   * back to what this layer left (layerProgramFlow `removalAloneRaster`).
+   */
+  readonly written?: Raster;
   readonly targetCoverage?: readonly GroundedMarkCoverage[];
   readonly preserveAlpha?: true;
   readonly preserveCoverage?: true;
@@ -508,6 +514,9 @@ export function computeReframeHash(
     ...(workingGrid ? { workingGrid } : {}),
   });
 }
+
+/** Adjust nodes whose radii `applyAdjustmentNodeToRaster` multiplies by the draft grid's scale (an inline test there, not exported). */
+const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity']);
 
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
@@ -1470,6 +1479,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
     ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
+  // Adjust radii are in native pixels; the preview draws them at working size so Keep matches the draft.
+  const workingRatio = Math.min(atlas.workingSize.width / atlas.nativeSize.width, atlas.workingSize.height / atlas.nativeSize.height);
+  const spatialScale = target === 'preview' && workingRatio > 0 && workingRatio < 1 ? workingRatio : 1;
   const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
@@ -1514,6 +1526,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     sectionAtlas: PartAtlas,
     permission: LayerProgramRunnerDeps['userPermissionMask'],
     frame: GeneralImageRetainedFrame | null = null,
+    sectionScale = spatialScale,
   ): Promise<boolean> => {
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
@@ -1843,6 +1856,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (structuralConstraint) {
         layerHash += `|structural-lines:${structuralConstraint.strictMarginPx}`;
       }
+      // These four nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
+      // pixels at another scale is another render. Every other key keeps main's string.
+      if (layer.kind === 'adjust' && sectionScale !== 1 && SCALE_READING_NODES.has(layer.node.type)) {
+        layerHash += `|scale:${sectionScale}`;
+      }
 
       if (layer.kind === 'adjust') {
         const maskSize = { width: current.width, height: current.height };
@@ -1937,6 +1955,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeRoi: cached.nativeRoi,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
+            ...(target === 'preview' ? { written: sliceRgbCrop(cached.raster, effectiveMatte.roi) } : {}),
             ...(targetCoverage ? { targetCoverage } : {}),
             ...replayCoverage,
             ...(cached.preserveCoverage ? { preserveCoverage: true as const, preserveAlpha: true as const } : {}),
@@ -1985,7 +2004,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, sectionScale);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -2090,6 +2109,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeRoi,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
+          ...(target === 'preview' ? { written: sliceRgbCrop(next, effectiveMatte.roi) } : {}),
           ...(targetCoverage ? { targetCoverage } : {}),
           ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
@@ -2241,7 +2261,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? input.postAtlas(current, target)
       : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid, current) : atlas);
     const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame, current) : input.userPermissionMask;
-    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame))) {
+    // Keep draws post radii on the reframed output at its requested size, so the draft scales by its grid over that.
+    const keepSize = reframeFrame ? reframeFrame.requestedSize ?? reframeFrame.transform.output : null;
+    const postRatio = keepSize ? Math.min(current.width / keepSize.width, current.height / keepSize.height) : workingRatio;
+    const postScale = target === 'preview' && postRatio > 0 && postRatio < 1 ? postRatio : 1;
+    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame, postScale))) {
       return Object.freeze({
         raster: current,
         outputDigest: parentDigest,

@@ -28,14 +28,16 @@ import {
 } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
-import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskDraftBar, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { AskDraftBar, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
+import { setHistoryCommandTitle } from '@/state/history';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { ChevronRight, SlidersHorizontal } from 'lucide-react';
@@ -43,7 +45,7 @@ import { ASK_HEADER_ICON_CLASS, AskHeader, AskHeaderOptions } from './AskHeader'
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts, askRequestPartStarter } from './askRequestParts';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
+import { isOpenEndedStarter, ASK_ENGINE_GLYPH, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
 import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
@@ -133,6 +135,9 @@ const ASK_REFUSAL_EXAMPLE_STARTERS: Readonly<Record<CreativeAssignmentExampleSco
   'whole-photo': creativeAssignmentRefusalExamplesV1('whole-photo').map(example => Object.freeze({ id: `working-whole-photo-${example.id}`, label: example.label, text: example.text })),
   area: creativeAssignmentRefusalExamplesV1('area').map(example => Object.freeze({ id: `working-area-${example.id}`, label: example.label, text: example.text })),
 });
+
+/** A graph's edits by their operation instances, which an Undo that restores a Keep as the draft carries over. */
+const keptEdits = (graph: Readonly<{ operations: readonly Readonly<{ instanceId: string }>[] }>) => graph.operations.map(op => op.instanceId).join(' ');
 
 export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
@@ -386,8 +391,12 @@ export function AskExperience(props: AskExperienceProps) {
   const needsAnswer = !taskWorkspaceActive && !setReviewOpen && !offTopic && subjectBackgroundFailure === null
     && view.publication !== 'committing' && view.publication !== 'uncertain'
     && (explicitQuestion || clarificationRefused && !questionSetAside);
+  // A lift or copy refused before its draft says why, in one sentence, instead of the generic refusal.
+  const layerFromAreaRefusal = view.refusal === 'unsupported' && latestMessage && readCreativeAssignmentLayerFromAreaV1(latestMessage.text) !== null
+    ? layerFromAreaRefusalForV1(openDocument) : null;
   const currentFailure = offTopic || questionSetAside || nativeSpotRequest ? null
-    : subjectBackgroundFailure ?? followUpHint ?? (view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null);
+    : subjectBackgroundFailure ?? followUpHint ?? (layerFromAreaRefusal ? ASK_LAYER_FROM_AREA_REFUSAL_COPY[layerFromAreaRefusal]
+      : view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null);
 
   // A request the on-device edits cannot serve is answered with what can be done next, never with a dead end.
   const refusedUnsupported = currentFailure === ASK_REFUSAL_COPY.unsupported || view.refusal === 'mark-removal-not-isolated';
@@ -522,7 +531,13 @@ export function AskExperience(props: AskExperienceProps) {
   // Mark Area is the answer when the runtime asks for an area; otherwise it is an option. Unavailable, it is not shown.
   const markAnswers = view.refusal === 'needs-target' && !canDraftInRegion;
   const markOffered = showMarkArea && markedEligible;
-  const writeStarter = (text: string) => { onDraftChange({ text, context: view.inputContext }); inputRef.current?.focus({ preventScroll: true }); };
+  const writeStarter = (text: string) => {
+    onDraftChange({ text, context: view.inputContext });
+    const input = inputRef.current;
+    input?.focus({ preventScroll: true });
+    // The box shows the words on the next render; the caret waits at their end for the rest of the sentence.
+    window.requestAnimationFrame(() => { const live = inputRef.current; if (live) live.setSelectionRange(live.value.length, live.value.length); });
+  };
   // Local chips draft on click; only mask-free treatments audition on hover. Engine chips open the send card,
   // where sharing still requires the person's own send (ADR 0097).
   const auditionStarterIds = new Set([...ASK_STARTERS, ...ASK_MORE_MOODS].map(starter => starter.id));
@@ -539,6 +554,7 @@ export function AskExperience(props: AskExperienceProps) {
     cancelStarterHover();
     activeStarter.current = null;
     photo?.endAudition();
+    if (isOpenEndedStarter(starter.text)) { writeStarter(starter.text); return; }
     if (!onDeviceStarterIds.has(starter.id) && props.onOpenEngineStarter) { props.onOpenEngineStarter(starter.text); return; }
     if (!onDeviceStarterIds.has(starter.id) || !starterSendable || draft.text.length > 0) { writeStarter(starter.text); return; }
     setSentOnce(true); setSendCount(count => count + 1);
@@ -575,8 +591,9 @@ export function AskExperience(props: AskExperienceProps) {
   }, [starterThumbnails, endStarterAudition]);
   const starterButton = (starter: AskStarter) => <button type="button" key={starter.id} className="focus-ring ask-focus-ring inline-flex min-h-6 min-w-7 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded-full border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary transition-colors duration-150 hover:bg-hover"
     data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
+    title={starter.paid ? 'Uses paid image generation' : undefined}
     onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }} onPointerLeave={leaveStarter} onFocus={() => hoverStarter(starter)} onBlur={leaveStarter}
-    onClick={() => chooseStarter(starter)}>{starter.label}</button>;
+    onClick={() => chooseStarter(starter)}>{onDeviceStarterIds.has(starter.id) ? starter.label : <><span aria-hidden="true" className="mr-1">{ASK_ENGINE_GLYPH}</span>{starter.label}{starter.paid ? <span aria-hidden="true" data-ask-starter-paid="true" className="ml-1.5 rounded-full border border-border px-1.5 text-[10px] leading-4 text-secondary">Paid</span> : null}</>}</button>;
   const starterTileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     if (starterThumbnails?.looks[starter.text] === null) return null;
     return <button type="button" key={starter.id} className={ASK_STARTER_TILE_CLASS}
@@ -617,13 +634,24 @@ export function AskExperience(props: AskExperienceProps) {
   // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
-  const keepControl = useAskKeep({ view, onKeep: review => {
+  const keepName = useRef<string | null>(null);
+  /** The newest Keep's name and edits, so Undo bringing that edit back as the draft brings its name back too. */
+  const lastKept = useRef<Readonly<{ edits: string; name: string }> | null>(null);
+  const keepControl = useAskKeep({ view, onKeep: async review => {
     const active = document.activeElement;
     // Publishing replaces the bar and the panel action. Only move focus when one of them still owns it.
     if (active?.matches('[data-ask-keep]') || (active !== null && active === draftBarRef.current)) {
       inputRef.current?.focus({ preventScroll: true });
     }
-    return onKeep(review);
+    // History names this Keep as the bar and the kept line do; a long name keeps its full form as the row's tooltip.
+    const graph = view.currentDraft?.graph, named = keepName.current ? askKeepHistoryName(keepName.current) : null;
+    const release = graph && named ? nameCreativeAssignmentKeepV1(graph, named.label) : null;
+    try {
+      await onKeep(review);
+      const command = useEditorStore.getState().history.undoStack.at(-1);
+      if (graph && keepName.current && command?.label === named?.label) lastKept.current = { edits: keptEdits(graph), name: keepName.current };
+      if (named && command?.label === named.label && named.full !== named.label) setHistoryCommandTitle(command, named.full);
+    } finally { release?.(); }
   }, progressing: showProgressive || strengthPending, comparing: holding || pickingCorrectedSubject || (photo?.auditioning ?? false) });
   const submitComposer = () => {
     if (canSubmit && !setReviewOpen && !taskWorkspaceActive && markRemovalDraft
@@ -667,18 +695,22 @@ export function AskExperience(props: AskExperienceProps) {
     ? describeCreativeAssignmentGraphSummaryV1(view.currentDraft.graph, { maxItems: 4, capitalise: true })
     : null;
   if (currentRequestDrafted && view.reply?.kind === 'draft') {
-    // A revived Keep is named by what its edits contain: the newest drafted reply may belong to a later step (an
-    // “Undo that” answers “Back to your photo.”) and say nothing about the edit now back on the photo.
+    // A revived Keep keeps the name it was kept under (the same edits, so the same operation instances); failing that,
+    // what its edits contain: the newest drafted reply may belong to a later step (an “Undo that” answers “Back to your
+    // photo.”) and say nothing about the edit now back on the photo.
+    const revived = lastKept.current && view.currentDraft && lastKept.current.edits === keptEdits(view.currentDraft.graph)
+      ? lastKept.current.name : null;
     draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
-      ? (graphSummary ?? lastSuccessfulDescription ?? null)
+      ? (revived ?? graphSummary ?? lastSuccessfulDescription ?? null)
       : view.reply.text;
   }
   if (view.currentDraft !== null) {
-    const userMessageCount = messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0);
-    const multiTurnOrUndo = userMessageCount > 1
-      || draftName.current === null
-      || /^undid\b/iu.test(draftName.current);
-    keptSummary.current = multiTurnOrUndo ? (graphSummary ?? draftName.current) : (draftName.current ?? graphSummary);
+    // Only the requests that made this draft count: an earlier, already kept turn must not turn this Keep's line into
+    // the bare graph summary ("Pixelated") while the bar and the reply said "Pixelated, 96 px blocks".
+    // The bar, the kept line and History give one Keep one name: the bar's (askKeepHistoryName adds History's prefix).
+    keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
+      ? stripDraftBarTrailingPeriod(draftName.current) : graphSummary ?? draftName.current;
+    keepName.current = keptSummary.current;
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
@@ -751,15 +783,19 @@ export function AskExperience(props: AskExperienceProps) {
     if (removalArea.current?.key !== replyRequestKey) removalArea.current = { key: replyRequestKey, mask: markedMask };
     else removalArea.current.mask ??= markedMask;
     if (!declinedRemoval) return;
-    // Settled once, with or without an engine: pairing one later never reopens an old decline.
-    reviewedDeclines.current.add(replyRequestKey);
+    // A decline stays pending, never spent, until a handler exists and the request's own mask is still live: an engine
+    // offered after the refusal settles still gets the handoff once. Staleness is bounded by `replyRequestKey` (a newer
+    // request drops the old key) and by the mask identity below, so an old decline cannot reopen for another request
+    // or another mark.
     const mask = removalArea.current.mask;
-    removalArea.current = null;
     if (mask) {
       const liveArea = resolveActiveAskArea(useEditorStore.getState().document);
       if (!isAskMarkedArea(liveArea) || liveArea.featheredMask !== mask) return;
     }
-    onReviewDeclinedRemoval?.(latestMessage.text);
+    if (!onReviewDeclinedRemoval) return;
+    reviewedDeclines.current.add(replyRequestKey);
+    removalArea.current = null;
+    onReviewDeclinedRemoval(latestMessage.text);
   }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
@@ -931,7 +967,7 @@ export function AskExperience(props: AskExperienceProps) {
     className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={extending} onClick={() => extendCanvas(extensionPlan)}>{extensionPlan.alternatives[0].label}</button> : null;
   const replyAction = setReviewOpen ? null : retouchReply ? keptAction
     : substituteEngine ? <>{panelKeep}{substituteEngine}</> : extensionAction ? extensionAction : enginePrompt.kind === 'full'
-    ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
+    ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptAction}{engineOneLineLink}</>
       : keptAction ?? panelKeep;
@@ -1070,8 +1106,9 @@ export function AskExperience(props: AskExperienceProps) {
   // A request owns one spoken reply; view revisions and strength ticks do not speak it again.
   if (replyLine && !kept && !undone && !showProgressive && !currentFailure && replyStatus
     && (announcedReply.current?.key !== replyRequestKey || setReviewOpen)) announcedReply.current = { key: replyRequestKey, text: replyLine };
-  const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && announcedReply.current?.key === replyRequestKey
-    ? announcedReply.current.text : null;
+  // A discarded draft's description is no longer true of the photo, so the live region stops saying it.
+  const requestReply = setReviewOpen ? props.setReviewStatus ?? replyLine : replyStatus && !kept && !undone && !latestMessage?.discarded
+    && announcedReply.current?.key === replyRequestKey ? announcedReply.current.text : null;
   // The live region's one sentence (CP1 §12), first match wins.
   const status = (text: string | null | undefined, key?: string) => text ? { text, key } : null;
   const statusMessage: { text: string; key?: string | undefined } | null = nativeSpotRequest ? null : setReviewOpen ? status(requestReply)
@@ -1169,7 +1206,7 @@ export function AskExperience(props: AskExperienceProps) {
     } else if (action === 'before') {
       if (!draftOnPhoto) return;
       event.preventDefault();
-      if (!event.repeat && beforeAvailable) { beforeKeyHeld.current = true; setHolding(true); }
+      if (!event.repeat && beforeAvailable && !keepControl.pending) { beforeKeyHeld.current = true; setHolding(true); }
     } else if (action === 'next' || action === 'previous') {
       // The starter looks: focusing one auditions it on the photo, as Tab does.
       const tiles = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile]')].filter(tile => !tile.disabled

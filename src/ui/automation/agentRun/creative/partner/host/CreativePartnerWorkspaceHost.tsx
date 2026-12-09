@@ -26,7 +26,7 @@ import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, replayAskPhotoRequests } from './askDocumentConversations';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -53,7 +53,6 @@ import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePar
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { useAskStarterThumbnails } from './useAskStarterThumbnails';
-import { ProjectContextWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
 import { DemonstrationHistoryPanel } from '@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -95,7 +94,7 @@ import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COP
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askOnDeviceGraphV1, askOnDeviceServesV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1, createAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
@@ -141,6 +140,11 @@ const AskProjectExport = retryableSurface(async () => ({ default: (await import(
 
 // The series review screens load when a person opens a series, after the workspace opens.
 const SeriesWorkspaceMount = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace')).SeriesWorkspaceMount }), 'Series Review', 'inline');
+
+// The project Context body mounts hidden when Ask opens and is shown only when a person opens Context, so it
+// loads as `agent-ask-context` after the workspace paints. vite.config pins its exclusive modules there; a static
+// import of any of them from the workspace would pull the chunk back onto the Ask-open path.
+const ProjectContextWorkspaceMount = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter')).ProjectContextWorkspaceMount }), 'Project Context', 'inline');
 
 const AskSetSheet = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetSheet')).AskSetSheet }), 'Apply to Other Photos', 'inline');
 
@@ -1061,7 +1065,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const observePhotoStatistics = useCallback((listener: () => void) => session?.subscribePhotoStatistics?.(listener) ?? (() => undefined), [session]);
   const measuredStatistics = useSyncExternalStore(observePhotoStatistics, readPhotoStatistics, readPhotoStatistics);
   const currentPhoto = photoNow();
-  const measuredEnhance = currentPhoto ? askOnDeviceGraphV1('enhance', currentPhoto, measuredStatistics) : null;
+  const [readMeasuredEnhance] = useState(createAskOnDeviceGraphCacheV1);
+  const measuredEnhance = currentPhoto ? readMeasuredEnhance('enhance', currentPhoto, measuredStatistics) : null;
   const selectedAreaView = session?.selectedArea?.getView();
   const areaStarters = view?.scope.kind === 'region' || (selectedAreaView !== undefined
     && (selectedAreaView.target === 'selected-area' || (selectedAreaView.status !== 'none' && selectedAreaView.status !== 'covers-everything')));
@@ -1240,6 +1245,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setAskWorkspaceComposerOccupied(false);
     }
   };
+  const restoreUndoneDraftRef = useRef<(live: CreativePartnerCanvasSessionV1 | null, receipt: import('./askDocumentConversations').AskKeptUndoReceipt | undefined, markTurn: boolean) => void>(() => undefined);
   const settleUndoneKeep = (
     live: CreativePartnerCanvasSessionV1 | null,
     settled: import('@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo').GeneralImageKeptUndoSettled<import('./askDocumentConversations').AskKeptUndoReceipt>,
@@ -1294,21 +1300,35 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           }
           return;
         }
-        if (!live?.restoreUndoneKeep?.(receipt?.restorable ?? null)) return;
-        setUndone(false);
-        if (fromButton) {
-          setMessages(current => {
-            const latest = current.map(entry => entry.role).lastIndexOf('user');
-            if (latest < 0 || current[latest]!.discarded || current[latest]!.unkept) return current;
-            return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
-          });
-        }
-        const requests = receipt?.requests ?? [];
-        conversation.generation++;
-        conversation.pending = requests; conversation.candidate = requests;
+        restoreUndoneDraft(live, receipt, fromButton);
       });
     }, UNDO_ADMISSION_DELAY_MS);
   };
+  /**
+   * The kept edit comes back as the draft only when the Keep alone was undone: anything done after it, now waiting
+   * in Redo (a moved layer, a changed selection), would be lost by keeping again, so that Undo stays plain.
+   */
+  const restoreUndoneDraft = (live: CreativePartnerCanvasSessionV1 | null, receipt: import('./askDocumentConversations').AskKeptUndoReceipt | undefined, markTurn: boolean): void => {
+    const onlyKeepUndone = useEditorStore.getState().history.redoStack.length === 1;
+    const finish = (restored: boolean) => {
+      if (!restored || !mounted.current || sessionRef.current !== live) return;
+      setUndone(false);
+      if (markTurn) {
+        setMessages(current => {
+          const latest = current.map(entry => entry.role).lastIndexOf('user');
+          if (latest < 0 || current[latest]!.discarded || current[latest]!.unkept) return current;
+          return current.map((entry, index) => index === latest ? { ...entry, unkept: true } : entry);
+        });
+      }
+      const requests = receipt?.requests ?? [];
+      conversation.generation++;
+      conversation.pending = requests; conversation.candidate = requests;
+    };
+    const result = live?.restoreUndoneKeep?.(onlyKeepUndone ? receipt?.restorable ?? null : null) ?? false;
+    if (typeof result === 'boolean') finish(result);
+    else void result.then(finish, () => undefined);
+  };
+  restoreUndoneDraftRef.current = restoreUndoneDraft;
   const admitAfterExternalUndo = useRef(admitSource);
   admitAfterExternalUndo.current = admitSource;
   useEffect(() => {
@@ -1316,8 +1336,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       || !session.client.getView().source
       || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
     const timer = window.setTimeout(() => {
+      const undoneKeep = verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory);
       if (!mounted.current || sessionRef.current !== session || settledUndoCursor.current === undoHistory
-        || !isAskKeepCommand(verifiedUndoCommandForDocument(currentDocumentRevision, undoHistory))) return;
+        || !isAskKeepCommand(undoneKeep)) return;
       settledUndoCursor.current = undoHistory;
       conversation.generation++;
       conversation.pending = [];
@@ -1326,7 +1347,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       conversation.strength = null;
       conversation.draftLook = null;
       setUndone(true);
-      void admitAfterExternalUndo.current(undefined, currentDocumentRevision);
+      // Cmd+Z and the History panel undo a Keep exactly as Ask's own Undo does, draft and all.
+      const receipt = askKeepReceipt(undoneKeep);
+      void admitAfterExternalUndo.current(undefined, currentDocumentRevision).then(admitted => {
+        const { document, history } = useEditorStore.getState();
+        if (admitted && mounted.current && sessionRef.current === session && document === currentDocumentRevision
+          && history.redoStack.at(-1) === undoneKeep) restoreUndoneDraftRef.current(session, receipt, true);
+      });
     }, UNDO_ADMISSION_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [active, conversation, currentDocumentId, currentDocumentRevision, session, undoHistory]);
@@ -2215,6 +2242,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         // History may have trimmed an earlier Keep while publishing this one.
         const restorable = askKeepInHistory(undoStack.slice(0, -1)) ? null : live.peekRestorableKeep?.() ?? null;
         setEngineKeepState(null);
+        rememberAskKeepReceipt(outcome.historyCommand, { restorable, requests: keptRequests });
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
       } else {
         keptUndo.retire();
@@ -2379,7 +2407,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
           }}>{COPY.reviewProjectContext}</button></section>}
-          <ProjectContextWorkspaceMount assignmentId={view.assignmentId} handoff={contextHandoff} installContext={session.context.install}
+          <Suspense fallback={null}><ProjectContextWorkspaceMount assignmentId={view.assignmentId} handoff={contextHandoff} installContext={session.context.install}
             savedWordsReviewActive={active && body === 'context' && !peekRequested
               && presentation !== 'editor-panels' && presentation !== 'sheet-peek'
               && view.execution !== 'stopping' && view.execution !== 'stopped'}
@@ -2391,7 +2419,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
-            onReturnToConversation={() => navigateBody('conversation')} /></> : undefined, sourceActions: session ? <ProtectedAreaControls controls={session.protection} /> : undefined,
+            onReturnToConversation={() => navigateBody('conversation')} /></Suspense></> : undefined, sourceActions: session ? <ProtectedAreaControls controls={session.protection} /> : undefined,
         optionActions: <>{setLook ? <AskOptionAction onAction={askSetLook.open}>{ASK_SET_COPY.action}</AskOptionAction> : <div className="grid" data-ask-option-row="set-look"><button type="button" className={ASK_MENU_ROW_CLASS} disabled aria-describedby={`${setLookReasonId}`} title={ASK_SET_COPY.unavailable}>{ASK_SET_COPY.action}</button><p id={setLookReasonId} className={ASK_MENU_ROW_NOTE_CLASS}>{ASK_SET_COPY.unavailable}</p></div>}{session ? <ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}

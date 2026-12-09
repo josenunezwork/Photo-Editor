@@ -965,6 +965,7 @@ function renderMarkOnFlatSurface(
   finish: 'print' | 'decal',
   targetRect: PixelRect | null,
   onPlaced?: (placed: PixelRect) => void,
+  onInk?: (renderInk: () => RgbaImage | null) => void,
 ): RgbCrop | null {
   const desired = targetRect ?? computeDefaultMarkTargetRect(box, asset);
   const clearance = Math.max(3, Math.round(Math.min(box.width, box.height) * 0.03));
@@ -986,6 +987,7 @@ function renderMarkOnFlatSurface(
   );
   if (!painted) return null;
   onPlaced?.(clear);
+  onInk?.(() => paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, { allowed: alpha, surface: { finish, panel: lightPanel }, inkLayer: true }));
   return clampCropToMatte(
     rgbCrop,
     { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: painted.data },
@@ -1041,7 +1043,7 @@ function renderAssetOnCylinder(
   finish: 'print' | 'decal',
   insetPx: number,
   targetRect: PixelRect | null,
-): { readonly data: Uint8Array; readonly corners: QuadCorners } | null {
+): { readonly data: Uint8Array; readonly corners: QuadCorners; readonly renderInk: () => RgbaImage | null } | null {
   const cylinder = detectCylindricalSurface(rgbCrop, alpha, box);
   if (!cylinder) return null;
   const target = targetRect ?? (fit === 'mark' ? computeDefaultMarkTargetRect(box, asset) : null);
@@ -1052,12 +1054,14 @@ function renderAssetOnCylinder(
     { x: bounds.x0, y: bounds.y0 }, { x: bounds.x1, y: bounds.y0 },
     { x: bounds.x1, y: bounds.y1 }, { x: bounds.x0, y: bounds.y1 },
   ];
-  const painted = paintBrandMark(rgbCrop, asset, { kind: 'surface-cylinder', cylinder, wrap }, {
+  const paint = (inkLayer: boolean) => paintBrandMark(rgbCrop, asset, { kind: 'surface-cylinder', cylinder, wrap }, {
     allowed: alpha,
     // Same curved-surface finish as mark replace: scene cast, specular lift, legibility floor.
     surface: { finish, panel: localSurfacePanelBox(corners, box), sceneLight: true },
+    ...(inkLayer ? { inkLayer: true } : {}),
   });
-  return painted ? { data: painted.data, corners } : null;
+  const painted = paint(false);
+  return painted ? { data: painted.data, corners, renderInk: () => paint(true) } : null;
 }
 
 function resolveExplicitTargetRect(box: NormRect, photoSize: Size, crop: PixelRect, part: PixelRect | null): PixelRect {
@@ -1282,12 +1286,19 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       return crop;
     }
 
+    // A printed graphic that placed on the device may be offered to the paid print; anything else is returned as placed.
+    const paidPrint = (finish: 'print' | 'decal', renderInk: () => RgbaImage | null, local: RgbCrop): RgbCrop | Promise<RgbCrop> =>
+      finish === 'print' && ctx.allowGraphicPrint === true && ctx.runGenerative && !ctx.markReplace
+        // Loaded on use: only a session with a paid port ever needs the print's judging code.
+        ? import('./graphicPrintSource').then(({ printGraphicOverLocal }) =>
+          printGraphicOverLocal({ assetId: source.asset, asset, rgbCrop, alpha, ring, local, renderInk, ctx }))
+        : local;
     if (source.fit === 'contain' || source.fit === 'mark') {
       const finish = source.finish ?? 'print';
       const wrapped = renderAssetOnCylinder(rgbCrop, alpha, asset, box, source.fit, finish, 2, targetRect);
       if (wrapped) {
         const placedBox = placedQuadNormRect(wrapped.corners, rgbCrop.roi, photoSize);
-        return {
+        return paidPrint(finish, wrapped.renderInk, {
           ...rgbCrop,
           data: wrapped.data,
           surfaceAsset: {
@@ -1298,7 +1309,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
             finish,
             insetPx: 2,
           },
-        };
+        });
       }
       const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
       const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
@@ -1317,13 +1328,15 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
           }
         } else {
           const lightPanel = source.fit === 'mark' || targetRect ? localSurfacePanelBox(corners, box) : box;
-          const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
+          const paintPanel = (inkLayer: boolean) => paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
             allowed: alpha,
             surface: { finish, panel: lightPanel, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+            ...(inkLayer ? { inkLayer: true } : {}),
           });
+          const surface = paintPanel(false);
           if (surface) {
             const placedBox = placedQuadNormRect(corners, rgbCrop.roi, photoSize);
-            return {
+            return paidPrint(finish, () => paintPanel(true), {
               ...rgbCrop,
               data: surface.data,
               surfaceAsset: {
@@ -1334,7 +1347,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
                 finish,
                 insetPx: 2,
               },
-            };
+            });
           }
           if (mattePanel && source.fit === 'contain' && !targetRect) {
             throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
@@ -1343,13 +1356,14 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       }
       if (source.fit === 'mark' || targetRect) {
         let placedBox: NormRect | undefined;
+        let renderFlatInk = null as (() => RgbaImage | null) | null;
         const placed = renderMarkOnFlatSurface(rgbCrop, alpha, asset, box, finish, targetRect, rect => {
           placedBox = placedNormRect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, rgbCrop.roi, photoSize);
-        });
+        }, render => { renderFlatInk = render; });
         if (!placed) {
           throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
         }
-        return {
+        return paidPrint(finish, renderFlatInk ?? (() => null), {
           ...placed,
           flatAsset: {
             asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
@@ -1359,7 +1373,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
             finish,
             insetPx: 2,
           },
-        };
+        });
       }
     }
 

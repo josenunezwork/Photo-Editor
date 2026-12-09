@@ -20,6 +20,7 @@ import { parseGeneralImageLocalCriticCapability, parseGeneralImageLocalCriticRep
 import { parseGeneralImageAreaOrigin, parseGeneralImageEditScope } from './editScope';
 import { parseGeneralImagePixelLockSummary } from './pixelLock';
 import { isPaidPatchKind } from './paidPatchPrompt';
+import { graphicPrintAllowsPermission, isGraphicPrintServiceShape } from './graphicPrintServiceShape';
 import { generalImagePngDataUrl } from './base64Shape';
 import { parseGeneralImageImageVariantsProposal, parseGeneralImageImageVariantsCapability, parseGeneralImageImageVariantsCapacity } from './imageVariantProtocol';
 import { parseGeneralImageOriginalReferenceSelection, parseGeneralImageOriginalReferenceCapability, parseGeneralImageOriginalReferenceAdmission } from './originalReferenceProtocol';
@@ -894,7 +895,7 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
   if ((v.quality !== undefined && (v.mask === null || v.quality !== 'low' && v.quality !== 'high'))
     || (v.cropOnly !== undefined && (v.cropOnly !== true || v.mask === null || v.reference !== undefined
-      || v.approvedReference !== undefined || v.approvedReferences !== undefined || v.approvedReferenceDigests !== undefined))
+      || v.approvedReferences !== undefined || (v.approvedReference !== undefined || v.approvedReferenceDigests !== undefined) && !isGraphicPrintServiceShape(v)))
     || (v.patchKind !== undefined && !isPaidPatchKind(v.patchKind))) return null;
   const maskOrigin = v.maskOrigin === undefined ? undefined : parseGeneralImageAreaOrigin(v.maskOrigin);
   if (v.maskOrigin !== undefined && !maskOrigin) return null;
@@ -935,9 +936,9 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
     || v.method !== undefined || v.collectionBinding !== undefined || v.workingInput !== undefined
     || v.repairInput !== undefined || v.framedInput !== undefined)) return null;
   const softZone = v.softZone === undefined ? null : parseGeneralImagePixels(v.softZone);
-  if (v.softZone !== undefined && (!softZone || v.cropOnly !== true || (v.patchKind !== 'remove' && v.patchKind !== 'clean-plate')
-    || !mask || !sameFrameSize(softZone, source) || framedInput || surgicalCheckpoint || reference || method || collectionBinding
-    || source.width * source.height * 3 > LIMIT.maxTotalPixels)) return null;
+  if (v.softZone !== undefined && (!softZone || v.cropOnly !== true || (v.patchKind !== 'remove' && v.patchKind !== 'clean-plate' && !isGraphicPrintServiceShape(v))
+    || !mask || !sameFrameSize(softZone, source) || framedInput && !(isGraphicPrintServiceShape(v) && graphicPrintAllowsPermission(framedInput)) || surgicalCheckpoint || reference || method || collectionBinding
+    || source.width * source.height * (framedInput ? 4 : 3) > LIMIT.maxTotalPixels)) return null;
   if (surgicalCheckpoint && (!sameFrameSize(surgicalCheckpoint, source) || source.width * source.height * 3 > LIMIT.maxTotalPixels)) return null;
   if (framedInput && source.width * source.height * (framedInput.permission ? 2 : 1) + mask!.width * mask!.height > LIMIT.maxTotalPixels) return null;
   if (workingInput && (workingInput.pixels.width !== source.width || workingInput.pixels.height !== source.height || source.width * source.height + (mask ? mask.width * mask.height : 0) + workingInput.pixels.width * workingInput.pixels.height > LIMIT.maxTotalPixels)) return null;

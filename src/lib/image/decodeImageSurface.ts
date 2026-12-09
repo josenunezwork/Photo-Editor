@@ -30,10 +30,11 @@ export async function decodeImageSurface(request: ImageDecodeRequest, content?: 
   const context = canvas.getContext('2d', { colorSpace: 'srgb', alpha: true });
   if (!context) { bitmap.close(); throw new Error('An sRGB decode surface is unavailable in this browser.'); }
   try { context.drawImage(bitmap, 0, 0, width, height); } finally { bitmap.close(); }
-  if (isAvif(bytes)) {
-    // AVIF always declares colour (nclx) and often alpha. `transferToImageBitmap` would hand over the
-    // canvas's premultiplied backing, which a straight-alpha upload shows darkened at partial alpha;
-    // `getImageData` returns the straight values. Other formats keep their existing path unchanged.
+  if (isAvif(bytes) || isAnimatedPng(bytes)) {
+    // AVIF always declares colour (nclx) and often alpha; an APNG (`acTL`) always takes this canvas path
+    // (srgbSource). `transferToImageBitmap` would hand over the canvas's premultiplied backing, which a
+    // straight-alpha upload shows darkened at partial alpha; `getImageData` returns the straight values.
+    // Other formats keep their existing path unchanged.
     const { data } = context.getImageData(0, 0, width, height);
     return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
   }
@@ -44,6 +45,20 @@ export async function decodeImageSurface(request: ImageDecodeRequest, content?: 
 export function isAvif(bytes: Uint8Array): boolean {
   const brands = bytes.length < 16 ? null : readFtypBrands(bytes);
   return brands !== null && [brands.major, ...brands.compatible].some(brand => brand === 'avif' || brand === 'avis');
+}
+
+/** A PNG whose `acTL` chunk (before the first `IDAT`) makes it an animation. */
+export function isAnimatedPng(bytes: Uint8Array): boolean {
+  if (!PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) return false;
+  for (let at = 8; at + 8 <= bytes.length;) {
+    const type = String.fromCharCode(bytes[at + 4]!, bytes[at + 5]!, bytes[at + 6]!, bytes[at + 7]!);
+    if (type === 'acTL') return true;
+    if (type === 'IDAT' || type === 'IEND') return false;
+    const next = at + 12 + (((bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!) >>> 0);
+    if (next <= at) return false;
+    at = next;
+  }
+  return false;
 }
 
 /**

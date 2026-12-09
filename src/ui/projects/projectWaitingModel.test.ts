@@ -60,7 +60,7 @@ it('says a run stopped by a closed tab can resume only when Review offers Resume
 
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
-  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), progress: 0.8, destination: { kind: 'review', jobId: 'a', section: 'progress' } });
   expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), readyCount: 1, leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
@@ -544,9 +544,19 @@ describe('resumable stop or pause with ready photos', () => {
       destination: { section: 'stopped' } });
   });
 
+  const storageHold = { kind: 'storage-full', ordinal: 4, heldByOtherJobs: 1, neededBytes: 1, at: 1 };
   it('names a recorded storage-full hold in the stopped label', () => {
-    const job = resumable('interrupted', { holdReason: 'storage-full' });
+    const job = { ...resumable('interrupted'), methodHold: storageHold } as AutomationJobRecord;
     expect(projectMethodWaiting(job, settled)?.label).toBe('Stopped at 4 of 5 · storage full · 2 ready');
+  });
+
+  it('names the storage-full hold on a run that paused itself, and not on a person’s own pause', () => {
+    const held = { ...resumable('paused'), methodHold: storageHold } as AutomationJobRecord;
+    expect(projectMethodWaiting(held, settled)?.label).toBe('Paused at 4 of 5 · storage full · 2 ready');
+    expect(projectMethodWaiting(resumable('paused'), settled)?.label).toBe('Paused at 4 of 5 · 2 ready');
+    // Nothing ready yet: the plain paused line still says why.
+    const nothingReady = rows('kept', 'kept', 'kept', 'kept', 'pending');
+    expect(projectMethodWaiting(held, nothingReady)?.label).toBe('Paused at 4 of 5 · storage full');
   });
 
   it('leaves a stop Review cannot resume, and finished runs, as before', () => {

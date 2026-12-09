@@ -2,13 +2,13 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackground';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
-import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
 import { describeColorFillLabelV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
 import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import { readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
+import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -87,7 +87,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestTextFrame: 'Ask adjusts photo tone and colour; use the Text tool or Canvas Size in the menu for captions or borders.',
   nearestResize: 'Ask edits the look of the photo; use Image Size or Export in the File and Image menus to resize.',
   nearestCompositeEngine: 'Matching elements to a scene, adding shadows or blending cut-out edges needs the image engine.',
-  noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background” or Mark Area.',
+  noSkyFound: 'I couldn’t find a sky in this photo; try “Only the background”, or use Point or Brush.',
   noFaceFound: 'I couldn’t find a clear face here — drag once over the face on the photo, then ask again.',
   inspectedNone: 'Nothing is changed on the photo yet; try “Make it warmer” or “More contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,
@@ -379,7 +379,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   const parts = Object.freeze(singleIntentListed.map(item => item.part));
   const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
   const overflow = Object.freeze([...new Set((input.overflow ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
-  const requests = readSubjectBackgroundRequest(input.text, 'local');
+  // A recolour drafted from a marked object's “make it green” (see readMarkedSubjectRecolorWordingV1) is described as one.
+  const markedRecolor = changes.length > 0 && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')
+    ? readMarkedSubjectRecolorWordingV1(input.text) : null;
+  const requests = readSubjectBackgroundRequest(input.text, 'local') ?? (markedRecolor ? readSubjectBackgroundRequest(markedRecolor, 'local') : null);
   const scope = changes[0]?.scope;
   const region = scope?.kind === 'region' ? after.regions.find(item => item.regionId === scope.regionId)
     ?? before.regions.find(item => item.regionId === scope.regionId) : undefined;
@@ -826,6 +829,23 @@ export function describeAlreadySatisfiedReplyV1(text: string, scope?: CreativeAs
   }
 }
 
+/** A colour-range hue turn of at least 45° moves a finish to another colour name. */
+const RECOLOR_HUE_SHIFT_PERMILLE = 250;
+
+/** A typical finish of a colour range after its hue, saturation and lightness moves, for naming the colour it lands on. */
+function colorRangeLandingRgb(hueDegrees: number, saturationPermille: number, lightnessPermille: number): [number, number, number] {
+  const hue = ((hueDegrees % 360) + 360) % 360;
+  const saturation = Math.max(0, Math.min(1, 0.65 * (1 + saturationPermille / 1000)));
+  const move = lightnessPermille / 1000;
+  const lightness = move < 0 ? 0.45 * (1 + move) : 0.45 + move * 0.55;
+  const chroma = saturation * Math.min(lightness, 1 - lightness);
+  const channel = (offset: number) => {
+    const k = (offset + hue / 30) % 12;
+    return Math.round(255 * (lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [channel(0), channel(8), channel(4)];
+}
+
 /** Ranked plain-words summary of a draft's active changes, ordered by visual impact (up to four items, then "+N more"). */
 export function describeCreativeAssignmentGraphSummaryV1(
   graph: CreativeAssignmentGraphV1,
@@ -1002,7 +1022,7 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.amountPermille > 0) record(`recoloured ${describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, 0).toLowerCase()}`, 900 * (op.amountPermille / 1000));
         break;
       case 'color-range': {
-        let bestRange: string | null = null;
+        let bestRange: ColorRange | null = null;
         let bestMag = 0;
         for (const range of COLOR_RANGES) {
           const mag = Math.max(
@@ -1015,7 +1035,14 @@ export function describeCreativeAssignmentGraphSummaryV1(
             bestRange = range;
           }
         }
-        if (bestRange && bestMag > 0) record(`adjusted ${bestRange}`, bestMag * 0.85);
+        if (!bestRange || bestMag <= 0) break;
+        const shift = op[`${bestRange}HuePermille`];
+        // A hue turn this large is a recolour ("make this blue"); name the colour it lands on, not the range it left.
+        if (Math.abs(shift) >= RECOLOR_HUE_SHIFT_PERMILLE) {
+          const landed = colorRangeLandingRgb(COLOR_RANGES.indexOf(bestRange) * 60 + shift * 0.18,
+            op[`${bestRange}SaturationPermille`], op[`${bestRange}LightnessPermille`]);
+          record(`recoloured ${describeColorFillLabelV1(...landed, 0).toLowerCase()}`, bestMag * 0.85);
+        } else record(`adjusted ${bestRange}`, bestMag * 0.85);
         break;
       }
     }
@@ -1032,8 +1059,29 @@ export function describeCreativeAssignmentGraphSummaryV1(
   return joined;
 }
 
-/** Concise plain-words History label for a kept Ask draft: up to four highest-impact changes, then "+N more". */
+/** The History label Ask's surface gave the Keep now publishing, bound to that draft's exact graph. */
+let namedKeep: Readonly<{ graph: string; label: string }> | null = null;
+/** Key order may differ between parsed copies of one graph; sorted keys compare their content. */
+const graphContent = (graph: CreativeAssignmentGraphV1) => JSON.stringify(graph, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value);
+
+/**
+ * Names the Keep about to publish `graph` (Ask's surface passes "Ask: " and the draft bar's own name), so its History
+ * step reads as the bar and the kept reply do. Bound by the graph's content, so any other Keep (a batch, a set, a
+ * graph changed since) keeps the summary label. Returns the release; call it once that Keep settles.
+ */
+export function nameCreativeAssignmentKeepV1(graph: CreativeAssignmentGraphV1, label: string): () => void {
+  const named = Object.freeze({ graph: graphContent(graph), label });
+  namedKeep = named;
+  return () => { if (namedKeep === named) namedKeep = null; };
+}
+
+/**
+ * Concise plain-words History label for a kept Ask draft: the name Ask's surface gave this Keep, else up to four
+ * highest-impact changes, then "+N more".
+ */
 export function creativeAssignmentHistoryLabelV1(graph: CreativeAssignmentGraphV1): string {
+  if (namedKeep && namedKeep.graph === graphContent(graph)) return namedKeep.label;
   const summary = describeCreativeAssignmentGraphSummaryV1(graph, { maxItems: 4 });
   return summary ? `Ask: ${summary}` : 'Ask: photo adjustment';
 }

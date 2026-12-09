@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from './collection/collectionReferenceTypes';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from './localRepairInputTypes';
 import { GENERAL_IMAGE_REPAIR_ASSET_ID } from './repairInputTypes';
-import { BLEND_SPEC_OPERATORS, parseBlendSpec, sameBlendSpec } from './blendSpec';
+import { parseBlendSpec, sameBlendSpec } from './blendSpec';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -1295,6 +1295,15 @@ function parsePerspectiveCompound(value: unknown): PerspectiveCompoundRequest | 
   return size ? Object.freeze({ kind: 'output-crop', ...size }) : null;
 }
 
+/** Why perspectivePlanAdmitted refused: the request needs the perspective frame, or the frame needs the program to itself. */
+function perspectiveRejection(scene: LayerProgramWireScene, reframe: ReframeSpec | null): string {
+  if (reframe?.kind !== 'perspective') return 'this request asks for a perspective correction; keep the perspective reframe';
+  if (!scene.perspective || scene.hasUserMask) return 'perspective reframe is unavailable for this scene';
+  return scene.perspectiveCompound
+    ? 'perspective reframe must match the requested size and tone layers exactly; follow the reframe description'
+    : 'perspective reframe runs alone here; remove the other layers and queries, or drop the perspective reframe';
+}
+
 function perspectivePlanAdmitted(
   scene: LayerProgramWireScene,
   reframe: ReframeSpec | null,
@@ -1668,6 +1677,10 @@ function parseRepairOperation(value: Record<string, unknown>): LayerProgramRepai
 function describeReframeRejection(value: unknown): string {
   const prefix = 'reframe';
   if (!isExactDataRecord(value)) return `${prefix} invalid object`;
+  if (value.kind === 'crop' && safeInt(value.width, 0, MAX_PROJECT_DIMENSION) && safeInt(value.height, 0, MAX_PROJECT_DIMENSION)
+    && (value.width === 0) !== (value.height === 0)) {
+    return 'crop sets one of width and height but not the other; set both, or both to 0 to keep the size of the box';
+  }
   if (value.kind !== 'frame') return `${prefix} invalid`;
   const required = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
   for (const field of required) if (!Object.hasOwn(value, field)) return `${prefix}.${field} missing`;
@@ -1679,13 +1692,42 @@ function describeReframeRejection(value: unknown): string {
   if (typeof v.square !== 'boolean') return `${prefix}.square invalid`;
   if (v.margin !== null && !finiteNum(v.margin, 0, 0.49)) return `${prefix}.margin out of range 0..0.49`;
   if (v.marginPixels !== null && !safeInt(v.marginPixels, 0, MAX_PROJECT_DIMENSION)) return `${prefix}.marginPixels invalid`;
-  if (v.subject != null && !parseMatteExpr(v.subject)) return `${prefix}.subject invalid`;
+  if (v.subject != null && !parseMatteExpr(v.subject)) {
+    const subject = parseLayerMatteExpr(v.subject);
+    return subject && hasInnerRing(subject)
+      ? `${prefix}.subject cannot use an inner ring (negative px); frame the part itself or an outward ring`
+      : `${prefix}.subject invalid`;
+  }
   if (v.padding !== 'auto' && v.padding !== 'transparent' && !parseRgb(v.padding)) return `${prefix}.padding invalid`;
   if (v.expand != null) {
+    const sides = readExactDataRecord(v.expand, { required: ['left', 'top', 'right', 'bottom'] });
+    if (sides && [sides.left, sides.top, sides.right, sides.bottom].every(side => side === 0)) {
+      return `${prefix}.expand adds no pixels; give at least one side a positive width, or drop the reframe`;
+    }
     if (!parseFrameExpansion(v.expand)) return `${prefix}.expand invalid`;
     return `${prefix}.expand incompatible with subject, dimensions, square or margins`;
   }
   return `${prefix} invalid`;
+}
+
+/** Why a named query list does not parse, for the two query rules a JSON schema bound cannot state; else the generic text. */
+function describeQueriesRejection(raw: unknown): string {
+  const arr = readDenseDataArray(raw, LIMIT.maxQueries);
+  for (const [i, item] of (arr ?? []).entries()) {
+    const query = isExactDataRecord(item) && isExactDataRecord(item.query) ? item.query : null;
+    if (!query || parsePartQuery(query)) continue;
+    if (query.kind === 'sam-points' && Array.isArray(query.foreground) && query.foreground.length === 0 && query.box == null) {
+      return `queries[${i}]: sam-points needs at least one foreground point or a box`;
+    }
+    if (query.kind === 'color-region') {
+      const seed = parseNormPoint(query.seed);
+      const near = parseNormRect(query.near);
+      if (seed && near && (seed[0] < near.left || seed[0] > near.right || seed[1] < near.top || seed[1] > near.bottom)) {
+        return `queries[${i}]: color-region seed must sit inside its near box`;
+      }
+    }
+  }
+  return 'queries invalid';
 }
 
 export function describeLayerProgramReplyRejection(value: unknown): string | null {
@@ -1736,7 +1778,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!v) return 'unexpected or missing top-level keys';
       if (!safeId(v.targetLayerId)) return 'targetLayerId invalid';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
-      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const layerErr = describeLayerList('replacementLayers', v.replacementLayers, LIMIT.maxReplacementLayers);
       if (layerErr) return layerErr;
       if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
@@ -1759,7 +1801,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
         } else if (row.decision === 'fix-with-operation') {
           const op = isExactDataRecord(row.operation) ? row.operation : null;
           if (!op) return `decisions[${i}].operation invalid`;
-          if (!parseNamedPartQueries(op.queries)) return `decisions[${i}].operation.queries invalid`;
+          if (!parseNamedPartQueries(op.queries)) return `decisions[${i}].operation.${describeQueriesRejection(op.queries)}`;
           const layerErr = describeLayerList(`decisions[${i}].operation.replacementLayers`, op.replacementLayers, LIMIT.maxReplacementLayers);
           if (layerErr) return layerErr;
           if (op.reframe !== null && !parseReframeSpec(op.reframe)) return `decisions[${i}].operation.${describeReframeRejection(op.reframe)}`;
@@ -1774,7 +1816,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
       if (!parseLayerIntents(v.intent)) return 'intent invalid';
-      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const preErr = describeLayerList('pre', v.pre, LIMIT.maxPreLayers);
       if (preErr) return preErr;
       if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
@@ -1787,11 +1829,16 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
       if (!parseLayerIntents(v.intent)) return 'intent invalid';
-      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const preErr = describeLayerList('upsertPre', v.upsertPre, LIMIT.maxPreLayers);
       if (preErr) return preErr;
       if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
       return describeLayerList('upsertPost', v.upsertPost, LIMIT.maxPostLayers);
+    }
+    case 'layer-program-point': {
+      const v = readExactDataRecord(value, { required: ['kind', 'queryId', 'selectedPick', 'near', 'summary'] });
+      return v && v.selectedPick === null && v.near === null
+        ? 'point reply needs selectedPick or near; give the candidate pick, or a box around the part' : null;
     }
     default:
       return null;
@@ -1990,7 +2037,12 @@ function sourceRejectionKind(source: Source): string {
   return `op:${source.op}`;
 }
 
-function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): boolean {
+function sourceAdmitted(
+  source: Source,
+  context: GeneralImageLayerProgramContext,
+  imageServicesAllowed: boolean,
+  offeredOps: readonly OperationKind[],
+): boolean {
   const { scene, refusedRungs } = context;
   if ('fill' in source) return !refusedRungs.includes('source:fill');
   if ('inpaint' in source) {
@@ -2001,24 +2053,58 @@ function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext
   if ('generative' in source) {
     return imageServicesAllowed && scene.generativeEditAvailable === true && !refusedRungs.includes('source:generative');
   }
-  // `{ op, params }` — check scene availability and refusal table.
-  // In a multi-layer LayerProgram, an attached logo reference never blocks unrelated ops like recolor or mark removal.
-  if (refusedRungs.includes(`source:op:${source.op}`)) return false;
-  const opScene = {
-    native: scene.native,
-    working: scene.working,
-    backdrop: scene.backdrop,
-    subject: scene.subject,
-    tilt: scene.tilt,
-    corners: scene.corners,
-    logoReference: source.op === 'replace-logo' ? scene.logoReference : false,
-    toneReference: scene.toneReference,
-    upscale: scene.upscale,
-    ...(scene.markRemoval ? { markRemoval: true as const } : {}),
-    ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
-    ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
+  // `{ op, params }`: the ops the turn's schema offers (availability, refusals, scope), read from the same function.
+  return offeredOps.includes(source.op);
+}
+
+/** What a turn's schema offers its layers, so admission refuses what the schema never offered. */
+interface LayerOffer {
+  readonly ops: readonly OperationKind[];
+  /** Adjust ops a reply may use: the schema's enum, plus the legacy ops that still parse when the turn is not narrowed. */
+  readonly adjustOps: readonly LayerProgramAdjustOp[];
+  readonly scope: RepairFamilyScope | null;
+  /** Repair and diff wires offer the inner ring (negative px); plan turns offer outward rings only. */
+  readonly innerRings: boolean;
+}
+
+function layerOffer(context: GeneralImageLayerProgramContext): LayerOffer {
+  // The wording gates (compression, glare, harmonize) live with the request, not this context: they stay admitted.
+  return {
+    ops: layerProgramOfferedOperations(context, OFFER_EVERY_OPERATION),
+    adjustOps: narrowedAdjustOps(context) ?? LAYER_PROGRAM_PARSED_ADJUST_OPS,
+    scope: repairScope(context),
+    innerRings: context.mode === 'repair' || context.mode === 'diff',
   };
-  return GENERAL_IMAGE_LAYER_OPERATIONS[source.op].available(opScene);
+}
+
+function hasInnerRing(matte: MatteExpr): boolean {
+  if ('ring' in matte) return matte.px < 0 || hasInnerRing(matte.ring);
+  if ('union' in matte) return matte.union.some(hasInnerRing);
+  if ('intersect' in matte) return matte.intersect.some(hasInnerRing);
+  if ('minus' in matte) return matte.minus.some(hasInnerRing);
+  if ('holesOf' in matte) return hasInnerRing(matte.holesOf);
+  if ('not' in matte) return hasInnerRing(matte.not);
+  return false;
+}
+
+/** Refuses a layer that uses a source or ring the turn's schema did not offer; availability stays in layersAdmitted. */
+function layersOffered(layers: readonly Layer[], offer: LayerOffer, onRejection?: (reason: string) => void): boolean {
+  const reject = (reason: string): false => { onRejection?.(reason); return false; };
+  for (const layer of layers) {
+    if (!offer.innerRings && (hasInnerRing(layer.where) || (layer.protect !== undefined && hasInnerRing(layer.protect)))) {
+      return reject('inner ring (negative px) is not offered on a plan turn');
+    }
+    if (layer.kind !== 'patch') continue;
+    const source = layer.source;
+    if ('op' in source) {
+      if (GEOMETRY_ONLY_OPERATIONS.includes(source.op)) return reject(`source op:${source.op} is not offered as a patch source`);
+      if (offer.scope && !offer.scope.ops.includes(source.op)) return reject(`source op:${source.op} is not offered for this repair target`);
+    } else if (offer.scope && !('generative' in source)) {
+      const kind: RepairSourceKind = 'fill' in source ? 'fill' : 'inpaint' in source ? 'inpaint' : 'asset';
+      if (!offer.scope.sources.includes(kind)) return reject(`source ${kind} is not offered for this repair target`);
+    }
+  }
+  return true;
 }
 
 function layersAdmitted(
@@ -2028,10 +2114,13 @@ function layersAdmitted(
   knownParts: ReadonlySet<PartId>,
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
+  offer: LayerOffer,
   onRejection?: (reason: string) => void,
+  /** A diff checks `over` on the merged order instead (mergedDiffSectionsAdmitted): an in-place upsert keeps its slot. */
+  overCheckedOnMergedOrder = false,
 ): boolean {
   const reject = (reason: string): false => { onRejection?.(reason); return false; };
-  const allowedAdjustOps = context.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_PARSED_ADJUST_OPS;
+  const allowedAdjustOps = offer.adjustOps;
   const seen = new Set<string>(priorIds);
   for (const layer of layers) {
     if (seen.has(layer.id)) return reject('duplicate replacement layer id');
@@ -2041,12 +2130,16 @@ function layersAdmitted(
     if (layer.protect) collectMatteRefs(layer.protect, picks, parts);
     for (const pick of picks) if (!knownPicks.has(pick)) return reject(`unknown pick ${pick}`);
     for (const part of parts) if (!knownParts.has(part)) return reject(`unknown part ${part}`);
+    if (hasSelfMinus(layer.where) || (layer.protect && hasSelfMinus(layer.protect))) {
+      return reject('matte minus subtracts a term from itself and selects nothing; subtract a different part');
+    }
     if (layer.kind === 'adjust') {
       if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) {
         return reject(`adjust op ${layer.node.type} is not allowed for this request`);
       }
+      if (levelsWithoutRange(layer.node)) return reject('levels blackPoint must be below whitePoint; equal points leave no tonal range');
     } else {
-      if (layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
+      if (!overCheckedOnMergedOrder && layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
       if ('op' in layer.source && layer.source.op === 'match-reference-look'
         && (layer.detail !== 'none' || layer.over !== undefined
           || !('part' in layer.where) || layer.where.part !== 'whole-photo')) {
@@ -2061,7 +2154,7 @@ function layersAdmitted(
         && 'part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')) {
         return reject('harmonize-appearance needs where on the object, not whole-photo or full-frame');
       }
-      if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) {
+      if (!sourceAdmitted(layer.source, context, imageServicesAllowed, offer.ops)) {
         return reject(`source ${sourceRejectionKind(layer.source)} refused or unavailable for this layer`);
       }
     }
@@ -2115,11 +2208,58 @@ function mergedDiffSectionsAdmitted(pre: readonly Layer[], post: readonly Layer[
   if (pre.some(layer => dangling(layer, preIds)) || post.some(layer => dangling(layer, allIds))) {
     return reject('layer.over must reference a layer that survives the diff');
   }
+  // The plan rule, on the merged order: an in-place upsert can point at a later kept layer and close a cycle.
+  const seen = new Set<string>();
+  for (const layer of [...pre, ...post]) {
+    if (layer.kind === 'patch' && layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
+    seen.add(layer.id);
+  }
   return true;
+}
+
+// The order applyLayerProgramDiff produces: upserts replace their layer in place, new ids go last, removed ids go.
+function mergedDiffSection(existing: readonly Layer[], upserts: readonly Layer[], removed: readonly string[]): readonly Layer[] {
+  const upsertById = new Map(upserts.map(layer => [layer.id, layer]));
+  const kept = existing.filter(layer => !removed.includes(layer.id));
+  const keptIds = new Set(kept.map(layer => layer.id));
+  return [...kept.map(layer => upsertById.get(layer.id) ?? layer), ...upserts.filter(layer => !keptIds.has(layer.id))];
 }
 
 function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null): ReadonlySet<PartId> {
   return reframe?.kind === 'frame' && reframe.expand ? new Set([...parts, FRAME_EXTENSION_PART]) : parts;
+}
+
+/**
+ * A frame, straighten or upscale that names one output side and leaves the other 0: the runner fills the missing side
+ * from the source (frame and straighten) or from scale (upscale), not from the named side, so the photo is stretched or
+ * the named side is dropped. The reason names the side that keeps the photo's shape.
+ */
+function oneSidedSizeRejection(reframe: ReframeSpec, native: Size): string | null {
+  if (reframe.kind !== 'frame' && reframe.kind !== 'straighten' && reframe.kind !== 'upscale') return null;
+  if (reframe.kind === 'frame' && reframe.expand) return null;
+  const { width, height } = reframe;
+  if ((width === 0) === (height === 0)) return null;
+  const [named, value, missing] = width > 0 ? ['width', width, 'height'] as const : ['height', height, 'width'] as const;
+  const shaped = Math.max(1, Math.round(width > 0 ? width * native.height / native.width : height * native.width / native.height));
+  return `${reframe.kind} sets ${named} ${value} but ${missing} 0, which would stretch the photo; set ${missing} ${shaped} to keep its shape, or set both to 0`;
+}
+
+/** A `minus` whose two terms are the same matte selects nothing. */
+function hasSelfMinus(matte: MatteExpr): boolean {
+  if ('minus' in matte) return JSON.stringify(matte.minus[0]) === JSON.stringify(matte.minus[1]) || matte.minus.some(hasSelfMinus);
+  if ('union' in matte) return matte.union.some(hasSelfMinus);
+  if ('intersect' in matte) return matte.intersect.some(hasSelfMinus);
+  if ('ring' in matte) return hasSelfMinus(matte.ring);
+  if ('holesOf' in matte) return hasSelfMinus(matte.holesOf);
+  if ('not' in matte) return hasSelfMinus(matte.not);
+  return false;
+}
+
+/** Levels whose black point is not below its white point map every tone to one value. */
+function levelsWithoutRange(node: Extract<Layer, { kind: 'adjust' }>['node']): boolean {
+  if (node.type !== 'levels') return false;
+  const levels = node.params.levels as LevelsMap | undefined;
+  return levels !== undefined && levels.value.lowInput >= levels.value.highInput;
 }
 
 function reframeAdmitted(
@@ -2134,6 +2274,8 @@ function reframeAdmitted(
     return admitted;
   };
   if (reframe === null) return true;
+  const oneSided = oneSidedSizeRejection(reframe, scene.native);
+  if (oneSided) return verdict(false, oneSided);
   if (reframe.kind === 'frame') {
     if (reframe.expand) {
       const { left, top, right, bottom } = reframe.expand;
@@ -2245,14 +2387,19 @@ export function generalImageLayerProgramReplyAllowed(
   context: GeneralImageLayerProgramContext | undefined,
   imageServicesAllowed: boolean,
   onRejection?: (reason: string) => void,
-  /** Grouped findings pass the whole turn's kinds down, so each decision admits what the turn's schema offered. */
-  offeredQueryKinds?: readonly OfferedQueryKind[],
+  /** Grouped findings pass the whole turn's context down, so each decision admits what the turn's schema offered. */
+  turnContext?: GeneralImageLayerProgramContext,
 ): boolean {
   const isLayerProgramReply = proposal.kind.startsWith('layer-program-');
   if (!context) return !isLayerProgramReply;
   if (proposal.kind === 'question') return context.mode === 'plan' || context.mode === 'diff';
   const reply = parseGeneralImageLayerProgramReply(proposal);
-  if (!reply) return false;
+  if (!reply) {
+    // The parser's own reason, so a reply the schema accepted is never refused without one.
+    const reason = isLayerProgramReply ? describeLayerProgramReplyRejection(proposal) : null;
+    if (reason) onRejection?.(reason);
+    return false;
+  }
   const candidateLabels = context.review?.candidateLabels;
   if (candidateLabels) {
     return context.mode === 'review' && reply.kind === 'layer-program-rank'
@@ -2280,7 +2427,7 @@ export function generalImageLayerProgramReplyAllowed(
         kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: reply.summary,
       };
       return generalImageLayerProgramReplyAllowed(repair, layerProgramFindingRepairContext(context, program, finding), imageServicesAllowed, onRejection,
-        layerProgramOfferedQueryKinds(context));
+        context);
     });
   }
 
@@ -2297,7 +2444,7 @@ export function generalImageLayerProgramReplyAllowed(
     for (const q of context.startingProgram.queries) knownParts.add(q.id);
   }
 
-  const queryKinds = offeredQueryKinds ?? layerProgramOfferedQueryKinds(context);
+  const queryKinds = layerProgramOfferedQueryKinds(turnContext ?? context);
   const validateQueries = (queries: readonly NamedPartQuery[], onQueryRejection?: (reason: string) => void): boolean => {
     for (const q of queries) {
       if (!queryKinds.includes(offeredKindOf(q.query.kind))) {
@@ -2354,17 +2501,23 @@ export function generalImageLayerProgramReplyAllowed(
     return true;
   }
 
+  const offer = layerOffer(turnContext ?? context);
+
   if (reply.kind === 'layer-program-plan') {
     if (context.mode !== 'plan') return false;
-    if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) return false;
+    if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) {
+      return reject(perspectiveRejection(context.scene, reply.reframe));
+    }
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
     if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
     if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
     if (reply.reframe && reply.pre.some(isReferenceLookLayer)) return false;
-    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (!layersOffered([...reply.pre, ...reply.post], offer, onRejection)) return false;
+    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
-    if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
-    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed)) return false;
+    if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
+    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed, offer,
+      onRejection)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
     if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
     return true;
@@ -2407,15 +2560,18 @@ export function generalImageLayerProgramReplyAllowed(
       && sameBlendSpec(replacement.blend, target.blend)) return reject('replacement is identical to the current layer');
     const effectiveFrame = reply.reframe ?? repairProgram.reframe;
     if (effectiveFrame?.kind === 'perspective') return reject('perspective reframe cannot be modified or retained in repair');
-    if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) {
+    const pre = repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]);
+    if (effectiveFrame && pre.some(isReferenceLookLayer)) {
       return reject('match-reference-look cannot be combined with a reframe');
     }
     const post = reframeTarget ? [...repairProgram.post, ...reply.replacementLayers]
       : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
     if (post.length > LIMIT.maxPostLayers) return reject(`post layers exceed limit of ${LIMIT.maxPostLayers}`);
-    if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)) return false;
+    if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)
+      || !groundCompositeFrameAdmitted([...pre, ...post], effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
-    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, onRejection)) return false;
+    if (!layersOffered(reply.replacementLayers, offer, onRejection)) return false;
+    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, offer, onRejection)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     return true;
   }
@@ -2433,24 +2589,28 @@ export function generalImageLayerProgramReplyAllowed(
     const upsertPreIds = new Set(reply.upsertPre.map(l => l.id));
     const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
     const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
-    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (!layersOffered([...reply.upsertPre, ...reply.upsertPost], offer, onRejection)) return false;
+    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection, true)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
       || reply.upsertPre.some(isReferenceLookLayer))) return false;
-    const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
-    const effectivePre = [...existingPre.filter(layer => !upsertPreIds.has(layer.id)), ...reply.upsertPre];
+    const effectivePre = mergedDiffSection(baseProgram.pre, reply.upsertPre, reply.removeLayerIds);
+    const effectivePost = mergedDiffSection(baseProgram.post, reply.upsertPost, reply.removeLayerIds);
     if (!mergedDiffSectionsAdmitted(effectivePre, effectivePost, onRejection)
       || !groundCompositeFrameAdmitted([...effectivePre, ...effectivePost], effectiveReframe, onRejection)) return false;
     if (context.mode === 'diff' && reply.keepReframe && effectiveReframe?.kind === 'perspective' && !context.scene.perspectiveCompound) {
       // A retained perspective frame can keep its supported tone layers without a new compound request.
       if (!perspectiveProgramScopeAllowed({ reframe: effectiveReframe, pre: effectivePre, post: effectivePost,
         queries: [...baseProgram.queries, ...reply.queries] })) return false;
-    } else if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) return false;
+    } else if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) {
+      return reject(perspectiveRejection(context.scene, effectiveReframe));
+    }
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
-    if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
+    if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
-    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed)) return false;
+    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
+      offer, onRejection, true)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.
@@ -2504,10 +2664,21 @@ const SIGNED_RING_PX_SCHEMA = Object.freeze({
   anyOf: [{ type: 'integer', minimum: -LIMIT.maxRingPx, maximum: -1 }, RING_PX_SCHEMA],
 });
 
-/** Repair and diff wires name part refs, rects and points once under `$defs` (plan turns keep them inline). */
+/** Plan, diff and repair wires name part refs, rects, points and colours once under `$defs` (point turns keep them inline). */
 const SHARED_PART_REF = Object.freeze({ $ref: '#/$defs/ref' });
 const SHARED_NORM_RECT = Object.freeze({ $ref: '#/$defs/rect' });
 const SHARED_NORM_POINT = Object.freeze({ $ref: '#/$defs/point' });
+const SHARED_RGB = Object.freeze({ $ref: '#/$defs/rgb' });
+
+/** The rect and colour leaves a layer or reframe schema writes: inline, or as refs to the turn's `$defs`. */
+interface WireLeaves {
+  readonly rect: Record<string, unknown>;
+  readonly rgb: Record<string, unknown>;
+}
+const INLINE_LEAVES: WireLeaves = Object.freeze({ rect: NORM_RECT_SCHEMA, rgb: RGB_SCHEMA });
+const SHARED_LEAVES: WireLeaves = Object.freeze({ rect: SHARED_NORM_RECT, rgb: SHARED_RGB });
+/** Each shareable leaf by its `$defs` name; a turn defines only the names its wire references more than once. */
+const SHARED_LEAF_DEFINITIONS = [['ref', PART_REF_SCHEMA], ['rect', NORM_RECT_SCHEMA], ['point', NORM_POINT_SCHEMA], ['rgb', RGB_SCHEMA]] as const;
 
 function buildMatteExprSchema(
   depth: number,
@@ -2535,6 +2706,8 @@ function buildMatteExprSchema(
  * while `parseMatteExpr` still accepts up to depth 3 when composed programmatically.
  */
 const MATTE_EXPR_SCHEMA = buildMatteExprSchema(1);
+/** The plan matte: outward rings only, its part refs shared. */
+const PLAN_MATTE_EXPR_SCHEMA = buildMatteExprSchema(1, SHARED_PART_REF);
 /** The repair and diff matte: shared part refs, and the inner ring (negative px) that shrinks a protect or where. */
 const REPAIR_MATTE_EXPR_SCHEMA = buildMatteExprSchema(1, SHARED_PART_REF, SIGNED_RING_PX_SCHEMA);
 
@@ -2640,23 +2813,18 @@ function partQueryVariants(
 // capability-mask is not offered: no production host resolves it (every use grounds as missing). Saved role programs
 // still carry it, so parsePartQuery keeps reading it.
 const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection'];
-const PART_QUERY_SCHEMA = Object.freeze({
-  anyOf: partQueryVariants(PART_REF_SCHEMA, NORM_RECT_SCHEMA, NORM_POINT_SCHEMA)
-    .filter(variant => PLAN_QUERY_KINDS.includes(variant.properties.kind.enum[0]!)),
-});
+// person-selection resolves only from the person's own mark (the task wires resolvePersonSelection only for one), so a
+// turn whose scene has no hasUserMask leaves it out of the plan and surface-repair menus: it could only fail to ground.
+// mark-stroke grounds from pixels in its box, mark or not, and stays.
+const withoutPersonSelection = (kinds: readonly OfferedQueryKind[]): readonly OfferedQueryKind[] =>
+  Object.freeze(kinds.filter(kind => kind !== 'person-selection'));
+const UNMARKED_PLAN_QUERY_KINDS = withoutPersonSelection(PLAN_QUERY_KINDS);
 const SHARED_PART_QUERY_VARIANTS = partQueryVariants(SHARED_PART_REF, SHARED_NORM_RECT, SHARED_NORM_POINT);
 
-const NAMED_QUERY_SCHEMA = Object.freeze({
-  type: 'object',
-  additionalProperties: false,
-  required: ['id', 'query'],
-  properties: { id: { type: 'string' }, query: PART_QUERY_SCHEMA },
-});
-
-/** The repair and diff named query with only the listed kinds, its refs, rects and points shared under `$defs`. */
+/** The named query with only the listed kinds, its refs, rects and points shared under `$defs`. */
 function sharedNamedQuerySchema(kinds: readonly OfferedQueryKind[]): Record<string, unknown> {
   const variants = SHARED_PART_QUERY_VARIANTS.filter(variant => kinds.includes(variant.properties.kind.enum[0]!));
-  return { ...NAMED_QUERY_SCHEMA, properties: { id: { type: 'string' }, query: { anyOf: variants } } };
+  return { type: 'object', additionalProperties: false, required: ['id', 'query'], properties: { id: { type: 'string' }, query: { anyOf: variants } } };
 }
 
 const LAYER_INTENT_SCHEMA = Object.freeze({
@@ -2686,30 +2854,42 @@ interface RepairFamilyScope {
   readonly ops: readonly OperationKind[];
   readonly sources: readonly RepairSourceKind[];
   readonly queries: readonly OfferedQueryKind[];
+  /** The queries when the turn's scene has no person's mark; absent means the same as `queries`. */
+  readonly unmarkedQueries?: readonly OfferedQueryKind[];
   readonly reframe: boolean;
 }
 const EVERY_REPAIR_QUERY: readonly OfferedQueryKind[] = [...PLAN_QUERY_KINDS, 'sam-points', 'scattered-defects', 'attached-shadow', 'color-region'];
 const SURFACE_REPAIR_QUERIES: readonly OfferedQueryKind[] = ['find', 'auto-people', 'auto-hardware', 'person-selection'];
+const UNMARKED_SURFACE_REPAIR_QUERIES = withoutPersonSelection(SURFACE_REPAIR_QUERIES);
+/**
+ * The geometry family splits in two scopes: a frame-extension layer is refilled under the frame it keeps (admission
+ * refuses a reframe on it), and a repair of the reframe itself has no patch layer to fill. Other files read the family.
+ */
+type RepairScopeKey = Exclude<LayerProgramRepairFamily, 'geometry'> | 'extension' | 'reframe';
+const REPAIR_SCOPE_FAMILY: Readonly<Record<RepairScopeKey, LayerProgramRepairFamily>> = {
+  removal: 'removal', tone: 'tone', mark: 'mark', background: 'background', extension: 'geometry', reframe: 'geometry',
+};
 // Adjust layers and (when offered) generative sources stay in every family: any failing layer may be retoned with an
-// adjust touch-up or regenerated. Only a geometry repair may emit a reframe; the others send reframe:null.
-const REPAIR_FAMILY_SCOPES: Readonly<Record<LayerProgramRepairFamily, RepairFamilyScope>> = {
+// adjust touch-up or regenerated. Only a repair of the reframe may emit one; the others send reframe:null.
+const REPAIR_FAMILY_SCOPES: Readonly<Record<RepairScopeKey, RepairFamilyScope>> = {
   removal: { ops: ['remove-mark', 'remove-corner-mark'], sources: ['fill', 'inpaint'], queries: EVERY_REPAIR_QUERY, reframe: false },
   tone: {
     ops: ['adjust-tone-colour', 'recolor-surface', 'masked-tone', 'match-reference-look', 'repair-compression', 'repair-glare', 'harmonize-appearance'],
-    sources: [], queries: SURFACE_REPAIR_QUERIES, reframe: false,
+    sources: [], queries: SURFACE_REPAIR_QUERIES, unmarkedQueries: UNMARKED_SURFACE_REPAIR_QUERIES, reframe: false,
   },
   mark: { ops: ['remove-mark', 'remove-corner-mark', 'replace-logo'], sources: ['fill', 'inpaint', 'asset'], queries: EVERY_REPAIR_QUERY, reframe: false },
   background: {
     ops: ['replace-background', 'cutout-background', 'ground-composite', 'studio-shadow', 'match-reference-look', 'harmonize-appearance'],
-    sources: ['fill'], queries: SURFACE_REPAIR_QUERIES, reframe: false,
+    sources: ['fill'], queries: SURFACE_REPAIR_QUERIES, unmarkedQueries: UNMARKED_SURFACE_REPAIR_QUERIES, reframe: false,
   },
-  geometry: { ops: [], sources: ['fill', 'inpaint'], queries: ['find'], reframe: true },
+  extension: { ops: [], sources: ['fill', 'inpaint'], queries: ['find'], reframe: false },
+  reframe: { ops: [], sources: [], queries: ['find'], reframe: true },
 };
 
-function repairLayerFamily(layer: Layer | undefined, program: LayerProgram, layerId: string): LayerProgramRepairFamily | null {
-  if (!layer) return program.reframe !== null && (layerId === 'reframe' || layerId === '__reframe__') ? 'geometry' : null;
+function repairLayerScope(layer: Layer | undefined, program: LayerProgram, layerId: string): RepairScopeKey | null {
+  if (!layer) return program.reframe !== null && (layerId === 'reframe' || layerId === '__reframe__') ? 'reframe' : null;
   if (layer.kind === 'adjust') return 'tone';
-  if (isFrameExtensionMatte(layer.where)) return 'geometry';
+  if (isFrameExtensionMatte(layer.where)) return 'extension';
   const source = layer.source;
   if ('fill' in source || 'inpaint' in source) return 'removal';
   if ('asset' in source) return 'mark';
@@ -2728,16 +2908,54 @@ function repairLayerFamily(layer: Layer | undefined, program: LayerProgram, laye
 export function layerProgramRepairFamilies(
   context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
 ): readonly LayerProgramRepairFamily[] | null {
+  const scopes = repairScopeKeys(context);
+  return scopes && [...new Set(scopes.map(scope => REPAIR_SCOPE_FAMILY[scope]))].sort();
+}
+
+function repairScopeKeys(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+): readonly RepairScopeKey[] | null {
   const program = context.currentProgram;
   if (context.mode !== 'repair' || !context.repair || !program) return null;
   const targets = context.repair.openFindings?.map(finding => finding.targetLayerId) ?? [context.repair.targetLayerId];
-  const families = new Set<LayerProgramRepairFamily>();
+  const scopes = new Set<RepairScopeKey>();
   for (const id of targets) {
-    const family = repairLayerFamily([...program.pre, ...program.post].find(layer => layer.id === id), program, id);
-    if (!family) return null;
-    families.add(family);
+    const scope = repairLayerScope([...program.pre, ...program.post].find(layer => layer.id === id), program, id);
+    if (!scope) return null;
+    scopes.add(scope);
   }
-  return [...families].sort();
+  return [...scopes];
+}
+
+/** Whether a repair turn may refill a frame-extension layer: an unscoped repair, or one whose targets include one. */
+export function layerProgramRepairOffersExtension(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+): boolean {
+  const scopes = repairScopeKeys(context);
+  return !scopes || scopes.includes('extension');
+}
+
+/**
+ * The adjust ops a scoped repair offers when none of its targets is a tone layer: the five tone ops (the touch-up every
+ * family keeps) plus any op the program being repaired already runs, so that layer can be re-emitted. Null means the
+ * turn's whole menu: plan, diff, point, tone and unscoped repairs. narrowAdjustSubset narrows any turn to the tone ops.
+ */
+function narrowedAdjustOps(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram' | 'narrowAdjustSubset'>>,
+): readonly LayerProgramAdjustOp[] | null {
+  if (context.narrowAdjustSubset) return LAYER_PROGRAM_TONE_ADJUST_OPS;
+  const families = layerProgramRepairFamilies(context);
+  if (!families || families.includes('tone')) return null;
+  const programOps = new Set<string>([...context.currentProgram?.pre ?? [], ...context.currentProgram?.post ?? []]
+    .flatMap(layer => layer.kind === 'adjust' ? [layer.node.type] : []));
+  return LAYER_PROGRAM_PARSED_ADJUST_OPS.filter(op => (LAYER_PROGRAM_TONE_ADJUST_OPS as readonly string[]).includes(op) || programOps.has(op));
+}
+
+/** The adjust ops one turn's schema and declarations offer; admission reads the same derivation. */
+export function layerProgramOfferedAdjustOps(
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram' | 'narrowAdjustSubset'>>,
+): readonly LayerProgramAdjustOp[] {
+  return narrowedAdjustOps(context) ?? LAYER_PROGRAM_ADJUST_OPS;
 }
 
 /**
@@ -2763,9 +2981,9 @@ export function withoutPartSurfaceFacts(scene: LayerProgramWireScene): LayerProg
 }
 
 function repairScope(context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>): RepairFamilyScope | null {
-  const families = layerProgramRepairFamilies(context);
-  if (!families) return null;
-  const scopes = families.map(family => REPAIR_FAMILY_SCOPES[family]);
+  const keys = repairScopeKeys(context);
+  if (!keys) return null;
+  const scopes = keys.map(key => REPAIR_FAMILY_SCOPES[key]);
   return {
     ops: [...new Set(scopes.flatMap(scope => scope.ops))],
     sources: [...new Set(scopes.flatMap(scope => scope.sources))],
@@ -2776,14 +2994,24 @@ function repairScope(context: Partial<Pick<GeneralImageLayerProgramContext, 'mod
 
 /**
  * The query kinds one turn's schema offers and its reply may use: the schema and the reply filter read this one answer.
- * Plan turns get the plan menu; diff turns and unscoped repairs every kind; a scoped repair its families' kinds.
+ * Plan turns get the plan menu; diff turns and unscoped repairs every kind; a scoped repair its families' kinds. Without
+ * the person's mark (scene.hasUserMask) the plan menu and the tone and background scopes leave out person-selection.
  */
 export function layerProgramOfferedQueryKinds(
-  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram' | 'scene'>>,
 ): readonly OfferedQueryKind[] {
   if (context.mode === 'diff') return EVERY_REPAIR_QUERY;
-  if (context.mode === 'repair') return repairScope(context)?.queries ?? EVERY_REPAIR_QUERY;
-  return PLAN_QUERY_KINDS;
+  const marked = context.scene?.hasUserMask === true;
+  if (context.mode === 'repair') {
+    const keys = repairScopeKeys(context);
+    if (!keys) return EVERY_REPAIR_QUERY;
+    // The same union repairScope takes, each family's unmarked menu when the scene has no mark.
+    return [...new Set(keys.flatMap(key => {
+      const scope = REPAIR_FAMILY_SCOPES[key];
+      return marked ? scope.queries : scope.unmarkedQueries ?? scope.queries;
+    }))];
+  }
+  return marked ? PLAN_QUERY_KINDS : UNMARKED_PLAN_QUERY_KINDS;
 }
 
 const offeredKindOf = (kind: PartQuery['kind']): OfferedQueryKind => kind === 'interior-holes' ? 'auto-hardware' : kind;
@@ -2823,6 +3051,7 @@ function buildSourceSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
   offer: LayerProgramOperationOffer,
+  leaves: WireLeaves,
 ): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [];
   const { scene, refusedRungs } = context;
@@ -2833,7 +3062,7 @@ function buildSourceSchema(
       type: 'object',
       additionalProperties: false,
       required: ['fill'],
-      properties: { fill: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
+      properties: { fill: { anyOf: [leaves.rgb, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
     });
   }
   for (const op of layerProgramOfferedOperations(context, offer)) {
@@ -2876,7 +3105,7 @@ function buildSourceSchema(
         asset: { type: 'string' },
         fit: { type: 'string', enum: ['contain', 'mark'] },
         finish: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['print', 'decal'] }] },
-        box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+        box: { anyOf: [{ type: 'null' }, leaves.rect] },
       },
     }, {
       // corner-inset places itself in the corner, so parseSource refuses a finish or box on it.
@@ -2914,8 +3143,7 @@ function adjustParamRuleSchema(rule: ScalarParamRule): Record<string, unknown> {
     : { type: rule.kind, minimum: rule.min, maximum: rule.max };
 }
 
-function buildAdjustNodeSchema(narrowAdjustSubset?: true, strict = false): Record<string, unknown> {
-  const ops = narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+function buildAdjustNodeSchema(ops: readonly LayerProgramAdjustOp[], strict = false): Record<string, unknown> {
   // Strict structured outputs forbid an open parameter bag, so name each operation's parameters exactly.
   if (strict) {
     return {
@@ -2953,20 +3181,15 @@ function buildAdjustNodeSchema(narrowAdjustSubset?: true, strict = false): Recor
   };
 }
 
-const BLEND_SPEC_SCHEMA: Record<string, unknown> = {
-  type: 'object',
-  additionalProperties: false,
-  properties: Object.fromEntries(BLEND_SPEC_OPERATORS.map(op => [op, { type: 'boolean', enum: [true] }])),
-};
-
 function buildLayerSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
   matteSchema = MATTE_EXPR_SCHEMA,
   strict = false,
   offer = OFFER_EVERY_OPERATION,
+  leaves = INLINE_LEAVES,
 ): Record<string, unknown> {
-  const source = buildSourceSchema(context, imageServicesAllowed, offer);
+  const source = buildSourceSchema(context, imageServicesAllowed, offer, leaves);
   // A scoped repair whose family has no source on offer here keeps only the adjust layer.
   const patchOffered = (source.anyOf as unknown[]).length > 0;
   return {
@@ -2980,7 +3203,7 @@ function buildLayerSchema(
           kind: { type: 'string', enum: ['adjust'] },
           where: matteSchema,
           protect: { anyOf: [{ type: 'null' }, matteSchema] },
-          node: buildAdjustNodeSchema(context.narrowAdjustSubset, strict),
+          node: buildAdjustNodeSchema(layerProgramOfferedAdjustOps(context), strict),
         },
       },
       ...(patchOffered ? [{
@@ -2995,18 +3218,17 @@ function buildLayerSchema(
           over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
           source,
           detail: { type: 'string', enum: [...DETAIL_MODES] },
-          blend: { anyOf: [{ type: 'null' }, BLEND_SPEC_SCHEMA] },
         },
       }] : []),
     ],
   };
 }
 
-function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EXPR_SCHEMA): Record<string, unknown> {
+function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EXPR_SCHEMA, leaves = INLINE_LEAVES): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [{ type: 'null' }];
   const frameRequired = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
   const frameKind = { type: 'string', enum: ['frame'] };
-  const framePadding = { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] };
+  const framePadding = { anyOf: [leaves.rgb, { type: 'string', enum: ['transparent', 'auto'] }] };
   variants.push({
     type: 'object',
     additionalProperties: false,
@@ -3095,12 +3317,12 @@ function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EX
     required: ['kind', 'box', 'width', 'height', 'margin', 'padding'],
     properties: {
       kind: { type: 'string', enum: ['crop'] },
-      box: NORM_RECT_SCHEMA,
+      box: leaves.rect,
       width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
       height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
       native: { type: 'boolean' },
       margin: { type: 'number', minimum: 0, maximum: 0.49 },
-      padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['auto', 'refuse'] }] },
+      padding: { anyOf: [leaves.rgb, { type: 'string', enum: ['auto', 'refuse'] }] },
     },
   });
   return { anyOf: variants };
@@ -3156,18 +3378,20 @@ export function generalImageLayerProgramSchema(
       },
     };
   }
-  // Share repeated matte and layer definitions in plan, diff and repair so strict schemas stay well under the 65 KiB wire cap.
+  // Share repeated matte, layer, part ref, rect, point and colour definitions in plan, diff and repair: strict schemas
+  // stay well under the 65 KiB wire cap and the planner reads each once.
   const shareDefinitions = context.mode === 'plan' || context.mode === 'diff' || context.mode === 'repair';
   const matteSchema = shareDefinitions ? { $ref: '#/$defs/matte' } : MATTE_EXPR_SCHEMA;
+  const leaves = shareDefinitions ? SHARED_LEAVES : INLINE_LEAVES;
   // Only the agy prompt is compact; every other planner sends this schema as strict structured output.
   const strict = !compactPrompt;
-  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict, offer);
+  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict, offer, leaves);
   const layerSchema = shareDefinitions ? { $ref: '#/$defs/layer' } : layerDefinition;
-  const reframeSchema = buildReframeSchema(context.scene, matteSchema);
+  const reframeSchema = buildReframeSchema(context.scene, matteSchema, leaves);
   // A repair scoped to one family offers only that family's queries, and a reframe only for geometry.
   const scope = repairScope(context);
   const repairReframeSchema = scope && !scope.reframe ? { type: 'null' } : reframeSchema;
-  const repairQuerySchema = sharedNamedQuerySchema(layerProgramOfferedQueryKinds(context));
+  const querySchema = sharedNamedQuerySchema(layerProgramOfferedQueryKinds(context));
   const proposals: Record<string, unknown>[] = [];
 
   if (context.mode === 'plan') {
@@ -3181,7 +3405,7 @@ export function generalImageLayerProgramSchema(
         properties: {
           kind: { type: 'string', enum: ['layer-program-diff'] },
           intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
           removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
           upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
           reframe: reframeSchema,
@@ -3198,7 +3422,7 @@ export function generalImageLayerProgramSchema(
         properties: {
           kind: { type: 'string', enum: ['layer-program-plan'] },
           intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
           pre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
           reframe: reframeSchema,
           post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
@@ -3232,7 +3456,7 @@ export function generalImageLayerProgramSchema(
                 operation: {
                   type: 'object', additionalProperties: false, required: ['queries', 'replacementLayers', 'reframe'],
                   properties: {
-                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
+                    queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
                     replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
                     reframe: repairReframeSchema,
                   },
@@ -3252,7 +3476,7 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-repair'] },
         targetLayerId: compactPrompt ? { type: 'string' } : { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
         replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
         reframe: repairReframeSchema,
         summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
@@ -3267,7 +3491,7 @@ export function generalImageLayerProgramSchema(
       properties: {
         kind: { type: 'string', enum: ['layer-program-diff'] },
         intent: { type: 'array', maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: repairQuerySchema },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: querySchema },
         removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
         upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
         reframe: reframeSchema,
@@ -3342,23 +3566,35 @@ export function generalImageLayerProgramSchema(
     });
   }
 
-  // Repair and diff also share part refs, rects and points; plan keeps them inline (its bytes are pinned).
   const repairWire = context.mode === 'repair' || context.mode === 'diff';
-  const sharedDefinitions: Record<string, unknown> = { matte: repairWire ? REPAIR_MATTE_EXPR_SCHEMA : MATTE_EXPR_SCHEMA, layer: layerDefinition };
-  if (repairWire) {
-    const wire = JSON.stringify(proposals) + JSON.stringify(sharedDefinitions);
-    for (const [name, definition] of [['ref', PART_REF_SCHEMA], ['rect', NORM_RECT_SCHEMA], ['point', NORM_POINT_SCHEMA]] as const) {
-      if (wire.includes(`"#/$defs/${name}"`)) sharedDefinitions[name] = definition;
-    }
-  }
-  const schema = {
+  const sharedDefinitions: Record<string, unknown> = { matte: repairWire ? REPAIR_MATTE_EXPR_SCHEMA : PLAN_MATTE_EXPR_SCHEMA, layer: layerDefinition };
+  const built = {
     ...(shareDefinitions ? { $defs: sharedDefinitions } : {}),
     type: 'object',
     additionalProperties: false,
     required: ['proposal'],
     properties: { proposal: proposals.length === 1 ? proposals[0] : { anyOf: proposals } },
   };
+  const schema = shareDefinitions ? withSharedLeaves(built) : built;
   return strict ? requireEveryProperty(schema) as Record<string, unknown> : schema;
+}
+
+/**
+ * Defines each leaf the wire refers to more than once under `$defs`, and writes a leaf it refers to once back inline
+ * (one ref plus its definition is longer than the leaf). Which values the schema accepts does not change.
+ */
+function withSharedLeaves(schema: Record<string, unknown>): Record<string, unknown> {
+  let wire = JSON.stringify(schema);
+  const leaves: Record<string, unknown> = {};
+  for (const [name, definition] of SHARED_LEAF_DEFINITIONS) {
+    const ref = JSON.stringify({ $ref: `#/$defs/${name}` });
+    const uses = wire.split(ref).length - 1;
+    if (uses === 1) wire = wire.replace(ref, () => JSON.stringify(definition));
+    else if (uses > 1) leaves[name] = definition;
+  }
+  const out = JSON.parse(wire) as Record<string, unknown>;
+  out.$defs = { ...(isRecord(out.$defs) ? out.$defs : {}), ...leaves };
+  return out;
 }
 
 function nullableSchema(schema: unknown): unknown {

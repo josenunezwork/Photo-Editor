@@ -7,10 +7,58 @@ export const REGIONAL_2K_RESERVATION_MICROS = 200_000;
 
 type ImageServiceDescriptor = NonNullable<GeneralImageWorkerStatus['imageService']>;
 
+/**
+ * A Gemini execution revision without its model suffix (Nano Banana 3 adds '-nb3-vN', and its hard-mask body '-mask-vN' or
+ * '-mask-remove-vN' after that), so the size patterns below read the transport. Lite ('-lite-v1') and lite-first routing ('-route-lite-first-v1') keep their suffixes: neither steps up to 2K.
+ */
+export function geminiTransportRevision(executionRevision: string): string {
+  // String() keeps RegExp.test's coercion for a descriptor without a revision (it matches no size pattern, as before).
+  return String(executionRevision).replace(/-nb3-v\d+(?:-mask(?:-remove)?-v\d+)?$/u, '');
+}
+/** An automatic-size Gemini recipient (may step a large regional crop up to the 2K carrier). */
+export function isGeminiAutoSizeRevision(executionRevision: string): boolean {
+  return /-auto-v\d+$/u.test(geminiTransportRevision(executionRevision));
+}
+/** A fixed-2K Gemini recipient. */
+export function isGemini2KRevision(executionRevision: string): boolean {
+  return /-2k-/u.test(geminiTransportRevision(executionRevision));
+}
+
 /** The per-call ceiling of one regional image call for this recipient. */
 export function regionalImageCallCeilingMicros(service: ImageServiceDescriptor): number {
-  const regional2K = service.provider === 'gemini' && /-2k-/u.test(service.executionRevision);
+  const regional2K = service.provider === 'gemini' && isGemini2KRevision(service.executionRevision);
   return Math.min(service.maxCostMicrosPerCall, regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS);
+}
+
+/**
+ * The most one regional image call to this recipient may reserve, and so what a paid control shows for it: the 2K
+ * reservation when the recipient is fixed at 2K or may step a large crop up to it, the 1K reservation otherwise.
+ */
+export function regionalImageDisclosedHoldMicros(service: ImageServiceDescriptor): number {
+  const mayReserve2K = service.provider === 'gemini'
+    && (isGemini2KRevision(service.executionRevision) || isGeminiAutoSizeRevision(service.executionRevision));
+  return Math.min(service.maxCostMicrosPerCall, mayReserve2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS);
+}
+
+/** What the Gemini image service must be able to reserve before it accepts a whole-photo or reference request. */
+export const GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS = 1_500_000;
+export const GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS = 300_000;
+
+/**
+ * The least a whole-photo call to this recipient must be able to reserve, or null when the browser does not know it
+ * (another provider, or lite-first routing): the worker then decides, as it always does. A recipient whose per-call
+ * ceiling is below this can run marked-area crops and never a whole photo.
+ */
+export function wholePhotoMinimumHoldMicros(service: ImageServiceDescriptor): number | null {
+  if (service.provider !== 'gemini') return null;
+  const revision = String(service.executionRevision);
+  if (/-route-lite-first-v\d+/u.test(revision)) return null;
+  return /-lite-v\d+/u.test(revision) ? GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS : GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS;
+}
+/** False when this recipient's per-call ceiling can never cover a whole-photo call. */
+export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor): boolean {
+  const minimum = wholePhotoMinimumHoldMicros(service);
+  return minimum === null || service.maxCostMicrosPerCall >= minimum;
 }
 
 export interface ImageRouteAvailabilityInput {

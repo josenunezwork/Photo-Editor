@@ -155,6 +155,15 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   // A request id owns one gesture; eligibility is read when that request arrives.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [continueRequest]);
+  useEffect(() => {
+    // A goal parked for reconnect opens its Send review once the pairing returns by any path (setup, another
+    // surface), not only through this entry's Reconnect button; otherwise the words wait behind a retry that has
+    // nothing left to do. The button's own callback serves the goal while `reconnecting` is true.
+    if (pendingConnectionGoal === null || reconnecting || connection.phase !== 'connected' || connection.needsReconnect === true) return;
+    setPendingConnectionGoal(null);
+    open({ key: 'reconnected', goal: pendingConnectionGoal, express: false, confirm: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `open` reads only refs and setters.
+  }, [pendingConnectionGoal, reconnecting, connection.phase, connection.needsReconnect]);
   function openFreshRequest(key: string, goal: string, replace = false) {
     if (generalImageConnection.get().needsReconnect) {
       if (replace) {

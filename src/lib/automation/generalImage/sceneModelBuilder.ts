@@ -311,6 +311,29 @@ function expandCornerBox(
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/**
+ * Per-channel `q` percentile of an opaque window: the value at index `floor(n * q)` of the sorted channel,
+ * read from 256-bin counts. Null when any window pixel has alpha under 240. Exported for tests.
+ */
+export function cornerWindowPercentileRgb(
+  image: RgbaImage, wx: number, wy: number, ww: number, wh: number, q: number,
+): [number, number, number] | null {
+  const counts = new Uint32Array(768);
+  for (let ly = 0; ly < wh; ly++) {
+    for (let p = ((wy + ly) * image.width + wx) * 4, end = p + ww * 4; p < end; p += 4) {
+      if (image.data[p + 3]! < 240) return null;
+      counts[image.data[p]!]++; counts[256 + image.data[p + 1]!]++; counts[512 + image.data[p + 2]!]++;
+    }
+  }
+  const rank = Math.floor(ww * wh * q);
+  const channel = (offset: number) => {
+    let seen = 0, value = 0;
+    while (value < 255 && (seen += counts[offset + value]!) <= rank) value++;
+    return value;
+  };
+  return [channel(0), channel(256), channel(512)];
+}
+
 function proposeDetachedCornerSpecks(
   image: RgbaImage,
   corner: OperationCorner,
@@ -322,20 +345,8 @@ function proposeDetachedCornerSpecks(
   const wh = Math.max(16, Math.round(image.height * 0.16));
   const wx = isRight ? image.width - ww : 0;
   const wy = isBottom ? image.height - wh : 0;
-  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
-  for (let ly = 0; ly < wh; ly++) {
-    for (let lx = 0; lx < ww; lx++) {
-      const p = ((wy + ly) * image.width + wx + lx) * 4;
-      if (image.data[p + 3]! < 240) return null;
-      rs.push(image.data[p]!); gs.push(image.data[p + 1]!); bs.push(image.data[p + 2]!);
-    }
-  }
-  rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
-  const bg: [number, number, number] = [
-    rs[Math.floor(rs.length * 0.8)]!,
-    gs[Math.floor(gs.length * 0.8)]!,
-    bs[Math.floor(bs.length * 0.8)]!,
-  ];
+  const bg = cornerWindowPercentileRgb(image, wx, wy, ww, wh, 0.8);
+  if (!bg) return null;
   if (Math.min(...bg) < 180 || Math.max(...bg) - Math.min(...bg) > 30) return null;
   const diffMap = new Uint8Array(ww * wh);
   const product = new Uint8Array(ww * wh);
@@ -429,7 +440,11 @@ const QUERY_COPY = Object.freeze({
   shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
   colorRegionNone: 'Couldn\u2019t find that colour there.',
   colorRegionFlood: 'That colour fills most of the box, so it is the surface, not a mark on it.',
+  detectorSilent: (noun: string) =>
+    `The object detector isn\u2019t answering, so I couldn\u2019t locate the ${noun} and left the photo unchanged.`,
 });
+/** `askTextUnion` got no reply: the detector is missing, threw, timed out or said it is unavailable. */
+const NO_DETECTOR_ANSWER = 'no-answer';
 /** DeltaE00 tolerance of a `color-region` query that names none. */
 const COLOR_REGION_DEFAULT_TOLERANCE = 10;
 /** A `color-region` match larger than this share of its padded box is the surface, not a mark on it. */
@@ -490,12 +505,16 @@ const MIN_NEAR_OVERLAP_FOR_WEAK_MASK = 0.45;
 // A conjunct that names an effect of the object (its shadow, glow) is measured by the matte steps, never detected alone.
 const EFFECT_CONJUNCT_RE = /\b(?:shadows?|reflections?|halos?|outlines?|glow|fringe|residue|ghosts?)\b/iu;
 
-/** "white charging cable and its plugs" -> ["white charging cable", "plugs"]; null for a single noun. */
+/**
+ * "white charging cable and its plugs" -> ["white charging cable", "plugs"]; "the cable and its shadow" -> ["cable"]
+ * (the detector misses the phrase, live 2026-12-08; the shadow is measured by the matte steps); null for a single noun.
+ */
 export function targetConjuncts(noun: string): readonly string[] | null {
-  const parts = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
+  const named = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
     .map(part => part.replace(/^(?:(?:its|their|the|a|an|both|all|any)\s+)+/iu, '').trim())
-    .filter(part => part.length > 0 && !EFFECT_CONJUNCT_RE.test(part));
-  return parts.length >= 2 ? [...new Set(parts)].slice(0, 4) : null;
+    .filter(part => part.length > 0);
+  const parts = named.filter(part => !EFFECT_CONJUNCT_RE.test(part));
+  return parts.length >= 2 || (parts.length === 1 && named.length > 1) ? [...new Set(parts)].slice(0, 4) : null;
 }
 
 /**
@@ -1768,6 +1787,12 @@ class SceneModelImpl implements SceneModel {
           ? await this.resolveFindFromPersonMask(id, query, activeSignal) : null;
         if (personRemoval) return this.groundAttachedShadow(id, this.growRemovalFringe(id, personRemoval));
         const result = await this.groundFindQuery(id, query, activeSignal, context);
+        // The person pointed at the object and the device outlined it, but the planner's words found nothing (live
+        // 2026-12-08: "white USB charging cable and its shadow"). The outline is then the target, never a fence.
+        // Only on a miss: the device outline can also hold neighbours (carpet beside a sticker, a whole shelf).
+        const seeded = result.status === 'missing' && removal && context?.removalTarget && !query.within
+          && query.count === 'one' ? await this.resolveFindFromRemovalSeed(id, query, activeSignal) : null;
+        if (seeded) return this.groundAttachedShadow(id, this.growRemovalFringe(id, seeded));
         if (removal) return this.groundAttachedShadow(id, this.growRemovalFringe(id, result));
         if (result.status !== 'missing' || !context?.primaryTarget || !this.tools.resolvePersonSelection) return result;
         return await this.resolveFindFromPersonMask(id, query, activeSignal) ?? result;
@@ -1834,6 +1859,7 @@ class SceneModelImpl implements SceneModel {
     const surfaceAlpha = surfacePart?.mask.resolveWorkingMask() ?? null;
     const surface = surfaceAlpha ? Uint8Array.from(surfaceAlpha, v => (v >= 128 ? 1 : 0)) : null;
     const protect = await this.scatteredProtection(noun => this.askTextUnion(noun, signal), context, surfacePart?.name);
+    if (typeof protect === 'string') return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(protect) });
     const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
     const bound = nearBox ? new Uint8Array(n) : null;
     if (bound && nearBox) {
@@ -1958,6 +1984,39 @@ class SceneModelImpl implements SceneModel {
     return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), unconfirmed: true });
   }
 
+  /**
+   * The removal query the device outline answered; the outline names one object, so no second query takes it.
+   * An ES private field: scene snapshots serialise the builder's own fields, and this is not scene state.
+   */
+  #removalSeedFor: PartId | null = null;
+
+  /**
+   * The device outline as a detector-like removal matte: provenance `tier1-sam` and no write scope, so
+   * `growRemovalFringe` takes the rim and `groundAttachedShadow` the cast shadow outside it. Null (words decide)
+   * when there is no outline, it is empty, or another query already took it.
+   */
+  private async resolveFindFromRemovalSeed(
+    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
+  ): Promise<PartGroundingResult | null> {
+    if (!this.tools.resolveRemovalSeed || (this.#removalSeedFor !== null && this.#removalSeedFor !== id)) return null;
+    const raw = await this.tools.resolveRemovalSeed(signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!raw || raw.unreliable) return null;
+    const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
+      ? raw.alpha
+      : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+    let pixels = 0;
+    for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128) pixels++;
+    if (pixels < 4) return null;
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: 'custom', label: query.noun, tier: 1, alpha, confidence: raw.score, scoreKind: raw.scoreKind,
+      provenance: 'tier1-sam', metadata: { deviceOutline: true },
+    });
+    if (!part) return null;
+    this.#removalSeedFor = id;
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+  }
+
   /** A person mask stands in for a target the detectors could not name. It is never refined past its own edge. */
   private async resolveFindFromPersonMask(
     id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
@@ -2038,7 +2097,8 @@ class SceneModelImpl implements SceneModel {
     this.attachedShadows.delete(id);
     if (result.status !== 'resolved' || !result.parts.length) return result;
     const part = result.parts[0]!;
-    if (part.name !== id || part.unreliable) return result;
+    // Scattered specks have no one attached shadow; `growRemovalFringe` leaves them alone too.
+    if (part.name !== id || part.unreliable || part.metadata?.scatteredSpecks !== undefined) return result;
     const { width, height } = this.workingSize;
     const bound = part.writeScope ? part.writeScope('working', { x: 0, y: 0, width, height }, this.workingSize) : null;
     const shadow = detectAttachedObjectShadow({
@@ -2201,9 +2261,12 @@ class SceneModelImpl implements SceneModel {
     const n = width * height;
     const ask = (noun: string) => this.askTextUnion(noun, signal);
     const surface = route.surface ? await ask(route.surface) : null;
+    // Without the surface the search would widen to the whole photo; without a kept noun it would go unprotected.
+    if (surface === NO_DETECTOR_ANSWER) return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(route.surface!) });
     const within = withinPart?.mask.resolveWorkingMask();
     const scope = writeScope?.('working', { x: 0, y: 0, width, height }, this.workingSize);
     const protect = await this.scatteredProtection(ask, context);
+    if (typeof protect === 'string') return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(protect) });
     const bound = within || scope ? new Uint8Array(n) : null;
     if (bound) for (let i = 0; i < n; i++) bound[i] = (within && within[i]! < 128) || (scope && scope[i]! < 128) ? 0 : 255;
     const found = findSmallDefects({
@@ -2229,15 +2292,18 @@ class SceneModelImpl implements SceneModel {
 
   /**
    * What a speck search keeps clear: objects the goal says to keep (asked by name), people, products, labels and the
-   * like (0/1). `except` names a part that is the surface being cleaned, never its own protection.
+   * like (0/1). `except` names a part that is the surface being cleaned, never its own protection. A kept noun the
+   * detector gave no answer for is returned by name instead: its pixels cannot be kept clear.
    */
   private async scatteredProtection(
-    ask: (noun: string) => Promise<Uint8Array | null>, context?: FindGroundingContext, except?: ScenePartName,
-  ): Promise<Uint8Array> {
+    ask: (noun: string) => Promise<Uint8Array | null | typeof NO_DETECTOR_ANSWER>, context?: FindGroundingContext,
+    except?: ScenePartName,
+  ): Promise<Uint8Array | string> {
     const n = this.workingSize.width * this.workingSize.height;
     const protect = new Uint8Array(n);
     for (const noun of protectedNounsFromGoal(context?.goal ?? context?.intent ?? '')) {
       const kept = await ask(noun);
+      if (kept === NO_DETECTOR_ANSWER) return noun;
       if (kept) for (let i = 0; i < n; i++) protect[i] ||= kept[i]!;
     }
     for (const part of this.parts.values()) {
@@ -2249,14 +2315,19 @@ class SceneModelImpl implements SceneModel {
     return protect;
   }
 
-  /** Text-detector union of one noun's admitted masks on the working grid (0/1), or null when none was found. */
-  private async askTextUnion(noun: string, signal: AbortSignal): Promise<Uint8Array | null> {
+  /**
+   * Text-detector union of one noun's admitted masks on the working grid (0/1), null when the detector answered and
+   * found none, or `NO_DETECTOR_ANSWER` when it gave no answer (no tool, a throw, or a null reply, which is how the
+   * worker reports unavailable, timed-out and failed queries). An abort still throws.
+   */
+  private async askTextUnion(noun: string, signal: AbortSignal): Promise<Uint8Array | null | typeof NO_DETECTOR_ANSWER> {
     const { width, height } = this.workingSize;
     const n = width * height;
     const masks = await this.tools.segmentText?.(noun, signal).catch(() => null);
     signal.throwIfAborted();
+    if (!masks) return NO_DETECTOR_ANSWER;
     let union: Uint8Array | null = null;
-    for (const raw of masks ?? []) {
+    for (const raw of masks) {
       if (!isAdmittedTextMask(raw)) continue;
       const alpha = raw.width === width && raw.height === height
         ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);
@@ -3558,7 +3629,9 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
 
   if (matte && (sourceAlphaCutout || isPlain)) {
     const border = !sourceAlphaCutout ? cutoutBorderStatistics(analysis.working) : null;
-    const sweep = !sourceAlphaCutout && !refractiveTrimap ? estimateStudioSweepField(analysis.working) : null;
+    // The plain route already measured this raster's sweep; measure only when it did not.
+    const sweep = sourceAlphaCutout || refractiveTrimap ? null
+      : analysis.sweep === undefined ? estimateStudioSweepField(analysis.working) : analysis.sweep;
     backdropRgb = sweep?.borderRgb ?? (border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const : null);
 
     const primary = analysis.workingAlpha

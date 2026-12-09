@@ -11,7 +11,7 @@
 import { ASK_RISK_EDIT, ASK_RISK_PROTECTED, askMarkRepairWritesAt, centerAskRiskWindow, computePeakRiskWindows, type AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
-  commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
+  prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from '@/ui/canvas/agent/partner/creativePartnerProductDraft';
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
 import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
@@ -20,10 +20,9 @@ import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/part
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { addMarkRemovalLayer, commitMarkRemovalKeep, markRemovalLayer } from './creativePartnerMarkRemoval';
-import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
-import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
+import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
+import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
 import type { Document } from '@/model/Document';
@@ -40,7 +39,7 @@ import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 } from '@/lib/automation/agent/crea
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { createId } from '@/model/Layer';
-import { useEditorStore, commandPublishedForDocument, commandPublishedForWitness, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore, commandPublishedForDocument, type DocumentCommitWitness, type LayerResourceBridge } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CreativePartnerKeepOutcomeV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -50,26 +49,21 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAs
 import { parseCreativeAssignmentAttemptV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativePartnerResourceOwnerV1, CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
-import { createCreativePartnerNativeKeepV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
-import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, createCreativePartnerAdjustmentMaskResourceOwnerV1, type CreativePartnerNativeResourceHandleV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
+import type { CreativePartnerAdapterKeepV1, CreativePartnerRetainedResourceV1 } from './creativePartnerKeepCommits';
+import { createCreativePartnerFrozenReferenceResourceOwnerV1, createCreativePartnerNativeResourceRegistryV1, creativePartnerRegionSnapshotV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
 import { buildCreativeRegionMaskResourceV1 } from '@/lib/automation/agent/creative/regions/regionalMaskResources';
 import { creativeInitialSourceShapeIsEligibleV1 } from '@/lib/automation/agent/creative/regions/regionalCorrectionAdmission';
 import { creativePreservationAllocationBudgetV1, CREATIVE_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/creative/regions/regionalPreservationBudget';
-import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
 import { sha256Bytes, canonicalStableJson } from '@/lib/automation/core';
 import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
 import { createReviewedRegionInspectionV1, type AcceptedRegionInspectionV1 } from './creativePartnerReviewedRegionInspection';
 import { createCreativePartnerSelectionNeutralCompilerV1, creativePartnerDocumentModelV1, creativePartnerDocumentWithoutSelectionV1 } from './creativePartnerSelectionContext';
-import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { materializeDocumentGeometryPlan, planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
-import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import {
   applyStraightenPreviewTransformV1,
   buildGeometryKeepOperationV1,
-  commitFullSizeDenoiseKeepV1,
-  commitFullSizeSubjectFrameOrShadowKeepV1,
   createSessionDenoiseRunnerV1,
   installOrderedFrameEffectsV1,
   prepareDenoisePreviewDocumentV1,
@@ -109,7 +103,8 @@ export interface CreativePartnerCandidateAdapterDependenciesV1 {
   readonly previewTransientDocument: CanvasActions['previewTransientDocument'];
   readonly previewTransientResources: CanvasActions['previewTransientResources'];
   readonly awaitDisplayedTransientFrame: CanvasActions['awaitDisplayedTransientFrame'];
-  readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document) => Promise<DocumentCommitWitness | undefined>;
+  readonly commitDocumentGeometry?: (operation: DocumentGeometryOperation, afterTransform?: (after: Document) => Document,
+    fitViewportOnAspectChange?: boolean, historyLabel?: string) => Promise<DocumentCommitWitness | undefined>;
   readonly runDenoiseKernel?: DenoiseKernelRunnerV1;
   readonly resolveSubjectFrameContext?: (graph: CreativeAssignmentGraphV1) => SubjectFrameRenderContextV1 | null;
   readonly liveFrame: () => DisplayedTransientFrameV1 | null;
@@ -237,6 +232,8 @@ interface Candidate {
   resourceWitnesses: readonly LayerResourceResidencyWitnessV1[];
 }
 type Mask = CreativePartnerAcceptedMaskV1 & Readonly<{ forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null> }>;
+/** For the lazy Keep module's native Keep ports (`creativePartnerKeepCommits.ts`). */
+export type { Candidate as CreativePartnerAdapterCandidateV1, Mask as CreativePartnerAdapterMaskV1 };
 /**
  * `referenceDigest` is taken at freeze time, over the bytes the freeze actually inspected, and is
  * retained independently of the snapshot itself. The proof re-derives it from the retained pixels
@@ -395,7 +392,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   const claimCandidates = new WeakMap<object, Candidate>();
   const block = () => { recovery = true; try { ports.onRecovery(); } catch { /* Notification cannot reopen the owner. */ } };
   const registry = createCreativePartnerNativeResourceRegistryV1(block);
-  type RetainedResource = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null };
+  type RetainedResource = CreativePartnerRetainedResourceV1;
   let committedResources = new Map<string, RetainedResource>();
   let pendingResources: Map<string, RetainedResource> | null = null;
   let pendingOwner: CreativePartnerResourceOwnerV1 | null = null;
@@ -794,113 +791,17 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return historyCommand;
   }
 
-  const executeKeep = createCreativePartnerNativeKeepV1({ compiler, documentModel: creativePartnerDocumentModelV1,
-    withPublication(p, action) {
-      const c = claimCandidates.get(p); if (!c) return undefined;
-      return c.publicationContext ? c.publicationContext.withPublication(action) : action();
-    },
-    claim(ticket) { const value = claims.get(ticket.token); claims.delete(ticket.token); return value ?? null; },
-    isCurrent(p) { const c = claimCandidates.get(p); return !!c && current(c) && !!c.proof && p.review.finalFrameId === c.frame?.frameId
-      && p.review.proofDigests.length === 1 && p.review.proofDigests[0] === c.proof.proofDigest
-      && (c.releasedForKeep ? absent(c) : displayedCurrent(c)); },
-    releasePreview(p) { const c = claimCandidates.get(p); if (!c || !displayedCurrent(c)) return false; c.releasedForKeep = true; return clear(c); },
-    materializeForKeep(p, built) {
-      const c = claimCandidates.get(p);
-      if (!c || !c.split.changesDocumentPixelsOrGeometry) return built.document;
-      const crop = localMaskedCrop(c.split);
-      if (!crop) return null;
-      const plan = planDocumentGeometry(built.document, crop);
-      if (plan.kind !== 'planned') return null;
-      const { w: width, h: height } = plan.outputSize;
-      if (Math.max(width, height) > renderer.caps.maxTextureSize
-        || !admitPredictedDocumentByteGrowth({
-          beforeDocument: p.anchor.document,
-          predictedAfterRetainedBytes: plan.predictedRetainedBytes,
-          historyBytes: p.anchor.history.estimatedMemoryBytes,
-          additionalCommandHistoryBytes: width * height * built.resourcePlan.length,
-        }).admitted) return null;
-      const after = materializeDocumentGeometryPlan(plan, built.document);
-      if (!after) return null;
-      const outputMasks: Mask[] = [];
-      for (const mask of c.keepMasks ?? c.masks) {
-        const frame = new Uint8Array(crop.width * crop.height);
-        for (let y = 0; y < crop.height; y += 1) {
-          const start = (crop.y + y) * mask.region.width + crop.x;
-          frame.set(mask.alpha8.subarray(start, start + crop.width), y * crop.width);
-        }
-        const alpha8 = width === crop.width && height === crop.height
-          ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
-        const maskDigest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);
-        if (!maskDigest || !regionMaskIsAdmittedV1(alpha8, width, height, Number.MAX_SAFE_INTEGER)) return null;
-        outputMasks.push({ region: { ...mask.region, width, height, maskDigest }, alpha8, localPreview: true });
-      }
-      c.keepMasks = outputMasks;
-      return after;
-    },
-    resources(p, built) {
-      {
-        if (pendingResources || built.strategy !== 'masked-adjustment-v1') throw new Error('cp-resource-transition-busy');
-        if (built.resourcePlan.length === 0 && committedResources.size === 0) return null;
-        const after = new Map<string, RetainedResource>(); pendingResources = after;
-        for (const resource of built.resourcePlan) {
-          if (resource.kind !== 'mask-only' && resource.kind !== 'frozen-reference') throw new Error('cp-resource-strategy-unavailable');
-          const mask = (claimCandidates.get(p)?.keepMasks ?? p.masks).find(value => value.region.regionId === resource.regionId);
-          const layer = built.document.layers.find(value => value.id === resource.targetLayerId);
-          if (!mask || !layer) throw new Error('cp-resource-region-unavailable');
-          const referenceKey = resource.kind === 'frozen-reference' ? JSON.stringify(p.draft.graph.protection) : null;
-          const previous = committedResources.get(resource.targetLayerId);
-          if (previous) {
-            if (previous.acceptanceId !== mask.region.acceptanceId || previous.referenceKey !== referenceKey || !registry.isInstalled(previous.handle)) throw new Error('cp-resource-alias');
-            after.set(resource.targetLayerId, previous); continue;
-          }
-          // Capture the original used by this command. A later Keep can rebase the adapter,
-          // and a tab switch replaces textures through checked local pages.
-          const historySource = original;
-          const historySourceModel = sourceModel;
-          const sourceProofs = original.layers.filter(item => item.type === 'raster' || item.hasMask)
-            .map(item => renderer.captureLayerHistoryResourceProof(item.id, item.sourceSize.w, item.sourceSize.h));
-          const sourceIsCurrent = () => creativePartnerDocumentModelV1(historySource) === historySourceModel
-            && sourceProofs.every(proof => proof?.() === true);
-          const bridgeIsCurrent = () => {
-            const live = readHistoryEnvironment();
-            return live?.document?.id === historySource.id && live.bridge === initial.bridge;
-          };
-          const ownerInput = { layer, mask, renderer, bridge: initial.bridge, sourceIsCurrent, bridgeIsCurrent,
-            retainAcrossPaging: true, onRecovery: block };
-          const c = claimCandidates.get(p);
-          const owner = resource.kind === 'frozen-reference'
-            ? c?.protection && createCreativePartnerFrozenReferenceResourceOwnerV1({ ...ownerInput, reference: c.protection.pixels })
-            : createCreativePartnerAdjustmentMaskResourceOwnerV1(ownerInput);
-          if (!owner) throw new Error('cp-mask-owner-unavailable');
-          const handle = registry.register(owner, () => bridgeIsCurrent() && renderer.layerResourceAbsent(resource.targetLayerId)
-            && !renderer.resources.isLayerResourcePaged(resource.targetLayerId));
-          if (!handle) { owner.disposeRetainedData(); throw new Error('cp-mask-registration-unavailable'); }
-          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey });
-        }
-        pendingOwner = registry.transition([...committedResources.values()].map(value => value.handle), [...after.values()].map(value => value.handle));
-        if (!pendingOwner) throw new Error('cp-mask-transition-unavailable');
-        return pendingOwner;
-      }
-    }, onRecovery: block,
-    async verifyKept(p, built) {
-      const c = claimCandidates.get(p);
-      if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
-      let provenNativeDigest: string | null = null;
-      if (!await proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
-        sourceAllowsTranslucent: singleLayerCutoutCandidate,
-        isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
-        onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
-      const allowTranslucent = singleLayerCutoutCandidate
-        || built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
-          && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
-          && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
-      const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
-        width: built.document.width, height: built.document.height, storage, localPreview: true, allowTranslucent,
-        isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
-      if (!keptDigest || !c.proof) return false;
-      c.proof = { ...c.proof, nativeDigest: keptDigest };
-      return true;
-    },
+  // Keep, the native Keep and its ports are Keep-only, so they load with the lazy `agent-ask-draft` chunk
+  // (`creativePartnerKeepCommits.ts`). They read the adapter through this object; what a Keep rebases is read and
+  // written through its accessors.
+  const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
+    localMaskedCrop, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, singleLayerCutoutCandidate,
+    reviews, refinedMasks, keptTransparentBackdrop, ports, denoiseRunner, initialDocumentEpoch: initial.documentEpoch, initialContextGeneration,
+    rebaseGeometryKeep, get sourceDocument() { return sourceDocument; }, get source() { return source; }, get recovery() { return recovery; },
+    get committedResources() { return committedResources; },
+    get pendingResources() { return pendingResources; }, set pendingResources(value) { pendingResources = value; },
+    get pendingOwner() { return pendingOwner; }, set pendingOwner(value) { pendingOwner = value; },
+    get original() { return original; }, get sourceModel() { return sourceModel; },
     onPublication(p, publication) {
       const c = claimCandidates.get(p)!;
       if (c.split.changesDocumentPixelsOrGeometry) {
@@ -929,7 +830,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       anchorModel = creativePartnerDocumentModelV1(publication.published);
       source = Object.freeze({ ...source, revision: publication.published.revision, historyEpoch: source.historyEpoch + 1, sourceDigest: c.proof!.nativeDigest ?? source.sourceDigest });
     },
-  });
+  };
   // ── 5. Host Routes and Masks ───────────────────────────────────────────────
 
   function capturePixels(document: Document, edge: number) {
@@ -1083,6 +984,17 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           const pixels = renderMarkRemovalPatch(markPatch, split.markRemoval.retouchPermille);
           const digest = await sha256Bytes(pixels);
           markRepair = { patch: markPatch, pixels, digest };
+        }
+        if (split.layerFromArea) {
+          // Refused before any draft shows when the picture could not stay exactly as it looks (ADR 0231).
+          const { cut, regionId } = split.layerFromArea;
+          let reason: Awaited<ReturnType<typeof import('./creativePartnerLayerFromArea')['layerFromAreaPrepareRefusalV1']>>;
+          try {
+            reason = (await import('./creativePartnerLayerFromArea')).layerFromAreaPrepareRefusalV1({ document: anchor.document, renderer, cut,
+              mask: accepted.find(value => value?.region.regionId === regionId)?.alpha8 ?? null });
+          } catch { return refused('unsupported'); }
+          publishLayerFromAreaRefusalV1(anchor.document, reason);
+          if (reason) return refused('unsupported');
         }
         if (!anchorCurrent() || signal.aborted || invocation !== preparationEpoch) return refused('stale-attempt');
         let publicationContext: CreativePartnerPublicationContextV1 | null = null;
@@ -1488,197 +1400,16 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       return review;
     },
     async keep(review, signal) {
-      const ticket = reviews.get(review); reviews.delete(review);
-      if (!ticket) return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
-      const p = claims.get(ticket.token); const c = p && claimCandidates.get(p);
-      const abort = () => c?.controller.abort(); signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort();
-      try {
-        if (c?.attempt.origin === 'local') {
-          const keepMasks: Mask[] = [];
-          for (const mask of c.masks) {
-            const alpha8 = refinedMasks.get(mask) ?? (mask.forKeep ? await mask.forKeep(c.controller.signal) : mask.alpha8);
-            if (!alpha8 || !current(c) || !regionMaskIsAdmittedV1(alpha8, sourceDocument.width, sourceDocument.height, Number.MAX_SAFE_INTEGER))
-              return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
-            const maskDigest = await reviewedSelectionAlpha8DigestAsyncV1(sourceDocument.width, sourceDocument.height, alpha8, c.controller.signal);
-            if (!maskDigest || !current(c)) return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
-            refinedMasks.set(mask, alpha8);
-            keepMasks.push({ region: { ...mask.region, maskDigest }, alpha8, localPreview: true });
-          }
-          c.keepMasks = keepMasks;
-          if (sourceDocument.width * sourceDocument.height >= 4_000_000) {
-            await new Promise<void>(resolve => setTimeout(resolve, 0));
-          }
-        }
-        if (c?.split.changesDocumentPixelsOrGeometry && !localMaskedCrop(c.split)) {
-          const claimed = claims.get(ticket.token);
-          claims.delete(ticket.token);
-          if (!claimed || claimed.signal.aborted || !current(c) || !c.proof
-            || claimed.review.finalFrameId !== c.frame?.frameId
-            || claimed.review.proofDigests.length !== 1
-            || claimed.review.proofDigests[0] !== c.proof.proofDigest
-            || !displayedCurrent(c)
-            || useEditorStore.getState().document !== claimed.anchor.document
-            || useEditorStore.getState().history !== claimed.anchor.history) {
-            return { code: 'refused', reviewId: review.reviewId, reason: claimed?.signal.aborted ? 'cancelled' : 'stale-source' };
-          }
-          const destructiveResult = await automationExecutionGate.runExclusive(async () => {
-            if (claimed.signal.aborted || !current(c) || !displayedCurrent(c)
-              || useEditorStore.getState().document !== claimed.anchor.document
-              || useEditorStore.getState().history !== claimed.anchor.history) {
-              return { code: 'refused' as const, reason: claimed.signal.aborted ? 'cancelled' as const : 'stale-frame' as const };
-            }
-            const built = compiler.compile({ ...claimed.compileInput, ownedIds: claimed.commitIds });
-            if (built.code !== 'compiled') return { code: 'refused' as const, reason: built.reason };
-            if (!compiler.matchesPreparedGraph(claimed.preview, built, { from: claimed.previewIds, to: claimed.commitIds })) {
-              return { code: 'refused' as const, reason: 'stale-frame' as const };
-            }
-            c.releasedForKeep = true;
-            if (!clear(c)) return { code: 'refused' as const, reason: 'stale-frame' as const };
-
-            const hasModelAdjustments = c.split.mappedGraph.operations.length > 0;
-            let historyCommand: Command | null = null;
-            let layerFromAreaComposite: Readonly<{ before: string; mustMatch: boolean }> | null = null;
-            if (c.split.crop !== null || c.split.straighten !== null) {
-              if (!ports.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
-              const geomOp = buildGeometryKeepOperationV1(claimed.anchor.document, c.split.crop, c.split.straighten);
-              const frameEffectLayerId = c.frameEffectLayerId;
-              const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
-                after, built.document, c.draft.graph, claimed.commitIds.globalEffects, frameEffectLayerId,
-              ) : hasModelAdjustments ? (after: Document): Document => {
-                const extraLayers = built.document.layers.slice(claimed.anchor.document.layers.length).map(layer => ({
-                  ...layer,
-                  size: { w: after.width, h: after.height },
-                }));
-                const baseEffects = built.document.layers[0]?.effects ?? after.layers[0]?.effects ?? [];
-                return {
-                  ...after,
-                  layers: [
-                    ...after.layers.map((layer, index) => (index === 0 ? { ...layer, effects: structuredClone(baseEffects) } : layer)),
-                    ...structuredClone(extraLayers),
-                  ],
-                };
-              } : undefined;
-              const witness = await ports.commitDocumentGeometry(geomOp, afterTransform);
-              const post = useEditorStore.getState();
-              if (!witness || !post.document || post.document === claimed.anchor.document) {
-                if (post.history !== claimed.anchor.history || post.automationIsolationQuarantine) return { code: 'uncertain' as const };
-                return { code: 'refused' as const, reason: 'publication-refused' as const };
-              }
-              historyCommand = commandPublishedForWitness(witness);
-            } else if (c.split.frameSubject !== null || c.split.floorShadow !== null) {
-              if (!c.subjectFrameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
-              const edits = shopEditsInGraphV1(c.draft.graph);
-              const frameOutcome = edits
-                ? await commitCreativePartnerProductDraftV1({
-                  sourceDocument: claimed.anchor.document, compiledDocument: built.document, graph: c.draft.graph,
-                  history: claimed.anchor.history, renderer, bridge: initialBridge, context: c.subjectFrameContext, edits, signal: claimed.signal,
-                })
-                : await commitFullSizeSubjectFrameOrShadowKeepV1({
-                  beforeDocument: claimed.anchor.document,
-                  afterModelDocument: built.document,
-                  graph: c.draft.graph,
-                  initialHistory: claimed.anchor.history,
-                  renderer,
-                  bridge: initialBridge,
-                  frameSubject: c.split.frameSubject,
-                  floorShadow: c.split.floorShadow,
-                  backdropRgb: c.split.backdropRgb,
-                  context: c.subjectFrameContext,
-                  hasModelAdjustments,
-                  signal: claimed.signal,
-                });
-              if (frameOutcome.code === 'refused') return frameOutcome;
-              if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = frameOutcome.historyCommand;
-            } else if (c.split.layerFromArea) {
-              const { cut, regionId } = c.split.layerFromArea;
-              const mask = (c.keepMasks ?? c.masks).find(value => value.region.regionId === regionId)?.alpha8;
-              if (!mask) return { code: 'refused' as const, reason: 'stale-region' as const };
-              const keepCurrent = () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c);
-              const compositeBefore = (await digestCreativePartnerNativeFrameV1({ renderer, document: claimed.anchor.document,
-                width: claimed.anchor.document.width, height: claimed.anchor.document.height, storage, localPreview: true,
-                allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop, isCurrent: keepCurrent }))?.nativeDigest ?? null;
-              if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
-              const made = commitLayerFromAreaKeepV1({ document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph,
-                renderer, bridge: initialBridge, mask, cut, isCurrent: keepCurrent });
-              if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
-              if (made.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = made.historyCommand;
-              layerFromAreaComposite = { before: compositeBefore, mustMatch: made.compositeMustMatch };
-            } else if (c.markRepair) {
-              const repair = commitMarkRemovalKeep({
-                document: claimed.anchor.document, history: claimed.anchor.history, graph: c.draft.graph, renderer, bridge: initialBridge,
-                ...c.markRepair, isCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c),
-              });
-              if (repair.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
-              if (repair.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = repair.historyCommand;
-            } else if (c.split.denoise !== null) {
-              const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
-                beforeDocument: claimed.anchor.document,
-                afterModelDocument: built.document,
-                initialHistory: claimed.anchor.history,
-                renderer,
-                bridge: initialBridge,
-                denoisePermille: c.split.denoise.denoisePermille,
-                hasModelAdjustments,
-                signal: claimed.signal,
-                runDenoise: denoiseRunner.run,
-              });
-              if (denoiseOutcome.code === 'refused') return denoiseOutcome;
-              if (denoiseOutcome.code === 'uncertain') return { code: 'uncertain' as const };
-              historyCommand = denoiseOutcome.historyCommand;
-            }
-
-            const postState = useEditorStore.getState();
-            const published = postState.document;
-            if (!published || published.revision !== claimed.anchor.document.revision + 1
-              || !historyCommand || commandPublishedForDocument(published) !== historyCommand
-              || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
-            const keptDigest = (await digestCreativePartnerNativeFrameV1({
-              renderer,
-              document: published,
-              width: published.width,
-              height: published.height,
-              storage,
-              localPreview: true,
-              allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
-              isCurrent: () => useEditorStore.getState().document === published,
-            }))?.nativeDigest ?? null;
-            // A lift (and a copy of fully opaque or fully clear pixels) leaves the composite exactly as it was. If it
-            // does not, the Keep is taken back at once rather than left in History.
-            if (layerFromAreaComposite?.mustMatch && keptDigest && keptDigest !== layerFromAreaComposite.before && historyCommand) {
-              const undone = useEditorStore.getState().undoExpectedCommand(historyCommand);
-              return undone.code === 'undone' ? { code: 'refused' as const, reason: 'publication-refused' as const } : { code: 'uncertain' as const };
-            }
-            // The tab mirror can lag the store publication until the next render. Use the
-            // verified published document for the readback, then require the mirror to agree.
-            const liveEnv = ports.readEnvironment();
-            if (!keptDigest || !liveEnv || liveEnv.document !== published || liveEnv.history !== postState.history
-              || liveEnv.bridge !== initialBridge || liveEnv.renderer !== renderer
-              || liveEnv.documentEpoch !== initial.documentEpoch || liveEnv.contextGeneration !== initialContextGeneration) return { code: 'uncertain' as const };
-
-            if (!rebaseGeometryKeep(c, published, postState.history, review, keptDigest, liveEnv)) return { code: 'uncertain' as const };
-            return { code: 'committed' as const, historyCommand };
-          }, { signal: claimed.signal });
-
-          if (destructiveResult.code === 'refused') return { code: 'refused', reviewId: review.reviewId, reason: destructiveResult.reason };
-          if (destructiveResult.code === 'uncertain') { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
-          return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand: destructiveResult.historyCommand,
-            anchor: { currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
-        }
-        const result = await executeKeep(ticket);
-        if (result.code === 'refused') return { ...result, reviewId: review.reviewId };
-        if (result.code === 'uncertain' || result.recoveryRequired || recovery) return { code: 'uncertain', reviewId: review.reviewId };
-        const historyCommand = result.publication.historyAfter.undoStack.at(-1);
-        if (!historyCommand) { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
-        return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand,
-          anchor: { currentSource: source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
-      } finally {
-        signal?.removeEventListener('abort', abort);
-        if (pendingResources) for (const [id, value] of pendingResources) if (!committedResources.has(id)) registry.release(value.handle);
-        pendingResources = null; pendingOwner = null;
+      // Keep-only code (this Keep, the native Keep and its ports) loads with the lazy `agent-ask-draft` chunk, before
+      // the review is consumed or anything claimed, released or written. A failed fetch refuses with the draft and
+      // document untouched, and drops this review's ticket and claim as any refused Keep does.
+      let keepCommits: typeof import('./creativePartnerKeepCommits');
+      try { keepCommits = await import('./creativePartnerKeepCommits'); }
+      catch {
+        const ticket = reviews.get(review); reviews.delete(review); if (ticket) claims.delete(ticket.token);
+        return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
       }
+      return keepCommits.keepCreativePartnerCandidateV1(keepAdapter, review, signal);
     },
     // ── 7. Preview Cleanup ───────────────────────────────────────────────────
 

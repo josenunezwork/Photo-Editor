@@ -6,6 +6,7 @@ import { describeImageEngineFallback } from '@/lib/automation/agent/creativePart
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
+import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
 
 /** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
@@ -34,11 +35,12 @@ export const ASK_COPY = Object.freeze({
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
     const fallback = describeImageEngineFallback(request);
-    if (fallback) return `${fallback} Nothing is sent until you choose.`;
     const words = formatEngineRequest(request);
+    const next = 'The image engine will take a few minutes, and nothing is sent until you choose.';
+    if (fallback) return `${words ? `“${words}”. ` : ''}${fallback} ${next}`;
     return words
-      ? `The optional image engine can try “${words}”, and nothing is sent until you choose.`
-      : 'The optional image engine can try this change, and nothing is sent until you choose.';
+      ? `The optional image engine can try “${words}”. ${next}`
+      : `The optional image engine can try this change. ${next}`;
   },
   engineOneLineLink: (request: string) => {
     const words = formatEngineRequest(request);
@@ -46,7 +48,7 @@ export const ASK_COPY = Object.freeze({
       ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
-  connectEngine: 'Connect Image Engine…',
+  connectEngine: 'Set Up Image Engine… (needs Docker)',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
   extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
@@ -248,6 +250,14 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
   'finish-draft': { label: 'Finish for Me', description: 'Prepare your best editable result for me to keep.' },
 };
 
+/** Why “lift this” / “duplicate this” was refused before its draft, and what to do instead (ADR 0231). */
+export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefusalV1, string>> = {
+  'photo-layer': 'I can only put an area on its own layer from a plain photo layer at the bottom of Layers; use Flatten Image first, then ask again.',
+  'photo-effects': 'The photo layer has an effect that blurs or sharpens across pixels, so a copied area would not look the same; use Flatten Image first, then ask again.',
+  'clipped-above': 'The layer above the photo is clipped to it, so a new layer in between would change the picture; turn off its clipping or use Flatten Image first.',
+  'see-through-copy': 'This area is partly see-through, so a copy over it would look more solid; ask to lift it instead.',
+};
+
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'Review your request before sending it.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
@@ -272,6 +282,8 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'provider-unavailable': 'The model Ask uses isn’t responding. Your request and draft are saved; try again in a moment.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
+  'invalid-plan': 'I couldn’t turn this request into an edit I can check. Try saying it another way.',
+  'internal-failure': 'Something went wrong while preparing this edit. Try again.',
 };
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
@@ -394,7 +406,7 @@ export function askComposerLabel(continuation: boolean): string {
 }
 
 /** First-request wording; local chips draft on click and engine chips open a send card. */
-export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string }>;
+export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string; paid?: true }>;
 
 /**
  * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
@@ -416,6 +428,13 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 
 const ASK_SET_STARTER_IDS: readonly string[] = ['warmer', 'brighter', 'contrast', 'golden-hour', 'cinematic', 'noir'];
+
+/** A starter whose words end open ("Remove ", "Recolor the product to ") is written into the box, never sent as it stands. */
+export const isOpenEndedStarter = (text: string): boolean => /(?:…|\.\.\.|\s)$/u.test(text)
+  || /\b(?:to|with|of|from|in|on|at|into|for|by|onto|under|over)$/iu.test(text.trim());
+
+/** Marks engine chips so they read apart from on-device ones; the paid badge is separate. */
+export const ASK_ENGINE_GLYPH = '✦';
 
 /**
  * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words compile to
@@ -477,7 +496,7 @@ export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
 
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
 export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'white-background', label: 'White Background', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
+  Object.freeze({ id: 'white-background', label: 'Centered on White', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
   Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
   Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),
 ]);
@@ -489,7 +508,7 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
  * request is refused at admission (SCENE_STAGING_COPY).
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
+  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ', paid: true as const }),
 ]);
 
 /**

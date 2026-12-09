@@ -78,10 +78,27 @@ it.each([false, true])('preserves person safety for every detected face (%s)', a
   const { result } = renderHook(() => useAskSetController({ actions: null }));
   await act(() => result.current.startSetDraft(compile('put every product on white')));
   expect(result.current.view.tiles).toHaveLength(3);
+  // On a plain backdrop the flag may be wrong: the photo asks for the product instead of being skipped,
+  // and nothing is drafted, included or kept until the person points to it.
   for (const tile of result.current.view.tiles) {
-    expect(tile.skipped).toBe(true);
-    expect(tile.checked).toBe(false);
-    expect(tile.note).toBe(COPY.noteSkippedPortrait);
+    expect(tile).toMatchObject({ skipped: false, checked: false, afterUrl: null, subjectReview: 'choose-product',
+      pointRepairable: true, hasFace: true, note: COPY.noteChooseProductFace });
+  }
+  expect(countAskSetOutcomes(result.current.view.tiles)).toMatchObject({ drafts: 0, eligible: 0, subjectChoices: 3 });
+});
+
+it('still skips a face-flagged photo as a portrait where pointing cannot pick a product', async () => {
+  segmentation.face = { grid: new Float32Array(256 * 256), portraitEvidence: true,
+    preprocess: { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 20, sourceHeight: 20,
+      padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 } };
+  const analysis = await askPreparationWorkerClient.analyzeSetTile({ tileId: 'sample', width: 20, height: 20, rgba: texturedPhoto(120) });
+  if (!analysis) throw new Error('Expected analysis');
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockResolvedValue({ ...analysis, plainBackdrop: false });
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('put every product on white')));
+  expect(result.current.view.tiles).toHaveLength(3);
+  for (const tile of result.current.view.tiles) {
+    expect(tile).toMatchObject({ skipped: true, checked: false, note: COPY.noteSkippedPortrait });
   }
 });
 

@@ -10,6 +10,7 @@ import type { MatteExpr, PixelRect, Raster, RunSourceFn } from '@/lib/automation
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { ScenePart } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
+import { markWorkerAnswered } from '@/lib/automation/generalImage/sources/types';
 import type { AssetMarkReplaceContext, SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageLayerSourceRequest, GeneralImageLayerSourceResult, GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { bytesToBase64, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -19,6 +20,7 @@ import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensio
   generalImageUpscaleRefusal } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 
+import { WORKER_SANDBOX_MEMORY_REFUSAL } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   assessCompositeGroundingDeficit,
@@ -48,6 +50,10 @@ interface ProgramWorkerSources {
   readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
   readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
   readonly onMarkReplaceDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
+  /** Receives the sentence that says whether a paid graphic print was shown (see graphicPrintSource.ts). */
+  readonly onGraphicPrintNote?: (note: string) => void;
+  /** The task switched the paid graphic print on. */
+  readonly allowGraphicPrint?: boolean;
   /** Reports each worker layer-source result, including the removal method the solver chose (3 LaMa, 4 patch synthesis). */
   readonly onWorkerSourceOutcome?: (outcome: Readonly<{
     kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string;
@@ -61,13 +67,8 @@ interface ProgramWorkerSources {
 
 type WorkerDispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
 
-/**
- * The refusal reason the worker sends when the sandbox ran out of memory on a request. A copy of
- * `IMAGE_SANDBOX_MEMORY_MESSAGE` in scripts/generalImageWorker/dockerRunner.ts, which `src/` does not import;
- * `generalImageProgramWorkerSources.outOfMemory.test.ts` fails when the two copies differ.
- */
-export const WORKER_SANDBOX_MEMORY_REFUSAL =
-  'The local image worker ran out of memory. Try selecting a smaller area or editing the photo in sections.';
+/** Re-exported from the worker refusal module, the one home of the string `dockerRunner.ts` also sends. */
+export { WORKER_SANDBOX_MEMORY_REFUSAL };
 
 /** Whether a refusal says the worker ran out of memory: a property of the request's size, so a larger crop fails too. */
 function refusedForMemory(result: GeneralImageLayerSourceResult): boolean {
@@ -445,6 +446,8 @@ function workerSourcesForStage(
       }
     : rawRunLayerSource;
   const activeWorkerLayerSources = new Set(runLayerSource ? layerSources : []);
+  // Set where a worker reply is decoded. This closure serves one source call, so the flag is that call's evidence.
+  let workerReplied = false;
   const sliceFullMaskToRoi = (
     fullMask: Uint8Array,
     fullW: number,
@@ -499,8 +502,9 @@ function workerSourcesForStage(
     roi: Readonly<{ x: number; y: number; width: number; height: number }>,
     padded?: Readonly<{ width: number; height: number; offX: number; offY: number }>,
   ): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
+    workerReplied = true;
     if (result.kind === 'refused') {
-      throw new SourceUnavailableError(result.sourceKind, result.reason);
+      throw markWorkerAnswered(new SourceUnavailableError(result.sourceKind, result.reason));
     }
     const decoded = decodeGeneralImagePixels(result.pixels);
     const expectedW = padded?.width ?? roi.width;
@@ -520,7 +524,7 @@ function workerSourcesForStage(
         ? { ...base, grownCoverage: Object.freeze({ alpha, data: data.slice() }) } : base);
     };
     if (!padded || (padded.offX === 0 && padded.offY === 0 && padded.width === roi.width && padded.height === roi.height)) {
-      return withGrown(decoded, grownPlane);
+      return markWorkerAnswered(withGrown(decoded, grownPlane));
     }
     const sliced = new Uint8Array(roi.width * roi.height * 4);
     const slicedGrown = grownPlane ? new Uint8Array(roi.width * roi.height) : null;
@@ -531,7 +535,7 @@ function workerSourcesForStage(
       const planeOff = (padded.offY + ry) * padded.width + padded.offX;
       slicedGrown?.set(grownPlane!.subarray(planeOff, planeOff + roi.width), ry * roi.width);
     }
-    return withGrown(sliced, slicedGrown);
+    return markWorkerAnswered(withGrown(sliced, slicedGrown));
   };
   const tooLargeForLayerWire = ({ width, height }: Size) => width * height > GENERAL_IMAGE_LIMITS.maxPixels;
   const submitTiles = async (
@@ -550,7 +554,10 @@ function workerSourcesForStage(
       if (!request) return tile;
       const result = await runLayerSource!(request, signal);
       // A tile's refusal says nothing about the other tiles or about the whole matte as one crop.
-      if (result.kind === 'refused') throw new TileSourceRefusedError(result.sourceKind, result.reason);
+      if (result.kind === 'refused') {
+        workerReplied = true;
+        throw markWorkerAnswered(new TileSourceRefusedError(result.sourceKind, result.reason));
+      }
       return decodeWorkerCrop(result, { x: 0, y: 0, width: tile.width, height: tile.height });
     }, signal, context);
     return Object.freeze({ width: roi.width, height: roi.height, roi: resultRoi,
@@ -943,7 +950,8 @@ function workerSourcesForStage(
       hasWorkerMarkRemoval: Boolean(dispatchWorkerMarkRemoval),
       onDiagnostics: onMarkReplaceDiagnostics,
     });
-    return runSourceWithContext(src, crop, matte, ring, {
+    workerReplied = false;
+    const pending = runSourceWithContext(src, crop, matte, ring, {
       ...(sceneModel && !stage?.frame ? { sceneModel } : {}),
       nativeSize: stage?.frame?.requestedSize ?? nativeSize,
       fullPhoto: photo,
@@ -964,6 +972,15 @@ function workerSourcesForStage(
       ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
       // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
       ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
+      ...(input.allowGraphicPrint === true ? { allowGraphicPrint: true as const } : {}),
+      ...(input.onGraphicPrintNote ? { noteGraphicPrint: input.onGraphicPrintNote } : {}),
     });
+    // A source may rebuild the worker's crop (blend, slice, fallback) and drop the tag; the call still heard the worker.
+    return pending.then(
+      patch => (workerReplied ? markWorkerAnswered(patch) : patch),
+      (error: unknown) => {
+        throw workerReplied && error instanceof SourceUnavailableError ? markWorkerAnswered(error) : error;
+      },
+    );
   };
 }

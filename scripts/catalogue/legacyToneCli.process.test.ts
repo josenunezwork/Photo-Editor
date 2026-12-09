@@ -37,6 +37,9 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
       // The pinned digests predate recovery state. All existing outputs and reports are still included.
       if (entry.name === '.batch-locks' || entry.name === '.batch-pending' || entry.name === '.batch-thumbnails') continue;
       if (entry.name === '.separation-checkpoints') continue;
+      // Prepare's mark-guard resume cache (cx/batchlogo) is keyed by the saved-Look digest, so its bytes move with every
+      // settle; markGuardResumeCache.test.ts covers what a resume reads back from it.
+      if (relative === '' && entry.name === 'mark-guard') continue;
       files[path] = await outputDigest(root, input, reportHash, path);
     } else if (/\.(png|jpe?g|rgba|alpha|bin)$/iu.test(path)) {
       files[path] = digest(await readFile(join(root, path)));

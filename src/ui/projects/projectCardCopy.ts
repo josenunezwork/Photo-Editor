@@ -26,7 +26,8 @@ export const PROJECT_CARD_COPY = {
   // A resumable stop or pause says where it stopped, why when known, and what is ready, so ready photos never hide it.
   stoppedAt: (done: number, total: number, ready: number, reason?: string) =>
     `Stopped at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
-  pausedAt: (done: number, total: number, ready: number) => `Paused at ${done} of ${total}${ready ? ` · ${ready} ready` : ''}`,
+  pausedAt: (done: number, total: number, ready: number, reason?: string) =>
+    `Paused at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
   stoppedCompact: 'Stopped · Resume',
   pausedCompact: 'Paused · Resume',
   resumeOrReview: 'Resume or Review',

@@ -80,4 +80,56 @@ describe('agy wire previews', () => {
     expect(images.length).toBeGreaterThan(0);
     for (const image of images) expect(image).toMatchObject({ mimeType: 'image/png' });
   });
+
+  describe('review crops at 1:1 stay lossless', () => {
+    const strip = noisyPhoto(512, 256);
+    const dataOf = (image: unknown) => (image as { data: string }).data;
+    // The asset has the preview's own size so the uncut preview is shipped at full resolution, not downsampled upstream.
+    const wire = (previews: GeneralImageModelRequest['previews'], w = 512, h = 256) =>
+      projectAgyRequest({ ...withPreviews(previews), assets: [{ id: 'source', name: 'source', role: 'source', width: w, height: h }] })
+        .promptBlocks.filter(block => block.type === 'image') as { mimeType: string; data: string }[];
+
+    it('keeps a packed crop-1 strip, original-region and crop-2-before as the input PNG, byte for byte', () => {
+      const images = wire([
+        preview('crop-1', 'candidate', strip, 512, 256), preview('original-region', 'candidate', strip, 512, 256), preview('crop-2-before', 'candidate', strip, 512, 256),
+        preview('crop-2-after', 'candidate', strip, 512, 256),
+      ]);
+      expect(Buffer.byteLength(strip)).toBeGreaterThan(AGY_PREVIEW_JPEG_MIN_PNG_BYTES);
+      expect(images.map(image => image.mimeType)).toEqual(['image/png', 'image/png', 'image/png', 'image/png']);
+      for (const image of images) expect(image.data).toBe(strip.replace('data:image/png;base64,', ''));
+    });
+
+    it('still converts whole-photo context ids to JPEG', () => {
+      const images = wire([preview('source', 'source', strip, 512, 256), preview('candidate-1', 'candidate', strip, 512, 256), preview('overview-after', 'candidate', strip, 512, 256)]);
+      expect(images.map(image => image.mimeType)).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg']);
+    });
+
+    it('defaults an unknown crop id to lossless', () => {
+      expect(wire([preview('crop-9-extra', 'candidate', strip, 512, 256), preview('some-new-crop', 'candidate', strip, 512, 256)]).map(image => image.mimeType)).toEqual(['image/png', 'image/png']);
+    });
+
+    it('reports wire sizes for a pair strip and a full review turn, PNG against JPEG', () => {
+      const turn = [
+        preview('overview-before', 'source', strip, 512, 256), preview('overview-after', 'candidate', strip, 512, 256),
+        preview('crop-1', 'candidate', strip, 512, 256), preview('crop-2', 'candidate', strip, 512, 256),
+      ];
+      const total = (images: { data: string }[]) => images.reduce((sum, image) => sum + image.data.length, 0);
+      const after = wire(turn);
+      const mainShape = wire(turn.map(item => (item.assetId.startsWith('crop-') ? { ...item, assetId: 'source' } : item)));
+      console.log(`512 px pair strip png ${strip.length} chars; jpeg ${dataOf(wire([preview('source', 'source', strip, 512, 256)])[0])?.length} chars`);
+      console.log(`review turn images: main-shape ${total(mainShape)} chars, branch ${total(after)} chars (turn cap 12582912 bytes)`);
+      expect(total(after)).toBeGreaterThan(total(mainShape));
+      expect(total(after)).toBeLessThan(12 * 1024 * 1024);
+    });
+
+    it('falls back to JPEG crops when the lossless turn would pass the 12 MiB cap but the JPEG turn fits', () => {
+      const big = noisyPhoto(1700, 1500);
+      const crops = Array.from({ length: 4 }, (_, i) => preview(`crop-${i + 1}`, 'candidate', big, 1700, 1500));
+      const pngTotal = crops.length * big.length;
+      console.log(`cap fallback: lossless turn ${pngTotal} chars of ${12 * 1024 * 1024}`);
+      expect(pngTotal).toBeGreaterThan(12 * 1024 * 1024);
+      const images = wire(crops, 1700, 1500);
+      expect(images.map(image => image.mimeType)).toEqual(Array(4).fill('image/jpeg'));
+    });
+  });
 });

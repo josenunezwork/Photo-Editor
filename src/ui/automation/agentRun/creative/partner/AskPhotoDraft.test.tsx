@@ -6,7 +6,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSumma
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -464,4 +464,35 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
   rendered.rerender(<AskDraftBar {...input} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-ask-zero-outside-badge="true"]')).toBeNull();
+});
+
+describe('Ask Keep History name', () => {
+  it('names the step as the bar names the draft, shortened by the bar\'s own shortener, with the whole name kept', () => {
+    expect(askKeepHistoryName('Blurred, 7.2 px.')).toEqual({ label: 'Ask: Blurred, 7.2 px', full: 'Ask: Blurred, 7.2 px' });
+    const long = 'Warmer, +26 %, brighter, +12 %, more contrast, +8 %, sharper, 0.4 px';
+    const named = askKeepHistoryName(long);
+    expect(named.full).toBe(`Ask: ${long}`);
+    expect(named.label.length).toBeLessThan(named.full.length);
+    expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
+  });
+});
+
+it('turns Before off while a Keep settles and back on once it has', () => {
+  const onHoldChange = vi.fn();
+  const input: AskDraftBarProps = {
+    name: 'Brighter', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: true,
+    beforeAvailable: true, holding: false, onHoldChange,
+    keep: { canKeep: false, checking: false, pending: true, samePhoto: false, reason: ASK_COPY.keeping, failure: null, keep: vi.fn() },
+  };
+  const rendered = render(<AskDraftBar {...input} />);
+  const before = () => screen.getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
+  expect(before().disabled).toBe(true);
+  fireEvent.pointerDown(before(), { button: 0, pointerId: 1 });
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).not.toHaveBeenCalled();
+
+  rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: true, pending: false, reason: null }} />);
+  expect(before().disabled).toBe(false);
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).toHaveBeenCalledExactlyOnceWith(true);
 });

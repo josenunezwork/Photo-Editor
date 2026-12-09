@@ -5,6 +5,8 @@ import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { energyView } from '@/ui/primitives/energy';
 import {
   ASK_AREA_PICK_SAMPLE_EDGE,
   askAreaPickSampleKey,
@@ -275,6 +277,8 @@ export interface AskAreaCanvasOverlayProps {
   readonly computeCutout?: PickObjectAtPointOptions['computeCutout'];
 }
 
+const FINDING_ENERGY = energyView('reading');
+
 /**
  * Portals Ask's soft `--ask` feathered wash and pointer marking gestures (`Point at Object` and
  * `Brush Area`) over `#canvas-workspace` without writing History or altering `CanvasView`.
@@ -296,7 +300,7 @@ export function AskAreaCanvasOverlay({
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
   const [erasing, setErasing] = useState(false);
-  /** Where a Point pick in flight was clicked: the mark there pulses until the object's outline arrives. */
+  /** Where a Point pick in flight was clicked: light travels round the mark there until the object's outline arrives. */
   const [findingAt, setFindingAt] = useState<AskAreaPoint | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fillCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -357,9 +361,39 @@ export function AskAreaCanvasOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [area.toolMode, composerRef, host, returnManualMarkingFocusToCanvas]);
 
+  // Entering Point or Brush encodes the photo ahead of the first mark, but only when the object selector's model is
+  // already on this device: choosing a tool never starts a download (askObjectSelector.ts).
+  const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
+    && typeof navigator !== 'undefined' && 'gpu' in navigator
+    ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
+  const sampleRef = useRef(sampleMergedPixels);
+  sampleRef.current = sampleMergedPixels;
+  useEffect(() => {
+    if (!warmKey) return undefined;
+    const abort = new AbortController();
+    void import('@/ui/canvas/segmentation-lazy/askObjectSelector')
+      .then(({ warmAskObjectSelector }) => warmAskObjectSelector({
+        sampleKey: warmKey,
+        read: () => sampleRef.current?.(ASK_AREA_PICK_SAMPLE_EDGE) ?? null,
+        signal: abort.signal,
+      }))
+      .catch(() => false);
+    return () => abort.abort();
+  }, [warmKey]);
+
   const interactive = area.toolMode !== 'idle';
-  // While a draft shows, the area stays on the photo as a thin edge, so the wash never tints the draft itself.
-  const outline = draftPresent && !interactive;
+  // The photo revision the current mark was made on. Once an edit is kept there (a new layer from the area, a kept
+  // adjustment), the photo has changed under the same mark.
+  const markKey = area.source === 'selection' ? openDocument?.selection ?? null : area.featheredMask;
+  const markMadeOn = useRef<Readonly<{ key: unknown; documentId: string; revision: number }> | null>(null);
+  if (!markKey || !openDocument) markMadeOn.current = null;
+  else if (markMadeOn.current?.key !== markKey || markMadeOn.current.documentId !== openDocument.id) {
+    markMadeOn.current = { key: markKey, documentId: openDocument.id, revision: openDocument.revision };
+  }
+  const keptUnderMark = markMadeOn.current !== null && openDocument !== null && openDocument.revision !== markMadeOn.current.revision;
+  // While a draft shows, and after an edit is kept on the area, the area stays on the photo as a thin edge, so the
+  // wash never tints the draft or the kept result.
+  const outline = (draftPresent || keptUnderMark) && !interactive;
   const showsArea = active && !suppressed && host !== null && openDocument !== null;
   // A selection's wash is built at display size so releasing a marquee or lasso never feathers the full photo.
   const selectionWash = useMemo<AskAreaWashMask | null>(() => {
@@ -436,7 +470,7 @@ export function AskAreaCanvasOverlay({
   const screenRadiusPx = area.pendingRequest !== null ? 15 : 22;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));
 
-  const clientToDocument = (event: ReactPointerEvent<HTMLDivElement>, clamp = true): AskAreaPoint => {
+  const clientToDocument = (event: Readonly<{ clientX: number; clientY: number }>, clamp = true): AskAreaPoint => {
     const rect = host.getBoundingClientRect();
     const zoom = viewport.zoom > 0 && Number.isFinite(viewport.zoom) ? viewport.zoom : 1;
     const x = (event.clientX - rect.left - viewport.panX) / zoom;
@@ -546,6 +580,11 @@ export function AskAreaCanvasOverlay({
       void pickObjectAtPoint({
         // Read only when the worker does not already hold this revision's pixels.
         sample: () => sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE),
+        // Read only for a zoom window, and only while the photo is still the revision this click was made on.
+        sampleAt: (edge) => {
+          const doc = useEditorStore.getState().document;
+          return doc?.id === binding.documentId && doc.revision === binding.revision ? sampleMergedPixels(edge) : null;
+        },
         sampleKey: askAreaPickSampleKey(binding),
         onNoSample: () => { noPixels = true; },
         docWidth: openDocument.width,
@@ -555,7 +594,7 @@ export function AskAreaCanvasOverlay({
         documentId: openDocument.id,
         signal: abort.signal,
         ...(computeCutout ? { computeCutout } : {}),
-        ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : {}),
+        ...(confirmingSubject ? { onFallbackRefused: () => { refused = true; } } : { selector: { mode: 'click' as const, points: [pt] } }),
         ...(excludePeople ? { excludePeople } : {}),
       })
         .then((mask) => {
@@ -632,10 +671,20 @@ export function AskAreaCanvasOverlay({
     if (!stroke || stroke.pointerId !== pointerId) return;
     event.preventDefault();
     event.stopPropagation();
-    const prev = stroke.points[stroke.points.length - 1]!;
-    if (Math.hypot(pt.x - prev.x, pt.y - prev.y) < Math.max(1, stroke.radiusDocPx * 0.2)) return;
-    stroke.points.push(pt);
-    setLiveBrushMask(strokeMask(stroke));
+    // A busy frame hands over several pointer moves as one event. Reading every one keeps the stroke's path, and so
+    // the object it resolves to, the same however the frames fell (the last position alone cut the stroke's corners).
+    const native = event.nativeEvent as Partial<Pick<PointerEvent, 'getCoalescedEvents'>>;
+    const coalesced = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents.call(event.nativeEvent) : [];
+    const samples = coalesced.length > 0 ? coalesced.map(sample => clientToDocument(sample)) : [pt];
+    const step = Math.max(1, stroke.radiusDocPx * 0.2);
+    let added = false;
+    for (const sample of samples) {
+      const prev = stroke.points[stroke.points.length - 1]!;
+      if (Math.hypot(sample.x - prev.x, sample.y - prev.y) < step) continue;
+      stroke.points.push(sample);
+      added = true;
+    }
+    if (added) setLiveBrushMask(strokeMask(stroke));
   };
 
   const finishBrushStroke = (pointerId: number, target: HTMLDivElement) => {
@@ -656,14 +705,16 @@ export function AskAreaCanvasOverlay({
         return pickObjectAtPoint({
           // Read only when the worker does not already hold this revision's pixels.
           sample: () => (current() ? sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE) : null),
+          sampleAt: (edge) => (current() ? sampleMergedPixels(edge) : null),
           sampleKey: askAreaPickSampleKey({ documentId: stroke.docId, revision: stroke.revision }),
           docWidth: stroke.width, docHeight: stroke.height, docX: seed.x, docY: seed.y,
           documentId: stroke.docId, signal,
           ...(computeCutout ? { computeCutout } : {}),
           // A stroke that finds no object keeps its own outline rather than a rough disc.
           onFallbackRefused: () => undefined,
+          selector: { mode: 'stroke', points: stroke.points },
         });
-      });
+      }, stroke.points);
     }
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
@@ -730,7 +781,7 @@ export function AskAreaCanvasOverlay({
               data-ask-area-wash={outline ? 'outline' : 'true'}
               data-ask-area-finding={findingObject ? 'true' : undefined}
               style={{ opacity: !objectShown || brushUse === 'stroke' ? 1 : brushUse === 'object' ? 0 : QUIET_STROKE_OPACITY }}
-              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none${findingObject ? ' motion-safe:animate-pulse' : ''}`}
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none transition-opacity duration-200 ease-out motion-reduce:transition-none`}
             />
           </>
         ) : null}
@@ -758,11 +809,11 @@ export function AskAreaCanvasOverlay({
           </p>
         ) : null}
         {findingAt ? (
-          // The Point mark while its object is found: the brush ring's two-tone edge, pulsing gently.
-          <svg
+          // The Point mark while its object is found: the brush ring's two-tone edge, still, with the light travelling round it.
+          <><svg
             aria-hidden="true"
             data-ask-area-finding="point"
-            className="pointer-events-none absolute inset-0 h-full w-full motion-safe:animate-pulse"
+            className="pointer-events-none absolute inset-0 h-full w-full"
             viewBox={`0 0 ${openDocument.width} ${openDocument.height}`}
           >
             <circle cx={findingAt.x} cy={findingAt.y} r={brushRadiusDocPx} fill="#ffffff" fillOpacity="0.16"
@@ -770,6 +821,9 @@ export function AskAreaCanvasOverlay({
             <circle cx={findingAt.x} cy={findingAt.y} r={brushRadiusDocPx} fill="none"
               stroke="#ffffff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           </svg>
+          <EnergyEdge view={FINDING_ENERGY} on="area" shape="round" style={{ inset: 'auto', borderRadius: '9999px',
+            left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
+            width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
         ) : null}
         {area.toolMode === 'brush' && cursorDoc ? (
           <svg

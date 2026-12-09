@@ -27,7 +27,7 @@ import { srgbLuma709 } from '@/lib/marketplace/color';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 import { createImageProviderFallback } from '../generalImageWorker/imageProviderFallback';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImageWorker/openAIImageService';
@@ -642,14 +642,14 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
 
     // Gemini crop-hold: high quality above 250_000 maxCostMicros must refuse with dispatch:'notSent'; low quality 1K admits.
     const geminiPrompt = 'Remove the printed mark and continue the adjacent surface.';
-    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', false, cropSource, true);
+    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', GEMINI_IMAGE_DEFAULT_MODEL, cropSource, true);
     if (!geminiPlan?.focus) {
       return { reason: 'selectGeminiFullFramePlan rejected a valid crop-only region.', executed: { openAiSends }, metrics: {} };
     }
     const geminiCarrier = prepareGeminiFullFrame(cropGeminiFocusWindow(cropSource, geminiPlan.focus), geminiPlan.mapping);
     const geminiReplyJpeg = jpeg.encode({ width: geminiPlan.canvas.width, height: geminiPlan.canvas.height, data: geminiCarrier }, 100).data;
     let geminiPosts = 0;
-    const geminiModel = 'gemini-nano-banana-2.1';
+    const geminiModel = GEMINI_IMAGE_DEFAULT_MODEL;
     const geminiService = createGeminiFullFrameImageService({
       apiKey: 'rtgate-mock-key',
       maxCostMicrosPerCall: 1_500_000,
@@ -699,7 +699,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
     let fallbackAdmittedMaxCost = 0;
     const geminiDescriptor = {
       provider: 'gemini',
-      model: 'gemini-nano-banana-2.1',
+      model: GEMINI_IMAGE_DEFAULT_MODEL,
       maxCostMicrosPerCall: 1_500_000,
       executionRevision: 'rtgate-mock-v1',
     } as const;
@@ -1289,7 +1289,7 @@ export function evaluateLiveGuardRatchet(
 }
 
 export async function runPaidCarrierCassetteReplayCheck(
-  options: Readonly<{ manifestDir?: string; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
+  options: Readonly<{ manifestDir?: string; generate?: typeof generateBank; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
 ): Promise<RuntimeGateCheckResult> {
   return timed('paid-carrier-cassette-replay', async (): Promise<CheckOutcome> => {
     const manifestDir = await assertDevelopmentPath(options.manifestDir ?? PAID_CARRIER_BANK_DIR);
@@ -1302,7 +1302,9 @@ export async function runPaidCarrierCassetteReplayCheck(
     const changed: string[] = [];
     let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
     try {
-      const generated = await generateBank(bank);
+      const generated = await (options.generate ?? generateBank)(bank);
+      const pinned = new Set(entries.map(entry => entry.name));
+      for (const item of generated) if (!pinned.has(item.name)) changed.push(`${item.name}: generated but not pinned in the manifest`);
       for (const entry of entries) {
         if (!generated.some(item => item.name === entry.name)) { changed.push(`${entry.name}: in the manifest but no longer generated`); continue; }
         const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
@@ -1344,7 +1346,8 @@ export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResu
       posts: report.scenarios.reduce((sum, item) => sum + item.posts, 0),
       acceptedReplies: accepted,
       refusedReplies: report.scenarios.length - accepted,
-      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2).length,
+      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2 && item.transport !== 'hard-mask').length,
+      hardMaskCalls: report.scenarios.filter(item => item.transport === 'hard-mask').length,
     };
     const metrics = { networkCalls: report.networkCalls, issues: report.issues.length };
     if (executed.posts !== report.scenarios.length) return { reason: `Paid dry run sent ${executed.posts} POSTs for ${report.scenarios.length} scenarios.`, executed, metrics };

@@ -1,11 +1,14 @@
-// Child entry for post-encode qualification (one per editor slot). Spoken to through
-// PersistentPhotoWorker; a null job is a warm-up that only loads the modules.
-import { qualifyOutputOutcome, type QualifyOutputJob } from './releaseQualifyWorkerJob';
+// Child entry for one parallel Prepare slot: post-encode qualification and the source mark clean.
+// Spoken to through PersistentPhotoWorker; a null job is a warm-up that only loads the modules.
+import { cleanSourceInWorker } from './prepareMarkGuard';
+import { qualifyOutputOutcome } from './releaseQualifyWorkerJob';
+import type { SlotWorkerJob } from './releaseQualifyWorkerPool';
 import { message } from './storage';
 
-process.on('message', (request: { operation: string; work: QualifyOutputJob | null }) => {
+process.on('message', async (request: { operation: string; work: SlotWorkerJob | null }) => {
   try {
-    const result = request.work === null ? null : qualifyOutputOutcome(request.work);
+    const work = request.work;
+    const result = work === null ? null : 'clean' in work ? await cleanSourceInWorker(work.clean) : qualifyOutputOutcome(work);
     if (process.connected) process.send?.({ result });
   } catch (error) {
     if (process.connected) process.send?.({ error: message(error) });

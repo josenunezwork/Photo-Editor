@@ -38,7 +38,7 @@ export const ERROR_LOG_CAPACITY = 50;
 export type DiagnosticKind = 'error' | 'unhandledrejection' | 'boundary' | 'notification' | 'preload';
 
 export type DiagnosticCode = DiagnosticKind | 'editor-notification' | 'library-integrity-deferred'
-  | 'library-open-tracking-failed' | 'recovery-checkpoint-unprotected' | 'recovery-checkpoint-restored';
+  | 'library-open-tracking-failed' | 'recovery-checkpoint-unprotected' | 'recovery-checkpoint-restored' | 'ask-refusal';
 
 /** Closed summaries: caller text is never retained, even for global errors. */
 export const DIAGNOSTIC_MESSAGES: Readonly<Record<DiagnosticCode, string>> = Object.freeze({
@@ -52,9 +52,12 @@ export const DIAGNOSTIC_MESSAGES: Readonly<Record<DiagnosticCode, string>> = Obj
   'library-open-tracking-failed': 'Library open tracking failed.',
   'recovery-checkpoint-unprotected': 'Recovery checkpoint unprotected.',
   'recovery-checkpoint-restored': 'Recovery checkpoint protected again.',
+  'ask-refusal': 'Ask refused a request.',
 });
 
 export const MAX_DIAGNOSTIC_FIELD_LENGTH = 256;
+/** A detail is a code-constant slug such as `site:reason`; anything else (free text, paths, words) is dropped. */
+const DIAGNOSTIC_DETAIL = /^[a-z][a-z0-9-]{0,47}(?::[a-z][a-z0-9-]{0,31})?$/u;
 
 const DIAGNOSTIC_KINDS: readonly DiagnosticKind[] = ['error', 'unhandledrejection', 'boundary', 'notification', 'preload'];
 
@@ -87,6 +90,8 @@ export interface DiagnosticEntry {
   readonly code: DiagnosticCode;
   readonly message: string;
   readonly errorFamily?: string;
+  /** Which producer recorded the event, as a closed `site:reason` slug; only `ask-refusal` carries it. */
+  readonly detail?: string;
   /** Compatibility field: the recorder always omits it. */
   readonly stack?: string;
   readonly timestamp: number;
@@ -101,6 +106,8 @@ export interface DiagnosticInput {
   readonly kind: DiagnosticKind;
   readonly code?: DiagnosticCode;
   readonly message: string;
+  /** A code constant naming the producer; never words, paths or other caller data. */
+  readonly detail?: string;
   readonly stack?: string;
 }
 
@@ -149,6 +156,7 @@ export function recordDiagnostic(input: DiagnosticInput, now = Date.now()): Diag
     code,
     message: DIAGNOSTIC_MESSAGES[code],
     ...(family ? { errorFamily: family } : {}),
+    ...(code === 'ask-refusal' && input.detail && DIAGNOSTIC_DETAIL.test(input.detail) ? { detail: input.detail } : {}),
     timestamp: now,
     url: currentUrl(),
     appVersion: __APP_VERSION__.slice(0, MAX_DIAGNOSTIC_FIELD_LENGTH),

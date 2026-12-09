@@ -114,7 +114,13 @@ export interface DraftChoiceManifest {
   readonly memory: string;
   readonly complete: boolean;
   readonly cases: readonly { readonly id: string; readonly candidates: number }[];
+  /** Cases whose sandbox was killed (for example at the memory limit): no drafts, kept out of every number. */
+  readonly skipped?: readonly { readonly id: string; readonly reason: string }[];
 }
+
+const VARIANT_SUFFIX = /-v[0-9]+-s[0-9]+$/;
+/** The registered case a seeded plant variant (`<case>-v<k>-s<seed>`) was planted from; a base case is its own base. */
+export const baseCaseId = (id: string) => id.replace(VARIANT_SUFFIX, '');
 
 type StoredCandidate = DraftChoiceTruthCandidate & {
   readonly digest: string; readonly rasterSha256: string; readonly box: PixelRect | null;
@@ -371,6 +377,8 @@ export interface DraftChoiceSummary {
   readonly cases: number; readonly photos: number;
   readonly meanLoss: number; readonly meanMainLoss: number; readonly meanBestLoss: number;
   readonly meanRegret: number; readonly maxRegret: number;
+  /** Mean over source photos of each photo's mean regret: a photo with many variants counts once. */
+  readonly photoMeanRegret: number;
   /** Mean levels gained over the recorded main choice. */
   readonly meanGain: number;
   /** Share of the route-oracle gain over main that the selector captured; null when the oracle gains nothing. */
@@ -386,10 +394,13 @@ export interface DraftChoiceSummary {
 function summarize(rows: readonly DraftChoiceRow[], photoOf: ReadonlyMap<string, string>): DraftChoiceSummary {
   const mean = (read: (row: DraftChoiceRow) => number) => rows.length ? rows.reduce((sum, row) => sum + read(row), 0) / rows.length : 0;
   const photos = new Map<string, number>();
+  const photoRegret = new Map<string, number[]>();
   for (const row of rows) {
     const photo = photoOf.get(row.id)!;
     photos.set(photo, (photos.get(photo) ?? 0) + row.loss - row.mainLoss);
+    photoRegret.set(photo, [...photoRegret.get(photo) ?? [], row.regret]);
   }
+  const perPhoto = [...photoRegret.values()].map(values => values.reduce((sum, value) => sum + value, 0) / values.length);
   const photoDeltas = [...photos.values()];
   const photosImproved = photoDeltas.filter(delta => delta < -EPSILON).length;
   const photosWorse = photoDeltas.filter(delta => delta > EPSILON).length;
@@ -398,6 +409,7 @@ function summarize(rows: readonly DraftChoiceRow[], photoOf: ReadonlyMap<string,
   return {
     cases: rows.length, photos: photos.size, meanLoss, meanMainLoss, meanBestLoss,
     meanRegret: mean(row => row.regret), maxRegret: rows.reduce((max, row) => Math.max(max, row.regret), 0),
+    photoMeanRegret: perPhoto.length ? perPhoto.reduce((sum, value) => sum + value, 0) / perPhoto.length : 0,
     meanGain: meanMainLoss - meanLoss,
     gainCaptured: oracleGain > EPSILON ? (meanMainLoss - meanLoss) / oracleGain : null,
     casesImproved: rows.filter(row => row.loss < row.mainLoss - EPSILON).length,
@@ -407,9 +419,22 @@ function summarize(rows: readonly DraftChoiceRow[], photoOf: ReadonlyMap<string,
   };
 }
 
+/** Regret of one source photo's cases: its registered cases and every seeded variant planted on it. */
+export interface DraftChoicePhotoGroup {
+  /** First 12 hex digits of the source photo sha256. */
+  readonly photo: string;
+  readonly baseCases: readonly string[];
+  readonly cases: number;
+  readonly variants: number;
+  readonly meanRegret: number;
+  readonly maxRegret: number;
+}
+
 export interface DraftChoiceReport {
   /** Per-case rows for the tune split only: the check split is reported as totals so it cannot be tuned on. */
   readonly tuneRows: readonly DraftChoiceRow[];
+  /** Regret per source photo, tune photos only (check photos are in the check totals). */
+  readonly tunePhotoGroups: readonly DraftChoicePhotoGroup[];
   readonly all: DraftChoiceSummary; readonly tune: DraftChoiceSummary; readonly check: DraftChoiceSummary;
   /** The same totals on cases where at least one dumped draft is below the visibility screen. */
   readonly selectable: { readonly all: DraftChoiceSummary; readonly tune: DraftChoiceSummary; readonly check: DraftChoiceSummary };
@@ -430,8 +455,19 @@ export function evaluateDraftChoice(cases: readonly DraftChoiceCase[], choose: D
     };
   });
   const part = (keep: (row: DraftChoiceRow) => boolean) => summarize(rows.filter(keep), photoOf);
+  const groups = new Map<string, DraftChoiceRow[]>();
+  for (const row of rows.filter(item => item.split === 'tune')) {
+    const photo = photoOf.get(row.id)!;
+    groups.set(photo, [...groups.get(photo) ?? [], row]);
+  }
   return {
     tuneRows: rows.filter(row => row.split === 'tune'),
+    tunePhotoGroups: [...groups].map(([photo, members]) => ({
+      photo: photo.slice(0, 12), baseCases: [...new Set(members.map(row => baseCaseId(row.id)))].sort(),
+      cases: members.length, variants: members.filter(row => baseCaseId(row.id) !== row.id).length,
+      meanRegret: members.reduce((sum, row) => sum + row.regret, 0) / members.length,
+      maxRegret: members.reduce((max, row) => Math.max(max, row.regret), 0),
+    })).sort((a, b) => b.meanRegret - a.meanRegret || a.photo.localeCompare(b.photo)),
     all: part(() => true), tune: part(row => row.split === 'tune'), check: part(row => row.split === 'check'),
     selectable: {
       all: part(row => row.selectable), tune: part(row => row.selectable && row.split === 'tune'),
@@ -491,7 +527,7 @@ export function formatDraftChoiceSummary(label: string, summary: DraftChoiceSumm
   return `${label}: ${summary.cases} cases, ${summary.photos} photos. Photos improved ${summary.photosImproved}, worse `
     + `${summary.photosWorse} against the recorded main choice (sign test p${summary.signTestP < 0.001 ? '<0.001' : `=${fixed(summary.signTestP, 3)}`}); cases improved `
     + `${summary.casesImproved}, worse ${summary.casesWorse}, worst single case +${fixed(summary.worstCaseLoss)}. Mean regret `
-    + `${fixed(summary.meanRegret)} (max ${fixed(summary.maxRegret)}); mean loss ${fixed(summary.meanLoss)} against main `
+    + `${fixed(summary.meanRegret)} (max ${fixed(summary.maxRegret)}, per photo ${fixed(summary.photoMeanRegret)}); mean loss ${fixed(summary.meanLoss)} against main `
     + `${fixed(summary.meanMainLoss)} and best ${fixed(summary.meanBestLoss)}; route-oracle gain captured `
     + `${summary.gainCaptured === null ? 'n/a' : `${Math.round(100 * summary.gainCaptured)}%`}.`;
 }
@@ -505,6 +541,9 @@ export function formatDraftChoiceReport(name: string, report: DraftChoiceReport)
     formatDraftChoiceSummary('Selectable, all', report.selectable.all),
     formatDraftChoiceSummary('Selectable, tune', report.selectable.tune),
     formatDraftChoiceSummary('Selectable, check (totals only)', report.selectable.check),
+    `Tune photo groups (${report.tunePhotoGroups.length}): `
+      + report.tunePhotoGroups.map(group => `${group.baseCases.join('+')} ${group.cases} cases (${group.variants} variants) `
+        + `regret ${fixed(group.meanRegret)} max ${fixed(group.maxRegret)}`).join('; '),
   ].join('\n');
 }
 
@@ -522,13 +561,19 @@ async function main() {
   const notes: string[] = [];
   if (values.dump) {
     const { manifest, cases } = await loadDraftChoiceDump(values.dump, { allowIncomplete: values['allow-incomplete'] });
+    if (manifest.skipped?.length) {
+      notes.push(`${manifest.skipped.length} cases skipped by the dump (no drafts, left out): `
+        + manifest.skipped.map(item => `${item.id} (${item.reason.slice(0, 60)})`).join(', ') + '.');
+    }
+    const variants = cases.filter(item => baseCaseId(item.truth.id) !== item.truth.id).length;
+    if (variants) notes.push(`${variants} of ${cases.length} cases are seeded plant variants; splits and photo groups follow the source photo.`);
     if (!manifest.complete) notes.push(`INCOMPLETE dump: ${cases.length} cases only. These numbers do not describe the 80-case bank.`);
     notes.push(`Dump: ${cases.length} cases, ${cases.reduce((sum, item) => sum + item.truth.candidates.length, 0)} drafts, `
       + `revision ${manifest.revision}, worker ${manifest.image}, ${manifest.memory}.`);
     if (values.study) {
-      type StudyCase = { id: string; arms: { main: { candidates: { id: string }[] } } };
+      type StudyCase = { id: string; arms?: { main: { candidates: { id: string }[] } } };
       const study = JSON.parse(await readFile(await developmentPath(values.study), 'utf8')) as { cases: StudyCase[] };
-      const expected = new Map(study.cases.map(row => [row.id,
+      const expected = new Map(study.cases.flatMap(row => row.arms ? [row as Required<StudyCase>] : []).map(row => [row.id,
         row.arms.main.candidates.map(candidate => candidate.id).filter(id => !id.endsWith('/before-refine'))]));
       const wrong = cases.filter(item => JSON.stringify(expected.get(item.truth.id))
         !== JSON.stringify(item.truth.candidates.map(candidate => candidate.id)));

@@ -6,13 +6,15 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 
-type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle';
+type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-solo' | 'mask-toggle' | 'lock' | 'unlock';
 
 const ROW_ACTION_LABELS: Record<LayerRowFocusAction, string> = {
   'visibility-show': 'Show layer',
   'visibility-hide': 'Hide layer',
   'visibility-solo': 'Show only layer',
   'mask-toggle': 'Toggle layer mask',
+  lock: 'Lock layer',
+  unlock: 'Unlock layer',
 };
 
 interface LayerRowSelection {

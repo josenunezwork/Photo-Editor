@@ -133,6 +133,9 @@ const MAIN_TRACE = [
   ['witness', 'pass-1', false, null, 'clean', 'The local draft shows no removal defect.'],
   ['review-finding', null, true, null, null, 'One regional image call inside the removal matte.'],
   ['review-finding', 'comparison', false, null, null, 'Paid vs local: local (no-measurable-improvement); contour local 0.0033880477205414233, paid 0.0033880477205414233; veto no.'],
+  // Since 4bd7797a4 (a second paid draft after a showdown loss when the host admits it): the next finding asks again
+  // and is refused, the layer's regional call spent. No paid call is added.
+  ['review-finding', null, false, 'spent', null, 'This removal already used its regional image call.'],
 ];
 
 describe('a draft the witness reads clean at pass 1 takes the same branch as on main', () => {

@@ -56,6 +56,7 @@ import {
   methodRequiresSubject,
   resampleAlphaArea,
   resampleSubjectExcludedMasks,
+  setsAsideCornerMarks,
   STUDIO_GLASS_SUBJECT_ROUTE,
   validateLocalMethodMarkEvidence,
   type CapabilityExclusionMaskOutcome,
@@ -267,6 +268,8 @@ export interface LocalMethodRunOptions {
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   /** Optional runtime digest override for staleness checks in tests. */
   readonly expectedCapabilityRuntimeDigest?: string;
+  /** This keep-logo run is the catalogue's release retry of a remove Look, so corner marks are still set aside. */
+  readonly releaseRetryOfRemoveLook?: boolean;
 }
 export interface LocalMethodCapabilityVerdictRecord {
   readonly capabilityId: string;
@@ -310,6 +313,9 @@ export interface LocalMethodReceipt {
   readonly markNotCheckedReason?: LocalMethodMarkNotCheckedReason;
   /** Recorded on `source-enlargement-required` refusals: true when the product fills at least `keepSizeMinFill` at native size. */
   readonly keepSizeEligible?: boolean;
+  /** Recorded on `source-enlargement-required` refusals: the scale the framing needs and the most the Look allows. */
+  readonly requiredEnlargement?: number;
+  readonly enlargementLimit?: number;
   readonly derived?: LocalMethodDerivedSummary;
   readonly outputPixelDigest?: string;
   readonly maskDigest?: string;
@@ -704,7 +710,7 @@ async function renderLocalMethodProgram(input: {
             margin: input.margin, shadow: candidate.shadow === 'add' ? 'none' : candidate.shadow },
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
-          filterStudioShadowStrokes: true, includeResampledSource: false });
+          filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
       inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
@@ -746,7 +752,7 @@ type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadow
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected'>>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'bodyAltered'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
@@ -928,7 +934,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const { mask, width, height, transform, background, shadow } = candidate;
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
-    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true }, false);
+    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true }, false);
   return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
@@ -986,6 +992,8 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
     || framingOptions?.useFullBand && measureLocalMethodLogoClearance(logo, rendered,
       (x, y) => rendered.alpha[y * rendered.width + x]! > 0).intersectingPixels > 0);
   const failure = overlapsLogo ? 'mark-overlap'
+    // The render repainted part of the product's body: never release that, whatever caused it.
+    : requiresSubject && rendered.bodyAltered ? 'product-body-altered'
     : requiresSubject && rendered.shadowStrokeDetected ? 'adjacent-text-or-marks'
     : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)
       ? 'detached-ink-islands' : null;
@@ -1467,10 +1475,12 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const requiresSubject = methodRequiresSubject(artifact);
     const frame = artifact.helpers.find(h => h.op === 'frame-subject');
     const anchorClipped = frame?.edgeClipped === 'anchor-flush';
-    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason
+    const setAsideMarks = setsAsideCornerMarks(logosPolicy, options?.releaseRetryOfRemoveLook);
+    // A prepared matte counts every piece, so it cannot stand in for a run that sets corner marks aside.
+    const prepared = requiresSubject && !cleanedPixels && !admitted?.alpha && !admitted?.reason && !setAsideMarks
       ? await options?.readClassical?.(pixelDigest, anchorClipped) : undefined;
     let subject = requiresSubject ? prepared?.evidence ?? deriveLocalSubjectEvidence(
-      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null,
+      cleanSource, admitted, anchorClipped, markCleared ? verifiedPlainMark : null, setAsideMarks,
     ) : null;
 
     // Slot 2: optional post-subject subject-mask replaces the finder's subject ONLY when non-empty AND
@@ -1655,7 +1665,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (rectangularMarkOverlap && (!outlineRoute || matchesLegacyLocalMethodCatalog(artifact))) return refuse('mark-overlap');
     const keepSizeMinFill = artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
     if (transform.scale > maxEnlargement + 0.000001) {
-      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill) };
+      receipt = { ...receipt, keepSizeEligible: keepSizeMeetsMinimumFill(box, target, margin, clippedEdges, keepSizeMinFill),
+        requiredEnlargement: Math.round(transform.scale * 100) / 100, enlargementLimit: maxEnlargement };
       return refuse('source-enlargement-required');
     }
     if (whenTooSmall === 'keep-size' && framingOptions
@@ -1787,7 +1798,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, includeResampledSource: false });
+      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
       receipt = { ...receipt, logoRemoval: { cornerResidual } };

@@ -85,6 +85,7 @@ export const ASK_SET_REVIEW_COPY = {
   scenePhotoBadge: 'Scene Photo',
   chosenProductBadge: 'Chosen Product',
   noteChooseProduct: 'Point to the product to prepare its cutout.',
+  noteChooseProductFace: 'This photo may show a person or pet. If it’s a product, point to it to prepare its cutout.',
   noteScenePhoto: 'No product was isolated. The original is shown. Skip this photo to leave it as-is.',
   keepChosenProduct: 'Keep Chosen Product',
   keepAfterEdgeCheck: 'Keep After Edge Check',
@@ -162,6 +163,13 @@ export const ASK_SET_REVIEW_COPY = {
   engineAnswerLabel: 'Answer for this photo',
   engineSendAnswer: 'Send Answer',
   engineAllowanceExhausted: 'The remaining allowance cannot cover the next photo.',
+  noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the engine didn’t start on it.',
+  noteEngineStartFailed: 'The engine couldn’t start on this photo.',
+  noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
+  retryOne: 'Retry',
+  retryLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name} with the image engine`,
+  sendToEngine: 'Send to Engine',
+  sendToEngineLabel: (ordinal: number, name: string) => `Send #${ordinal} ${name} to the image engine`,
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
   replyNeedsEngine: 'These photos need the image engine. Review the options in the set.',
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
@@ -253,3 +261,31 @@ export const ASK_SET_START_COPY = {
   morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
   consistentMinimum: 'Select at least three photos to try a look on samples before applying it to the set.',
 };
+
+/**
+ * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one
+ * by one, the whole request. Null when nothing is waiting for the engine and the request has no engine step.
+ */
+export function askSetEngineWords(
+  intent: { readonly engineStepWords: string | null; readonly originalText: string },
+  tiles: readonly { readonly status: string; readonly skipped: boolean; readonly engineTaskOpen?: boolean }[],
+): string | null {
+  if (intent.engineStepWords) return intent.engineStepWords;
+  // A photo whose task an earlier run left open is not waiting for a new run.
+  return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && !tile.engineTaskOpen) ? intent.originalText.trim() || null : null;
+}
+
+/**
+ * A photo pointing cannot fix (no product isolated on a busy background) that the person may send to the engine.
+ * A photo flagged as showing a person is never offered: the set left it out for that reason.
+ */
+export function isSendableToEngine(tile: {
+  readonly status: string;
+  readonly subjectReview?: string | null;
+  readonly pointRepairable?: boolean;
+  readonly isReferenceSource: boolean;
+  readonly hasFace: boolean;
+}): boolean {
+  return tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable
+    && !tile.isReferenceSource && !tile.hasFace;
+}

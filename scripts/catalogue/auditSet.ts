@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, readdir } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import {
   measureCatalogueSetRow,
@@ -10,9 +10,10 @@ import {
 } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { decodeSource } from '../marketplaceBatch/decode';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchInput, batchRead, refuseHeldOutPath } from './batchJournal';
 import { deriveSetTarget, SET_TARGET_LONG_EDGES, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
+import { NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { atomic, directory, message, outputPath } from './storage';
 
 /** Rows measured by default; each is one full decode, so a 300-photo folder costs 48 decodes, not 300. */
@@ -27,6 +28,8 @@ export interface AuditSetOptions {
   /** Receipt folder; nothing is written when absent. */
   readonly out?: string;
   readonly limit?: number;
+  /** Also read subfolders; rows are then named by their path relative to `input`. */
+  readonly recursive?: boolean;
 }
 
 export interface AuditDriftRow {
@@ -107,26 +110,37 @@ async function readPrefix(path: string): Promise<{ bytes: Uint8Array; size: numb
   } finally { await handle.close(); }
 }
 
+/** Long edge of the original at `path` from its header, or null when the header does not say. */
+export async function fileHeaderLongEdge(path: string): Promise<number | null> {
+  const { bytes, size } = await readPrefix(path);
+  return headerLongEdge(bytes, size);
+}
+
 /** Long edge of an original from its header prefix, or null when the header does not say. */
 export function headerLongEdge(bytes: Uint8Array, totalBytes = bytes.byteLength): number | null {
   const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes);
   return size ? Math.max(size.width, size.height) : null;
 }
 
-/** Folder-level image names, sorted. Fixture banks and held-out paths are refused. */
-async function folderImages(requested: string): Promise<{ input: string; names: string[] }> {
+export type { ReleaseSkipped } from './catalogueFolderInput';
+
+/**
+ * Folder entries a flat folder run (release, audit-set) does not process. Photos it cannot read and subfolders (which may
+ * hold photos) count as not released, so the exit code cannot say "all released" while they sit in the folder; dotfiles
+ * are ignored. With `recursive`, subfolders are read and only their unreadable entries are listed, by relative path.
+ */
+export async function skippedEntries(input: string, options: { readonly recursive?: boolean } = {}): Promise<ReleaseSkipped[]> {
+  return [...(await scanCatalogueFolder(input, options)).skipped];
+}
+
+/** Image paths the batch CLI reads (relative to the input folder), sorted. Fixture banks and held-out paths are refused. */
+async function folderImages(requested: string, recursive: boolean): Promise<{ input: string; names: string[]; skipped: readonly ReleaseSkipped[] }> {
   if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const input = await batchInput(requested);
   if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
-  const names: string[] = [];
-  for (const entry of (await readdir(input, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
-    refuseHeldOutPath(entry.name);
-    if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
-    if (!entry.isFile()) throw new Error('Source images must be regular files.');
-    names.push(entry.name);
-  }
-  if (!names.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
-  return { input, names };
+  const { images, skipped } = await scanCatalogueFolder(input, { recursive });
+  if (!images.length) throw new Error(NO_ORIGINALS);
+  return { input, names: [...images], skipped };
 }
 
 /**
@@ -172,25 +186,28 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
   if (!Number.isSafeInteger(limit) || limit < SET_TARGET_MIN_SAMPLES || limit > 500) {
     throw new Error(`--limit must be an integer from ${SET_TARGET_MIN_SAMPLES} to 500.`);
   }
-  const { input, names } = await folderImages(refuseHeldOutPath(resolve(options.input)));
+  const { input, names, skipped } = await folderImages(refuseHeldOutPath(resolve(options.input)), options.recursive === true);
 
   const headerEdges = new Map<string, number | null>();
   for (const name of names) {
-    const { bytes, size } = await readPrefix(join(input, name));
-    headerEdges.set(name, headerLongEdge(bytes, size));
+    headerEdges.set(name, await fileHeaderLongEdge(join(input, name)));
   }
 
   const rows: CatalogueSetRowMetrics[] = [];
   const unreadable: { source: string; reason: string }[] = [];
-  for (const name of evenlySpaced(names, limit)) {
-    try {
-      const decoded = decodeSource(await batchRead(join(input, name), MAX_SOURCE_BYTES));
-      if (!decoded.ok) { unreadable.push({ source: name, reason: decoded.reason }); continue; }
-      const { width, height, rgba } = decoded.source;
-      const row = measureCatalogueSetRow({ photoId: name, raster: downscaleForSetMeasure(width, height, rgba) });
-      rows.push({ ...row, width, height });
-    } catch (error) { unreadable.push({ source: name, reason: message(error) }); }
-  }
+  // WebP and colour-managed sources the CPU decoder declines go through one Chromium decoder, started only when needed.
+  let browser = null as Promise<BrowserColorDecoder> | null;
+  try {
+    for (const name of evenlySpaced(names, limit)) {
+      try {
+        const decoded = await decodeSourceSrgb(await batchRead(join(input, name), MAX_SOURCE_BYTES), () => browser ??= startBrowserColorDecoder());
+        if (!decoded.ok) { unreadable.push({ source: name, reason: decoded.reason }); continue; }
+        const { width, height, rgba } = decoded.source;
+        const row = measureCatalogueSetRow({ photoId: name, raster: downscaleForSetMeasure(width, height, rgba) });
+        rows.push({ ...row, width, height });
+      } catch (error) { unreadable.push({ source: name, reason: message(error) }); }
+    }
+  } finally { if (browser) await (await browser.catch(() => null))?.close(); }
 
   const notes: string[] = [];
   const sampleRows = evenlySpaced(rows, SET_TARGET_MAX_SAMPLES);
@@ -202,6 +219,12 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
   if (names.length > rows.length + unreadable.length) {
     notes.push(`Measured ${rows.length} of ${names.length} photos (--limit ${limit}); size drift covers every photo.`);
   }
+
+  // A photo whose header cannot be read is left out of the size rule; say so even when it was not a decoded sample.
+  for (const [name, edge] of headerEdges) {
+    if (edge === null && !unreadable.some(item => item.source === name)) unreadable.push({ source: name, reason: 'header-unreadable: empty, damaged or not a PNG, JPEG or WebP' });
+  }
+  for (const item of skipped) if (item.photo) unreadable.push({ source: item.source, reason: item.reason });
 
   const setSummary = summarizeCatalogueSetMetrics(rows);
   const drift: AuditDriftRow[] = [];
@@ -264,10 +287,11 @@ export function formatAuditTable(audit: CatalogueSetAudit): string {
   return lines.join('\n');
 }
 
-export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]\n'
-  + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N])\n'
-  + 'Local, read-only unless --out is given: derives the Look target for a flat folder of PNG/JPEG originals and lists the\n'
-  + 'photos that drift from the set. The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
+export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N] [--recursive]\n'
+  + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive])\n'
+  + 'Local, read-only unless --out is given: derives the Look target for a folder of PNG, JPEG or WebP originals and lists the\n'
+  + 'photos that drift from the set. --recursive also reads subfolders as one set, naming photos by relative path.\n'
+  + 'The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
 
 /** Runs `audit-set` for either entry point (`catalogue:prepare` and `method`); `--help` prints the usage and exits 0. */
 export async function runAuditSetCommand(
@@ -285,6 +309,11 @@ export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
+    if (key === '--recursive') {
+      if (values.has(key)) throw new Error(`${key} given twice.`);
+      values.set(key, 'true');
+      continue;
+    }
     if (key !== '--in' && key !== '--out' && key !== '--limit') throw new Error(`Unknown option ${key}. Usage: ${AUDIT_SET_USAGE}`);
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${key} needs a value.`);
@@ -294,6 +323,6 @@ export function parseAuditSetArgs(args: readonly string[]): AuditSetOptions {
   const input = values.get('--in');
   if (!input) throw new Error(`--in is required. Usage: ${AUDIT_SET_USAGE}`);
   const limit = values.get('--limit');
-  return { input, ...(values.has('--out') ? { out: values.get('--out')! } : {}),
+  return { input, ...(values.has('--out') ? { out: values.get('--out')! } : {}), ...(values.has('--recursive') ? { recursive: true } : {}),
     ...(limit !== undefined ? { limit: /^\d+$/u.test(limit) ? Number(limit) : Number.NaN } : {}) };
 }

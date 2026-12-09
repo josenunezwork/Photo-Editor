@@ -437,6 +437,47 @@ describe('through-ink hardware recovery and inventory audit', () => {
   });
 });
 
+describe('an opaque printed mark is not hardware seen through ink', () => {
+  // A red sticker with white lettering on cardboard: uniform enough for the prior-opacity fit, but its lettering
+  // could not be anything seen through red ink.
+  function sticker(letterRgb: readonly [number, number, number]) {
+    const width = 160, height = 120;
+    const base = makePanel(width, height, (x, y) => { const n = ((x * 13 + y * 29) % 5) - 2; return [150 + n, 110 + n, 70 + n]; });
+    const source: Raster = { width, height, data: base.data.slice() };
+    const mask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const d = Math.hypot(x - 80, y - 60);
+      if (d <= 44) mask[y * width + x] = 255;
+      if (d > 40) continue;
+      const letter = y >= 48 && y < 72 && x >= 52 && x < 108 && Math.floor((x - 52) / 7) % 2 === 0;
+      source.data.set([...(letter ? letterRgb : [150, 29, 30] as const), 255], (y * width + x) * 4);
+    }
+    return { source, base, mask };
+  }
+
+  it('admits the clean removal of a sticker with its own lettering', () => {
+    const { source, base, mask } = sticker([236, 236, 234]);
+    const audit = auditHardwareInventory({ source, draft: base, authorizedWriteMask: mask, overlayMask: mask });
+    expect(audit.opacityFit.valid).toBe(false);
+    expect(audit.stats.erasedCount).toBe(0);
+    expect(audit.admitted).toBe(true);
+  });
+
+  it('still refuses when the detail under the same red mark is possible through the ink', () => {
+    // Dark strokes under translucent red stay inside the gamut after inversion: that is hardware, and removing it is refused.
+    const width = 160, height = 120;
+    const base = makePanel(width, height, (x, y) => { const n = ((x * 13 + y * 29) % 5) - 2; return [150 + n, 110 + n, 70 + n]; });
+    const truth: Raster = { width, height, data: base.data.slice() };
+    drawLockStamp(truth, 80, 60);
+    const mask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (Math.hypot(x - 80, y - 60) <= 40) mask[y * width + x] = 255;
+    const source = compositeTranslucentInk(truth, mask, [150, 4, 8], 0.7);
+    const audit = auditHardwareInventory({ source, draft: base, authorizedWriteMask: mask, overlayMask: mask });
+    expect(audit.stats.erasedCount).toBeGreaterThanOrEqual(1);
+    expect(audit.admitted).toBe(false);
+  });
+});
+
 describe('hardware is never invented or deleted: bounded audit, lattice, opaque occluders', () => {
   const ink: readonly [number, number, number] = [224, 36, 23];
   const rect = (w: number, h: number, x0: number, y0: number, x1: number, y1: number): Uint8Array => {

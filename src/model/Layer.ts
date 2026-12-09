@@ -758,10 +758,11 @@ export interface RasterSourceProvenance {
     readonly type: string;
     readonly byteSize: number;
     readonly lastModified: number | null;
+    /** Null when the file could no longer be read to fingerprint it; the open itself went ahead. */
     readonly fingerprint: {
       readonly algorithm: RasterSourceFingerprintAlgorithm;
       readonly value: string;
-    };
+    } | null;
   };
   readonly capabilities: {
     /** The decoded raster is carried with the editor document/project. */

@@ -1,4 +1,5 @@
 @import './theme/tokens.css';
+@import './theme/energy.css';
 
 @tailwind base;
 @tailwind components;
@@ -507,8 +508,9 @@
 	    cursor: zoom-out;
 	  }
 
+		  /* Eyedropper: the hotspot is the tip, which is the pixel a click samples. */
 		  .cursor-picker-tool {
-		    cursor: crosshair;
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair;
 		  }
 
 		  .cursor-crop-move {
@@ -529,6 +531,11 @@
 
 		  .cursor-crop-nwse {
 		    cursor: nwse-resize;
+		  }
+
+		  /* Target: with Alt (or Set source armed) a Clone/Heal press picks the source point. */
+		  .cursor-clone-source {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3C/svg%3E") 12 12, crosshair;
 		  }
 
 		  /* Curved double arrow: a press here turns the photo. */
@@ -872,61 +879,8 @@
   }
 }
 
-/* On-photo engine working sheen and arrival reveal wipe, scoped to Ask signature tokens. */
-@keyframes engine-photo-sheen-sweep {
-  0% {
-    transform: translate3d(-110%, 0, 0);
-  }
-  100% {
-    transform: translate3d(110%, 0, 0);
-  }
-}
-
-.engine-photo-sheen {
-  background: color-mix(in srgb, var(--ask) 6%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 28%, transparent);
-}
-
-.engine-photo-sheen-band {
-  background: linear-gradient(
-    105deg,
-    transparent 16%,
-    color-mix(in srgb, var(--ask) 12%, transparent) 41%,
-    color-mix(in srgb, var(--ask) 24%, transparent) 50%,
-    color-mix(in srgb, var(--ask) 12%, transparent) 59%,
-    transparent 84%
-  );
-  will-change: transform;
-  animation: engine-photo-sheen-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes engine-result-wipe-in {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0% 0 0);
-  }
-}
-
-.engine-result-reveal {
-  will-change: clip-path;
-  animation: engine-result-wipe-in 450ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* A tile being worked on: a thin accent edge that travels along the bottom of its photo. */
-.project-tile-working-edge {
-  background: linear-gradient(90deg, transparent 0%, var(--accent, currentColor) 50%, transparent 100%);
-  background-size: 50% 100%;
-  background-repeat: no-repeat;
-  animation: project-tile-edge-travel calc(var(--motion-slow) * 6) var(--ease-out) infinite;
-}
-@keyframes project-tile-edge-travel {
-  from { background-position: -100% 0; }
-  to { background-position: 200% 0; }
-}
-
-/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a turning accent ring, Ready stays a solid dot. */
+/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a still ring in the Ask hue (the energy light
+   around the photo is the one thing that moves, docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md), Ready stays a solid dot. */
 .project-tile-run-dot {
   box-sizing: border-box;
   display: inline-block;
@@ -937,13 +891,8 @@
   border: 1px solid var(--text-muted);
 }
 .project-tile-run-dot-working {
-  width: 0.5rem;
-  height: 0.5rem;
-  border: 1.5px solid var(--border-strong);
-  border-top-color: var(--accent);
-  animation: project-tile-dot-spin calc(var(--motion-slow) * 3) linear infinite;
+  border: 1.5px solid var(--ask);
 }
-@keyframes project-tile-dot-spin { to { transform: rotate(360deg); } }
 
 /* The band's Details popover reads as one quiet list: the same row padding, hairlines between rows, no inner cards. */
 [data-catalogue-band-details-panel] [data-catalogue-band-detail] + [data-catalogue-band-detail] { border-top: 1px solid var(--border); }
@@ -954,8 +903,6 @@
 [data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
 
 @media (prefers-reduced-motion: reduce) {
-  .project-tile-run-dot-working { animation: none; border-color: var(--accent); }
-  .project-tile-working-edge { animation: none; background-size: 100% 100%; }
   .engine-photo-sheen-band,
   .engine-result-reveal {
     animation: none !important;

@@ -35,13 +35,14 @@ import {
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
+import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -195,6 +196,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
@@ -1074,6 +1076,27 @@ export interface OverlayLiveSignature {
   readonly quickMaskRevision: number;
   /** `selectionMoveRef.current.delta` — replaced (never mutated) per move while a selection is carried. */
   readonly selectionCarry: unknown;
+  /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
+  readonly pressBlocked: boolean;
+  /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
+  readonly antsCommittedStep: number;
+  /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
+  readonly antsPreviewStep: number;
+}
+
+/** Milliseconds per one-pixel dash step: committed ants march at 12.5 px/s, previews at ~8.3 px/s. */
+export const ANTS_COMMITTED_STEP_MS = 80;
+export const ANTS_PREVIEW_STEP_MS = 120;
+
+/**
+ * The ants' dash offset, in whole pixels. Stepping instead of a continuous
+ * `now / period` keeps every dash edge on the pixel grid (crisp at any zoom)
+ * and is what lets the idle fence skip the frames between steps: the ants then
+ * repaint 12.5 times a second instead of at the display rate. Pinned to 0
+ * under reduced motion. A hidden tab runs no rAF at all, so it paints nothing.
+ */
+export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : Math.floor(nowMs / stepMs);
 }
 
 /** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
@@ -1097,23 +1120,24 @@ export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, context
  * loop. A frame whose live values equal the last PAINTED frame's would put the
  * same pixels back, so it is skipped and the previous frame is left on screen.
  *
- * Marching ants are the one genuinely time-driven consumer (the three
- * `antsPhase` calls). While any ants boundary is on screen and motion is allowed
- * the fence never engages. Under `prefers-reduced-motion` `antsPhase` pins to 0,
- * so the dashes are static and the fence may engage again — but `reducedMotion`
- * is in the signature, so flipping the preference repaints once either way.
+ * Marching ants are the one genuinely time-driven consumer. Their dash offset
+ * moves in whole-pixel steps (`antsDashStep`), and the step numbers are in the
+ * signature, so a frame between two steps is skipped like any idle frame: the
+ * ants repaint at their own calm step rate, not the display's. Under
+ * `prefers-reduced-motion` both steps pin to 0 and the dashes are static; as
+ * `reducedMotion` is in the signature too, flipping it repaints once either way.
  */
 export function overlayRepaintIsRedundant(
   painted: OverlayLiveSignature | null,
   live: OverlayLiveSignature,
-  antsPresent: boolean,
 ): boolean {
   // Nothing painted yet by THIS effect instance. The canvas still holds the
   // previous instance's pixels, so the first frame must always repaint —
   // otherwise a restart whose new inputs draw nothing leaves stale affordances.
   if (painted === null) return false;
-  if (antsPresent && !live.reducedMotion) return false;
   return painted.reducedMotion === live.reducedMotion
+    && painted.antsCommittedStep === live.antsCommittedStep
+    && painted.antsPreviewStep === live.antsPreviewStep
     && painted.surfaceWidth === live.surfaceWidth
     && painted.surfaceHeight === live.surfaceHeight
     && painted.viewportPanX === live.viewportPanX
@@ -1124,10 +1148,11 @@ export function overlayRepaintIsRedundant(
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
-    && painted.selectionCarry === live.selectionCarry;
+    && painted.selectionCarry === live.selectionCarry
+    && painted.pressBlocked === live.pressBlocked;
 }
 
-function CanvasZoomReadout({
+const CanvasZoomReadout = memo(function CanvasZoomReadout({
   controllerRef,
 }: {
   controllerRef: { current: ((zoom: number) => void) | null };
@@ -1162,7 +1187,7 @@ function CanvasZoomReadout({
       {Math.round(zoomReadout * 100)}%
     </div>
   );
-}
+});
 
 export interface RectMeasurementBox {
   readonly height: number;
@@ -1282,7 +1307,7 @@ export interface LayerPickerMenuProps {
  * fences the whole menu off from the canvas key bindings — no arrow key here
  * can reach the Move-tool nudge, and no bare letter can switch tools.
  */
-export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
+export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
   const labelId = useId();
   const open = picker !== null;
   const entries = picker
@@ -1360,7 +1385,7 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
-}
+});
 
 function readImagePalette(compositor: Compositor, document: EditorDocument, medianCut: typeof import('@/lib/medianCut').medianCut): string[] {
   compositor.invalidate();
@@ -1521,6 +1546,7 @@ export function CanvasView() {
   const canvasInteractionState = useCanvasInteractionState();
   const {
     brushCursorRef,
+    pressBlockedRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -1669,7 +1695,7 @@ export function CanvasView() {
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
   });
-  const setCanvasActions = useCanvasActionsRegistry().setActions;
+  const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const effectDraft = useEditorStore((state) => state.effectDraft);
@@ -1854,11 +1880,15 @@ export function CanvasView() {
    */
   const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState('');
   // MAGIC2 N4 — surfaces that step aside while a draft waits for Keep read this, not Ask's files.
-  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null;
+  // A Keep's presentation hold keeps the draft's frame on screen, so it still counts as a draft on the photo.
+  const presentationHeld = useCanvasPresentationHeld();
+  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null || presentationHeld;
   useEffect(() => {
     publishCanvasDraftPresence(transientDocumentPreviewShowing);
     return () => publishCanvasDraftPresence(false);
   }, [transientDocumentPreviewShowing]);
+  // Frames skipped under a hold stay owed; the release presents the newest state at once.
+  useEffect(() => subscribeCanvasPresentationHold(() => { if (!canvasPresentationHeld()) dirtyRef.current = true; }), []);
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
@@ -3118,6 +3148,8 @@ export function CanvasView() {
         },
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
+        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
+          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
           compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
@@ -3194,7 +3226,7 @@ export function CanvasView() {
     };
   }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
-  const syncCanvasStageSize = useCallback(() => {
+  const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
@@ -3235,6 +3267,8 @@ export function CanvasView() {
     }
     dirtyRef.current = true;
   }, [setCanvasSize]);
+  // Resizing clears the canvas, and a Keep's presentation hold presents nothing, so a resize waits for the hold to end.
+  const syncCanvasStageSize = useCallback(() => whenCanvasPresentationFree(applyCanvasStageSize), [applyCanvasStageSize]);
 
   // Measure the stage synchronously when chrome visibility changes so leaving
   // the full-bleed Hub sizes the WebGL canvas and fits the viewport before the
@@ -3319,7 +3353,7 @@ export function CanvasView() {
       }
       const compositor = compositorRef.current;
 
-      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()
+      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
@@ -3585,11 +3619,6 @@ export function CanvasView() {
     let viewport = viewportRef.current;
     let boundaryViewport = viewport;
 
-    /** Dash offset for the ants; pinned rather than animated under reduced motion. */
-    const antsPhase = (periodMs: number): number => (
-      prefersReducedMotionRef.current ? 0 : performance.now() / periodMs
-    );
-
     const toScreen = (point: LocalPoint): LocalPoint => ({
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
@@ -3609,13 +3638,12 @@ export function CanvasView() {
 
     /*
       PERF/F10 — all three ants boundaries are computed from dependencies, so
-      whether this instance has animating content is fixed for its lifetime. A
-      null committed boundary can still coexist with a live wand or overlay
-      preview, which is why all three are ORed rather than just the committed one.
+      which ants this instance animates is fixed for its lifetime. A null
+      committed boundary can still coexist with a live wand or overlay preview,
+      which is why the two previews are ORed into their own step.
     */
-    const antsPresent = committedSelectionBoundary !== null
-      || wandPreviewBoundary !== null
-      || overlayPreviewBoundary !== null;
+    const committedAntsPresent = committedSelectionBoundary !== null;
+    const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
     let lightHandleInk: string | null = null;
@@ -4256,6 +4284,7 @@ export function CanvasView() {
       */
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
+      const frameNow = performance.now();
       const liveSignature: OverlayLiveSignature = {
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
@@ -4269,6 +4298,9 @@ export function CanvasView() {
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
         selectionCarry: selectionMoveRef.current?.delta ?? null,
+        pressBlocked: pressBlockedRef.current,
+        antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
+        antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
 
       const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
@@ -4278,7 +4310,7 @@ export function CanvasView() {
         paintedOverlaySignature = null;
       }
 
-      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)) {
+      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature)) {
         frame = window.requestAnimationFrame(draw);
         return;
       }
@@ -4321,19 +4353,19 @@ export function CanvasView() {
         if (carried && (carried.x !== 0 || carried.y !== 0)) {
           context.save();
           context.translate(carried.x * viewport.zoom, carried.y * viewport.zoom);
-          drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
+          drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
           context.restore();
         } else {
-          drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
+          drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
         }
       }
 
       if (wandPreviewBoundary) {
-        drawMarchingAnts(context, wandPreviewBoundary, antsPhase(120), 'preview');
+        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
       }
 
       if (overlayPreviewBoundary) {
-        drawMarchingAnts(context, overlayPreviewBoundary, antsPhase(120), 'preview');
+        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
       }
 
       if (interaction?.type === 'marquee') {
@@ -4614,7 +4646,7 @@ export function CanvasView() {
       // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
       // of tools that draw it, and `brushCursorMetrics` already refuses every other
       // tool, so this gate is only a data-availability check.
-      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {
+      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
@@ -4787,6 +4819,17 @@ export function CanvasView() {
       window.cancelAnimationFrame(frame);
     };
   }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+
+  // Stable, so the memoised picker skips CanvasView's renders while closed.
+  const layerPickerHandlers = useStableHandlers({
+    onClose: () => {
+      setLayerPicker(null);
+    },
+    onSelectLayer: (layerId: string) => {
+      useEditorStore.getState().setActiveLayer(layerId);
+      setLayerPicker(null);
+    },
+  });
 
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
@@ -5395,9 +5438,9 @@ export function CanvasView() {
 
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
 
-      // The raw GPU checkpoint is by far the most expensive part of an autosave —
-      // a float32 readback of every live resource *and* every retained history
-      // backup, 16 B/px. The context-restore path refuses any checkpoint whose
+      // The raw GPU checkpoint is the most expensive part of an autosave: float32
+      // readback, 16 B/px, of whatever changed among the live resources and
+      // retained history backups. The context-restore path refuses any checkpoint whose
       // signature no longer matches the live tabs, so a checkpoint already held
       // under this exact signature is precisely as restorable as a fresh one:
       // re-reading it would burn the readback to produce an interchangeable
@@ -5412,6 +5455,10 @@ export function CanvasView() {
           return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
         }
         try {
+          // The incremental capture rewrites the pixel arrays of the checkpoint it
+          // returned last time, so that one stops being restorable the moment the
+          // next capture starts. Its signature is already stale, so nothing is lost.
+          resourceCheckpointRef.current = null;
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
@@ -8229,6 +8276,7 @@ export function CanvasView() {
     operationInput: DocumentGeometryOperation,
     afterTransform?: (after: EditorDocument) => EditorDocument,
     fitViewportOnAspectChange = false,
+    historyLabel?: string,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image';
@@ -8279,7 +8327,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -8383,7 +8431,7 @@ export function CanvasView() {
           // replay route: its History-owned replay deliberately does not reuse
           // this released strict isolation token.
           const witness = prepared.commitCompletedDocumentResourceCommand(
-            geometryEditHistoryLabel(operation),
+            historyLabel ?? geometryEditHistoryLabel(operation),
             beforeDocument,
             afterDocument,
             () => {},
@@ -8446,7 +8494,7 @@ export function CanvasView() {
           }
         };
         const witness = prepared.commitCompletedDocumentResourceCommand(
-          geometryEditHistoryLabel(operation),
+          historyLabel ?? geometryEditHistoryLabel(operation),
           beforeDocument,
           afterDocument,
           () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
@@ -9693,6 +9741,7 @@ export function CanvasView() {
     creativeStudioRendererGeneration: canvasGeneration,
     renderPrecision,
     register: setCanvasActions,
+    publishView: publishCanvasActionsView,
     commands: {
       ensureRendererReady,
       isCanvasEditActive: guideWorkflowEditIsActive,
@@ -9974,6 +10023,9 @@ export function CanvasView() {
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
+    pickerLoupeRef,
+    pressBlock,
+    pressBlockReadoutRef,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
@@ -9982,6 +10034,11 @@ export function CanvasView() {
     // A lost, restoring or failed display shows no photo. A press on that
     // blank surface must not move, paint or pick what the person cannot see.
     if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {
+      event.preventDefault();
+      return;
+    }
+    // Under a Keep's presentation hold the photo on screen is a frozen draft frame, not the document a press would edit.
+    if (canvasPresentationHeld()) {
       event.preventDefault();
       return;
     }
@@ -10434,7 +10491,11 @@ export function CanvasView() {
       onPointerLeave={clearPointerCursor}
       onPointerMove={(event) => {
         if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
-        else clearHealEdgeReadout();
+        else {
+          clearHealEdgeReadout();
+          if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
+          if (pickerLoupeRef.current) pickerLoupeRef.current.hidden = true;
+        }
       }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       ref={containerRef}
@@ -10596,13 +10657,8 @@ export function CanvasView() {
       */}
       <LayerPickerMenu
         layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
-        onClose={() => {
-          setLayerPicker(null);
-        }}
-        onSelectLayer={(layerId) => {
-          useEditorStore.getState().setActiveLayer(layerId);
-          setLayerPicker(null);
-        }}
+        onClose={layerPickerHandlers.onClose}
+        onSelectLayer={layerPickerHandlers.onSelectLayer}
         openerRef={containerRef}
         picker={document && !hubOpen ? layerPicker : null}
       />
@@ -10935,6 +10991,28 @@ export function CanvasView() {
         hidden
         ref={healEdgeReadoutRef}
       />
+      {/* Placed beside the pointer by `placePressBlockReadout`; the key replays the fade per reason. */}
+      <div
+        className="pointer-events-none absolute left-0 top-0 z-30 animate-fade-in whitespace-nowrap will-change-transform rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
+        data-press-block={pressBlock?.kind}
+        hidden
+        key={pressBlock?.kind ?? 'none'}
+        ref={pressBlockReadoutRef}
+      >
+        {pressBlock?.reason}
+      </div>
+      {/* The Color Picker's live swatch; `useCanvasInteraction` fills and places it outside React.
+          A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
+          the pointer composites instead of repainting the canvas area. */}
+      <div
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        data-picker-loupe=""
+        hidden
+        ref={pickerLoupeRef}
+      >
+        <span className="h-4 w-4 rounded-sm border border-strong" data-picker-loupe-swatch="" />
+        <span data-picker-loupe-hex="" />
+      </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20

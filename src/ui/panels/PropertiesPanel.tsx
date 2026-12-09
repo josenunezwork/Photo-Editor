@@ -1663,9 +1663,11 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         <dt className="text-muted">Fingerprint</dt>
         <dd>
           <div className="text-secondary">{sourceFingerprintLabel(provenance)}</div>
-          <code className="block break-all font-mono text-[9px] leading-3 text-muted">
-            {provenance.original.fingerprint.value}
-          </code>
+          {provenance.original.fingerprint ? (
+            <code className="block break-all font-mono text-[9px] leading-3 text-muted">
+              {provenance.original.fingerprint.value}
+            </code>
+          ) : null}
         </dd>
       </dl>
       <p className="border-t border-border bg-panel px-3 py-2 text-[10px] leading-4 text-muted">

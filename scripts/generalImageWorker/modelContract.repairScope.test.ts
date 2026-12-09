@@ -15,8 +15,8 @@ import { matchesJsonSchema } from '../engine-eval/replayLayerProgramAdmission';
 import { prepareGeneralImageModelContract } from './modelContract';
 
 // tl3-repairscope: a repair turn's schema offers only its target family's sources, queries and reframe. This replays repair
-// replies the (unchanged) admission check accepts and asserts the scoped schema still fits every reply that stays in its
-// target's family; replies that switch family are counted and must now fall outside the schema.
+// replies and asserts the scoped schema still fits every reply that stays in its target's family; replies that switch
+// family are counted, fall outside the schema, and admission refuses them too (tl8-admitoffered).
 
 const scene: LayerProgramWireScene = {
   native: { width: 1000, height: 800 }, working: { width: 1000, height: 800 }, backdrop: 'plain',
@@ -127,7 +127,7 @@ describe('repair family scope replay', () => {
       const services = entry.services === true;
       const parsed = parseGeneralImageLayerProgramReply(entry.reply);
       expect(parsed, entry.name).not.toBeNull();
-      expect(generalImageLayerProgramReplyAllowed(parsed!, ctx, services), entry.name).toBe(true);
+      expect(generalImageLayerProgramReplyAllowed(parsed!, ctx, services), entry.name).toBe(entry.sameFamily);
       const family = layerProgramRepairFamilies(ctx)?.join('+') ?? 'unscoped';
       const schema = prepareGeneralImageModelContract(request(ctx, services), true).schema;
       const fits = matchesJsonSchema({ proposal: entry.reply }, schema);
@@ -143,6 +143,24 @@ describe('repair family scope replay', () => {
     }
     console.info(`[repair-scope] per family ${JSON.stringify(counts)}`);
     expect(Object.keys(counts).sort()).toEqual(['background', 'geometry', 'mark', 'removal', 'tone', 'unscoped']);
+  });
+
+  // tl10-offertrim: the geometry family's extension and reframe repairs get only their own guidance and adjust menu.
+  it('names the extension hint on an extension repair and not on a crop repair', () => {
+    const hint = 'keep where={part:"frame-extension"}';
+    expect(prepareGeneralImageModelContract(request(context(layers.extension), false), true).instructions).toContain(hint);
+    expect(prepareGeneralImageModelContract(request(context('reframe'), false), true).instructions).not.toContain(hint);
+    // An unscoped repair keeps the whole guidance.
+    expect(prepareGeneralImageModelContract(request(context(layers.generative), true), true).instructions).toContain(hint);
+  });
+
+  it('declares the five tone adjust ops on a removal repair and every op on a tone repair', () => {
+    const declared = (target: Case['target']) => {
+      const declarations = prepareGeneralImageModelContract(request(context(target), false), true).declarations!;
+      return Object.keys((JSON.parse(declarations.slice(declarations.indexOf('{'))) as { adjustParams: object }).adjustParams);
+    };
+    expect(declared(layers.inpaint)).toEqual(['exposure', 'brightness-contrast', 'shadows-highlights', 'color-temperature', 'vibrance']);
+    expect(declared(layers.tone)).toHaveLength(15);
   });
 
   it('names the finding strip only when the turn attaches it', () => {

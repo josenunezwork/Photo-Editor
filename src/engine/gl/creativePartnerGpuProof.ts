@@ -106,9 +106,15 @@ void main() {
       vec4 right = texelFetch(uAfter, ivec2(x, y), 0);
       float sel = texelFetch(uCoverage, ivec2(x, covY), 0).r;
       bool unselected = ((floatBitsToUint(sel) & 0x7fffffffu) == 0u);
-      bool alphaValid = (uAllowAlphaReduction == 1 && !unselected)
-        ? (right.a >= 0.0 && right.a <= left.a)
-        : floatEqualsJs(left.a, right.a);
+      // Alpha rules inside the mask (outside it alpha is always exact), as the CPU kept proof applies them:
+      // 1 = may only fall (transparent fill), 2 = may only rise to at most 1 (solid fill on a cutout),
+      // 3 = may move within [0, 1] (a blur or pixelation over a translucent backdrop).
+      bool alphaValid = unselected || uAllowAlphaReduction == 0
+        ? floatEqualsJs(left.a, right.a)
+        : uAllowAlphaReduction == 1 ? (right.a >= 0.0 && right.a <= left.a && left.a <= 1.0)
+        : uAllowAlphaReduction == 2 ? (left.a >= 0.0 && right.a >= left.a && right.a <= 1.0)
+        : uAllowAlphaReduction == 3 ? (left.a >= 0.0 && left.a <= 1.0 && right.a >= 0.0 && right.a <= 1.0)
+        : false;
       if (
         !isFiniteFloat(left.r) || !isFiniteFloat(left.g) || !isFiniteFloat(left.b) || !isFiniteFloat(left.a)
         || !isFiniteFloat(right.r) || !isFiniteFloat(right.g) || !isFiniteFloat(right.b) || !isFiniteFloat(right.a)
@@ -296,6 +302,13 @@ async function waitForGpuFence(
       gl.deleteSync(sync);
     }
   }
+}
+
+/** The complement shader's alpha rule, in the CPU kept proof's precedence: reduction, then increase, then range. */
+export function creativePartnerComplementAlphaRuleV1(input: Readonly<{
+  allowMaskedAlphaReduction?: boolean; allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean;
+}>): 0 | 1 | 2 | 3 {
+  return input.allowMaskedAlphaReduction === true ? 1 : input.allowMaskedAlphaIncrease === true ? 2 : input.allowMaskedAlphaRange === true ? 3 : 0;
 }
 
 export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
@@ -587,7 +600,8 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
       before: CapturableTexture,
       after: CapturableTexture,
       coverageValues: Uint8Array | Float32Array,
-      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
+      input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean;
+        allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean }>,
     ) {
       if (disposed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return null;
       const width = before.width;
@@ -683,7 +697,7 @@ export function createCreativePartnerGpuProofV1(gl: WebGL2RenderingContext) {
           gl.uniform1i(pass0Prog.uCoverage, 2);
           gl.uniform2i(pass0Prog.uSrcSize, width, height);
           gl.uniform2i(pass0Prog.uStride, strideX0, strideY0);
-          gl.uniform1i(pass0Prog.uAllowAlphaReduction, input.allowMaskedAlphaReduction === true ? 1 : 0);
+          gl.uniform1i(pass0Prog.uAllowAlphaReduction, creativePartnerComplementAlphaRuleV1(input));
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.activeTexture(gl.TEXTURE2);
           gl.bindTexture(gl.TEXTURE_2D, null);

@@ -1,7 +1,8 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { generalImageMoney } from './generalImageMoney';
 export { generalImageMoney } from './generalImageMoney';
-import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageStopNotice } from './useGeneralImageArrivalNotice';
 
 export const GENERAL_IMAGE_STATUS_COPY: Readonly<Record<GeneralImageTaskPhase, string>> = Object.freeze({ idle: 'Setup', planning: 'Planning', experimenting: 'Trying an edit', reviewing: 'Checking the result', 'needs-input': 'Needs your answer', ready: 'Result ready', partial: 'Partial result', unsupported: 'Unsupported request', expired: 'Time limit reached', stopped: 'Stopped', held: 'Paused', failed: 'Could not finish', publishing: 'Saving to your document', published: 'Result kept' });
 export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveRequest['kind'], string>> = Object.freeze({ 'worker-status': 'Checking the connection', retire: 'Closing the earlier request', planner: 'Planning next step', critic: 'Checking the result', experiment: 'Trying an edit', 'image-edit': 'Requesting image edit', 'image-variants-select': 'Checking image variant choices', 'image-variants-finish': 'Finishing image variants', region: 'Finding the object', compose: 'Staging editable composition', capture: 'Capturing current photo', publish: 'Saving to your document' });
@@ -18,8 +19,13 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   directionExpired: 'Direction not sent: the time limit was reached. Your draft is kept.',
   directionOutOfModelCalls: 'Direction not sent: this request has used all of its model calls. Your draft is kept.',
   directionStartedNotice: 'Direction accepted. Work is starting.',
-  directionQueuedNotice: 'Direction queued for the next safe point.',
-  directionReplacedNotice: 'New direction replaces the queued one at the next safe point.',
+  directionQueuedNotice: 'Your direction applies from the next draft.',
+  directionReplacedNotice: 'Your new direction replaces the queued one and applies from the next draft.',
+  directionAppliesNext: 'Applies from the next draft.',
+  withYourDirection: 'With your direction',
+  pressEscAgainToDiscard: 'Press Esc again to discard',
+  discardedPending: 'Discarded',
+  undoDiscard: 'Undo',
   held: 'Paused. The time limit continues.',
   checkHistory: 'Use View Photo to review kept layers and Undo history before another request.',
   reviewOutdated: 'Review is for an earlier direction. Review this result yourself or resume.',
@@ -113,16 +119,51 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   decodeFailed: 'This image could not be decoded.',
 });
 
-export function generalImagePaidHoldSummary(count: number, perImageMicros: number): string {
-  const images = Math.max(1, Math.floor(count));
-  const hold = generalImageMoney(Math.max(0, images * perImageMicros));
-  return `${countNoun(images, 'image')} · up to ${hold} held`;
+/** A positive safe integer, or null: typical costs and caps arrive from worker status and may be missing. */
+function positiveMicros(value: number | null | undefined): number | null {
+  return value !== null && value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number }>): string | null {
+/**
+ * The one paid-cost line beside every control that can start paid image work: "About $0.13 · never more than $1.50".
+ * The cap is the reservation the controller takes; the word "held" never appears on a control's face. Several
+ * images or a turn's tries lead the line ("3 images · …", "Up to 2 tries · …"); the typical cost is per image.
+ */
+export function formatGeneralImagePaidCost(input: Readonly<{
+  capMicros: number;
+  typicalMicros?: number | null;
+  images?: number;
+  tries?: number;
+}>): string | null {
+  const cap = positiveMicros(input.capMicros);
+  if (cap === null) return null;
+  const images = Math.max(1, Math.floor(input.images ?? 1));
+  const tries = input.tries === undefined ? null : Math.max(1, Math.floor(input.tries));
+  const typical = positiveMicros(input.typicalMicros);
+  const parts: string[] = [];
+  if (images > 1) parts.push(countNoun(images, 'image'));
+  // A turn that declares extra calls always says its tries, also when only one fits what is left.
+  if (tries !== null) parts.push(tries > 1 ? `up to ${String(tries)} tries` : '1 try');
+  // The typical figure is what one image usually costs; never show "about" above the cap.
+  if (typical !== null) parts.push(`about ${generalImageMoney(Math.min(cap, typical * images))}`);
+  parts.push(`never more than ${generalImageMoney(cap)}`);
+  const line = parts.join(' · ');
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
+}
+
+export function generalImagePaidHoldSummary(count: number, perImageMicros: number, typicalMicros: number | null = null): string {
+  const images = Math.max(1, Math.floor(count));
+  return formatGeneralImagePaidCost({ capMicros: Math.max(0, images * perImageMicros), typicalMicros, images })
+    ?? `Never more than ${generalImageMoney(0)}`;
+}
+
+export function formatPendingPaidActionDisclosure(
+  description: Readonly<{ images: number; heldMicros: number; tries?: number }>,
+  typicalMicros: number | null = null,
+): string | null {
   if (description.images <= 0 || description.heldMicros <= 0) return null;
-  const hold = generalImageMoney(description.heldMicros);
-  return `${countNoun(description.images, 'image')} · up to ${hold} held`;
+  // A turn that may ask the service again still makes one image; the cap is the most all its tries take together.
+  return formatGeneralImagePaidCost({ capMicros: description.heldMicros, typicalMicros, images: description.images, tries: description.tries });
 }
 
 export function generalImageServiceHoldCopy(
@@ -133,7 +174,7 @@ export function generalImageServiceHoldCopy(
   const typical = typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0
     ? ` (about ${generalImageMoney(typicalMicros)} so far)`
     : '';
-  return `Up to ${generalImageMoney(service.maxCostMicrosPerCall)} is held for each image; you pay what the service reports${typical}. An empty reply may retry once within your spending limit.`;
+  return `Never more than ${generalImageMoney(service.maxCostMicrosPerCall)} for each image; you pay what the service reports${typical}. An empty reply may retry once within your spending limit.`;
 }
 
 export function generalImageAllowanceInsufficientReason(
@@ -146,7 +187,7 @@ export function generalImageAllowanceInsufficientReason(
   const total = generalImageMoney(Math.max(0, allowanceMicros));
   const needed = generalImageMoney(Math.max(0, requiredHoldMicros));
   const subject = count === 3 ? 'three images need' : 'one image needs';
-  return `${left} left of ${total}; ${subject} ${needed} held.`;
+  return `${left} left of ${total}; ${subject} room for up to ${needed}.`;
 }
 
 export function generalImageTerminalSpentCopy(
@@ -202,4 +243,28 @@ export function generalImageProgramFindingCopy(summary: string, measurements: Re
   const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
   const values = Object.entries(measurements).map(([name, value]) => `${name}: ${number.format(value)}`);
   return values.length === 0 ? summary : `${summary} ${values.join(', ')}`;
+}
+
+/**
+ * The question or stop notice for the arrival hook: a question while the task waits on the person, and a stop when it
+ * failed or ran out of time. A Stop the person pressed is not announced back to them.
+ */
+export function generalImageStopNotice(view: Pick<GeneralImageTaskView, 'phase' | 'question' | 'goal' | 'intentRevision' | 'step'>): GeneralImageStopNotice | null {
+  if (view.phase === 'needs-input' && view.question) {
+    return { kind: 'question', id: `${String(view.intentRevision)}:${String(view.step)}:${view.question.text}`, request: view.goal };
+  }
+  const reason = view.phase === 'failed'
+    ? 'could not finish'
+    : view.phase === 'expired'
+      ? 'time limit reached'
+      : null;
+  return reason === null ? null : { kind: 'stopped', id: `${view.phase}:${String(view.intentRevision)}:${String(view.step)}`, request: view.goal, reason };
+}
+
+/** Time left to answer the engine's question; the task's time limit keeps running while it waits. */
+export function generalImageQuestionTimeLeft(remainingMs: number): string {
+  if (remainingMs <= 0) return 'The time limit has been reached.';
+  const minutes = Math.floor(remainingMs / 60_000);
+  if (minutes < 1) return 'Less than a minute left to answer.';
+  return `About ${countNoun(minutes, 'minute')} left to answer.`;
 }

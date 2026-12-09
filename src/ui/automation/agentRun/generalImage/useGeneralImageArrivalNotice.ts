@@ -6,6 +6,40 @@ export interface GeneralImageArrivalNoticeInput {
   readonly candidateId: string | null;
   readonly activeResultPhase: boolean;
   readonly container: HTMLElement | null;
+  /** The run stopped on a question or failed. Optional so existing callers keep the ready notice only. */
+  readonly stop?: GeneralImageStopNotice | null;
+}
+
+export interface GeneralImageStopNotice {
+  readonly kind: 'question' | 'stopped';
+  /** Changes for each new question or failure so each one is announced once. */
+  readonly id: string;
+  /** The person's request, shortened to fit a notification. */
+  readonly request: string;
+  /** Short plain reason, used by the stopped notice only. */
+  readonly reason?: string;
+}
+
+const MAX_REQUEST_CHARS = 60;
+const MAX_REASON_CHARS = 80;
+
+function clip(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
+}
+
+/** The three tagged notices; a later one replaces an earlier one. */
+export function generalImageNoticeContent(stop: GeneralImageStopNotice | null | undefined): { title: string; body: string; tag: string } {
+  if (stop?.kind === 'question') {
+    const request = clip(stop.request, MAX_REQUEST_CHARS) || 'Your photo edit';
+    return { title: `${request} needs a quick answer`, body: 'Return to GIMPshop Web to answer before it times out.', tag: 'gimpshop-engine-question' };
+  }
+  if (stop?.kind === 'stopped') {
+    const request = clip(stop.request, MAX_REQUEST_CHARS) || 'Your photo edit';
+    const reason = clip(stop.reason ?? '', MAX_REASON_CHARS);
+    return { title: reason ? `${request} stopped: ${reason}` : `${request} stopped`, body: 'Return to GIMPshop Web to see what happened.', tag: 'gimpshop-engine-stopped' };
+  }
+  return { title: COPY.notificationTitle, body: COPY.notificationBody, tag: 'gimpshop-engine-ready' };
 }
 
 function stripReadyPrefix(title: string): string {
@@ -36,6 +70,7 @@ export function useGeneralImageArrivalNotice({
   candidateId,
   activeResultPhase,
   container,
+  stop = null,
 }: GeneralImageArrivalNoticeInput): boolean {
   const [awayWaitingReturn, setAwayWaitingReturn] = useState(false);
   const announcedKey = useRef<string | null>(null);
@@ -53,14 +88,30 @@ export function useGeneralImageArrivalNotice({
     activeNotification.current = null;
   };
 
+  const stopKind = stop?.kind ?? null;
+  const stopId = stop?.id ?? null;
+  const stopRequest = stop?.request ?? '';
+  const stopReason = stop?.reason;
+
   useEffect(() => {
-    if (!taskId || !candidateId || !activeResultPhase) {
+    if (!taskId) {
       if (awayWaitingReturn) setAwayWaitingReturn(false);
       restoreTitleAndNotification();
-      if (!taskId) announcedKey.current = null;
+      announcedKey.current = null;
       return undefined;
     }
-    const key = `${taskId}:${candidateId}`;
+    let key: string;
+    let notice: GeneralImageStopNotice | null = null;
+    if (stopKind && stopId !== null) {
+      notice = { kind: stopKind, id: stopId, request: stopRequest, reason: stopReason };
+      key = `${taskId}:${stopKind}:${stopId}`;
+    } else if (candidateId && activeResultPhase) {
+      key = `${taskId}:${candidateId}`;
+    } else {
+      if (awayWaitingReturn) setAwayWaitingReturn(false);
+      restoreTitleAndNotification();
+      return undefined;
+    }
     if (announcedKey.current === key) return undefined;
     announcedKey.current = key;
     if (!isPersonAway(container)) return undefined;
@@ -68,21 +119,22 @@ export function useGeneralImageArrivalNotice({
     setAwayWaitingReturn(true);
     if (typeof document !== 'undefined') {
       const clean = stripReadyPrefix(document.title);
-      baseTitle.current = clean;
+      baseTitle.current = baseTitle.current ?? clean;
       document.title = `${COPY.awayTitlePrefix}${clean}`;
     }
+    // A later notice replaces an earlier one: close it before showing the next.
+    try { activeNotification.current?.close?.(); } catch { /* Closing a dismissed notification is a no-op. */ }
+    activeNotification.current = null;
     if (typeof Notification === 'function' && Notification.permission === 'granted') {
+      const content = generalImageNoticeContent(notice);
       try {
-        activeNotification.current = new Notification(COPY.notificationTitle, {
-          body: COPY.notificationBody,
-          tag: 'gimpshop-engine-ready',
-        });
+        activeNotification.current = new Notification(content.title, { body: content.body, tag: content.tag });
       } catch {
         activeNotification.current = null;
       }
     }
     return undefined;
-  }, [activeResultPhase, awayWaitingReturn, candidateId, container, taskId]);
+  }, [activeResultPhase, awayWaitingReturn, candidateId, container, stopId, stopKind, stopReason, stopRequest, taskId]);
 
   useEffect(() => {
     if (!awayWaitingReturn) return undefined;

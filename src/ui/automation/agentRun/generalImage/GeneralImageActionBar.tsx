@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ASK_ARIA_KEYS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
-import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -33,9 +33,28 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
   return changed !== null && (changed > 0 || (changed === 0 && (structuralCutout || selected.resize === true)));
 }
 
+/** A draft that cost money, or a run longer than this, asks for a second Esc before it is discarded. */
+export const GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS = 20_000;
+/** How long a first Esc on such a draft waits for the second one. */
+export const GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS = 4_000;
+
+/** Whether Esc on this result first asks "Press Esc again to discard": it cost money or the run took over 20 s. */
+export function discardNeedsSecondEsc(view: Pick<GeneralImageTaskView, 'imageCostMicros' | 'modelCostMicros' | 'startedAt'> | null, now: number): boolean {
+  if (!view) return false;
+  return view.imageCostMicros > 0 || view.modelCostMicros > 0 || (view.startedAt !== null && now - view.startedAt > GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS);
+}
+
+/** The first draft that is not among `known` (the drafts that existed when a direction took effect), or null. */
+export function firstDraftWithDirection(known: ReadonlySet<string>, candidates: readonly Pick<GeneralImageCandidate, 'id'>[]): string | null {
+  return candidates.find(candidate => !known.has(candidate.id))?.id ?? null;
+}
+
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement> }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean }) {
   const [composing, setComposing] = useState(false);
+  // A first Esc on a costly or long result asks for a second one; the press time it waits until, or null.
+  const [discardArmed, setDiscardArmed] = useState(false);
+  const discardArmedUntil = useRef(0);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
   const held = phase === 'held';
@@ -112,7 +131,16 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         if (current.keepShown && !current.fenced && !canvas?.before && !event.repeat) current.props.onKeep(current.modelAccepted ? undefined : 'human');
       } else if (action === 'discard') {
         if ((!canvas && !current.result) || !current.props.onDiscard) return;
-        if (!current.fenced && !event.repeat) current.props.onDiscard();
+        if (current.fenced || event.repeat) return;
+        const now = Date.now();
+        if (discardNeedsSecondEsc(current.props.view, now) && discardArmedUntil.current <= now) {
+          discardArmedUntil.current = now + GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS;
+          setDiscardArmed(true);
+        } else {
+          discardArmedUntil.current = 0;
+          setDiscardArmed(false);
+          current.props.onDiscard();
+        }
       } else if (action === 'before') {
         if (canvas && !event.repeat) {
           canvas.holdBefore(true);
@@ -146,13 +174,19 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     };
   }, []);
 
+  useEffect(() => {
+    if (!discardArmed) return;
+    const timer = window.setTimeout(() => { discardArmedUntil.current = 0; setDiscardArmed(false); }, Math.max(0, discardArmedUntil.current - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [discardArmed]);
+
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
   };
 
   return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
     {view?.pendingDirection ? <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 border-l-2 border-action-border py-0 pl-2 pr-1 text-[11px] leading-4 text-primary">
-      <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}</span>
+      <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}<span data-general-image-direction-applies="true" className="block text-secondary">{COPY.directionAppliesNext}</span></span>
       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 min-w-11 px-2 py-1`} disabled={fenced} onClick={props.onWithdrawDirection}>{COPY.withdraw}</button>
     </div> : null}
 
@@ -161,6 +195,9 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {props.startDisabledReason ? <p className="text-[11px] leading-4 text-secondary">{props.startDisabledReason}</p> : null}
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={fenced || props.startDisabledReason !== null} onClick={props.onStart}>{COPY.start}</button>
     </div> : null}
+
+    {discardArmed ? <p role="status" data-general-image-discard-confirm="true" className="text-[12px] leading-4 text-primary">{COPY.pressEscAgainToDiscard}</p> : null}
+    {props.withDirection && props.selected ? <p data-general-image-with-direction="true" className="text-[11px] leading-4 text-secondary">{COPY.withYourDirection}</p> : null}
 
     {view?.imageVariantsPending ? <p className="text-[11px] leading-4 text-secondary">{phase === 'stopped' || phase === 'expired' ? ACTION_COPY.variantsDraining : ACTION_COPY.variantsPending}</p> : null}
 

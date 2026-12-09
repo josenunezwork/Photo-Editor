@@ -1,5 +1,7 @@
 import { isStructuralRemovalFill } from './structuralRemovalFill';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type {
+  AdjustmentNodeValue,
   Check,
   Doubt,
   GroundedMarkTarget,
@@ -61,6 +63,16 @@ const EFFECT_PIXEL_DELTA_MIN = 3;
 const EFFECT_MIN_CHANGED_FRACTION = 0.005;
 export const COMPRESSION_CLEAN_NOTE = 'No JPEG compression artefacts were measured on the full-size photo, so the clean-up left it unchanged.';
 export const GLARE_CLEAN_NOTE = 'No glare or reflection was measured there, so the glare repair left it unchanged.';
+const SPATIAL_ADJUST_NOUNS: Readonly<Partial<Record<AdjustmentNodeValue['type'], string>>> = {
+  'gaussian-blur': 'blur',
+  'unsharp-mask': 'sharpening',
+  sharpen: 'sharpening',
+  clarity: 'clarity change',
+};
+/** Said of a spatial adjust that changes the photo at full size but is too fine to show on the smaller draft. */
+export function fineSpatialAdjustNote(type: AdjustmentNodeValue['type']): string {
+  return `This ${SPATIAL_ADJUST_NOUNS[type] ?? 'adjustment'} is finer than the draft can show; it applies at full size.`;
+}
 const MARGIN_FRACTION_TOLERANCE = 0.035;
 const MARGIN_PIXEL_TOLERANCE_MIN = 4;
 const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = {
@@ -898,6 +910,40 @@ function expectedUpscaleSize(
 }
 
 /**
+ * The scale the runner draws a section's spatial adjusts at on a draft: the draft grid over the size Keep renders that
+ * section at, clamped to (0, 1). `pre` passes the working draft and the native photo (layerProgramRunner `workingRatio`);
+ * `post` passes the reframed raster and `requestedOutputSize ?? nativeSourceSize`, the runner's
+ * `postRatio = min(current / keepSize)`, `postScale = 0 < postRatio < 1 ? postRatio : 1` (layerProgramRunner.ts, the post section's `postRatio`).
+ */
+export function draftSpatialScale(draft: Pick<Raster, 'width' | 'height'>, keep: ProgramMeasuredVerificationInput['nativeSourceSize'] | null): number {
+  if (!keep || keep.width < 1 || keep.height < 1) return 1;
+  const ratio = Math.min(draft.width / keep.width, draft.height / keep.height);
+  return ratio > 0 && ratio < 1 ? ratio : 1;
+}
+
+/**
+ * The node type when a spatial adjust left the draft unchanged only because the draft is smaller than the photo:
+ * the same node at full-size radii changes the same draft pixels under the same matte, so the edit is real at Keep.
+ */
+function actsOnlyAtFullSize(
+  layer: Layer, draft: Raster, matte: ResolvedMatte, scale: number, minChangedFraction: number,
+): AdjustmentNodeValue['type'] | null {
+  if (scale >= 1 || layer.kind !== 'adjust' || !SPATIAL_ADJUST_NOUNS[layer.node.type]) return null;
+  // Resolved mattes carry alpha either for their ROI or for the whole grid.
+  const roi = matte.alpha.length === draft.width * draft.height
+    ? { x: 0, y: 0, width: draft.width, height: draft.height } : matte.roi;
+  try {
+    const full = measureLayerEffectPresent(draft, applyAdjustmentNodeToRaster(draft, roi, matte.alpha, layer.node), matte);
+    // Zero draft change needs any full-size change; a small draft change needs a full-size change that is not small.
+    const acts = minChangedFraction > 0 ? full.changedFraction >= minChangedFraction : full.changedPixels > 0;
+    return acts ? layer.node.type : null;
+  } catch {
+    // A matte the adjust cannot draw keeps the plain no-op verdict.
+    return null;
+  }
+}
+
+/**
  * Evaluates all deterministic host checks derived from a `LayerProgram` at $0 before any visual model review.
  * Keyed strictly by `deriveProgramChecks(program)` — never by goal text regexes.
  */
@@ -1038,6 +1084,7 @@ export function evaluateProgramMeasuredChecks(
     stageAfter: Raster,
     layers: readonly Layer[],
     lookup: ReadonlyMap<string, ProgramMeasuredLayerInput>,
+    draftScale: number,
     fromPreReframe = false,
   ) => {
     const transform = fromPreReframe ? input.reframeTransform : null;
@@ -1095,6 +1142,18 @@ export function evaluateProgramMeasuredChecks(
         const skipped = entry.matte.reliable
           ? (effect.changedPixels === 0 || effect.changedFraction < EFFECT_MIN_CHANGED_FRACTION)
           : effect.changedPixels === 0;
+        // A skipped-looking spatial adjust on a smaller draft is not a skipped edit when full-size radii would act:
+        // zero change needs any full-size change, a small change on a reliable matte a full-size change above the bar.
+        const fineAdjust = effect.mattePixels > 0 && skipped
+          ? actsOnlyAtFullSize(layer, stageBefore, entry.matte, draftScale,
+            effect.changedPixels === 0 ? 0 : EFFECT_MIN_CHANGED_FRACTION) : null;
+        if (fineAdjust) {
+          markFail(checkId, {
+            layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null, from: 'measured', gating: false,
+            actionable: false, note: fineSpatialAdjustNote(fineAdjust),
+          });
+          continue;
+        }
         if (effect.mattePixels > 0 && skipped) {
           markFail(checkId, {
             layerId: layer.id,
@@ -1133,10 +1192,14 @@ export function evaluateProgramMeasuredChecks(
     }
   };
   if (preSameGrid && preLayers.length > 0) {
-    checkLayerEffects(before, preAfter!, preLayers, matteByLayer, program.reframe !== null);
+    // The runner draws spatial adjusts at this scale on a draft smaller than the photo (layerProgramRunner `workingRatio`).
+    checkLayerEffects(before, preAfter!, preLayers, matteByLayer, draftSpatialScale(before, input.nativeSourceSize),
+      program.reframe !== null);
   }
   if (program.reframe !== null && postSameGrid && program.post.length > 0) {
-    checkLayerEffects(postBefore!, after, program.post, postMatteByLayer);
+    // Post layers run on the reframed raster, scaled by its grid over the size Keep renders it at.
+    checkLayerEffects(postBefore!, after, program.post, postMatteByLayer,
+      draftSpatialScale(postBefore!, input.requestedOutputSize ?? input.nativeSourceSize));
   }
 
   // 4. Reframe deterministic checks: exact output size, margins/padding, and residual vertical tilt.

@@ -35,6 +35,18 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --ask-action-hover:      #ff9674;
 --on-ask-action:          #2a160e;
 --ask-glow:               rgba(255, 122, 80, 0.22);
+--energy-a:              #ff9674;                    /* energy: light only while Ask works; a photo's own tones replace a and b inline */
+--energy-b:              #ffc27a;
+--energy-key:            rgba(255, 255, 255, 0.85);  /* neutral line under the light when the tones miss 3:1 */
+--energy-track:          rgba(255, 255, 255, 0.24);  /* the unfilled part of known progress */
+--energy-veil:           rgba(0, 0, 0, 0.6);         /* dark track under the light inside a photo */
+--energy-width:          3px;
+--energy-bloom:          12px;                       /* the wider, fainter band around the travelling light */
+--energy-drain:          560ms;                      /* the one flight to History after Keep */
+--energy-reach:          22px;
+--energy-turn:           3200ms;
+--energy-settle:         240ms;
+--energy-reveal:         520ms;
 --action:                #0071e3;
 --action-hover:          #0072e4;
 --action-border:         #54a7ff;
@@ -79,6 +91,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-fast:            120ms;
 --motion-base:           180ms;
 --motion-slow:           240ms;
+--motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
 --motion-distance:       6px;
@@ -122,6 +135,11 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
   --ask-glow: rgba(255, 122, 80, 0.22);
+  --energy-a: #a63811;
+  --energy-b: #b45309;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;
@@ -174,6 +192,12 @@ raised panel 4.41:1 and frame on tint 4.71:1.
 Light mode uses `--ask: #a63811`, `--ask-hover: #8f2e0b`, `--ask-muted: #fbe6dc`, retaining the same bright
 action/label pair.
 `scripts/check-ui-contract.ts` checks both themes' action labels at 4.5:1 and frames at 3:1.
+
+Energy (ADR 0235, 0236, draft-energyrest) is the one way the app shows on-device or AI work in progress, in Ask and
+outside it: a Look run lights only the tiles it is making, with a small `EnergyEdge` (`size="small"`) beside the
+thumbnail; the project band's dot becomes `EnergyMark`, filling with the run's or Keep's share; a Look run's progress
+bars fill in `--ask`. Work that is not Ask's passes `ask={false}` so it never lights the Ask button. Waiting, done,
+skipped and failed tiles, and a band that only waits for the person, carry no colour.
 
 While a draft is visible, including a held Before or closed Ask, the tool rail, tool options and
 folded dock rail recede to 60% opacity with a 150 ms ease in dark appearance. Light controls stay
