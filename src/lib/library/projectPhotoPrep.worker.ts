@@ -80,7 +80,8 @@ export async function prepareProjectPhoto({ ref, thumbnail }: ProjectPhotoPrepRe
     ...(localObjectModelMayAnswer(classical) ? { objectModelEligible: true } : {}),
     mattes: {
       pixelDigest: witness.pixelDigest,
-      classical: { evidence, alpha: pack(alpha), workingAlpha: pack(classical.workingAlpha), hasAlpha: classical.hasAlpha, busy: classical.busy },
+      classical: { evidence, alpha: pack(alpha), workingAlpha: pack(classical.workingAlpha), hasAlpha: classical.hasAlpha, busy: classical.busy,
+        ...(classical.quietBusy ? { quietBusy: true as const } : {}) },
     },
   };
   return { kind: 'ok', preparation, thumbnail: rendered };

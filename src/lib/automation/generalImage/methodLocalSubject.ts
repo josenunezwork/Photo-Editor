@@ -137,21 +137,33 @@ export type PreparedClassicalReader = (
   pixelDigest: string, anchorClipped: boolean,
 ) => Promise<ReturnType<typeof deriveClassicalSubject> | undefined>;
 
+/**
+ * A busy reading on a studio photo: the outer border is studio-plain, the backdrop is not varied and the contrast
+ * candidate is not cut by the frame. This is the negation of the room evidence `roomLikeBackdrop` reads in
+ * methodLocalSam.ts, so a room is never quiet. Only the object-model bar reads it; the busy flag itself is unchanged.
+ */
+export function quietBusyScene(scene: BusySubjectSceneEvidence | null): boolean {
+  return !!scene && scene.studioBorder && !scene.variedBackdrop && (scene.contrastFrameContact ?? 0) <= METHOD_CLIPPED_CONTACT;
+}
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
   onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false,
 ): {
   evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean;
+  /** Present (true) only when the busy reading is `quietBusyScene`: the object model may answer it off the busy-scene route. */
+  quietBusy?: true;
   /** `estimateStudioSweepField(working)` when the plain route measured it (null: no sweep); absent when it was not measured. */
   sweep?: ReturnType<typeof estimateStudioSweepField>;
 } {
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
-  let hasAlpha = false, busy = false;
+  let hasAlpha = false, busy = false, quietBusy = false;
   let sweep: ReturnType<typeof estimateStudioSweepField> | undefined;
   for (let i = 3; i < source.rgba.length; i += 4) if (source.rgba[i] !== 255) { hasAlpha = true; break; }
-  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy, ...(sweep !== undefined ? { sweep } : {}) });
+  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy,
+    ...(quietBusy ? { quietBusy: true as const } : {}), ...(sweep !== undefined ? { sweep } : {}) });
   if (hasAlpha) {
     alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   } else {
@@ -174,8 +186,10 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
       }
     } else {
       const contrast = contrastSubjectCutout(working);
-      if (isBusySceneOrMultiObject(working, contrast, onBusyScene)) {
+      let reading = null as BusySubjectSceneEvidence | null;
+      if (isBusySceneOrMultiObject(working, contrast, measured => { reading = measured; onBusyScene?.(measured); })) {
         busy = true;
+        quietBusy = quietBusyScene(reading);
         const scene = segmentBusySceneSubject(working);
         if (scene?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: scene.reason, route: 'busy-scene', borderContact: 1 });
         if (scene?.status === 'cutout') { alpha = scene.alpha; route = 'busy-scene'; method = 'contrast'; }
@@ -210,10 +224,13 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}) });
 }
 
-/** The object model may answer only an opaque, quiet photo whose classical outline is missing or unreliable. */
-export function localObjectModelMayAnswer(classical: ReturnType<typeof deriveClassicalSubject>): boolean {
+/**
+ * The object model may answer only an opaque, quiet photo whose classical outline is missing or unreliable. A busy
+ * reading bars it unless the reading is a quiet studio one (`quietBusy`); the busy-scene route stays barred.
+ */
+export function localObjectModelMayAnswer(classical: Pick<ReturnType<typeof deriveClassicalSubject>, 'evidence' | 'hasAlpha' | 'busy' | 'quietBusy'>): boolean {
   const reason = classical.evidence.reason;
-  if (!reason || classical.hasAlpha || classical.busy || classical.evidence.route === 'busy-scene') return false;
+  if (!reason || classical.hasAlpha || (classical.busy && !classical.quietBusy) || classical.evidence.route === 'busy-scene') return false;
   return reason === 'not-separated' || reason === 'no-subject' || reason.startsWith('mask covers');
 }
 
