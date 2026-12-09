@@ -38,18 +38,6 @@ type PaintToolOptions = Pick<
 >>;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
-type SelectionToolOptions = Pick<
-  ToolOptionsState,
-  'featherRadius' | 'lassoMode' | 'magneticContrast' | 'magneticSampleMerged' | 'marqueeAspectRatio' | 'marqueeFixedHeight' | 'marqueeFixedWidth' | 'marqueeShape' | 'marqueeStyle' | 'selectionMode'
->;
-type WandToolOptions = Pick<
-  ToolOptionsState,
-  'selectionMode' | 'wandAntialias' | 'wandContiguous' | 'wandCriterion' | 'wandDiagonal' | 'wandFeather' | 'wandSampleMerged' | 'wandThreshold'
->;
-type BucketToolOptions = Pick<
-  ToolOptionsState,
-  'bucketAntialias' | 'bucketContiguous' | 'bucketCriterion' | 'bucketDiagonal' | 'bucketSampleMerged' | 'bucketThreshold'
->;
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
@@ -76,7 +64,6 @@ type GeometryGuideLayer = {
   vector?: Layer['vector'];
 };
 type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
-type SelectCriterion = WandToolOptions['wandCriterion'];
 
 /** Direct Selection's one job, and the head of its guide pill. */
 const DIRECT_SELECT_ACTION = 'Edit anchors';
@@ -188,38 +175,6 @@ export interface TextStyleToggleMeta {
 // ── 2. Status Label Vocabularies ─────────────────────────────────────────────
 
 const RAD_TO_DEG = 180 / Math.PI;
-const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
-  alpha: 'Alpha',
-  blue: 'Blue',
-  composite: 'Composite',
-  green: 'Green',
-  hue: 'Hue',
-  red: 'Red',
-  saturation: 'Sat',
-  value: 'Value',
-};
-const SELECTION_MODE_STATUS_LABELS: Record<SelectionToolOptions['selectionMode'], string> = {
-  add: 'Add',
-  intersect: 'Intersect',
-  replace: 'New',
-  subtract: 'Subtract',
-};
-const MARQUEE_SHAPE_STATUS_LABELS: Record<SelectionToolOptions['marqueeShape'], string> = {
-  ellipse: 'Ellipse marquee',
-  rectangle: 'Rectangle marquee',
-};
-const LASSO_MODE_STATUS_LABELS: Record<SelectionToolOptions['lassoMode'], string> = {
-  freehand: 'Freehand lasso',
-  polygon: 'Polygon lasso',
-  'ring-assist': 'Circle Region lasso',
-};
-const ASPECT_RATIO_STATUS_LABELS: Record<SelectionToolOptions['marqueeAspectRatio'], string> = {
-  '1:1': 'Square',
-  '16:9': '16:9',
-  '3:2': '3:2',
-  '4:3': '4:3',
-  free: 'Free ratio',
-};
 const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   center: 'Center',
   justify: 'Justify',
@@ -851,34 +806,6 @@ function roundedInteger(value: number): string {
   return Math.round(value).toString();
 }
 
-function sampleSourceLabel(sampleMerged: boolean): string {
-  return sampleMerged ? 'Merged' : 'Layer';
-}
-
-function edgeLabel(antialias: boolean): string {
-  return antialias ? 'Smooth' : 'Hard';
-}
-
-function selectionModeLabel(mode: SelectionToolOptions['selectionMode']): string {
-  return SELECTION_MODE_STATUS_LABELS[mode];
-}
-
-function similarityLabel(criterion: SelectCriterion, threshold: number): string {
-  return CRITERION_STATUS_LABELS[criterion] + ' <= ' + roundedInteger(threshold);
-}
-
-function regionScopeLabel(contiguous: boolean, diagonal: boolean): string {
-  if (!contiguous) {
-    return 'All similar';
-  }
-
-  return 'Contiguous ' + (diagonal ? '8-way' : '4-way');
-}
-
-function featherLabel(value: number): string {
-  return value > 0 ? 'Feather ' + roundedInteger(value) + ' px' : 'Hard edge';
-}
-
 function roundedDecimal(value: number): string {
   return (Math.round(value * 100) / 100).toString();
 }
@@ -919,7 +846,7 @@ function textStyleLabel(bold: boolean, italic: boolean): string {
 
 /**
  * The tonal range a Dodge/Burn stroke targets, in the words its own ToggleGroup
- * renders. Kept module-private beside `blendModeLabel`: nothing outside this
+ * renders. Kept module-private: nothing outside this
  * module prints the range.
  */
 const DODGE_BURN_RANGE_LABELS: Record<DodgeBurnRange, string> = {
@@ -938,15 +865,6 @@ export const LIQUIFY_MODE_LABELS: Record<LiquifyMode, string> = {
   shrink: 'Shrink',
   twirl: 'Twirl',
 };
-
-function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
-  const legacyPrefix = 'legacy-';
-  const legacy = mode.startsWith(legacyPrefix);
-  const baseMode = legacy ? mode.slice(legacyPrefix.length) : mode;
-  const words = baseMode.split('-').map((word) => word.slice(0, 1).toUpperCase() + word.slice(1));
-
-  return (legacy ? 'Legacy ' : '') + words.join(' ');
-}
 
 // ── 5. Paint Status Chips ────────────────────────────────────────────────────
 
@@ -1111,19 +1029,6 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
   return null;
 }
 
-export function cloneToolGuideText(options: PaintToolOptions): string {
-  return [
-    CLONE_SOURCE_ROUTES_BRIEF,
-    options.cloneAligned ? 'Aligned source' : 'Fixed source',
-    options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
-    roundedInteger(options.brushSize) + ' px',
-    'Hard ' + roundedPercent(options.brushHardness),
-    'Opac ' + roundedPercent(options.brushOpacity),
-    'Flow ' + roundedPercent(options.brushFlow),
-    'Spc ' + roundedPercent(options.brushSpacing),
-  ].join(' · ');
-}
-
 /** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
@@ -1134,61 +1039,6 @@ export function healToolGuideText(options: PaintToolOptions): string {
     'Hard ' + roundedPercent(options.brushHardness),
     'Opac ' + roundedPercent(options.brushOpacity),
   ].join(' · ');
-}
-
-export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions): string | null {
-  if (activeTool === 'brush') {
-    return [
-      'Brush pixels',
-      blendModeLabel(options.paintBlendMode) + ' mode',
-      roundedInteger(options.brushSize) + ' px',
-      options.brushTipId ? 'Image tip · ' + (options.brushTipFollowDirection ? 'Follows stroke' : 'Angle ' + roundedInteger(options.brushTipAngle ?? 0) + '°') : 'Hard ' + roundedPercent(options.brushHardness),
-      'Opac ' + roundedPercent(options.brushOpacity),
-      'Flow ' + roundedPercent(options.brushFlow),
-      'Spc ' + roundedPercent(options.brushSpacing),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'pencil') {
-    return [
-      'Pencil pixels',
-      blendModeLabel(options.paintBlendMode) + ' mode',
-      roundedInteger(options.brushSize) + ' px',
-      'Hard edge',
-      'Opac ' + roundedPercent(options.brushOpacity),
-      'Flow ' + roundedPercent(options.brushFlow),
-      'Spc ' + roundedPercent(options.brushSpacing),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'eraser') {
-    return [
-      'Erase alpha',
-      roundedInteger(options.brushSize) + ' px',
-      options.eraserTipId ? 'Image tip · ' + (options.eraserTipFollowDirection ? 'Follows stroke' : 'Angle ' + roundedInteger(options.eraserTipAngle ?? 0) + '°') : 'Hard ' + roundedPercent(options.brushHardness),
-      'Opac ' + roundedPercent(options.brushOpacity),
-      'Flow ' + roundedPercent(options.brushFlow),
-      'Spc ' + roundedPercent(options.brushSpacing),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'dodgeBurn') {
-    return [options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exp ' + roundedPercent(options.dodgeBurnExposure ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
-  }
-
-  if (activeTool === 'sponge') {
-    return [options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
-  }
-
-  if (activeTool === 'blurSharpen') {
-    return [options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Opac ' + roundedPercent(options.brushOpacity), 'Flow ' + roundedPercent(options.brushFlow), 'Spc ' + roundedPercent(options.brushSpacing)].join(' · ');
-  }
-
-  if (activeTool === 'smudge') {
-    return ['Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50), roundedInteger(options.brushSize) + ' px', 'Hard ' + roundedPercent(options.brushHardness), 'Spc ' + roundedPercent(options.brushSpacing), 'Iterative pickup'].join(' · ');
-  }
-
-  return null;
 }
 
 export function pickerToolGuideText(options: PickerToolOptions): string {
@@ -1262,70 +1112,6 @@ export function pickerLayerSampleWarningMeta(
 }
 
 // ── 8. Selection, Fill, and Text Guides ──────────────────────────────────────
-
-export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
-  if (activeTool === 'marquee') {
-    if (options.marqueeStyle === 'fixed-size') {
-      return [
-        selectionModeLabel(options.selectionMode),
-        MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
-        `Fixed ${Math.round(options.marqueeFixedWidth)}×${Math.round(options.marqueeFixedHeight)} px`,
-        featherLabel(options.featherRadius),
-      ].join(' · ');
-    }
-
-    return [
-      selectionModeLabel(options.selectionMode),
-      MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
-      ASPECT_RATIO_STATUS_LABELS[options.marqueeAspectRatio],
-      featherLabel(options.featherRadius),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'lasso') {
-    return [
-      selectionModeLabel(options.selectionMode),
-      LASSO_MODE_STATUS_LABELS[options.lassoMode],
-      featherLabel(options.featherRadius),
-    ].join(' · ');
-  }
-
-  if (activeTool === 'magneticLasso') {
-    return [
-      selectionModeLabel(options.selectionMode),
-      'Edge contrast ' + roundedInteger(options.magneticContrast),
-      sampleSourceLabel(options.magneticSampleMerged),
-      featherLabel(options.featherRadius),
-    ].join(' · ');
-  }
-
-  return null;
-}
-
-export function wandToolGuideText(options: WandToolOptions): string {
-  const parts = [
-    selectionModeLabel(options.selectionMode),
-    similarityLabel(options.wandCriterion, options.wandThreshold),
-    regionScopeLabel(options.wandContiguous, options.wandDiagonal),
-    sampleSourceLabel(options.wandSampleMerged),
-    edgeLabel(options.wandAntialias),
-  ];
-
-  if (options.wandFeather > 0) {
-    parts.push(featherLabel(options.wandFeather));
-  }
-
-  return parts.join(' · ');
-}
-
-export function bucketToolGuideText(options: BucketToolOptions): string {
-  return [
-    'Fill ' + regionScopeLabel(options.bucketContiguous, options.bucketDiagonal),
-    similarityLabel(options.bucketCriterion, options.bucketThreshold),
-    sampleSourceLabel(options.bucketSampleMerged),
-    edgeLabel(options.bucketAntialias),
-  ].join(' · ');
-}
 
 export function textToolGuideText(options: TextToolOptions): string {
   return [

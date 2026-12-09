@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
+import { experienceModeOption } from '@/lib/shell/experienceMode';
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -20,7 +21,7 @@ import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 
 afterEach(cleanup);
 
-function renderPreferences(canResetWorkspace = true) {
+function renderPreferences(canResetWorkspace = true, onExperienceModeChange = vi.fn()) {
   return render(
     <TooltipProvider>
       <PreferencesDialog
@@ -28,7 +29,7 @@ function renderPreferences(canResetWorkspace = true) {
         canResetWorkspace={canResetWorkspace}
         experienceMode="pro"
         onAccentChange={vi.fn()}
-        onExperienceModeChange={vi.fn()}
+        onExperienceModeChange={onExperienceModeChange}
         onOpenChange={vi.fn()}
         onResetWorkspace={vi.fn()}
         onThemeChange={vi.fn()}
@@ -125,12 +126,12 @@ describe('PreferencesDialog groups', () => {
     renderPreferences();
 
     const experience = screen.getByRole('region', { name: 'Workspace experience' });
-    expect(within(experience).getByRole('button', { name: 'Use Essentials workspace' })).toBeTruthy();
-    expect(within(experience).getByRole('button', { name: 'Use Pro workspace' })).toBeTruthy();
+    expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' })).toBeTruthy();
+    expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' })).toBeTruthy();
     // Read with each card (its accessible description), not printed under both.
     const note = within(experience).getByText(/Both workspaces use the same document/);
     expect(note.className).toContain('sr-only');
-    expect(within(experience).getByRole('button', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
+    expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
     // The region replaces the old inner role="group": one name for one thing.
     expect(screen.queryByRole('group', { name: 'Workspace experience' })).toBeNull();
   });
@@ -156,6 +157,21 @@ describe('PreferencesDialog groups', () => {
     expect(within(appearance).getByRole('button', { name: 'dark' })).toBeTruthy();
     expect(within(appearance).getByLabelText('Custom accent color')).toBeTruthy();
     expect(within(appearance).queryByRole('button', { name: 'Reset Workspace' })).toBeNull();
+  });
+});
+
+describe('PreferencesDialog workspace choice', () => {
+  it('is a segmented control with the current workspace selected and its description shown', () => {
+    const onChange = vi.fn();
+    renderPreferences(true, onChange);
+    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }).getAttribute('aria-checked')).toBe('false');
+    expect(within(experience).getByText(experienceModeOption('pro').description)).toBeTruthy();
+    fireEvent.click(within(experience).getByRole('radio', { name: 'Use Pro workspace' }));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }));
+    expect(onChange).toHaveBeenCalledWith('essentials');
   });
 });
 

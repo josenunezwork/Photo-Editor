@@ -95,10 +95,6 @@ export function effectStackResultText(label: string, position: number, total: nu
   return label + ' · ' + effectStackPositionText(position, total) + '. Press Enter to select.';
 }
 
-export function effectWorkspaceUndoLabel(label: string): string {
-  return 'Undo ' + label;
-}
-
 export function effectWorkspaceEditorLabel(label: string): string {
   return label + ' effect editor';
 }

@@ -17,11 +17,9 @@ import {
   bucketEdgeToggleItems,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
-  bucketToolGuideText,
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
   compactToolNumberMeta,
-  cloneToolGuideText,
   directSelectToolGuideText,
   healToolGuideText,
   geometryControlMeta,
@@ -35,7 +33,6 @@ import {
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
-  paintToolGuideText,
   paintToolStatusLabel,
   paintToolStatusText,
   pickerIntentMeta,
@@ -45,7 +42,6 @@ import {
   pickerToolGuideText,
   pickerTargetToggleItems,
   selectionModeToggleItems,
-  selectionToolGuideText,
   statusBarFieldClass,
   statusBarFieldIds,
   statusBarFieldMeta,
@@ -65,7 +61,6 @@ import {
   vectorStrokeToggleItems,
   vectorStyleGuideText,
   vectorToolGuideText,
-  wandToolGuideText,
 } from './toolStatus';
 import { pickerLastPickMeta } from './pickerLastPickMeta';
 
@@ -365,27 +360,6 @@ describe('selection toggle metadata', () => {
     ]);
   });
 
-  it('names the ring mode in the status line without claiming it selects', () => {
-    // CR6c / north-star § 11.39. The status line is read at a glance while the
-    // Lasso is active, and the one thing it must not imply is that a released
-    // ring has already changed the selection: it stages a candidate, and only
-    // `Use Selected Region` accepts one.
-    const line = selectionToolGuideText('lasso', {
-      featherRadius: 0,
-      lassoMode: 'ring-assist',
-      magneticContrast: 50,
-      magneticSampleMerged: true,
-      marqueeAspectRatio: 'free',
-      marqueeFixedHeight: 200,
-      marqueeFixedWidth: 200,
-      marqueeShape: 'rectangle',
-      marqueeStyle: 'normal',
-      selectionMode: 'replace',
-    });
-    expect(line).toContain('Circle Region lasso');
-    for (const claim of ['selected', 'applied', 'Selected', 'Applied'])
-      expect(line, `the status line may not claim the ring ${claim} anything`).not.toContain(claim);
-  });
 });
 
 describe('wand toggle metadata', () => {
@@ -726,7 +700,6 @@ describe('paintToolStatusText', () => {
     // The chip and the pill both used to print the stored enum, so a Dodge user
     // read `highlights` beside a ToggleGroup that says `Highlights`.
     expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
-    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).toContain('Dodge · Highlights · Exp 50%');
     expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'highlights', dodgeBurnExposure: 50 })).not.toContain('highlights');
   });
 
@@ -778,27 +751,6 @@ describe('paintToolFixedBehavior', () => {
   });
 });
 
-describe('cloneToolGuideText', () => {
-  it('summarizes the default fixed clone recipe', () => {
-    expect(cloneToolGuideText(paintOptions)).toBe(
-      'Alt-click or Set source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
-    );
-  });
-
-  it('summarizes aligned clone sampling from the merged composite', () => {
-    expect(cloneToolGuideText({
-      ...paintOptions,
-      brushFlow: 72,
-      brushHardness: 35,
-      brushOpacity: 64,
-      brushSize: 18,
-      brushSpacing: 24,
-      cloneAligned: true,
-      cloneSampleMerged: true,
-    })).toBe('Alt-click or Set source · Aligned source · Merged sample · 18 px · Hard 35% · Opac 64% · Flow 72% · Spc 24%');
-  });
-});
-
 describe('healToolGuideText', () => {
   // The pill was a copy of clone's. Aligned/Fixed is a toggle the Heal bar never
   // renders and the heal path never reads; Flow and Spc are two controls the
@@ -831,38 +783,6 @@ describe('healToolGuideText', () => {
     expect(healToolGuideText({ ...paintOptions, brushSize: 256, cloneSampleMerged: true })).toBe(
       'Alt-click or Set source · Merged sample · Blends texture · ' + HEAL_MAX_DIAMETER.toString() + ' px · Hard 80% · Opac 100%',
     );
-  });
-});
-
-describe('paintToolGuideText', () => {
-  it('summarizes brush paint mode and brush dynamics', () => {
-    expect(paintToolGuideText('brush', { ...paintOptions, paintBlendMode: 'multiply' })).toBe(
-      'Brush pixels · Multiply mode · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
-    );
-  });
-
-  it('shows pencil as a hard-edge paint tool with its active blend mode', () => {
-    expect(paintToolGuideText('pencil', { ...paintOptions, brushHardness: 12, paintBlendMode: 'screen' })).toBe(
-      'Pencil pixels · Screen mode · 48 px · Hard edge · Opac 100% · Flow 35% · Spc 10%',
-    );
-  });
-
-  it('shows eraser behavior without implying a blend mode applies', () => {
-    expect(paintToolGuideText('eraser', paintOptions)).toBe(
-      'Erase alpha · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
-    );
-  });
-
-  it('leaves clone and non-paint guide copy to their dedicated helpers', () => {
-    expect(paintToolGuideText('clone', paintOptions)).toBeNull();
-    expect(paintToolGuideText('crop', paintOptions)).toBeNull();
-  });
-
-  it('summarizes each tonal and effect brush recipe', () => {
-    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · Midtones · Exp 50%');
-    expect(paintToolGuideText('sponge', { ...paintOptions, spongeMode: 'saturate', spongeRate: 50 })).toContain('Saturate · Rate 50%');
-    expect(paintToolGuideText('blurSharpen', { ...paintOptions, blurSharpenMode: 'blur', blurSharpenRate: 50 })).toContain('Blur · Rate 50%');
-    expect(paintToolGuideText('smudge', { ...paintOptions, smudgeRate: 50 })).toContain('Smudge · Rate 50%');
   });
 });
 
@@ -1031,150 +951,6 @@ describe('pickerLayerSampleWarningMeta', () => {
       label: 'Layer sample locked',
       tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged',
     });
-  });
-});
-
-describe('selectionToolGuideText', () => {
-  it('summarizes marquee shape, aspect ratio, combine mode, and feathering', () => {
-    expect(selectionToolGuideText('marquee', {
-      featherRadius: 12,
-      lassoMode: 'freehand',
-      magneticContrast: 50,
-      magneticSampleMerged: true,
-      marqueeAspectRatio: '16:9',
-      marqueeFixedHeight: 200,
-      marqueeFixedWidth: 200,
-      marqueeShape: 'ellipse',
-      marqueeStyle: 'normal',
-      selectionMode: 'add',
-    })).toBe('Add · Ellipse marquee · 16:9 · Feather 12 px');
-  });
-
-  it('summarizes the fixed-size marquee dimensions in place of the aspect ratio', () => {
-    expect(selectionToolGuideText('marquee', {
-      featherRadius: 0,
-      lassoMode: 'freehand',
-      magneticContrast: 50,
-      magneticSampleMerged: true,
-      marqueeAspectRatio: '16:9',
-      marqueeFixedHeight: 320,
-      marqueeFixedWidth: 480,
-      marqueeShape: 'rectangle',
-      marqueeStyle: 'fixed-size',
-      selectionMode: 'replace',
-    })).toBe('New · Rectangle marquee · Fixed 480×320 px · Hard edge');
-  });
-
-  it('summarizes lasso mode, combine mode, and hard-edge selection', () => {
-    expect(selectionToolGuideText('lasso', {
-      featherRadius: 0,
-      lassoMode: 'polygon',
-      magneticContrast: 50,
-      magneticSampleMerged: true,
-      marqueeAspectRatio: 'free',
-      marqueeFixedHeight: 200,
-      marqueeFixedWidth: 200,
-      marqueeShape: 'rectangle',
-      marqueeStyle: 'normal',
-      selectionMode: 'subtract',
-    })).toBe('Subtract · Polygon lasso · Hard edge');
-  });
-
-  it('summarizes magnetic lasso edge contrast, edge source, and feathering', () => {
-    expect(selectionToolGuideText('magneticLasso', {
-      featherRadius: 3,
-      lassoMode: 'freehand',
-      magneticContrast: 65,
-      magneticSampleMerged: true,
-      marqueeAspectRatio: 'free',
-      marqueeFixedHeight: 200,
-      marqueeFixedWidth: 200,
-      marqueeShape: 'rectangle',
-      marqueeStyle: 'normal',
-      selectionMode: 'add',
-    })).toBe('Add · Edge contrast 65 · Merged · Feather 3 px');
-  });
-
-  it('names the active layer as the magnetic lasso edge source when sample-merged is off', () => {
-    expect(selectionToolGuideText('magneticLasso', {
-      featherRadius: 0,
-      lassoMode: 'freehand',
-      magneticContrast: 50,
-      magneticSampleMerged: false,
-      marqueeAspectRatio: 'free',
-      marqueeFixedHeight: 200,
-      marqueeFixedWidth: 200,
-      marqueeShape: 'rectangle',
-      marqueeStyle: 'normal',
-      selectionMode: 'replace',
-    })).toBe('New · Edge contrast 50 · Layer · Hard edge');
-  });
-
-  it('returns null for selection tools with dedicated guidance', () => {
-    expect(selectionToolGuideText('wand', {
-      featherRadius: 0,
-      lassoMode: 'freehand',
-      magneticContrast: 50,
-      magneticSampleMerged: true,
-      marqueeAspectRatio: 'free',
-      marqueeFixedHeight: 200,
-      marqueeFixedWidth: 200,
-      marqueeShape: 'rectangle',
-      marqueeStyle: 'normal',
-      selectionMode: 'replace',
-    })).toBeNull();
-  });
-});
-
-describe('wandToolGuideText', () => {
-  it('summarizes the default contiguous wand behavior', () => {
-    expect(wandToolGuideText({
-      selectionMode: 'replace',
-      wandAntialias: true,
-      wandContiguous: true,
-      wandCriterion: 'composite',
-      wandDiagonal: false,
-      wandFeather: 0,
-      wandSampleMerged: false,
-      wandThreshold: 15,
-    })).toBe('New · Composite <= 15 · Contiguous 4-way · Layer · Smooth');
-  });
-
-  it('summarizes all-similar wand selection with feathering', () => {
-    expect(wandToolGuideText({
-      selectionMode: 'intersect',
-      wandAntialias: false,
-      wandContiguous: false,
-      wandCriterion: 'hue',
-      wandDiagonal: true,
-      wandFeather: 6,
-      wandSampleMerged: true,
-      wandThreshold: 28,
-    })).toBe('Intersect · Hue <= 28 · All similar · Merged · Hard · Feather 6 px');
-  });
-});
-
-describe('bucketToolGuideText', () => {
-  it('summarizes contiguous bucket fill behavior', () => {
-    expect(bucketToolGuideText({
-      bucketAntialias: false,
-      bucketContiguous: true,
-      bucketCriterion: 'alpha',
-      bucketDiagonal: true,
-      bucketSampleMerged: true,
-      bucketThreshold: 42,
-    })).toBe('Fill Contiguous 8-way · Alpha <= 42 · Merged · Hard');
-  });
-
-  it('summarizes all-similar bucket fill behavior', () => {
-    expect(bucketToolGuideText({
-      bucketAntialias: true,
-      bucketContiguous: false,
-      bucketCriterion: 'value',
-      bucketDiagonal: false,
-      bucketSampleMerged: false,
-      bucketThreshold: 9,
-    })).toBe('Fill All similar · Value <= 9 · Layer · Smooth');
   });
 });
 
