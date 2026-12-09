@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import * as kernel from '@/lib/automation/generalImage/criticCoverageKernel';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
@@ -153,5 +154,100 @@ describe('the review call site', () => {
     console.info(`review overview uncovered: ${JSON.stringify(uncovered)}`);
     expect(uncovered?.length).toBeGreaterThan(0);
     for (const change of uncovered!) expect(change.changedPixels).toBeGreaterThan(0);
+  });
+});
+
+type RemovalReview = Readonly<{ review: GeneralImageModelRequest; overview: ReviewOverview; crops: readonly CropPair[] }>;
+
+/**
+ * A wide synthetic photo with a long dark cable, reviewed through the task's real review function. `removal` plans a
+ * match-ring removal of the cable in `pre` (a removal layer, so the flow asks the ranker for the difference view);
+ * otherwise an exposure edit. `reframe` adds a crop of the right nine tenths of the frame.
+ */
+async function runRemovalReview(removal: boolean, reframe: boolean): Promise<RemovalReview> {
+  const width = 1200, height = 400;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const tone = 150 + ((x * 7 + y * 13) % 23);
+    data.set([tone, tone + 2, tone - 4, 255], (y * width + x) * 4);
+  }
+  const cable = new Uint8Array(width * height);
+  const cableBox = { x: 300, y: 180, width: 600, height: 24 };
+  for (let y = cableBox.y; y < cableBox.y + cableBox.height; y++) for (let x = cableBox.x; x < cableBox.x + cableBox.width; x++) {
+    data.set([30, 32, 28, 255], (y * width + x) * 4);
+    cable[y * width + x] = 255;
+  }
+  const size = { width, height };
+  const scene: LayerProgramWireScene = {
+    native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
+    parts: [{ pick: 2, id: 'cable', kind: 'mark', label: 'Cable', box: kernel.pixelRectToNormRect(cableBox, width, height), reliable: true }],
+  };
+  const atlas: PartAtlas = {
+    nativeSize: size, workingSize: size, getMask: () => cable, isReliable: () => true, listPicks: () => [2], listParts: () => ['cable'],
+  };
+  const goal = removal ? 'Remove the cable.' : 'Darken the photo.';
+  const layer = removal
+    ? { id: 'edit', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' } as const
+    : { id: 'edit', kind: 'adjust', where: { pick: 2 }, node: { type: 'exposure', params: { exposure: -0.3 } } } as const;
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, req.role === 'critic'
+    ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
+    : {
+        kind: 'layer-program-plan', queries: [], intent: [{ id: 'i-edit', layerId: 'edit', say: goal }], pre: [layer], post: [],
+        reframe: reframe ? { kind: 'crop', box: { left: 1000, top: 0, right: 10_000, bottom: 10_000 }, width: 1080, height: 400, margin: 0, padding: 'auto' } : null,
+        summary: goal,
+      }));
+  const controller = createGeneralImageTaskController({
+    status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+    experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
+  }, { capture: vi.fn(), publish: vi.fn() }, { layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }) } });
+  onTestFinished(() => controller.dispose());
+  const reviewDraft = vi.mocked(reviewContract.reviewDraft);
+  reviewDraft.mockClear();
+  await controller.start({
+    goal, assets: [{ id: 'source', name: 'Product', role: 'source', ...encodeGeneralImagePixels(width, height, data)! }],
+    binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
+    sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+  });
+  const review = propose.mock.calls.map(([request]) => request).find(request => request.role === 'critic');
+  expect(review, controller.getSnapshot().summary).toBeDefined();
+  expect(reviewDraft).toHaveBeenCalled();
+  const [overview, crops] = reviewDraft.mock.calls[0]!;
+  return { review: review!, overview: overview as ReviewOverview, crops: crops as readonly CropPair[] };
+}
+
+const reviewDigest = ({ review }: RemovalReview) => createHash('sha256').update(JSON.stringify({
+  previews: review.previews.map(({ assetId, width, height, dataUrl }) => ({ assetId, width, height, dataUrl })),
+  instructions: review.layerProgram!.review!.instructions,
+})).digest('hex');
+
+describe('a removal reviewed on a reframed draft', () => {
+  it('[pre removal, crop] keeps the removal crop at its full width instead of a cut difference column', async () => {
+    const result = await runRemovalReview(true, true);
+    const { review, overview, crops } = result;
+    expect(overview.aligned).toBeUndefined();
+    const first = crops[0] as kernel.ReviewCropPair | undefined;
+    const cropPreviews = review.previews.filter(preview => /-(?:before|after)$/u.test(preview.assetId));
+    console.log(`[reframed-removal] crops ${crops.map(crop => `${crop.id} ${crop.before.width}x${crop.before.height}${(crop as kernel.ReviewCropPair).difference ? ' diff' : ''}`).join(' | ')}`
+      + ` previews ${review.previews.map(preview => `${preview.assetId} ${preview.width}x${preview.height}`).join(' | ')} digest ${reviewDigest(result)}`);
+    expect(first).toBeDefined();
+    // Main cut this crop to the 341 px difference window (id `crop-1-diff`, with `uncutRoi`) and then dropped the
+    // difference panel, because a reframed review is not paired. The branch keeps the full-width ranked crop.
+    expect(first!.id.endsWith('-diff')).toBe(false);
+    expect(first!.difference).toBeUndefined();
+    expect(first!.before.width).toBeGreaterThan(341);
+    expect(cropPreviews.length).toBeGreaterThan(0);
+    expect(review.previews.some(preview => preview.assetId.includes('-diff'))).toBe(false);
+    expect(review.layerProgram!.review!.instructions).not.toContain('third panel');
+  });
+
+  it('the same removal without a reframe, and a reframe-only program, send the critic what main sends', async () => {
+    const unframed = await runRemovalReview(true, false);
+    const reframeOnly = await runRemovalReview(false, true);
+    console.log(`[reframe-identity] removal ${reviewDigest(unframed)} reframe-only ${reviewDigest(reframeOnly)}`);
+    // The unreframed removal still gets the difference panel (main's aligned path).
+    expect(unframed.review.layerProgram!.review!.instructions).toContain('third panel');
+    // Captured on main (5acfda7555) with these fixtures.
+    expect(reviewDigest(unframed)).toBe('d4cd5cda3eb80c417d8715a9f95c9339ad776c238205a881673dd13ecabd334c');
+    expect(reviewDigest(reframeOnly)).toBe('b6c133bfd4e15a443e8d9a557611fcebf5209a7b9ea84f2838fe971ace78ea5b');
   });
 });
