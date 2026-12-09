@@ -273,6 +273,40 @@ interface AskSetPrepContext {
  */
 type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed';
 
+/**
+ * The whole-set words in effect, in the order given. Each entry lists the photos holding it and the index of the
+ * words in that photo's steerWords; Undo removes a holder, and an entry no photo holds is no longer in effect.
+ * A photo whose preparation failed holds only its own words; its Retry drafts with these entries as they stand.
+ */
+interface AskSetWholeSetWords {
+  version: number;
+  entries: { readonly words: string; readonly holders: Map<string, number> }[];
+}
+
+const emptyWholeSetWords = (): AskSetWholeSetWords => ({ version: 0, entries: [] });
+
+const wholeSetWordsInEffect = (record: AskSetWholeSetWords): string[] => record.entries.map(entry => entry.words);
+
+/** A retried photo lands holding `words`: the entries in effect (in order, at their indexes) then its own words. */
+function adoptWholeSetWords(record: AskSetWholeSetWords, internal: InternalTileData, words: string[]): void {
+  internal.steerWords = words;
+  for (const [index, entry] of record.entries.entries()) entry.holders.set(internal.id, index);
+}
+
+/** The photo's words at `index` were undone: it no longer holds that whole-set entry. */
+function releaseWholeSetWords(record: AskSetWholeSetWords, tileId: string, index: number): void {
+  const before = record.entries.length;
+  let changed = false;
+  for (const entry of record.entries) {
+    if (entry.holders.get(tileId) === index) {
+      entry.holders.delete(tileId);
+      changed = true;
+    }
+  }
+  record.entries = record.entries.filter(entry => entry.holders.size > 0);
+  if (changed || record.entries.length !== before) record.version += 1;
+}
+
 function abortEngineRuns(runs: Set<AbortController>): void {
   for (const run of runs) run.abort();
   runs.clear();
@@ -807,6 +841,7 @@ export function useAskSetController(options: {
     lastFocusedOrdinals: [],
     pendingClarification: null,
   });
+  const wholeSetWordsRef = useRef<AskSetWholeSetWords>(emptyWholeSetWords());
 
   const currentTargetProjectId = useCallback((): string | null => {
     const projectScopeId = readEffectiveAskProjectScopeId();
@@ -859,6 +894,7 @@ export function useAskSetController(options: {
     commitTiles([]);
     pendingReferenceRef.current = null;
     followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
+    wholeSetWordsRef.current = emptyWholeSetWords();
     sessionProjectIdRef.current = null;
     setOpen(false);
     setIntent(null);
@@ -1494,6 +1530,7 @@ export function useAskSetController(options: {
           const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
           internal.defaultNote = note;
           internal.cutout = null;
+          if (mode === 'retry') adoptWholeSetWords(wholeSetWordsRef.current, internal, [...wholeSetWordsInEffect(wholeSetWordsRef.current), ...internal.steerWords]);
           patchTile(entry.id, prev => ({
             ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
             matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
@@ -1540,21 +1577,33 @@ export function useAskSetController(options: {
           },
           signal,
         );
-        compileTileOperations(internal, compiled, referenceProfile);
-        let compiledWords = internal.steerWords;
-        let operations = internal.operations;
+        // A retried photo drafts with the whole-set words in effect now, then its own words. It holds the set's
+        // words only once it lands, so a Retry that stops or fails leaves none on the photo.
+        let compiledOwnWords = internal.steerWords;
+        let compiledSetVersion = wholeSetWordsRef.current.version;
+        let draftWords = internal.steerWords;
+        const compileDraft = () => {
+          compiledOwnWords = internal.steerWords;
+          compiledSetVersion = wholeSetWordsRef.current.version;
+          draftWords = mode === 'retry' ? [...wholeSetWordsInEffect(wholeSetWordsRef.current), ...internal.steerWords] : internal.steerWords;
+          const candidate: AskSetReplanTileData = { ...internal, steerWords: draftWords };
+          compileTileOperations(candidate, compiled, referenceProfile);
+          internal.operations = candidate.operations;
+          internal.undoDraftStack = candidate.undoDraftStack;
+          return candidate.operations;
+        };
+        let operations = compileDraft();
         let rendered = await renderDraft(operations);
         if (signal.aborted) return 'aborted';
         if (!rendered) return 'dropped';
-        // Whole-set words typed while a Retry renders join its draft: the photo lands with the set's words as they stand.
-        while (mode === 'retry' && internal.steerWords !== compiledWords) {
-          compiledWords = internal.steerWords;
-          compileTileOperations(internal, compiled, referenceProfile);
-          operations = internal.operations;
+        // Words typed or undone while a Retry renders change its draft: the photo lands with the set's words as they stand.
+        while (mode === 'retry' && (internal.steerWords !== compiledOwnWords || wholeSetWordsRef.current.version !== compiledSetVersion)) {
+          operations = compileDraft();
           rendered = await renderDraft(operations);
           if (signal.aborted) return 'aborted';
           if (!rendered) return 'dropped';
         }
+        if (mode === 'retry') adoptWholeSetWords(wholeSetWordsRef.current, internal, draftWords);
 
         if (mode === 'set') noteFirstPreview();
 
@@ -1763,6 +1812,7 @@ export function useAskSetController(options: {
       reviewRevisionRef.current += 1;
       internalMapRef.current.clear();
       followUpStateRef.current = { lastFocusedOrdinals: [], pendingClarification: null };
+      wholeSetWordsRef.current = emptyWholeSetWords();
 
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
@@ -3328,20 +3378,24 @@ export function useAskSetController(options: {
         const targets = tilesRef.current.filter(
           t => !t.skipped && !t.isReferenceSource && t.status === 'ready' && t.busyAction === null,
         );
-        // A photo whose preview failed (waiting for Retry, or retrying now) takes the words too, so its Retry drafts
-        // with the set's words as they stand when it lands, like its siblings.
-        for (const tile of tilesRef.current) {
-          if (tile.skipped || tile.isReferenceSource || (tile.status !== 'error' && tile.status !== 'preparing')) continue;
-          const internal = internalMapRef.current.get(tile.id);
-          if (internal?.prepFailed) internal.steerWords = [...internal.steerWords, resolved.words];
-        }
+        // The words go on the set's record with the photos they changed; a photo whose preview failed holds no copy,
+        // and its Retry drafts with the record as it stands then (see prepareSetTile).
         const updatedOrdinals: number[] = [];
+        const holders = new Map<string, number>();
         for (const tile of targets) {
           if (reviewRevisionRef.current !== activeReviewRevision) return true;
           const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, (internal, live) =>
             live.skipped || live.isReferenceSource ? null : planSteeredDraft(internal, resolved.words),
           );
-          if (outcome === 'updated') updatedOrdinals.push(tile.ordinal);
+          if (outcome === 'updated') {
+            updatedOrdinals.push(tile.ordinal);
+            const internal = internalMapRef.current.get(tile.id);
+            if (internal) holders.set(tile.id, internal.steerWords.length - 1);
+          }
+        }
+        if (holders.size > 0) {
+          wholeSetWordsRef.current.entries.push({ words: resolved.words, holders });
+          wholeSetWordsRef.current.version += 1;
         }
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
         if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
@@ -3432,6 +3486,14 @@ export function useAskSetController(options: {
             heldOrdinals.push(tile.ordinal);
             continue;
           }
+          // Words for a photo whose preview failed stay on that photo; its Retry drafts with them.
+          const failedInternal = internalMapRef.current.get(tile.id);
+          const failedLive = tilesRef.current.find(item => item.id === tile.id);
+          if (failedInternal?.prepFailed && failedLive && (failedLive.status === 'error' || failedLive.status === 'preparing')) {
+            failedInternal.steerWords = [...failedInternal.steerWords, action.words];
+            updatedOrdinals.push(tile.ordinal);
+            continue;
+          }
           const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, internal =>
             planSteeredDraft(internal, action.words, item => ({
               skipped: false,
@@ -3468,6 +3530,10 @@ export function useAskSetController(options: {
             }
           } else if (isTileFrozen(tile.id) || live.busyAction !== null) {
             continue;
+          } else if (internal.prepFailed && (live.status === 'error' || live.status === 'preparing') && internal.steerWords.length > 0) {
+            // A photo whose preview failed holds only its own words; Undo takes the last of them back.
+            internal.steerWords = internal.steerWords.slice(0, -1);
+            undoneOrdinals.push(live.ordinal);
           } else if (internal.undoDraftStack.length > 0) {
             const outcome = await commitTileDraftChange(tile.id, intent, activeReviewRevision, cur => {
               if (cur.undoDraftStack.length === 0) return null;
@@ -3482,7 +3548,10 @@ export function useAskSetController(options: {
                 patchView: () => ({ note: lastSteer ? `${cur.defaultNote} · ${lastSteer}` : cur.defaultNote }),
               };
             });
-            if (outcome === 'updated') undoneOrdinals.push(live.ordinal);
+            if (outcome === 'updated') {
+              undoneOrdinals.push(live.ordinal);
+              releaseWholeSetWords(wholeSetWordsRef.current, tile.id, internal.steerWords.length);
+            }
           } else if (!isTileFrozen(tile.id) && reviewRevisionRef.current === activeReviewRevision) {
             internal.revision += 1;
             undoneOrdinals.push(live.ordinal);
