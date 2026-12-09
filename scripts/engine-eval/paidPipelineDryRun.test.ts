@@ -68,6 +68,20 @@ describe('paid pipeline dry run', () => {
   });
 });
 
+describe('paid pipeline dry run, an outcome that departs from the scenario', () => {
+  it('stays an issue and records a same-process rerun with the POST and reply digests (places a flake before or after the wire)', async () => {
+    const clean = PAID_PIPELINE_DRY_RUN_SCENARIOS.find(item => item.name === 'cable-clean')!;
+    const report = await runPaidPipelineDryRun([{ ...clean, expect: 'refused' }]);
+    expect(report.scenarios[0]?.outcome).toBe('accepted');
+    expect(report.scenarios[0]?.wire.post).toMatch(/^[0-9a-f]{16}$/u);
+    expect(report.scenarios[0]?.wire.reply).toMatch(/^[0-9a-f]{16}$/u);
+    expect(report.issues).toEqual([
+      'cable-clean: expected the reply refused, it was accepted',
+      'cable-clean: rerun in the same process was accepted; POST body identical; reply identical',
+    ]);
+  }, 120_000);
+});
+
 describe('paid-pipeline-dry-run runtime gate check', () => {
   it('passes on the current chain and reports what it executed', async () => {
     const check = await runPaidPipelineDryRunCheck();
