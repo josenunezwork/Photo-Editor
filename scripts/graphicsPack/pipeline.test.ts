@@ -36,12 +36,19 @@ async function setup(): Promise<{ manifest: Manifest; path: string; sources: Buf
 describe('disk publication and independent receipts', () => {
   it('refuses saved manifest expansion before creating output or reading sources', async () => {
     const { path, manifest } = await setup();
-    manifest.assets = Array.from({ length: 200 }, (_, i) => ({
-      ...manifest.assets[0]!, id: String(i), path: 'x'.repeat(3000), attribution: 'a'.repeat(2000),
-    }));
+    const fill = (pathLength: number): string => {
+      manifest.assets = Array.from({ length: 200 }, (_, i) => ({
+        ...manifest.assets[0]!, id: String(i), path: 'x'.repeat(pathLength), attribution: 'a'.repeat(2000),
+      }));
+      return JSON.stringify(manifest);
+    };
     manifest.targets = [manifest.targets[0]!];
-    const input = JSON.stringify(manifest);
+    // Fill the compact input to within one byte per asset of the limit, so the saved (indented, absolute-path)
+    // form is over it whatever the temp folder's length is (short on Linux /tmp, long on macOS /private/var).
+    const slack = LIMITS.manifestBytes - Buffer.byteLength(fill(3000));
+    const input = fill(3000 + Math.floor(slack / 200));
     expect(Buffer.byteLength(input)).toBeLessThanOrEqual(LIMITS.manifestBytes);
+    expect(LIMITS.manifestBytes - Buffer.byteLength(input)).toBeLessThan(200);
     await writeFile(path, input);
     await expect(runPack(path, join(root, 'oversize-manifest'))).rejects.toThrow('saved-manifest-byte-limit');
     expect(await readdir(root)).not.toContain('oversize-manifest');
