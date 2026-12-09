@@ -517,8 +517,11 @@ export async function runPaidPipelineDryRun(scenarios: readonly DryRunScenario[]
     for (const scenario of scenarios) {
       const result = await runPaidPipelineDryRunScenario(scenario);
       if (result.outcome !== scenario.expect) {
-        const again = await runPaidPipelineDryRunScenario(scenario);
-        results.push({ ...result, issues: [...result.issues, rerunNote(result, again)] });
+        // Record-only: a rerun that throws must not lose the first run's issue, digests or the earlier results.
+        let note: string;
+        try { note = rerunNote(result, await runPaidPipelineDryRunScenario(scenario)); }
+        catch (error) { note = `rerun threw: ${error instanceof Error ? error.message || error.name : String(error)}`; }
+        results.push({ ...result, issues: [...result.issues, note] });
       } else results.push(result);
     }
   } finally {
