@@ -526,6 +526,34 @@ async function reconcileSidewaysSnapshot(
   }
 }
 
+/** Identity of a candidate as proven: the row's head (snapshot) or handle record size and revision. */
+function anyCandidateKey(candidate: ExistingPhotoCandidate): string {
+  return candidate.kind === 'snapshot'
+    ? `s${candidateKey(candidate)}`
+    : `h${JSON.stringify([candidate.docId, candidate.width, candidate.height, candidate.revisionAtAdd, candidate.hintHash])}`;
+}
+
+/**
+ * The candidate for the listed photo as it is now, when that differs from every candidate already
+ * tried: the upright row this tab remembered for it, else the current row read again. Null when the
+ * row is gone or no longer eligible to prove a duplicate.
+ */
+async function currentCandidateFor(
+  listed: ExistingPhotoCandidate,
+  readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
+  tried: ReadonlySet<string>,
+): Promise<ExistingPhotoCandidate | null> {
+  const remembered = listed.kind === 'snapshot' ? reconciledCandidates.get(candidateKey(listed)) : undefined;
+  if (remembered && !tried.has(anyCandidateKey(remembered))) return remembered;
+  const row = (await readCurrentDocuments())?.find((doc) => doc.id === listed.docId);
+  if (!row) return null;
+  for (const list of buildExistingPhotoCandidateIndex([row])?.values() ?? []) {
+    const current = list.find((candidate) => candidate.docId === listed.docId && candidate.kind === listed.kind);
+    if (current && !tried.has(anyCandidateKey(current))) return current;
+  }
+  return null;
+}
+
 export async function proveDuplicateStoredCopy(
   source: { readonly file: File },
   kind: IngestKind,
@@ -541,26 +569,18 @@ export async function proveDuplicateStoredCopy(
 }> {
   let decodedMeta: HandleMeta | undefined;
   let readsAttempted = 0;
+  type Verdict = Awaited<ReturnType<typeof proveDuplicateStoredCopy>>;
 
-  // A row this tab already set upright is tried as it is now, before the row the caller listed.
-  const attempts = candidates.flatMap((listed) => {
-    const upright = listed.kind === 'snapshot' ? reconciledCandidates.get(candidateKey(listed)) : undefined;
-    return upright ? [upright, listed] : [listed];
-  });
-  for (const candidate of attempts) {
-    const expectedHash = candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash;
-    if (expectedHash !== incomingHash) continue;
-    if (candidate.kind === 'snapshot' && candidate.byteLength !== source.file.size) continue;
-    if (readsAttempted >= MAX_DUPLICATE_CANDIDATE_READS) break;
-    readsAttempted += 1;
+  // One candidate proven against storage and the current row; null when it does not prove the file.
+  const proveCandidate = async (candidate: ExistingPhotoCandidate): Promise<Verdict | null> => {
     try {
       if (candidate.kind === 'handle') {
         const storedFile = await readReadableHandleFile(candidate.handle);
-        if (!storedFile) continue;
+        if (!storedFile) return null;
         // Compare byte length first, then compute SHA-256 over the stored bytes now.
-        if (storedFile.size !== source.file.size) continue;
+        if (storedFile.size !== source.file.size) return null;
         const storedHash = await sha256Blob(storedFile);
-        if (storedHash !== incomingHash) continue;
+        if (storedHash !== incomingHash) return null;
         decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
         const sameSize = decodedMeta.width === candidate.width && decodedMeta.height === candidate.height;
         // Before XMP-only orientation was read, a handle record of such a JPEG stored the sideways size.
@@ -583,14 +603,14 @@ export async function proveDuplicateStoredCopy(
               : { duplicate: true };
           }
         }
-        continue;
+        return null;
       }
 
       // Snapshot proof loads the stored snapshot now so missing, corrupt, masked,
       // adjusted, or byte-altered snapshots always fall back to importing.
       const loaded = await loadProjectDocumentSnapshot(candidate.tileDocumentId);
-      if (!loaded) continue;
-      if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
+      if (!loaded) return null;
+      if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) return null;
       decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
       const sameSize = decodedMeta.width === candidate.width && decodedMeta.height === candidate.height;
       // Before XMP-only orientation was read, an import snapshot of such a JPEG stored sideways pixels.
@@ -627,6 +647,33 @@ export async function proveDuplicateStoredCopy(
     } catch {
       // Any unreadable handle, missing/corrupt snapshot, or decode failure resolves toward importing.
     }
+    return null;
+  };
+
+  // A row this tab already set upright is tried as it is now, before the row the caller listed.
+  const attempts = candidates.flatMap((listed) => {
+    const upright = listed.kind === 'snapshot' ? reconciledCandidates.get(candidateKey(listed)) : undefined;
+    return upright ? [upright, listed] : [listed];
+  });
+  const tried = new Set<string>();
+  for (let index = 0; index < attempts.length; index += 1) {
+    const candidate = attempts[index]!;
+    const expectedHash = candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash;
+    if (expectedHash !== incomingHash) continue;
+    if (candidate.kind === 'snapshot' && candidate.byteLength !== source.file.size) continue;
+    if (tried.has(anyCandidateKey(candidate))) continue;
+    if (readsAttempted >= MAX_DUPLICATE_CANDIDATE_READS) break;
+    readsAttempted += 1;
+    tried.add(anyCandidateKey(candidate));
+    const verdict = await proveCandidate(candidate);
+    if (verdict) return verdict;
+    // A copy whose proof began before another copy's correction committed holds the row as listed,
+    // which no longer matches. Retry against the row as it is now: the upright candidate this tab
+    // remembered, else the current row itself (corrected in another tab, or forgotten). It is proven
+    // against storage like any listed candidate; a candidate is never tried twice, and every try
+    // counts toward the read cap.
+    const next = await currentCandidateFor(candidate, readCurrentDocuments, tried).catch(() => null);
+    if (next) attempts.splice(index + 1, 0, next);
   }
 
   return {
