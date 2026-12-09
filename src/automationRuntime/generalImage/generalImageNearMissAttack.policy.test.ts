@@ -124,5 +124,7 @@ describe('review 2: round-1 medium finding (flat smudge)', () => {
     const truthChoice = chooseNearMissResult({ before, base, refined: truth, matte, residual: zone });
     expect(scores.flat).toBeGreaterThan(scores.truth);
     expect(choice.keep).toBe('base');
+    // The true surface still reads as the cleaner fix.
+    expect(truthChoice.keep).toBe('refined');
   });
 });

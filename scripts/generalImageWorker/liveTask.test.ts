@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { declaredExtraPaidSlots, plannedExtraSlotHolds } from '@/lib/automation/generalImage/paidTurnCalls';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { LIVE_TASK_NEAR_MISS, keepGroundingEvidence, liveTaskImageServiceCheck, liveTaskOptions, liveTaskPaidShownBeforeStart, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
