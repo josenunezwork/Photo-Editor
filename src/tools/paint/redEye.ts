@@ -6,9 +6,12 @@ export interface RedEyeImage {
 }
 
 /**
- * Corrects an already-bounded region and blends each corrected channel by the
- * exact 0..1 selection coverage. This keeps feathered selection edges smooth
- * without downsampling either the pixels or the selection mask.
+ * Corrects an already-bounded region: only pixels with clear red-channel
+ * dominance are desaturated toward their green/blue response, each channel
+ * blended by the exact 0..1 selection coverage so feathered edges stay smooth
+ * without downsampling the pixels or the mask. Alpha and unselected pixels are
+ * byte-identical. The selection is an explicit human gesture; no detector
+ * chooses a face, eye, or region.
  */
 export function removeRedEyeRegion(image: RedEyeImage, coverage: ArrayLike<number>): Uint8Array {
   const output = new Uint8Array(image.data);
@@ -27,14 +30,4 @@ export function removeRedEyeRegion(image: RedEyeImage, coverage: ArrayLike<numbe
     output[index + 2] = Math.round(b + (neutral - b) * amount);
   }
   return output;
-}
-
-/**
- * Desaturates only pixels with clear red-channel dominance and reins their
- * value toward the surrounding green/blue response. Alpha and unselected
- * pixels are byte-identical.  The selection is an explicit human gesture; no
- * detector chooses a face, eye, or region.
- */
-export function removeRedEye(image: RedEyeImage, mask: ArrayLike<number>): Uint8ClampedArray {
-  return new Uint8ClampedArray(removeRedEyeRegion(image, mask));
 }

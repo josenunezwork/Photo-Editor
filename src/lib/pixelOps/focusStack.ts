@@ -24,7 +24,7 @@ import {
   laplacian3x3,
   lumaPlane,
 } from './imagePyramid';
-import type { CarveImage } from '@/lib/seamCarving';
+import type { RgbaImage } from './rgbaImage';
 
 /** Pre-blur that turns the Laplacian into a Laplacian-of-Gaussian (noise rejection). */
 export const FOCUS_SHARPNESS_SIGMA = 2;
@@ -33,7 +33,7 @@ export const FOCUS_SHARPNESS_SIGMA = 2;
 export const FOCUS_DECISION_SIGMA = 4;
 
 /** `|LoG(gray)|` — the per-pixel sharpness response of one frame (GIMP_ALGORITHMS.md §8.2). */
-export function focusSharpness(image: CarveImage): Float32Array {
+export function focusSharpness(image: RgbaImage): Float32Array {
   const response = laplacian3x3(gaussianBlurPlane(lumaPlane(image), FOCUS_SHARPNESS_SIGMA)).data;
 
   for (let p = 0; p < response.length; p += 1) {
@@ -50,7 +50,7 @@ export function focusSharpness(image: CarveImage): Float32Array {
  * Ties resolve to the lowest image index, which is what makes a flat or synthetic region
  * deterministic instead of dependent on iteration order.
  */
-export function focusStackWeights(images: readonly CarveImage[]): Float32Array[] {
+export function focusStackWeights(images: readonly RgbaImage[]): Float32Array[] {
   assertMergeInputs(images);
 
   const { width, height } = images[0];
@@ -102,7 +102,7 @@ export function focusStackWeights(images: readonly CarveImage[]): Float32Array[]
  * focus bracket shot without a rail *does* change magnification between frames
  * (GIMP_ALGORITHMS.md §8.5). Throws `MergeInputError` on a bad input set.
  */
-export function focusStack(images: readonly CarveImage[]): CarveImage {
+export function focusStack(images: readonly RgbaImage[]): RgbaImage {
   assertMergeInputs(images);
   return blendImagesByWeightMaps(images, focusStackWeights(images));
 }

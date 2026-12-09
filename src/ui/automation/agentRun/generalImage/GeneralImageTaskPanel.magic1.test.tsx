@@ -17,6 +17,7 @@ import { getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from '@/ui/au
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
@@ -448,7 +449,7 @@ describe('starter send review with remembered choices', () => {
     expect(screen.queryByText(SETUP_COPY.imageServicesOff)).toBeNull();
     expect((screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole('textbox', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('$1.00');
-    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.25 held of $1.00');
+    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.25 reserved, you pay only what is used · $1.00 left');
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(send);
@@ -465,7 +466,7 @@ describe('starter send review with remembered choices', () => {
     expect(checkbox.checked).toBe(true);
     expect(screen.getByText(CARD.imageServiceRecipient('Gemini'))).toBeTruthy();
     expect((screen.getByRole('textbox', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('$2.00');
-    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $1.50 held of $2.00');
+    expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $1.50 reserved, you pay only what is used · $2.00 left');
 
     const send = screen.getByRole('button', { name: CARD.sendWithPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
@@ -553,6 +554,27 @@ it('forgets a failed starter connection without capturing or sending', async () 
 });
 
 describe('failure that helps: plain sentence, single next action, and zero raw provider text', () => {
+  it('shows a refused scene request as its plain summary with Change the Request, and keeps the diagnostic behind its disclosure', async () => {
+    offer();
+    const live = liveController();
+    panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), onTryOnDevice: vi.fn() });
+    const send = await screen.findByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
+
+    live.setView({ ...idle, taskId: 'task-1', assignmentId: 'a-1', phase: 'unsupported', terminalReason: 'planner-unsupported', goal: 'Place the product in a kitchen',
+      source, summary: SCENE_STAGING_COPY.unsupported, unmet: [SCENE_STAGING_COPY.unsupported] });
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(SCENE_STAGING_COPY.unsupported);
+    // Asking again would be refused again, so the one next action is to change the words.
+    expect(screen.getByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['change-request'] })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['try-again'] })).toBeNull();
+    expect(screen.queryByRole('button', { name: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['try-on-device'] })).toBeNull();
+    const disclosure = document.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure]')!;
+    expect(disclosure.open).toBe(false);
+    expect(document.body.textContent).not.toContain(RESULT_COPY.unsupported);
+  });
+
   it('offers Change the Request on unsupported edits, Try Again on timeouts, Try on Device on spending stops, and hides raw error text everywhere', async () => {
     offer();
     const live = liveController();
@@ -618,5 +640,21 @@ it('rechecks idle setup when polling confirms a configured model', async () => {
   act(() => generalImageConnection.paired(worker));
   await screen.findByText(CARD.plannerRecipient('OpenAI', '$1.50'));
   expect(pairWorker).toHaveBeenCalledTimes(2);
+  expect(controller.start).not.toHaveBeenCalled();
+});
+
+it('rechecks idle setup when object detection finishes loading after the editor connected', async () => {
+  const { generalImageConnection } = await import('./generalImageConnection');
+  offer();
+  const { controller } = liveController();
+  const sam = { modelId: 'sam3', checkpointSha256: 'd'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] };
+  let regionCapabilities: GeneralImageWorkerStatus['regionCapabilities'] = [];
+  const pairWorker = vi.fn(async () => ({ controller, status: { ...worker, regionCapabilities } }));
+  panel({ pairWorker });
+  await screen.findByText(CARD.plannerRecipient('OpenAI', '$1.50'));
+  expect(pairWorker).toHaveBeenCalledTimes(1);
+  regionCapabilities = [sam];
+  act(() => generalImageConnection.paired({ ...worker, regionCapabilities }));
+  await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
   expect(controller.start).not.toHaveBeenCalled();
 });

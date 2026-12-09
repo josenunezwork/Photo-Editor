@@ -3,7 +3,6 @@ import { boundGeneralImageReferenceAsset, GENERAL_IMAGE_APPROVED_REFERENCE_LIMIT
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { copyGeneralImagePreviewMemo, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
-import { parseGeneralImageOriginalReferenceAdmission } from '@/lib/automation/generalImage/originalReferenceProtocol';
 import { GENERAL_IMAGE_CURRENT_ASSET_ID } from '@/lib/automation/generalImage/workingInputTypes';
 import { GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
@@ -47,7 +46,7 @@ export function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
 }
 
 export function validateGeneralImageTaskInput(nextInput: GeneralImageTaskInput):
-  { error: string } | { source: GeneralImageAsset; originalReferenceConsent: ReturnType<typeof parseGeneralImageOriginalReferenceAdmission> } {
+  { error: string } | { source: GeneralImageAsset } {
   const source = sourceAsset(nextInput.assets);
   const mask = maskAsset(nextInput.assets);
   const maskCount = nextInput.assets.filter(asset => asset.role === 'mask').length;
@@ -99,8 +98,7 @@ export function validateGeneralImageTaskInput(nextInput: GeneralImageTaskInput):
       return { error: 'The submitted reference photo disclosure is invalid.' };
     }
   }
-  const originalReferenceConsent = parseGeneralImageOriginalReferenceAdmission(nextInput.originalReferenceSharing);
-  return { source, originalReferenceConsent };
+  return { source };
 }
 
 export async function loadGeneralImageTaskMethods(

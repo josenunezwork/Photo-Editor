@@ -1,4 +1,5 @@
 @import './theme/tokens.css';
+@import './theme/energy.css';
 
 @tailwind base;
 @tailwind components;
@@ -122,9 +123,71 @@
   }
 
   /*
+   * Editor: the seat is the top-centre floating seat over the canvas gutter, 12 px under
+   * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
+   * notice arrives. Notices stack downward to about two, then the seat scrolls. The seat itself
+   * ignores the pointer; its notices and scrollbar take it back.
+   */
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat {
+    align-content: flex-start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    inset-inline: var(--toolbar-w) 0;
+    justify-content: flex-start;
+    margin-inline: auto;
+    max-height: 8rem;
+    overflow-x: hidden;
+    padding: 0.25rem 0;
+    pointer-events: none;
+    position: absolute;
+    scrollbar-gutter: auto;
+    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
+    width: min(40rem, calc(100% - var(--toolbar-w) - 1.5rem));
+    z-index: 30;
+  }
+
+  .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
+    top: 0.75rem;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
+    padding: 0;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > * {
+    align-self: center;
+    border-radius: 0.625rem;
+    box-shadow: 0 6px 20px var(--shadow-floating);
+    flex: none;
+    height: 2.25rem;
+    pointer-events: auto;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > .sr-only {
+    box-shadow: none;
+  }
+
+  /*
+   * A notice is one line most of the time, but a failure says what happened, what is safe and
+   * what to do, and the last sentence is the action. It grows to four lines rather than hiding
+   * that sentence behind a scrollbar macOS does not draw. `.editor-notice-seat > *` above
+   * still pins the other seat guests to one row.
+   */
+  .app-chrome[data-hub-open='false'] .editor-notice {
+    --editor-notice-message-max: 4rem;
+    height: auto;
+    min-height: 2.25rem;
+    padding-block: 0.125rem;
+  }
+
+  .app-chrome[data-hub-open='false'] > .editor-notice-seat > .editor-notice {
+    height: auto;
+  }
+
+  /*
    * Hub: the notice seat row is 0 while the seat is empty, so the page sits right
-   * under the top bar. A notice arriving opens the row over 200 ms. The editor keeps
-   * its reserved row (no canvas jump), so none of this applies outside the hub.
+   * under the top bar. A notice arriving opens the row over 200 ms. In the editor the
+   * seat is a floating overlay (below), so none of this applies outside the hub.
    */
   .app-chrome[data-hub-open='true'] {
     --hub-notice-row: 0px;
@@ -280,6 +343,58 @@
     }
   }
 
+  /*
+   * The project page's check strip (`.cq-inline` on its root): photos, reason and the three decisions side by side from
+   * 720px of strip width; narrower (Ask docked beside the page) the decisions sit in a row under the reason.
+   */
+  .cq-check-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.75rem;
+    row-gap: 0.5rem;
+    align-items: stretch;
+  }
+
+  .cq-check-photos {
+    grid-row: span 2;
+  }
+
+  .cq-check-actions {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .cq-check-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  @container (min-width: 720px) {
+    .cq-check-body {
+      grid-template-columns: auto minmax(0, 1fr) 13.5rem;
+    }
+
+    .cq-check-photos {
+      grid-row: auto;
+    }
+
+    .cq-check-actions {
+      grid-column: auto;
+      flex-direction: column;
+      align-items: stretch;
+      flex-wrap: nowrap;
+    }
+
+    .cq-check-keys {
+      display: grid;
+    }
+  }
+
   .checkerboard {
     background-color: var(--bg-canvas);
     background-image:
@@ -389,8 +504,13 @@
 	    cursor: zoom-in;
 	  }
 
+	  .cursor-zoom-tool-out {
+	    cursor: zoom-out;
+	  }
+
+		  /* Eyedropper: the hotspot is the tip, which is the pixel a click samples. */
 		  .cursor-picker-tool {
-		    cursor: crosshair;
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair;
 		  }
 
 		  .cursor-crop-move {
@@ -411,6 +531,16 @@
 
 		  .cursor-crop-nwse {
 		    cursor: nwse-resize;
+		  }
+
+		  /* Target: with Alt (or Set source armed) a Clone/Heal press picks the source point. */
+		  .cursor-clone-source {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3C/svg%3E") 12 12, crosshair;
+		  }
+
+		  /* Curved double arrow: a press here turns the photo. */
+		  .cursor-transform-rotate {
+		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3C/svg%3E") 12 12, alias;
 		  }
 
 		  .cursor-select-add {
@@ -445,6 +575,7 @@
 }
 [data-ask-stage='true'] [data-automation-jobs-launcher] {
   bottom: calc(var(--editor-bottom-gutter, 0px) + 0.75rem);
+  right: calc(var(--editor-right-gutter, 0px) + 0.75rem);
   max-width: 2.75rem;
   padding: 0;
 }
@@ -663,9 +794,44 @@
   }
 }
 
+/*
+ * The keyboard focus ring is an outline, drawn here outside every @layer so no utility can defeat it. A box-shadow ring
+ * (above, in the components layer) loses to any `shadow-*`, `ring-*` or `!shadow-none` on the same element, and
+ * `outline-none` cannot touch an unlayered outline. The inset offset keeps it inside an overflow-hidden parent and
+ * follows the element's radius (pill or square). Variants change the hue through --focus-ring-color, never the rule.
+ */
+.focus-ring:focus-visible,
+.focus-ring-danger:focus-visible {
+  outline: 2px solid var(--focus-ring-color, var(--accent-hover));
+  outline-offset: -2px;
+}
+
+/* A native checkbox, radio or range has no padding box to hold an inset ring: draw it just outside. */
+.focus-ring:focus-visible:is(input[type='checkbox'], input[type='radio'], input[type='range']) {
+  outline-offset: 1px;
+}
+
+.focus-ring-danger:focus-visible {
+  --focus-ring-color: rgba(255, 255, 255, 0.92);
+}
+
+.focus-ring-within:focus-within {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .focus-ring:focus-visible,
+  .focus-ring-danger:focus-visible,
+  .focus-ring-within:focus-within {
+    outline-color: CanvasText;
+  }
+}
+
 /* Ask owns its focus hue; manual tools retain the personalized system accent. */
 .ask-focus-ring:focus-visible,
 [data-creative-partner-host] .focus-ring:focus-visible {
+  --focus-ring-color: var(--ask-hover);
   box-shadow:
     inset 0 0 0 2px var(--ask-hover),
     0 0 0 3px color-mix(in srgb, var(--ask-hover) 45%, transparent);
@@ -676,11 +842,13 @@
   border-color: var(--ask);
 }
 
+/* A fill, not ink: the light theme's `--ask` is the darker text hue, and the slider sits beside Keep. */
 [data-ask-strength-seat] .bg-accent {
-  background: var(--ask);
+  background: var(--ask-action);
 }
 
 .ask-focus-ring.bg-ask-action:focus-visible {
+  --focus-ring-color: var(--on-ask-action);
   box-shadow:
     inset 0 0 0 2px var(--on-ask-action),
     0 0 0 3px var(--ask-hover);
@@ -711,47 +879,28 @@
   }
 }
 
-/* On-photo engine working sheen and arrival reveal wipe, scoped to Ask signature tokens. */
-@keyframes engine-photo-sheen-sweep {
-  0% {
-    transform: translate3d(-110%, 0, 0);
-  }
-  100% {
-    transform: translate3d(110%, 0, 0);
-  }
+/* Run dots on a tile caption: Waiting is a muted hollow ring, Working a still ring in the Ask hue (the energy light
+   around the photo is the one thing that moves, docs/adr/0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md), Ready stays a solid dot. */
+.project-tile-run-dot {
+  box-sizing: border-box;
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--text-muted);
+}
+.project-tile-run-dot-working {
+  border: 1.5px solid var(--ask);
 }
 
-.engine-photo-sheen {
-  background: color-mix(in srgb, var(--ask) 6%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 28%, transparent);
+/* The band's Details popover reads as one quiet list: the same row padding, hairlines between rows, no inner cards. */
+[data-catalogue-band-details-panel] [data-catalogue-band-detail] + [data-catalogue-band-detail] { border-top: 1px solid var(--border); }
+[data-catalogue-band-details-panel] [data-detail-body] { font-size: 12px; line-height: 1.4; }
+[data-catalogue-band-details-panel] [data-detail-body] :is(section, [role="group"], [data-project-delivery-receipt]) {
+  margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px;
 }
-
-.engine-photo-sheen-band {
-  background: linear-gradient(
-    105deg,
-    transparent 16%,
-    color-mix(in srgb, var(--ask) 12%, transparent) 41%,
-    color-mix(in srgb, var(--ask) 24%, transparent) 50%,
-    color-mix(in srgb, var(--ask) 12%, transparent) 59%,
-    transparent 84%
-  );
-  will-change: transform;
-  animation: engine-photo-sheen-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@keyframes engine-result-wipe-in {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0% 0 0);
-  }
-}
-
-.engine-result-reveal {
-  will-change: clip-path;
-  animation: engine-result-wipe-in 450ms cubic-bezier(0.2, 0, 0, 1) both;
-}
+[data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
 
 @media (prefers-reduced-motion: reduce) {
   .engine-photo-sheen-band,
@@ -777,8 +926,20 @@
 
   /* A blue inset disappears into a blue action. White separates focus from the fill. */
   :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
+    --focus-ring-color: var(--bg-input);
     box-shadow:
       inset 0 0 0 2px var(--bg-input),
       0 0 0 3px var(--action-border);
+  }
+}
+
+@layer components {
+  /* Pure-CSS scroll hint: the panel-coloured "local" layers cover the shadows once the edge is reached. */
+  .dialog-scroll-hint {
+    background:
+      linear-gradient(var(--bg-panel) 30%, transparent) center top / 100% 32px no-repeat local,
+      linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 32px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll;
   }
 }

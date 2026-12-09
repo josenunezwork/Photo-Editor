@@ -21,6 +21,7 @@ import {
 } from './operationPlanRunner';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { canSnapRetainedMask } from './nativeMaskReplay';
+import type { PaidRemovalZone } from './paidMarkFootprint';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
@@ -35,6 +36,8 @@ export interface IssueLayerProgramFrameKeepInput {
   readonly nativeSize?: Size;
   /** Optional strictly inward feather radius in native pixels for retained patch steps (default `0`). */
   readonly patchFeatherPx?: number;
+  /** Paid soft zones by layer id (`paidRemovalZone(source)`): Keep writes only in `zone`, never on `protect`. */
+  readonly paidZones?: ReadonlyMap<string, PaidRemovalZone>;
 }
 
 export interface IssuedLayerProgramKeep {
@@ -75,6 +78,8 @@ export function isNativeResolutionKeepExecution(
   for (const patch of execution.retainedPatches) {
     if (patch.nativeRoi !== undefined) continue;
     const replay = patch.nativeReplay;
+    // Compression repair reruns on native pixels or writes nothing (operationPlanRunner applyRetainedMaskedPatch).
+    if (replay?.kind === 'compression-repair') continue;
     if (!replay || (replay.kind !== 'surface-asset' && replay.kind !== 'flat-asset')) return false;
     const { width: w, height: h } = patch.roi;
     let minX = w, minY = h, maxX = -1, maxY = -1;
@@ -109,6 +114,7 @@ export function buildLayerProgramOperationRaster(
   execution: LayerProgramExecutionResult,
   patchFeatherPx = 0,
   nativeSize?: Size | null,
+  paidZones?: ReadonlyMap<string, PaidRemovalZone>,
 ): GeneralImageRetainedOperationRaster {
   const expansion = execution.reframeFrame?.nativeExpansion ? execution.reframeFrame : null;
   const exterior = expansion ? generalImageFrameExtensionMask(expansion.transform) : null;
@@ -136,6 +142,7 @@ export function buildLayerProgramOperationRaster(
       ...(patch.preserveCoverage ? { preserveCoverage: patch.preserveCoverage } : {}),
       ...(patch.excludeDetailMask ? { excludeDetailMask: patch.excludeDetailMask.slice() } : {}),
       ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
+      ...paidZoneLimits(patch.nativeWriteLimit, patch.nativeProtection, paidZones?.get(patch.layerId)),
     }),
   })]));
   const adjusted = new Map<string, GeneralImageRetainedMaskedAdjustment[]>();
@@ -199,6 +206,57 @@ export function buildLayerProgramOperationRaster(
   });
 }
 
+/** Projects a working-grid zone mask onto a native ROI with the photo-grid nearest rule Keep uses. */
+function projectZoneMask(zone: PaidRemovalZone, mask: Uint8Array, roi: PixelRect, size: Size): Uint8Array {
+  const out = new Uint8Array(roi.width * roi.height);
+  const { frameSize, roi: zr } = zone;
+  for (let y = 0; y < roi.height; y++) {
+    const sy = Math.floor((roi.y + y + 0.5) * frameSize.height / size.height) - zr.y;
+    if (sy < 0 || sy >= zr.height) continue;
+    for (let x = 0; x < roi.width; x++) {
+      const sx = Math.floor((roi.x + x + 0.5) * frameSize.width / size.width) - zr.x;
+      if (sx >= 0 && sx < zr.width && mask[sy * zr.width + sx]) out[y * roi.width + x] = 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * A paid soft-zone patch writes at native size only inside its zone and never on protect, whatever
+ * alpha the carrier blend produced; the core keeps full coverage (no native softening).
+ */
+function paidZoneLimits(
+  writeLimit: GeneralImageRetainedLayerStepPatch['nativeWriteLimit'],
+  protection: GeneralImageRetainedLayerStepPatch['nativeProtection'],
+  zone: PaidRemovalZone | undefined,
+) {
+  if (!zone) return {};
+  return {
+    preserveAlpha: true as const,
+    preserveCoverage: true as const,
+    nativeWriteLimit: (roi: PixelRect, raster: RgbaImage) => {
+      const allowed = projectZoneMask(zone, zone.zone, roi, raster);
+      const blocked = projectZoneMask(zone, zone.protect, roi, raster);
+      const prior = writeLimit?.(roi, raster);
+      for (let i = 0; i < allowed.length; i++) {
+        if (blocked[i]) allowed[i] = 0;
+        else if (prior) allowed[i] = Math.min(allowed[i]!, prior[i] ?? 0);
+      }
+      return allowed;
+    },
+    nativeProtection: (roi: PixelRect, size: Size) => {
+      const blocked = projectZoneMask(zone, zone.protect, roi, size);
+      if (!protection) return blocked;
+      const prior = protection(roi, size);
+      if (!prior || prior.length !== blocked.length) return null;
+      for (let i = 0; i < blocked.length; i++) if (prior[i]) blocked[i] = 255;
+      return blocked;
+    },
+  };
+}
+
+type GeneralImageRetainedLayerStepPatch = Extract<GeneralImageRetainedLayerStep, { kind: 'masked-patch' }>['patch'];
+
 /**
  * Issues a signed `GeneralImageFrameKeep` receipt from an executed preview `LayerProgram`
  * so `GeneralImageCanvasPort.publish` replays raster patches at native size and commits
@@ -210,7 +268,7 @@ export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInpu
   const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
   if (!encoded) return null;
   const pixels = Object.freeze(encoded);
-  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0, nativeSize);
+  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0, nativeSize, input.paidZones);
 
   const requestedSize = execution.reframeFrame?.requestedSize ?? nativeSize ?? null;
   const transform = execution.reframeFrame?.transform ?? parseGeneralImageFrameTransform({
@@ -316,10 +374,16 @@ function* renderPublication(
 ) {
   const frame = steps.find(step => step.kind === 'frame')?.frame;
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
+  // Every step copies on write, so a raster never changes after it is yielded: upscale each one once per run.
+  const upscaled = new Map<RgbaImage, RgbaImage>();
   function* frameRaster(raster: RgbaImage): Generator<ModelFrame, RgbaImage, RgbaImage> {
     if (!frame || !framedSize) return raster;
     if (!retainedLayerUpscale(frame)) return renderRetainedOperationFrame(raster, framedSize, frame);
-    return yield { raster, output: framedSize, frame };
+    const known = upscaled.get(raster);
+    if (known) return known;
+    const result: RgbaImage = yield { raster, output: framedSize, frame };
+    upscaled.set(raster, result);
+    return result;
   }
   const retainedTransform = frame && framedSize ? retainedFrameTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) => {

@@ -31,7 +31,7 @@ it('files storage-limit rows under their own group, never as an unreadable origi
   expect(groups[0]!.fix).not.toMatch(/original file/i);
 });
 
-it('says how much other runs hold once in the list and does not put Use Input Originals first', () => {
+it('says how much other runs hold once in the list and does not put Use the Originals first', () => {
   const limit = PROJECT_METHOD_COPY.storageLimit(Math.round(1.98 * 1024 ** 3));
   const [group] = groupNeedCheckRows([row(0, limit)]);
   expect(needCheckCardDetail(group!.rows[0]!, group!, true)).toBe(limit);

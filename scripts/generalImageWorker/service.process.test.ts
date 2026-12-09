@@ -470,7 +470,7 @@ describe('paired worker HTTP boundary', () => {
  it('sanitizes billing failures and keeps the planner usable', async () => {
   const {call,backend}=await fixture(); expect((await call('turn',payload)).status).toBe(200);
   expect((await call('edit-scope/whole-photo',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',turnId:0})).status).toBe(200);
-  vi.mocked(backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('billing','sent'));
+  vi.mocked(backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('billing','sent','Provider said: billing account acct_123 is past due (key AIza-secret).'));
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   const edit={version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Edit',source,mask:null,maxCostMicros:250000,imageService:payload.imageService};
   const failure=await call('image-edit',edit); expect(failure.status).toBe(422); expect(await failure.json()).toEqual({code:'image-service-failed',kind:'billing',dispatch:'sent'});

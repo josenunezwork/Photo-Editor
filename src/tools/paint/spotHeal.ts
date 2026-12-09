@@ -33,9 +33,9 @@ export interface SpotHealSource {
 
 /** Hard cap for deterministic source candidates per automatic Spot Heal dab. */
 export const SPOT_HEAL_MAX_CANDIDATES = 128;
+/** A 96px brush stays inside the bounded regional readback budget. */
 export const SPOT_HEAL_MAX_RADIUS = 96;
 /** Automatic source search is deliberately narrower than manual repair. */
-/** A 96px brush stays inside the bounded regional readback budget. */
 export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
 const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;

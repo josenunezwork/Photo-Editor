@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
-import { parseGeneralImageLayerSourceRequest } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { parseGeneralImageLayerSourceRequest, parseGeneralImageLayerSourceResult } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { bytesToBase64, encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -273,3 +273,107 @@ it('splits an admitted three-asset source before it can exceed the experiment pi
   expect(output[(90 * 1700 + 251) * 4 + 3]).toBe(255);
   console.info('Worker asset budget reached=2 triggered=2 adversarialRejected=1');
 }, 15_000);
+
+describe('worker-grown removal coverage', () => {
+  // A 3 px horizontal cable: thin enough that the worker widens it before solving.
+  const width = 120, height = 40;
+  const cable = (x: number, y: number) => x >= 10 && x < 110 && y >= 18 && y < 21;
+  const grownOf = (result: Awaited<ReturnType<typeof executeWorkerLayerSource>>) => {
+    if (result.kind !== 'pixels') throw new Error(result.reason);
+    // The client parser must accept the new key, or the whole reply is dropped.
+    const parsed = parseGeneralImageLayerSourceResult(JSON.parse(JSON.stringify(result)));
+    expect(parsed).toEqual(result);
+    expect(result.grownCoverage8Base64).toBeDefined();
+    return Buffer.from(result.grownCoverage8Base64!, 'base64');
+  };
+
+  it.each(['lama', 'remove-mark'] as const)('%s reports the grown rim beyond the requested matte', async kind => {
+    const { request, runner, alpha } = fixture(width, height, cable);
+    runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async req => {
+      const source = req.assets.find(a => a.role === 'source')!;
+      const out = decodeGeneralImagePixels(source)!.fill(25);
+      return { kind: 'candidate', pixels: encodeGeneralImagePixels(source.width, source.height, out)!,
+        report: { summary: 'Removed.', measurements: { removalMethod: 1 } } };
+    });
+    const result = await executeWorkerLayerSource(kind === 'lama' ? request
+      : { ...request, kind, inpaintQualified: false, ventGuard: false }, runner, new AbortController().signal);
+    const grown = grownOf(result);
+    expect(grown).toHaveLength(width * height);
+    // Grown coverage sits outside the requested matte, next to it, and nowhere far away.
+    expect([...grown].every((value, i) => value === 0 || (value === 255 && !alpha[i]))).toBe(true);
+    expect(grown[16 * width + 60]).toBe(255);
+    expect(grown[22 * width + 60]).toBe(255);
+    expect(grown[19 * width + 60]).toBe(0);
+    expect(grown[2 * width + 60]).toBe(0);
+  });
+
+  it('omits the field when the matte is not thin', async () => {
+    const { request, runner } = fixture(width, height, (x, y) => x >= 30 && x < 90 && y >= 5 && y < 35);
+    const result = await executeWorkerLayerSource(request, runner, new AbortController().signal);
+    expect(result.kind).toBe('pixels');
+    expect('grownCoverage8Base64' in result).toBe(false);
+  });
+
+  it('carries the grown coverage through the client reader and the Source boundary', async () => {
+    const { runner } = fixture(16, 16, () => false);
+    const pixels = new Uint8Array(width * height * 4);
+    // Textured stripes so the device does not take the flat match-ring shortcut.
+    for (let i = 0; i < width * height; i++) pixels.set(Math.floor(i / width) % 4 < 2 ? [40, 60, 80, 255] : [200, 210, 220, 255], i * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) if (cable(i % width, Math.floor(i / width))) alpha[i] = 255;
+    const experiment: GeneralImageComputeRunner['experiment'] = async req => {
+      const source = req.assets.find(a => a.role === 'source')!;
+      const out = decodeGeneralImagePixels(source)!.fill(25);
+      return { kind: 'candidate', pixels: encodeGeneralImagePixels(source.width, source.height, out)!,
+        report: { summary: 'Removed.', measurements: { removalMethod: 1 } } };
+    };
+    const runLayerSource: NonNullable<GeneralImageWorkerPort['runLayerSource']> = async (request, signal) => {
+      const parsed = parseGeneralImageLayerSourceRequest(request);
+      expect(parsed).not.toBeNull();
+      const reply = await executeWorkerLayerSource(parsed!, { ...runner, experiment }, signal);
+      return parseGeneralImageLayerSourceResult(JSON.parse(JSON.stringify(reply)))!;
+    };
+    const photo = { width, height, data: pixels };
+    const encoded = encodeGeneralImagePixels(width, height, pixels)!;
+    const runSource = createGeneralImageProgramWorkerSources({ runLayerSource } as GeneralImageWorkerPort, {
+      source: { ...encoded, id: 'source', name: 'Source', role: 'source' }, workingBytes: pixels,
+      nativeSize: photo, sceneModel: null, assets: [], layerSources: ['remove-mark'], taskId: 'test-grown',
+      signal: new AbortController().signal, dispatchGenerativeSource: () => { throw new Error('Unexpected paid source.'); },
+    });
+    const atlas: PartAtlas = { nativeSize: photo, workingSize: photo, getMask: () => null, listPicks: () => [], listParts: () => [], isReliable: () => true };
+    const roi = { x: 0, y: 8, width, height: 24 };
+    const cropAlpha = alpha.slice(roi.y * width, (roi.y + roi.height) * width);
+    const crop = { width, height: roi.height, roi, data: pixels.slice(roi.y * width * 4, (roi.y + roi.height) * width * 4) };
+    const result = await runSource({ op: 'remove-mark', params: {} }, crop, cropAlpha, new Uint8Array(cropAlpha.length),
+      { raster: photo, atlas, grid: 'working', frame: null });
+    // The Source boundary still writes only the requested matte.
+    expect(result.data.every((value, i) => i % 4 === 3 || cropAlpha[Math.floor(i / 4)] ? true : value === crop.data[i])).toBe(true);
+    const grown = result.grownCoverage;
+    expect(grown).toBeDefined();
+    expect(grown!.alpha).toHaveLength(cropAlpha.length);
+    const above = (16 - roi.y) * width + 60;
+    expect(grown!.alpha[above]).toBe(255);
+    expect(grown!.data[above * 4]).toBe(25);
+    expect(grown!.alpha[(19 - roi.y) * width + 60]).toBe(0);
+  });
+});
+
+describe('remove-mark beside a competing LaMa candidate', () => {
+  const run = async (extra: { lamaCompetes?: boolean }) => {
+    const { request, runner, experiment } = fixture(64, 64, (x, y) => x >= 20 && x < 44 && y >= 20 && y < 44);
+    const removal = { ...request, kind: 'remove-mark' as const, inpaintQualified: true, ventGuard: false, ...extra };
+    const parsed = parseGeneralImageLayerSourceRequest(JSON.parse(JSON.stringify(removal)));
+    expect(parsed).toEqual(removal);
+    await executeWorkerLayerSource(parsed as typeof removal, runner, new AbortController().signal);
+    return experiment.mock.calls[0]![0].program;
+  };
+
+  it('skips the embedded LaMa when the same competition runs inpaint:lama', async () => {
+    expect(await run({ lamaCompetes: true })).toContain('_MEASURED_REMOVAL_INPAINT_QUALIFIED = False');
+  });
+
+  it('keeps the embedded LaMa by default', async () => {
+    expect(await run({})).toContain('_MEASURED_REMOVAL_INPAINT_QUALIFIED = True');
+    expect(await run({ lamaCompetes: false })).toContain('_MEASURED_REMOVAL_INPAINT_QUALIFIED = True');
+  });
+});

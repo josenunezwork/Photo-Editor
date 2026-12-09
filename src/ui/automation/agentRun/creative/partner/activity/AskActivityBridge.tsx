@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { peekCreativePartnerSeriesRuntimeV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
-import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
+import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import type { SeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewController';
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ActivityPanel } from './ActivityPanel';
@@ -75,8 +75,8 @@ export function AskActivityBridge({ assignment, savedSeries, savedReadState, onO
     setRefusal(null); controller.stop(target.id);
   };
   return <>
-    <ActivityPanel cards={cards} savedReadState={savedReadState}
+    <ActivityPanel embedded cards={cards} savedReadState={savedReadState}
       reviewUnavailableReasonsByKey={projection.reviewUnavailableReasonsByKey} onOpenReview={openReview} onStop={stop} />
-    {refusal ? <p role="status" className="px-3 text-[12px] leading-5 text-secondary">{refusal}</p> : null}
+    {refusal ? <p role="status" className="text-[12px] leading-5 text-secondary">{refusal}</p> : null}
   </>;
 }

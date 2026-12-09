@@ -36,8 +36,8 @@ describe('NotificationCenter bell', () => {
     // byte for byte the one the crop strip and the canvas view bar use, and
     // the bell's own 4.5rem coarse seat is measured against this height.
     const trigger = source.slice(
-      source.indexOf('focus-ring relative grid h-8 w-8'),
-      source.indexOf('<Bell aria-hidden="true" className="h-3.5 w-3.5" />'),
+      source.indexOf('focus-ring floating-material group relative grid h-9 w-9'),
+      source.indexOf('<Bell className="h-3.5 w-3.5" />'),
     );
 
     expect(trigger).toContain('[@media(pointer:coarse)]:h-11');
@@ -61,13 +61,13 @@ describe('NotificationCenter history row', () => {
 
 describe('NotificationCenter phone-peek inset', () => {
   it('offsets its bottom trigger by the measured peek inset, in both pointer tiers', () => {
-    // The bell is the second seat of the canvas's bottom-right stack. The fine
-    // tier is byte-for-byte the offset it has always had; the coarse tier is
-    // one 44px control taller, because that is what the view bar below it
-    // becomes on a touch pointer. A media query cannot live in an inline
-    // style, which is why this stopped being one.
+    // On a phone the bell is the second seat of the canvas's vertical stack:
+    // the fine tier is the offset it has always had, the coarse tier one 44px
+    // control taller. From `sm` up (E2-1) it joins the view bar's row at the
+    // bar's left end, which the bar publishes as a measured width. A media
+    // query cannot live in an inline style, which is why this is a class.
     expect(seats).toContain(
-      "export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';",
+      "export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))] sm:bottom-[calc(0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:coarse)]:bottom-[calc(1rem+var(--agent-canvas-reply-peek-inset,0px))] sm:right-[calc(0.75rem+var(--canvas-view-bar-w,0px)+0.375rem)]';",
     );
     expect(source).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
     expect(source).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
@@ -79,7 +79,8 @@ describe('NotificationCenter phone-peek inset', () => {
   it('keeps the panel anchored to its own trigger, not to the viewport', () => {
     // The panel is positioned relative to the offset trigger, so it inherits
     // the inset instead of needing a second copy of it.
-    expect(source).toContain('className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)]');
+    // `bottom-11` clears the 36px floating bell with 8px of air (E2-1).
+    expect(source).toContain('className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)]');
     expect(source).not.toContain('bottom-14');
   });
 

@@ -13,6 +13,8 @@ import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProvi
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
+import { LamaNativeRunner, lamaNativeConfiguration } from './generalImageWorker/lamaNativeRunner';
+import { waitForSam31Startup } from './generalImageWorker/sam31StartupWait';
 import { removedWorkerFlagMessage } from './generalImageWorker/removedWorkerFlags';
 
 const removedFlag = removedWorkerFlagMessage(process.argv.slice(2));
@@ -60,6 +62,8 @@ const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
 }, workerId);
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid) }) : undefined;
+const lamaConfiguration = lamaNativeConfiguration(stringArgument);
+const lamaNative = lamaConfiguration ? new LamaNativeRunner(lamaConfiguration) : undefined;
 const stateDirectory = port === 48732
   ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')
   : join(process.cwd(), '.artifacts', 'image-engine', String(port));
@@ -106,7 +110,7 @@ const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
 const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
   ? backendConfiguration.plannerTurnTimeoutSec * 1000
   : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam31, port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
+const service = createGeneralImageWorkerService({ backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
@@ -128,11 +132,8 @@ catch {
   throw new Error('Worker startup failed.');
 }
 workerStartup.dockerReadiness = runner.available();
+// Harnesses (engine-eval run.ts, interleavedAbArms.ts) pair on this line under their own timeouts, so it is not delayed.
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
-// ADR 0097: the same one-run token as a link, so the editor can be opened already pointed at this worker.
-process.stdout.write('Open the editor connected to it: ' + origin + '/#engine=' + service.token + '\n');
-const priceReviewNotice = (backendConfiguration.plannerProvider === 'gemini' || backendConfiguration.criticProvider === 'gemini') ? geminiPlannerPriceReviewNotice() : null;
-if (priceReviewNotice) process.stderr.write(priceReviewNotice + '\n');
 let stopping = false;
 const stop = () => {
   if (stopping) return;
@@ -142,6 +143,16 @@ const stop = () => {
     process.exit(1);
   });
 };
+// Registered before the segmentation wait so Ctrl-C during it still closes the SAM child and containers.
 process.once('SIGINT', stop); process.once('SIGTERM', stop);
+if (sam31) {
+  const segmentation = await waitForSam31Startup(sam31, { onSlow: () => { process.stdout.write('Waiting for object detection (SAM 3.1) to load…\n'); } });
+  if (segmentation === 'failed') process.stderr.write('Object detection (SAM 3.1) failed to start: tasks run without detected object regions, and regional paid repair is refused. Check the sam31-* settings and restart.\n');
+  else if (segmentation === 'timed-out') process.stderr.write('Object detection (SAM 3.1) is still loading after 60 seconds: a task started before it is ready runs without detected object regions.\n');
+}
+// ADR 0097: the same one-run token as a link, so the editor can be opened already pointed at this worker.
+process.stdout.write('Open the editor connected to it: ' + origin + '/#engine=' + service.token + '\n');
+const priceReviewNotice = (backendConfiguration.plannerProvider === 'gemini' || backendConfiguration.criticProvider === 'gemini') ? geminiPlannerPriceReviewNotice() : null;
+if (priceReviewNotice) process.stderr.write(priceReviewNotice + '\n');
 
 }

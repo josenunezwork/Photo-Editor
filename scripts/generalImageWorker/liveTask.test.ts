@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
+import { keepGroundingEvidence, liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
@@ -81,5 +81,23 @@ describe('live task options', () => {
     expect(providerUsage(JSON.stringify({ input_tokens: 7 }))).toEqual({ inputTokens: 7 });
     expect(providerUsage(JSON.stringify({ reasoning: { effort: 'none' } }))).toEqual({ reasoningEffort: 'none' });
     expect(providerUsage('{')).toBeNull();
+  });
+});
+
+describe('grounding evidence for a points query', () => {
+  it('keeps the clicks and label of a segment-points query beside its masks, and leaves a text query as it was', async () => {
+    const { mkdtemp, readdir } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const out = await mkdtemp(join(tmpdir(), 'live-task-evidence-'));
+    const diagnostics = { evidence: [] as unknown[], images: 0 };
+    const reply = JSON.stringify({ masks: [{ alpha8Base64: Buffer.from([255]).toString('base64'), width: 1, height: 1, score: 0.9, label: 'plug' }] });
+    const clicks = { foreground: [[7420, 5180], [7550, 5240]], background: [[6950, 4800]], box: { left: 1, top: 2, right: 3, bottom: 4 } };
+    await keepGroundingEvidence(out, 'sam/scene-query', JSON.stringify({ kind: 'segment-points', label: 'plug', prompt: clicks, source: { data: 'AAAA' } }), reply, diagnostics);
+    expect(diagnostics.evidence[0]).toMatchObject({ index: 0, kind: 'segment-points', label: 'plug', prompt: clicks, masks: [{ file: 'sam-0-0.png', label: 'plug' }] });
+    expect(JSON.stringify(diagnostics.evidence)).not.toContain('AAAA');
+    await keepGroundingEvidence(out, 'sam/scene-query', JSON.stringify({ kind: 'segment-text', text: 'plug' }), reply, diagnostics);
+    expect(Object.keys(diagnostics.evidence[1] as object)).toEqual(['index', 'kind', 'text', 'box', 'masks']);
+    expect((await readdir(out)).sort()).toEqual(['sam-0-0.png', 'sam-1-0.png']);
   });
 });

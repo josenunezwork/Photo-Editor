@@ -593,7 +593,7 @@ describe('decodeTiff with an embedded ICC profile (review round 1)', () => {
     const tagged = decodeTiff(taggedBytes);
     expect(plain.warnings).toEqual([]);
     expect(tagged.warnings).toHaveLength(1);
-    expect(tagged.warnings[0]).toMatch(/colour profile .*not applied/i);
+    expect(tagged.warnings[0]).toMatch(/color profile .*not applied/i);
     expect(tagged.colourProfile).toBe('ignored'); // a CMYK profile is a LUT profile: tiffIcc falls back
     expect([...tagged.data]).toEqual([...plain.data]); // same pixels: the profile is not applied
 

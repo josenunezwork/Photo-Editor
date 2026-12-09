@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument, updateLayer } from '@/model/Document';
+import { activeLayerOf, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { transformCorners, type LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import {
+  useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
+} from './useCanvasInteraction';
+
+const viewport = { zoom: 0.75, panX: 100, panY: 100 };
+
+function Canvas() {
+  const state = useCanvasInteractionState();
+  const editor = useEditorStore();
+  const containerRef = useRef<HTMLElement | null>(null);
+  const ports: CanvasInteractionPorts = {
+    state, containerRef,
+    compositorRef: useRef(null), dirtyRef: useRef(false), tabOperationBusyRef: useRef(false),
+    document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
+    activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
+    foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
+    showRulers: false, showGuides: false, snapToGuides: false,
+    openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
+    beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
+    inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
+    zoomAtPoint: editor.zoomAtPoint, addGuide: editor.addGuide, moveGuide: editor.moveGuide,
+    deleteGuide: editor.deleteGuide, applySelection: editor.applySelection,
+    previewDocument: editor.previewDocument, commitDocumentChange: editor.commitDocumentChange,
+    executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
+    setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
+    recordPickedColor: editor.recordPickedColor,
+    activeRasterLayer: (source) => {
+      const layer = activeLayerOf(source);
+      return layer?.type === 'raster' && !layer.locked ? layer : null;
+    },
+  };
+  const gestures = useCanvasInteraction(ports);
+  return (
+    <section
+      aria-label="Canvas"
+      data-transform={state.interaction?.type === 'transform' ? state.interaction.mode : undefined}
+      className={gestures.cursorClass}
+      onPointerDown={gestures.onPointerDown}
+      onPointerMove={gestures.onPointerMove}
+      onPointerUp={(event) => gestures.endPointer(event)}
+      onPointerCancel={(event) => gestures.endPointer(event)}
+      ref={containerRef}
+      tabIndex={-1}
+    />
+  );
+}
+
+function openCanvas(overrides: Partial<Layer> = {}, activeTool: 'transform' | 'move' = 'transform') {
+  const document = createBlankDocument(200, 200);
+  const before = updateLayer(document, document.activeLayerId!, (layer) => ({ ...layer, ...overrides }));
+  useEditorStore.getState().setDocument(before);
+  // The editor keymap is suspended while the Project Hub is open.
+  useEditorStore.setState({ activeTool, viewport, hubOpen: false });
+  render(<Canvas />);
+  const canvas = screen.getByRole('region', { name: 'Canvas' });
+  canvas.setPointerCapture = vi.fn();
+  canvas.hasPointerCapture = () => true;
+  canvas.releasePointerCapture = vi.fn();
+  return { canvas, before, layer: activeLayerOf(before)! };
+}
+
+function pointer(
+  canvas: HTMLElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  point: LocalPoint,
+  button = 0,
+  modifiers: Pick<MouseEventInit, 'shiftKey'> = {},
+) {
+  fireEvent(canvas, Object.assign(new MouseEvent(type, {
+    ...modifiers,
+    bubbles: true, cancelable: true, button, buttons: type === 'pointerup' ? 0 : button === 1 ? 4 : 1,
+    clientX: point.x * viewport.zoom + viewport.panX,
+    clientY: point.y * viewport.zoom + viewport.panY,
+  }), { pointerId: 1, pointerType: 'mouse' }));
+}
+
+const offsetNow = () => activeLayerOf(useEditorStore.getState().document)?.offset;
+const undoLabels = () => useEditorStore.getState().history.undoStack.map(({ label }) => label);
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+});
+
+describe('Move tool drag', () => {
+  it('lands the layer on whole document pixels when the view is zoomed out', () => {
+    const { canvas } = openCanvas({}, 'move');
+
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
+    // One screen pixel is 1.33 document px at this zoom, so raw deltas are fractional.
+    pointer(canvas, 'pointermove', { x: 110.4, y: 97.3 });
+    pointer(canvas, 'pointerup', { x: 110.4, y: 97.3 });
+
+    expect(offsetNow()).toEqual({ x: 10, y: -3 });
+    expect(undoLabels()).toEqual(['Move layer']);
+  });
+
+  it('keeps the locked axis exactly where it started under Shift', () => {
+    const { canvas } = openCanvas({ offset: { x: 4.5, y: 7.25 } }, 'move');
+
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
+    pointer(canvas, 'pointermove', { x: 130.2, y: 104 }, 0, { shiftKey: true });
+    pointer(canvas, 'pointerup', { x: 130.2, y: 104 }, 0, { shiftKey: true });
+
+    expect(offsetNow()).toEqual({ x: 35, y: 7.25 });
+  });
+
+  it('Escape puts the layer back and the release commits nothing', () => {
+    const { canvas, before } = openCanvas({}, 'move');
+
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
+    pointer(canvas, 'pointermove', { x: 140, y: 120 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(useEditorStore.getState().document).toBe(before);
+
+    pointer(canvas, 'pointermove', { x: 150, y: 130 });
+    pointer(canvas, 'pointerup', { x: 150, y: 130 });
+
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(undoLabels()).toEqual([]);
+  });
+});
+
+describe('Free Transform hover cursor', () => {
+  const hover = (canvas: HTMLElement, point: LocalPoint) => fireEvent(canvas, Object.assign(new MouseEvent('pointermove', {
+    bubbles: true, cancelable: true, buttons: 0,
+    clientX: point.x * viewport.zoom + viewport.panX, clientY: point.y * viewport.zoom + viewport.panY,
+  }), { pointerId: 1, pointerType: 'mouse' }));
+
+  it('names the gesture under the pointer before any press', () => {
+    const { canvas, layer } = openCanvas({ offset: { x: 40, y: 40 }, size: { w: 120, h: 80 } });
+    const [topLeft, topRight, bottomRight] = transformCorners(layer);
+    const slop = 10 / viewport.zoom;
+
+    hover(canvas, { x: bottomRight.x + slop * 0.7, y: bottomRight.y + slop * 0.7 });
+    expect(canvas.className).toBe('cursor-crop-nwse');
+    hover(canvas, { x: topRight.x - slop, y: topRight.y });
+    expect(canvas.className).toBe('cursor-crop-nesw');
+    // A third of the way along the top side, well away from the midpoint handle.
+    hover(canvas, { x: topLeft.x + 30, y: topLeft.y });
+    expect(canvas.className).toBe('cursor-crop-ns');
+    hover(canvas, { x: bottomRight.x + 24 / viewport.zoom, y: bottomRight.y + 24 / viewport.zoom });
+    expect(canvas.className).toBe('cursor-transform-rotate');
+    hover(canvas, { x: 100, y: 80 });
+    expect(canvas.className).toBe('cursor-crop-move');
+    // Empty workspace far from the box: a press there does nothing.
+    hover(canvas, { x: 100, y: 190 });
+    expect(canvas.className).toBe('cursor-default');
+  });
+});

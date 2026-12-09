@@ -705,7 +705,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const ownClauses = brief.clauses.filter((clause) => ownIds.has(clause.clauseId));
       const ownExecutable = ownClauses.filter((clause) => clause.support === 'executable');
       const hint = talk && ownExecutable.length === 0 ? describeCreativeAssignmentHintV1({ conversation: talk, requestText: input.text,
-        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support, operation: clause.operation })) }) : null;
+        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support, operation: clause.operation, scope: clause.scope })) }) : null;
       // A strength draft's clause values are published with the draft they describe, never before:
       // a strength superseded mid-render must not leave the brief describing a graph that never landed.
       update({ ...mode.kind === 'strength' ? {} : { brief }, execution: 'proposing', ...talk ? { reply: hint } : {} });
@@ -1799,7 +1799,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const markRemovalKept = keptNow.operations.some(op => op.kind === 'mark-removal');
           const destructiveKept = markRemovalKept || keptNow.operations.some(op =>
             op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise'
-            || op.kind === 'frame-subject' || op.kind === 'floor-shadow');
+            || op.kind === 'frame-subject' || op.kind === 'floor-shadow' || op.kind === 'layer-from-area');
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
@@ -1822,8 +1822,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const firstKeep = baselineGraph !== null
             && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0;
           const latestText = steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '';
-          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session.
-          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
+          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session. A marked area's
+          // binding is offered too; restoreUndoneKeep refuses it unless the host has re-bound it to the restored photo.
+          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.protection === null && latestText.trim().length > 0
             ? Object.freeze({
                 width: state.view.source.width,
                 height: state.view.source.height,
@@ -1943,7 +1944,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!before || !reference || !after || !basisBefore || !basisAfter) return false;
         restored.push(mapDraftStep({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }, stepProgram));
       }
-      if (!graph) return false;
+      const restoredSource = state.view.source;
+      if (!graph || graph.regions.some(region => !assignmentSourcesMatchV1(region.source, restoredSource))) return false;
       const restoredBrief = parseCreativeAssignmentBriefV1({
         version: 'creative-assignment-v1',
         assignmentId: state.view.assignmentId,

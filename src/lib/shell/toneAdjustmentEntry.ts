@@ -7,7 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 export { untouchedTopEffectId };
 
-export function openToneAdjustment(select: () => unknown): void {
+function openToneAdjustment(select: () => unknown): void {
   const before = useEditorStore.getState().selectedEffectId;
   select();
   const { document, selectedEffectId } = useEditorStore.getState();

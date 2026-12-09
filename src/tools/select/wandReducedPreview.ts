@@ -16,8 +16,6 @@ function ensureScratchRgba(byteLength: number): Uint8Array {
 
 function scaleLayerGeometryForPreview(
   layer: RasterLayerGeometry,
-  sourceScaleX: number,
-  sourceScaleY: number,
   docScaleX: number,
   docScaleY: number,
   reducedSourceWidth: number,
@@ -46,7 +44,7 @@ function scaleLayerGeometryForPreview(
             { x: layer.quad.corners[3].x * docScaleX, y: layer.quad.corners[3].y * docScaleY },
           ],
         }
-      : (sourceScaleX !== 1 || sourceScaleY !== 1 ? null : null),
+      : null,
   };
 }
 
@@ -148,8 +146,6 @@ export function computeReducedWandPreview(
       const docGridHeight = Math.max(1, Math.round(documentHeight * docScale));
       const scaledLayer = scaleLayerGeometryForPreview(
         layer,
-        gridWidth / srcWidth,
-        gridHeight / srcHeight,
         docGridWidth / documentWidth,
         docGridHeight / documentHeight,
         gridWidth,

@@ -1,7 +1,7 @@
 # The AI & Automation workspace
 
 > Historical reference. These project treatment screens have retired. To change a set of photos
-> today, use **Ask** or **Make These Consistent** on the project grid. To queue a saved recipe,
+> today, use **Ask** or **Looks…** on the project page. To queue a saved recipe,
 > choose **Options → Run Recipe…**. See [Ask](ask.md) and [Automation, recipes, and batches](automation-recipes.md).
 
 **AI & Automation** is the per-project workspace you reach from the Project Hub. It holds five

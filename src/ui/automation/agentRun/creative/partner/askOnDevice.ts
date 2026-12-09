@@ -50,6 +50,31 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, phot
     ? result.graph : null;
 }
 
+function samePhoto(a: AskOnDevicePhotoV1, b: AskOnDevicePhotoV1): boolean {
+  if ('source' in a || 'source' in b) {
+    if (!('source' in a) || !('source' in b)) return false;
+    if (a.source === b.source) return true;
+    const keys = Object.keys(a.source) as (keyof CreativeAssignmentSourceV1)[];
+    return keys.length === Object.keys(b.source).length && keys.every(key => Object.is(a.source[key], b.source[key]));
+  }
+  return a.documentId === b.documentId && a.width === b.width && a.height === b.height;
+}
+
+/**
+ * `askOnDeviceGraphV1` remembering its last answer. The reading is a pure function of the words, the photo's
+ * fields and the statistics object, so a render that changes none of them (a pointer move, a hover) reuses the
+ * graph, and its identity, instead of compiling the request again.
+ */
+export function createAskOnDeviceGraphCacheV1() {
+  let last: Readonly<{ text: string; photo: AskOnDevicePhotoV1; statistics: PhotoStatistics | null; graph: CreativeAssignmentGraphV1 | null }> | null = null;
+  return (text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null => {
+    if (last && last.text === text && last.statistics === photoStatistics && samePhoto(last.photo, photo)) return last.graph;
+    const graph = askOnDeviceGraphV1(text, photo, photoStatistics);
+    last = { text, photo, statistics: photoStatistics, graph };
+    return graph;
+  };
+}
+
 /** True when Ask should read the request before offering an engine handoff. */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
   const source = sourceOf(photo);

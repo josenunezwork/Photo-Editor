@@ -57,7 +57,13 @@ export type ToolFamily =
    * also sweep in Move, Text and the selection tools, which write no raster pixels at all. The
    * Channels panel names both sides from these two families so the guarantee cannot be over-claimed.
    */
-  | 'channel-unrestricted';
+  | 'channel-unrestricted'
+  /**
+   * Tools whose stroke starts only on a layer's pixels and refuses a layer mask target: the effect
+   * brushes, Healing Brush and Liquify. Clone, Gradient, Bucket and the plain brushes paint a mask.
+   * The canvas cursor and hint name the refusal from this family before the press makes it.
+   */
+  | 'layer-pixels-only';
 
 export type ToolShortcut =
   | {
@@ -202,21 +208,21 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Healing brush',
     shortcut: { kind: 'key', key: 'j' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted'],
+    families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
     id: 'dodgeBurn',
     label: 'Dodge / Burn',
     shortcut: { kind: 'key', key: 'o' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted', 'layer-pixels-only'],
   },
   {
     id: 'sponge',
     label: 'Sponge',
     shortcut: { kind: 'key', key: 'o', shift: true },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted', 'layer-pixels-only'],
   },
   {
     id: 'blurSharpen',
@@ -225,14 +231,14 @@ export const TOOL_DEFINITIONS = [
     toolbarGroup: 'more',
     // Dodge/Burn and Sponge modulate pixels inside the coverage pass and stay channel-restricted;
     // these two read the drawable into an image buffer and write it back, which the mask misses.
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
     id: 'smudge',
     label: 'Smudge',
     shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
-    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted'],
+    families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
     id: 'liquify',
@@ -240,7 +246,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'l', shift: true },
     toolbarGroup: 'more',
     // Draws a brush ring but does not lay down dabs: its own size, no hardness falloff.
-    families: ['brush-cursor', 'quick-mask-paused', 'channel-unrestricted'],
+    families: ['brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
     id: 'text',

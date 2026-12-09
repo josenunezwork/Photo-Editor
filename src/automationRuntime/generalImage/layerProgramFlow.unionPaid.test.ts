@@ -88,6 +88,35 @@ it('pins the veto boundary without moving edge energy elsewhere', () => {
   }
 });
 
+it('does not count a grain fill over an opaque removed object as recovered structure', () => {
+  // A white cable on a brown surface; the local draft fills its footprint with a synthesized grain whose dark ridges
+  // clump into short streaks, and the paid patch is smooth surface. Under an opaque object nothing was recovered.
+  const brown = (tone: number) => [tone, Math.round(tone * 0.6), Math.round(tone * 0.4), 255];
+  const before = solid(0), local = solid(0), paid = solid(0);
+  for (let i = 0; i < 96 * 96; i++) { before.data.set(brown(120), i * 4); local.data.set(brown(120), i * 4); paid.data.set(brown(120), i * 4); }
+  const roi = { x: 8, y: 8, width: 80, height: 80 }, admittedAlpha = new Uint8Array(6400);
+  let seed = 7;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let y = 20; y < 76; y++) for (let x = 14; x < 82; x++) {
+    admittedAlpha[(y - roi.y) * roi.width + x - roi.x] = 255;
+    before.data.set([225, 215, 208, 255], (y * 96 + x) * 4);
+    paid.data.set(brown(118), (y * 96 + x) * 4);
+    local.data.set(brown(110), (y * 96 + x) * 4);
+  }
+  for (let y = 21; y < 75; y++) for (let x = 15; x < 81; x++) {
+    const r = random();
+    if (r < 0.06) for (let dx = 0; dx < 3 + Math.floor(random() * 4) && x + dx < 81; dx++) local.data.set(brown(70), (y * 96 + x + dx) * 4);
+    else if (r < 0.5) local.data.set(brown(70 + Math.floor(random() * 50)), (y * 96 + x) * 4);
+  }
+  const veto = evaluatePaidDetailRetentionVeto({ before, local, paid, roi, admittedAlpha });
+  expect(veto.vetoed, JSON.stringify(veto)).toBe(false);
+  // A continued seam line through the same footprint is still structure the paid patch must keep.
+  const seam = solid(0); seam.data.set(local.data.map((value, i) => i % 4 === 3 ? 255 : value));
+  for (let y = 20; y < 76; y++) for (let x = 14; x < 82; x++) seam.data.set(brown(110), (y * 96 + x) * 4);
+  for (let y = 20; y < 76; y++) seam.data.set(brown(30), (y * 96 + 48) * 4);
+  expect(evaluatePaidDetailRetentionVeto({ before, local: seam, paid, roi, admittedAlpha }).vetoed).toBe(true);
+});
+
 it('caps broad reliable products and preserves fractional-alpha Keep semantics', () => {
   const mask = rect(20, 20, 40, 40);
   const atlas: PartAtlas = { workingSize: size, nativeSize: size, getMask: () => mask, isReliable: () => true,
@@ -122,7 +151,8 @@ it('(e) pins unchanged single-layer evidence', async () => {
   if (f.result.status !== 'completed' || !f.scope) throw new Error('Expected completion');
   expect({ roi: f.scope.roi, pixels: f.scope.alpha.filter(Boolean).length,
     alphaSum: f.scope.alpha.reduce((n,v)=>n+v,0), patches: f.result.execution.retainedPatches.length })
-    .toEqual({ roi: { x: 20, y: 18, width: 56, height: 34 }, pixels: 320, alphaSum: 81600, patches: 1 });
+    // The paid scope is the removal zone (halo, relight band, anchor-margin crop), not the bare mark footprint.
+    .toEqual({ roi: { x: 0, y: 0, width: 96, height: 80 }, pixels: 4812, alphaSum: 1227060, patches: 1 });
 });
 
 it('admits exactly fifteen percent protected clipping and never reclassifies hard permission', () => {

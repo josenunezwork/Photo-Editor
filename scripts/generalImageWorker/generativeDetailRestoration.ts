@@ -314,6 +314,13 @@ export function restoreGenerativeDetail(source: Uint8Array, candidate: Uint8Arra
 }
 
 /**
+ * A paid fill gets ring grain only when the ring reads as camera noise: up to this multiple of the photo's flat sigma.
+ * Measured on saved calls: camera-noise rings read 1.0-1.2x (cable photo, sneaker) and a textured shelf 2-3.2x; a ring
+ * left on textured wood by a wide removal zone read 5.6-7.9x and speckled the dark dresser (live check w6).
+ */
+export const GENERATIVE_RING_GRAIN_MAX_FLAT_SIGMA = 4;
+
+/**
  * Applies exterior-ring spectral/quilt grain strictly inside `mask` with `inwardFeatherPx: 0` so
  * a prior single inward feather is never stacked or variance-damped along thin masks.
  */
@@ -345,6 +352,7 @@ export function applyGenerativeRingGrain(
     excludedAt,
     exposureShift: options?.exposureShift ?? generatedWeight !== undefined,
     physics: options?.physics,
+    maxRingToFlatSigma: GENERATIVE_RING_GRAIN_MAX_FLAT_SIGMA,
     seed: options?.seed,
     weightAt: (x, y) => !excludedAt(x, y) ? 0 : generatedWeight
       ? smoothstep(0.75, 0.9, generatedWeight[y * width + x]!) : 1,

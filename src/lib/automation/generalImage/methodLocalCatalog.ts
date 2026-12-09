@@ -109,6 +109,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/image/pngDecoder.ts',
   'src/lib/image/plainPng.ts',
   'src/lib/image/srgbSource.ts',
+  'src/lib/image/tiffIcc.ts',
   'scripts/catalogue/localMethod.ts',
   'scripts/catalogue/methodRun.ts',
   'scripts/catalogue/methodRecurringCaptions.ts',
@@ -155,7 +156,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/presets.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'cf041150ce07c5ad2c432a0dbe236c4d5552705821fda979746463b2ce7aa3d9';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'c45d50957036ca65997ad9b45292942db706b613c6a1e11596d806430f0caa93';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

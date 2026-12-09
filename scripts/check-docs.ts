@@ -217,7 +217,7 @@ const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/unit/live-gemini-evidence-publication.ts': 'cecedcb6ba80cc4cc52e412e6b6e987c79e78f88a6a860f183385eff98585eb7',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '82600fea034dd8903d227285253cff843ec5d065d5b7d71cdc0e23483d18b99b',
+  'docs/evidence/agent-run-live-gemini-ledger.md': '71efd322604e123f37a4302d6c7c56f8d869f4dc85cc226a5cd818448f03659b',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',
@@ -525,8 +525,12 @@ for (const { name: screenshot, manual } of docsScreenshotManualHomes) {
 // digests remain an attestation; this gate does not pretend to reconstruct
 // those historical source blobs.
 await assertDirectoryShape('docs/evidence', {
+  'agent-cli-batch-proof.md': 'file',
+  'agent-run-live-gemini-evaluation.md': 'file',
   'agent-run-live-gemini-ledger.md': 'file',
+  'agent-ux-a11y-audit.md': 'file',
   'live-gemini': 'directory',
+  'notification-lifetimes-audit.md': 'file',
 });
 await assertDirectoryShape('docs/evidence/live-gemini', {
   [LIVE_EVIDENCE_RUN]: 'directory',

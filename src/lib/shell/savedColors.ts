@@ -66,8 +66,11 @@ function boundedSavedColorCount(count: number): number {
 }
 
 function savedColorCountLabel(count: number): string {
-  const boundedCount = boundedSavedColorCount(count);
-  return boundedCount.toString() + ' saved ' + (boundedCount === 1 ? 'color' : 'colors');
+  return countNoun(boundedSavedColorCount(count), 'saved color');
+}
+
+function generatedPaletteName(kind: GeneratedPaletteKind): string {
+  return kind === 'harmony' ? 'harmony' : 'tints and shades';
 }
 
 function activeColorLabel(activeColor: string): string | null {
@@ -193,8 +196,8 @@ export function savedPaletteActionMeta(
 
 export function generatedPaletteSaveMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
   const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
-  const colorLabel = count.toString() + ' ' + (count === 1 ? 'color' : 'colors');
+  const paletteLabel = generatedPaletteName(kind);
+  const colorLabel = countNoun(count, 'color');
 
   if (count <= 0) {
     return {
@@ -211,8 +214,8 @@ export function generatedPaletteSaveMeta(kind: GeneratedPaletteKind, colorCount:
 
 export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
   const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
-  const colorLabel = count.toString() + ' ' + (count === 1 ? 'color' : 'colors');
+  const paletteLabel = generatedPaletteName(kind);
+  const colorLabel = countNoun(count, 'color');
 
   if (count <= 0) {
     return {
@@ -229,7 +232,8 @@ export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount:
 
 export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
   const count = boundedSavedColorCount(colorCount);
-  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
+  const paletteLabel = generatedPaletteName(kind);
+  const colorLabel = countNoun(count, 'color');
 
   if (count <= 0) {
     return {
@@ -239,8 +243,8 @@ export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorC
   }
 
   return {
-    label: 'Copy ' + count.toString() + ' ' + (count === 1 ? 'color' : 'colors') + ' from ' + paletteLabel + ' as CSS tokens',
-    tooltip: 'Copy all ' + count.toString() + ' ' + (count === 1 ? 'color' : 'colors') + ' from ' + paletteLabel + ' as numbered CSS variables',
+    label: 'Copy ' + colorLabel + ' from ' + paletteLabel + ' as CSS tokens',
+    tooltip: 'Copy all ' + colorLabel + ' from ' + paletteLabel + ' as numbered CSS variables',
   };
 }
 
@@ -344,15 +348,10 @@ function savedColorSortKey(color: string): { neutral: number; primary: number; s
   return { neutral, primary: hsv.h, secondary: 1 - hsv.s };
 }
 
+/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
 export function loadSavedColors(): string[] {
-  const storage = readStorage();
-
-  if (!storage) {
-    return [];
-  }
-
   try {
-    const raw = storage.getItem(SAVED_COLORS_KEY);
+    const raw = readStorage()?.getItem(SAVED_COLORS_KEY);
     if (!raw) {
       return [];
     }
@@ -364,6 +363,7 @@ export function loadSavedColors(): string[] {
   }
 }
 
+/** Throws when storage refuses the write; callers report the save as unconfirmed rather than lose it silently. */
 export function persistSavedColors(colors: readonly string[]): void {
   const storage = readStorage();
 

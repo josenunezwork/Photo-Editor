@@ -673,19 +673,70 @@ export interface LocalSelectionCandidatePreviewResultV1 {
 interface CanvasActionsRegistry {
   actions: CanvasActions | null;
   setActions: (actions: CanvasActions | null) => void;
+  /**
+   * Announces that the registered actions' live tab and renderer fields
+   * (`documentTabs`, `activeDocumentTabId`, `documentTabsBusy`,
+   * `canAddDocumentTab`, `documentTabsMemoryLabel`, `renderPrecision`,
+   * `creativeStudioRendererGeneration`) changed. Only `useCanvasActionsView`
+   * readers re-render. The canvas gateway used to publish a new actions object
+   * instead, which re-rendered all ~45 context consumers (every panel under
+   * `FullResolutionEditControls`) on each layer click, twice.
+   */
+  publishActionsView: () => void;
+  subscribeActionsView: (listener: () => void) => () => void;
+  readActionsViewRevision: () => number;
+}
+
+type CanvasActionsViewChannel = Pick<CanvasActionsRegistry, 'publishActionsView' | 'subscribeActionsView' | 'readActionsViewRevision'>;
+
+function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
+  let revision = 0;
+  const listeners = new Set<() => void>();
+  return {
+    publishActionsView: () => {
+      revision += 1;
+      for (const listener of [...listeners]) listener();
+    },
+    subscribeActionsView: (listener) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    readActionsViewRevision: () => revision,
+  };
 }
 
 const CanvasActionsContext = createContext<CanvasActionsRegistry | null>(null);
 
 export function CanvasActionsProvider({ children }: { children: ReactNode }) {
   const [actions, setActions] = useState<CanvasActions | null>(null);
-  const value = useMemo(() => ({ actions, setActions }), [actions]);
+  const [view] = useState(createCanvasActionsViewChannel);
+  const value = useMemo(() => ({ actions, setActions, ...view }), [actions, view]);
 
   return <CanvasActionsContext.Provider value={value}>{children}</CanvasActionsContext.Provider>;
 }
 
 export function useCanvasActions(): CanvasActions | null {
   return useCanvasActionsRegistry().actions;
+}
+
+const NO_VIEW_SUBSCRIPTION = () => () => {};
+const NO_VIEW_REVISION = () => 0;
+
+/**
+ * The actions, for a component that RENDERS one of the live tab or renderer
+ * fields listed on `publishActionsView` (tab strip, navigator, status bar
+ * precision, studio generation). The actions object keeps its identity while
+ * those fields change, so reading them through `useCanvasActions` in render
+ * would paint stale values. Optional like `useOptionalCanvasActions`.
+ */
+export function useCanvasActionsView(): CanvasActions | null {
+  const registry = useContext(CanvasActionsContext);
+  useSyncExternalStore(
+    registry?.subscribeActionsView ?? NO_VIEW_SUBSCRIPTION,
+    registry?.readActionsViewRevision ?? NO_VIEW_REVISION,
+    registry?.readActionsViewRevision ?? NO_VIEW_REVISION,
+  );
+  return registry?.actions ?? null;
 }
 
 /*

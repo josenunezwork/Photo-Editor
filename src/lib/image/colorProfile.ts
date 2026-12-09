@@ -294,7 +294,18 @@ function profileDescription(bytes: Uint8Array): string | null {
     const offset = readU32(bytes, entry + 4);
     const size = readU32(bytes, entry + 8);
 
-    if (offset + size > bytes.length || ascii(bytes, offset, 4) !== 'desc') {
+    if (offset + size > bytes.length) {
+      continue;
+    }
+
+    // ICC v4 profiles (Apple's Display P3 among them) name themselves with a localized Unicode tag.
+    if (ascii(bytes, offset, 4) === 'mluc') {
+      const localized = localizedDescription(bytes.subarray(offset, offset + size));
+      if (localized) return localized;
+      continue;
+    }
+
+    if (ascii(bytes, offset, 4) !== 'desc') {
       continue;
     }
 
@@ -306,6 +317,32 @@ function profileDescription(bytes: Uint8Array): string | null {
   }
 
   return null;
+}
+
+const MAX_PROFILE_NAME_CHARS = 120;
+
+/** The first name in a `multiLocalizedUnicodeType` tag, preferring English. Untrusted input: every read is bounded. */
+function localizedDescription(tag: Uint8Array): string | null {
+  if (tag.length < 16 || readU32(tag, 12) < 12) return null;
+  const recordSize = readU32(tag, 12);
+  const records = Math.min(readU32(tag, 8), Math.floor((tag.length - 16) / recordSize), 64);
+  let chosen = -1;
+  for (let index = 0; index < records; index += 1) {
+    if (chosen < 0) chosen = index;
+    if (ascii(tag, 16 + index * recordSize, 2) === 'en') { chosen = index; break; }
+  }
+  if (chosen < 0) return null;
+  const record = 16 + chosen * recordSize;
+  const length = readU32(tag, record + 4);
+  const start = readU32(tag, record + 8);
+  if (start + length > tag.length) return null;
+  let text = '';
+  for (let at = start; at + 1 < start + length && text.length < MAX_PROFILE_NAME_CHARS; at += 2) {
+    const unit = ((tag[at] ?? 0) << 8) | (tag[at + 1] ?? 0);
+    if (unit === 0) break;
+    text += String.fromCharCode(unit);
+  }
+  return text.trim() || null;
 }
 
 function ascii(bytes: Uint8Array, offset: number, length: number): string {

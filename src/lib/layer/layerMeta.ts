@@ -8,6 +8,7 @@ import {
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { joinCopyList } from './layerCopyList';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -92,18 +93,13 @@ function safeWholeCount(count: number): number {
   return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
 }
 
-function layerCountLabel(count: number): string {
-  const rounded = safeWholeCount(count);
-  return rounded.toString() + ' ' + (rounded === 1 ? 'layer' : 'layers');
-}
-
 export function layerColorFilterOptionMeta(
   colorLabel: LayerListColorFilter,
   count: number,
   active: boolean,
 ): LayerRowActionMeta {
   const action = active ? 'Showing' : 'Filter';
-  const countText = ', ' + layerCountLabel(count);
+  const countText = ', ' + countNoun(count, 'layer');
 
   if (colorLabel === 'all') {
     const label = active ? 'Showing all layer labels' : 'Show all layer labels';
@@ -141,13 +137,13 @@ export function layerFilterCountMeta(
   if (shown > matches) {
     return {
       label,
-      tooltip: 'Showing ' + layerCountLabel(shown) + ' with context for ' + layerCountLabel(matches) + ' matching out of ' + layerCountLabel(total) + ' total.',
+      tooltip: 'Showing ' + countNoun(shown, 'layer') + ' with context for ' + countNoun(matches, 'layer') + ' matching out of ' + countNoun(total, 'layer') + ' total.',
     };
   }
 
   return {
     label,
-    tooltip: 'Showing ' + layerCountLabel(matches) + ' matching out of ' + layerCountLabel(total) + ' total.',
+    tooltip: 'Showing ' + countNoun(matches, 'layer') + ' matching out of ' + countNoun(total, 'layer') + ' total.',
   };
 }
 
@@ -240,7 +236,7 @@ export function layerPanelFilterDisclosureMeta(
 
   const count = safeWholeCount(activeFilterCount);
   const activeSuffix = count > 0
-    ? ', ' + count.toString() + ' active ' + (count === 1 ? 'filter' : 'filters')
+    ? ', ' + countNoun(count, 'active filter')
     : '';
   const label = count > 0 ? 'Filters · ' + count.toString() + ' active' : 'Filters';
   const action = expanded ? 'Hide' : 'Show';
@@ -302,18 +298,6 @@ function requiredName(name: string): string {
   return name.trim() || 'Name required';
 }
 
-function readableList(parts: string[]): string {
-  if (parts.length <= 1) {
-    return parts[0] ?? '';
-  }
-
-  if (parts.length === 2) {
-    return parts[0] + ' and ' + parts[1];
-  }
-
-  return parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1];
-}
-
 export function newLayerSetupSummary(name: string, fill: NewLayerSetupFill, width: number | null, height: number | null): string {
   const displayName = name.trim() || 'Automatic name';
 
@@ -329,8 +313,7 @@ export function newGroupSetupSummary(name: string, width: number | null, height:
   return [
     requiredName(name),
     'Group layer',
-    'Empty stack container',
-    'Pass-through default',
+    'Empty, blends with layers below',
     roundedSizePart(width, height),
   ].join(' · ');
 }
@@ -363,17 +346,12 @@ function stylesText(layer: Pick<LayerMeta, 'styles'>): string | null {
   return countNoun(enabledCount, 'style');
 }
 
-function groupChildCountText(count: number): string {
-  return count.toString() + ' ' + (count === 1 ? 'child' : 'children');
-}
-
 function groupChildCountTooltipPrefix(groupChildCount?: number): string {
   if (typeof groupChildCount !== 'number') {
     return '';
   }
 
-  const count = Math.max(0, Math.floor(groupChildCount));
-  return 'Contains ' + count.toString() + ' direct ' + (count === 1 ? 'child' : 'children') + '. ';
+  return 'Contains ' + countNoun(groupChildCount, 'direct child', 'direct children') + '. ';
 }
 
 export interface LayerRowMetaTextOptions {
@@ -420,7 +398,7 @@ export function layerRowMetaText(
     parts.push('Group');
 
     if (typeof groupChildCount === 'number') {
-      parts.push(groupChildCountText(Math.max(0, Math.floor(groupChildCount))));
+      parts.push(countNoun(groupChildCount, 'child', 'children'));
     }
 
     if (Math.round(layer.opacity * 100) !== 100) {
@@ -574,7 +552,7 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, 
     }
 
     return [
-      prefix + 'Pass-through group is isolated by ' + readableList(isolationReasons.map((reason) => passThroughIsolationReasonText[reason])) + '.',
+      prefix + 'Pass-through group is isolated by ' + joinCopyList(isolationReasons.map((reason) => passThroughIsolationReasonText[reason])) + '.',
       isolationReasons.length === 1 ? 'Reset that modifier to let child blend modes see the backdrop.' : 'Reset those modifiers to let child blend modes see the backdrop.',
     ].join(' ');
   }
@@ -807,15 +785,15 @@ export function layerPanelFooterActionMeta(
     }
 
     if (newLayerParent && newLayerParent.type === 'group') {
-      return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer inside ' + newLayerParent.name };
+      return { ariaLabel: 'New layer in ' + newLayerParent.name, tooltip: 'New layer in ' + newLayerParent.name };
     }
 
-    return { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' };
+    return { ariaLabel: 'New layer', tooltip: 'New layer' };
   }
 
   if (action === 'add-group') {
     return hasDocument
-      ? { ariaLabel: 'Add pass-through layer group', tooltip: 'Add a new pass-through group to organize layers' }
+      ? { ariaLabel: 'New group', tooltip: 'New group' }
       : { ariaLabel: 'Open or create a document to add a group', tooltip: 'Open or create a document to add a group' };
   }
 
@@ -837,7 +815,7 @@ export function layerPanelFooterActionMeta(
 
     return {
       ariaLabel: 'Add layer mask to ' + activeLayer.name,
-      tooltip: 'Add a white, black, or selection mask to ' + activeLayer.name,
+      tooltip: 'Add layer mask to ' + activeLayer.name,
     };
   }
 
@@ -858,26 +836,26 @@ export function layerPanelFooterActionMeta(
   if (action === 'duplicate') {
     return {
       ariaLabel: 'Duplicate layer ' + activeLayer.name,
-      tooltip: 'Duplicate ' + activeLayer.name,
+      tooltip: 'Duplicate layer ' + activeLayer.name,
     };
   }
 
   if (action === 'delete') {
     return {
       ariaLabel: 'Delete layer ' + activeLayer.name,
-      tooltip: 'Delete ' + activeLayer.name,
+      tooltip: 'Delete layer ' + activeLayer.name,
     };
   }
 
   if (action === 'move-down') {
     return {
       ariaLabel: 'Move layer ' + activeLayer.name + ' down',
-      tooltip: 'Move ' + activeLayer.name + ' one step down',
+      tooltip: 'Move layer ' + activeLayer.name + ' down',
     };
   }
 
   return {
     ariaLabel: 'Move layer ' + activeLayer.name + ' up',
-    tooltip: 'Move ' + activeLayer.name + ' one step up',
+    tooltip: 'Move layer ' + activeLayer.name + ' up',
   };
 }

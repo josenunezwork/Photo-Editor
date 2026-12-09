@@ -55,26 +55,26 @@ function ascii(bytes: Uint8Array, at: number): string {
 
 /** Parses an embedded profile. Throws IccProfileError for anything it cannot convert. */
 export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
-  if (bytes.length < 132) throw new IccProfileError('The embedded colour profile is too short.');
+  if (bytes.length < 132) throw new IccProfileError('The embedded color profile is too short.');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (ascii(bytes, 36) !== 'acsp') throw new IccProfileError('The embedded colour profile is not an ICC profile.');
+  if (ascii(bytes, 36) !== 'acsp') throw new IccProfileError('The embedded color profile is not an ICC profile.');
   const space = ascii(bytes, 16);
-  if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Colour profiles for '${space.trim()}' data are not applied.`);
+  if (space !== 'RGB ' && space !== 'GRAY') throw new IccProfileError(`Color profiles for '${space.trim()}' data are not applied.`);
   const pcs = ascii(bytes, 20);
-  if (pcs !== 'XYZ ') throw new IccProfileError(`Colour profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
+  if (pcs !== 'XYZ ') throw new IccProfileError(`Color profiles with a '${pcs.trim()}' connection space (only XYZ) are not supported.`);
   const count = view.getUint32(128);
-  if (count > MAX_TAGS || 132 + count * 12 > bytes.length) throw new IccProfileError('The embedded colour profile tag table is malformed.');
+  if (count > MAX_TAGS || 132 + count * 12 > bytes.length) throw new IccProfileError('The embedded color profile tag table is malformed.');
   const tags = new Map<string, Uint8Array>();
   for (let index = 0; index < count; index += 1) {
     const at = 132 + index * 12;
     const offset = view.getUint32(at + 4);
     const size = view.getUint32(at + 8);
-    if (offset + size > bytes.length || size < 8) throw new IccProfileError('An embedded colour profile tag lies outside the profile.');
+    if (offset + size > bytes.length || size < 8) throw new IccProfileError('An embedded color profile tag lies outside the profile.');
     tags.set(ascii(bytes, at), bytes.subarray(offset, offset + size));
   }
   const tag = (sig: string): Uint8Array => {
     const data = tags.get(sig);
-    if (!data) throw new IccProfileError(`The embedded colour profile has no '${sig}' tag (only matrix/TRC profiles are applied).`);
+    if (!data) throw new IccProfileError(`The embedded color profile has no '${sig}' tag (only matrix/TRC profiles are applied).`);
     return data;
   };
   if (space === 'GRAY') return { kind: 'grey', curves: [readCurve(tag('kTRC'))], toLinearSrgb: [1, 0, 0, 0, 1, 0, 0, 0, 1] };
@@ -88,10 +88,10 @@ export function parseIccProfile(bytes: Uint8Array): ParsedIccProfile {
 }
 
 function readXyz(data: Uint8Array): [number, number, number] {
-  if (data.length < 20 || ascii(data, 0) !== 'XYZ ') throw new IccProfileError('An embedded colour profile colorant is malformed.');
+  if (data.length < 20 || ascii(data, 0) !== 'XYZ ') throw new IccProfileError('An embedded color profile colorant is malformed.');
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const xyz = [8, 12, 16].map((at) => view.getInt32(at) / 65536) as [number, number, number];
-  if (xyz.some((v) => !Number.isFinite(v))) throw new IccProfileError('An embedded colour profile colorant is malformed.');
+  if (xyz.some((v) => !Number.isFinite(v))) throw new IccProfileError('An embedded color profile colorant is malformed.');
   return xyz;
 }
 
@@ -102,11 +102,11 @@ function readCurve(data: Uint8Array): Curve {
   const type = data.length >= 12 ? ascii(data, 0) : '';
   if (type === 'curv') {
     const entries = view.getUint32(8);
-    if (12 + entries * 2 > data.length) throw new IccProfileError('An embedded colour profile curve is truncated.');
+    if (12 + entries * 2 > data.length) throw new IccProfileError('An embedded color profile curve is truncated.');
     if (entries === 0) return (v) => v;
     if (entries === 1) {
       const gamma = view.getUint16(12) / 256;
-      if (gamma <= 0) throw new IccProfileError('An embedded colour profile gamma is not positive.');
+      if (gamma <= 0) throw new IccProfileError('An embedded color profile gamma is not positive.');
       return gamma === 1 ? (v) => v : (v) => Math.pow(clamp01(v), gamma);
     }
     const table = Float64Array.from({ length: entries }, (_, index) => view.getUint16(12 + index * 2) / 65535);
@@ -122,9 +122,9 @@ function readCurve(data: Uint8Array): Curve {
   if (type === 'para') {
     const fn = view.getUint16(8);
     const needed = [1, 3, 4, 5, 7][fn];
-    if (needed === undefined || 12 + needed * 4 > data.length) throw new IccProfileError('An embedded colour profile curve is malformed.');
+    if (needed === undefined || 12 + needed * 4 > data.length) throw new IccProfileError('An embedded color profile curve is malformed.');
     const [g, a = 1, b = 0, c = 0, d = 0, e = 0, f = 0] = Array.from({ length: needed }, (_, index) => view.getInt32(12 + index * 4) / 65536);
-    if (!(g! > 0)) throw new IccProfileError('An embedded colour profile gamma is not positive.');
+    if (!(g! > 0)) throw new IccProfileError('An embedded color profile gamma is not positive.');
     const pow = (x: number) => (x > 0 ? Math.pow(x, g!) : 0);
     switch (fn) {
       case 0: return g === 1 ? (v) => v : (v) => pow(clamp01(v));
@@ -134,7 +134,7 @@ function readCurve(data: Uint8Array): Curve {
       default: return (v) => { const x = clamp01(v); return x >= d ? pow(a * x + b) + e : c * x + f; };
     }
   }
-  throw new IccProfileError('Colour profile curves other than curv and para are not supported.');
+  throw new IccProfileError('Color profile curves other than curv and para are not supported.');
 }
 
 function multiply(left: readonly number[], right: readonly number[]): number[] {
@@ -227,7 +227,7 @@ export function createSrgbConverter(profile: ParsedIccProfile | null, max: numbe
 
 /** The one wording of every profile fallback (the decoder's `warnings`). */
 export function notAppliedWarning(reason: string): string {
-  return `The embedded colour profile was not applied; sRGB was assumed: ${reason}`;
+  return `The embedded color profile was not applied; sRGB was assumed: ${reason}`;
 }
 
 /** The colour channels a TIFF's PhotometricInterpretation gives its profile. */
@@ -251,7 +251,7 @@ export function resolveTiffProfile(
     return { status: 'ignored', profile: null, warning: notAppliedWarning(reason) };
   }
   if (channels === 'other' || profile.kind !== channels) {
-    return { status: 'ignored', profile: null, warning: notAppliedWarning('It does not match the image\'s colour channels.') };
+    return { status: 'ignored', profile: null, warning: notAppliedWarning('It does not match the image\'s color channels.') };
   }
   if (isSrgbEquivalent(profile)) return { status: 'srgb', profile: null };
   return { status: 'applied', profile };

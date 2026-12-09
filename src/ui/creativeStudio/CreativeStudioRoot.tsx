@@ -6,7 +6,7 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { denseList } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { BrandPolicyV1, StudioDigest, StudioReferenceRoleV1 } from '@/lib/automation/studio/contracts';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 
 import { studioExitCopy, studioStageCopy } from './creativeStudioCopy';
@@ -63,11 +63,11 @@ interface StudioBrandDraftV1 {
  * Two rules here are refusals rather than repairs, which is this program's
  * standing discipline:
  *
- * - A colour that is not six-digit hex is REPORTED, not dropped. Silently
+ * - A color that is not six-digit hex is REPORTED, not dropped. Silently
  *   discarding "#12345" would hand back a brand the operator did not describe.
- * - A brand must carry at least two colours. The V1 grammar addresses them as
+ * - A brand must carry at least two colors. The V1 grammar addresses them as
  *   `brand-primary` and `brand-secondary` and reads them positionally, so a
- *   one-colour brand leaves the second slot unresolvable and candidate
+ *   one-color brand leaves the second slot unresolvable and candidate
  *   preparation fails. Saying so up front beats a generation that dies later.
  */
 export function buildStudioBrandPolicy(colorsRaw: string, fontRaw: string): StudioBrandDraftV1 {
@@ -77,12 +77,12 @@ export function buildStudioBrandPolicy(colorsRaw: string, fontRaw: string): Stud
 
   const malformed = colors.filter((value) => !/^#[0-9a-f]{6}$/u.test(value));
   if (malformed.length > 0) {
-    return { policy: null, error: `Brand colours must be six-digit hex, like #1a2b3c. Not recognised: ${malformed.join(', ')}` };
+    return { policy: null, error: `Brand colors must be six-digit hex, like #1a2b3c. Not recognized: ${malformed.join(', ')}` };
   }
   if (colors.length < 2) {
-    return { policy: null, error: 'A brand needs at least two colours: the layouts address a primary and a secondary.' };
+    return { policy: null, error: 'A brand needs at least two colors: the layouts address a primary and a secondary.' };
   }
-  if (colors.length > 8) return { policy: null, error: 'A brand carries at most eight colours.' };
+  if (colors.length > 8) return { policy: null, error: 'A brand carries at most eight colors.' };
   if (font.length > 256) return { policy: null, error: 'A font family name is at most 256 characters.' };
 
   return {
@@ -128,7 +128,7 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
 }
 
 export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onPublished }: { active: boolean; focusRequest: number; onClose: () => void; onPause?: () => void; onPublished?: () => void }) {
-  const actions = useCanvasActions();
+  const actions = useCanvasActionsView();
   const [stage, setStage] = useState<Stage>('brief');
   const [objective, setObjective] = useState('');
   const [audience, setAudience] = useState('');
@@ -449,7 +449,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   };
 
   /*
-   * Both Brand fields are labelled Optional, yet a malformed or one-colour
+   * Both Brand fields are labelled Optional, yet a malformed or one-color
    * brand draft clears `briefReady` and disables Continue and the later-stage
    * rail. Describing that state with "Complete all four required Brief fields"
    * names four fields the user has already filled in. `brand.error` is the
@@ -469,9 +469,9 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     <label className="text-[13px] text-secondary">Audience <span className="text-muted">Required</span><input aria-required="true" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setAudience(event.target.value)} placeholder="Who should this reach?" required value={audience} /></label>
     <label className="text-[13px] text-secondary">Deliverable <span className="text-muted">Required</span><input aria-required="true" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setDeliverable(event.target.value)} placeholder="What should be created?" required value={deliverable} /></label>
     <label className="text-[13px] text-secondary sm:col-span-2">Supporting Copy <span className="text-muted">Required</span><input aria-required="true" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setSupportingCopy(event.target.value)} placeholder="Exact supporting copy for the design" required value={supportingCopy} /></label>
-    <label className="text-[13px] text-secondary">Brand Colours <span className="text-muted">Optional</span><input aria-describedby="creative-studio-brand-help" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setBrandColors(event.target.value)} placeholder="#1a2b3c, #f0f0f2" value={brandColors} /></label>
+    <label className="text-[13px] text-secondary">Brand Colors <span className="text-muted">Optional</span><input aria-describedby="creative-studio-brand-help" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setBrandColors(event.target.value)} placeholder="#1a2b3c, #f0f0f2" value={brandColors} /></label>
     <label className="text-[13px] text-secondary">Brand Font Family <span className="text-muted">Optional</span><input aria-describedby="creative-studio-brand-help" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setBrandFont(event.target.value)} placeholder="Sofia Pro, sans-serif" value={brandFont} /></label>
-    <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brand-help">Leave both blank to use the reviewed system palette and type. A brand needs at least two colours, because the layouts address a primary and a secondary. Everything stays on this device.</p>
+    <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brand-help">Leave both blank to use the reviewed system palette and type. A brand needs at least two colors, because the layouts address a primary and a secondary. Everything stays on this device.</p>
   </div>;
   else if (stage === 'references') body = <References onAdmissionChange={setReferenceAdmissionPending} references={references} setReferences={setReferences} onReview={(reference, trigger) => { reviewTriggerRef.current = trigger; setReview(reference); }} />;
   else if (stage === 'directions') body = <section aria-busy={generationState === 'generating'}>

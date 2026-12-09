@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { HistoryState } from './history';
+import { effectDraftWitness, ownsEffectDraft, type EffectDraftWitnessState } from './effectDraft';
 
 declare const layerOpacityToken: unique symbol;
 export type LayerOpacityToken = Readonly<{ [layerOpacityToken]: true }>;
@@ -10,14 +10,8 @@ export type LayerOpacityResult = Readonly<{
 export type LayerOpacityBeginResult = Readonly<{ status: 'started'; token: LayerOpacityToken }>
   | Readonly<{ status: 'conflict' | 'refused' }>;
 
-export interface LayerOpacityWitnessState {
-  document: Document | null;
-  history: HistoryState;
-  selectedLayerIds: string[];
-  activeLayerId: string | null;
-  activeEditTarget: object | null;
-  selectedEffectId: string | null;
-  documentReplacementEpoch: number;
+/** The effect-draft document cursor plus every mode and authority that may not change under an opacity draft. */
+export interface LayerOpacityWitnessState extends EffectDraftWitnessState {
   documentStartContext: string | null;
   quickMaskActive: boolean;
   channelTarget: object;
@@ -30,13 +24,7 @@ export interface LayerOpacityWitnessState {
 
 export function layerOpacityWitness(state: LayerOpacityWitnessState) {
   return {
-    document: state.document ? new WeakRef(state.document) : null,
-    history: new WeakRef(state.history),
-    selectedLayerIds: new WeakRef(state.selectedLayerIds),
-    activeLayerId: state.activeLayerId,
-    activeEditTarget: state.activeEditTarget ? new WeakRef(state.activeEditTarget) : null,
-    selectedEffectId: state.selectedEffectId,
-    replacementEpoch: state.documentReplacementEpoch,
+    ...effectDraftWitness(state),
     documentStartContext: state.documentStartContext,
     quickMaskActive: state.quickMaskActive,
     channelTarget: new WeakRef(state.channelTarget),
@@ -49,10 +37,7 @@ export function layerOpacityWitness(state: LayerOpacityWitnessState) {
 }
 
 export function ownsLayerOpacityDraft(draft: ReturnType<typeof layerOpacityWitness>, state: LayerOpacityWitnessState): boolean {
-  return (draft.document ? draft.document.deref() === state.document : state.document === null)
-    && draft.history.deref() === state.history && draft.selectedLayerIds.deref() === state.selectedLayerIds
-    && draft.activeLayerId === state.activeLayerId && (draft.activeEditTarget?.deref() ?? null) === state.activeEditTarget
-    && draft.selectedEffectId === state.selectedEffectId && draft.replacementEpoch === state.documentReplacementEpoch
+  return ownsEffectDraft(draft, state)
     && draft.documentStartContext === state.documentStartContext && draft.quickMaskActive === state.quickMaskActive
     && draft.channelTarget.deref() === state.channelTarget && (draft.effectDraft?.deref() ?? null) === state.effectDraft
     && draft.isolationActive === state.automationDocumentIsolationActive

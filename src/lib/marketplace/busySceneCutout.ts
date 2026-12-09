@@ -1330,6 +1330,61 @@ export function isBusySceneOrMultiObject(source: PixelBuffer, contrastCandidate:
  * explicit point click or region mask when supplied, and refuses with `'more-than-one-product'` when
  * competing objects are equally plausible rather than cutting out a pile.
  */
+export interface PointCandidate {
+  readonly mask: Uint8Array;
+  readonly pixels: number;
+  readonly score: number;
+}
+
+/** A smaller candidate this close in score to the winner is a fair alternative outline of the clicked object. */
+const ATTACHED_SURFACE_SCORE_SLACK = 6;
+/** The extra region must be at least this share of the winner to count as a separate attached surface. */
+const ATTACHED_SURFACE_MIN_SHARE = 0.25;
+/** The seam is a real outline when its edge strength is at least this share of the smaller outline's outer edge. */
+const ATTACHED_SURFACE_SEAM_EDGE = 0.85;
+
+/**
+ * Widening the background search can let a point-prompted outline run past the clicked object onto a surface it
+ * merely touches: a lamp shade takes a patch of the wall behind it, because the patch fills the shade's bounding box
+ * and so scores better. When a smaller candidate inside the winner scores nearly as well, the seam between them
+ * decides: if the smaller outline's edge facing the extra region is about as strong as its edge facing the
+ * background, the extra region is a separate surface and the smaller outline wins. A tall object cut short by a small
+ * search radius continues across a weak seam (the same surface), so it keeps the larger outline.
+ */
+export function withoutAttachedSurface(
+  winner: Uint8Array, winnerScore: number, candidates: readonly PointCandidate[], grad: Float32Array, w: number, h: number,
+): Uint8Array {
+  let winnerPixels = 0;
+  for (let i = 0; i < winner.length; i += 1) winnerPixels += winner[i]!;
+  let best: PointCandidate | null = null;
+  for (const candidate of candidates) {
+    if (candidate.mask === winner || candidate.score < winnerScore - ATTACHED_SURFACE_SCORE_SLACK) continue;
+    if (candidate.pixels > winnerPixels * (1 - ATTACHED_SURFACE_MIN_SHARE)) continue;
+    let inside = 0;
+    for (let i = 0; i < winner.length; i += 1) if (candidate.mask[i] && winner[i]) inside += 1;
+    if (inside < candidate.pixels * 0.95) continue;
+    let seamSum = 0, seamCount = 0, outerSum = 0, outerCount = 0;
+    for (let y = 1; y < h - 1; y += 1) {
+      for (let x = 1; x < w - 1; x += 1) {
+        const i = y * w + x;
+        if (!candidate.mask[i]) continue;
+        let seam = false, outer = false;
+        for (const j of [i - 1, i + 1, i - w, i + w]) {
+          if (candidate.mask[j]) continue;
+          if (winner[j]) seam = true;
+          else outer = true;
+        }
+        if (seam) { seamSum += grad[i]!; seamCount += 1; }
+        else if (outer) { outerSum += grad[i]!; outerCount += 1; }
+      }
+    }
+    if (seamCount < 4 || outerCount < 4) continue;
+    if (seamSum / seamCount < (outerSum / outerCount) * ATTACHED_SURFACE_SEAM_EDGE) continue;
+    if (!best || candidate.score > best.score) best = candidate;
+  }
+  return best ? best.mask : winner;
+}
+
 export function segmentBusySceneSubject(
   source: PixelBuffer,
   modelAlpha: Uint8Array | null = null,
@@ -1419,6 +1474,7 @@ export function segmentBusySceneSubject(
 
     let bestMask: Uint8Array | null = null;
     let bestScore = -Infinity;
+    const pointCandidates: PointCandidate[] = [];
     for (const radFrac of [0.09, 0.16, 0.30, 0.52, 0.78]) {
       const bgSeeds = new Uint8Array(n);
       const maxR = Math.round(Math.max(w, h) * radFrac);
@@ -1477,12 +1533,14 @@ export function segmentBusySceneSubject(
         const fillRatio = filledPixels / Math.max(1, comp.box.width * comp.box.height);
         if (compactness > 12 || fillRatio < 0.30) continue;
         const score = meanEdge * 1.1 + fillRatio * 14 - compactness * 1.4;
+        pointCandidates.push({ mask: filled, pixels: filledPixels, score });
         if (score > bestScore) {
           bestScore = score;
           bestMask = filled;
         }
       }
     }
+    if (bestMask) bestMask = withoutAttachedSurface(bestMask, bestScore, pointCandidates, grad, w, h);
     if (bestMask) {
       let count = 0;
       let ring = 0;

@@ -13,6 +13,12 @@ export interface GeneralImageTaskControllerOptions {
   readonly now?: () => number;
   readonly createTaskId?: () => string;
   readonly createPreview?: typeof createGeneralImagePreview;
+  /**
+   * Offers a placed graphic to the paid print (sources/graphicPrintSource.ts). Off unless set: without it a graphic
+   * is placed on the device only, and nothing about it is sent or charged. When set, a turn may make one more paid
+   * image call (the print's single retry); the paid control's image count and hold follow from that limit as before.
+   */
+  readonly paidGraphicPrint?: boolean;
   /** Local batch callers retain the same source-bound operation the canvas replays on Keep. */
   readonly onRetainedFrame?: (pixels: GeneralImagePixels, frame: GeneralImageRetainedFrame) => void;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
@@ -21,11 +27,6 @@ export interface GeneralImageTaskControllerOptions {
   readonly taskTimeoutMs?: number;
   /** Interval between worker spend-ledger polls while stopped holds are settling (default 250ms). */
   readonly spendLedgerPollMs?: number;
-  /**
-   * Automatic paid image-service retries allowed after the first paid call (default 0; strictly capped at
-   * GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS = 1). Every retry starts from clean source, never a generated JPEG.
-   */
-  readonly maxAutoImageRepairs?: number;
   /** Delivery gate policy (person identity and host checks). */
   readonly deliveryPolicy?: Readonly<{
     bestEffort?: boolean;

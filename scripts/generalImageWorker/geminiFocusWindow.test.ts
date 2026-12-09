@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GEMINI_FOCUS_WINDOW_LIMITS, createGeminiFrameMapping, cropGeminiFocusWindow, geminiFocusWindowMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { GEMINI_FOCUS_WINDOW_LIMITS, createGeminiFrameMapping, cropGeminiFocusWindow, focusWindowFrameCutSides, geminiFocusWindowMeasurements, geminiPasteWeights, mapGeminiFullFrame, pasteGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 
 function boxMask(width: number, height: number, x0: number, y0: number, x1: number, y1: number, alpha = 255): Uint8Array {
   const mask = new Uint8Array(width * height * 4);
@@ -157,5 +157,22 @@ describe('Gemini focus window transport', () => {
     expect(regional.height).toBe(512);
     expect(regional.mapping.scaleX).toBeLessThanOrEqual(2);
     expect(regional.mapping.scaleY).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('paid crop sides cut by the photo frame', () => {
+  const window = (x: number, y: number, w: number, h: number) => ({ x, y, width: w, height: h });
+  it('names the frame-clamped sides the edit zone runs into, where no crop shift can keep a cut neighbour whole', () => {
+    // The cable case: a 986 px crop clamped to the top and right of a 1536 x 1024 photo, the zone touching the top
+    // row and ending 16-31 px from the right edge.
+    const mask = boxMask(1536, 1024, 630, 0, 1505, 696);
+    expect(focusWindowFrameCutSides(mask, 1536, 1024, window(550, 0, 986, 986))).toEqual(['top', 'right']);
+  });
+  it('names nothing when the zone keeps the planned margin from a clamped side, or the side is inside the photo', () => {
+    // The sneaker case: a 512 px crop clamped to the right edge, the zone 93 px from it.
+    expect(focusWindowFrameCutSides(boxMask(1536, 1024, 1176, 178, 1443, 435), 1536, 1024, window(1024, 51, 512, 512))).toEqual([]);
+    // A zone touching the crop's bottom edge where the crop ends inside the photo: the crop can still move.
+    expect(focusWindowFrameCutSides(boxMask(1536, 1024, 700, 300, 900, 600), 1536, 1024, window(500, 100, 500, 500))).toEqual([]);
+    expect(focusWindowFrameCutSides(new Uint8Array(1536 * 1024 * 4), 1536, 1024, window(0, 0, 500, 500))).toEqual([]);
   });
 });

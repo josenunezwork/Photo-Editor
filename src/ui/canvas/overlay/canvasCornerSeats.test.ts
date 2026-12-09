@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { automationJobsLauncherPositionClass } from '@/automationRuntime/AutomationWorkspaceHost';
 
 import {
+  AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS,
   AUTOMATION_JOBS_LAUNCHER_SEAT,
+  JOBS_LAUNCHER_ROW_RESERVE_REM,
   AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS,
   CANVAS_PEEK_INSET_VARIABLE,
   CANVAS_VIEW_BAR_SELECTOR,
@@ -13,9 +15,11 @@ import {
   CONTEXTUAL_ACTION_BAR_ROW_REM,
   INSTANT_EFFECT_PILL_SEAT_CLASS,
   NOTIFICATION_TRIGGER_INSET_CLASS,
+  NOTIFICATION_TRIGGER_WIDTH_REM,
   SELECTION_HUD_BOTTOM_INSET_CLASS,
   VIEW_BAR_BOTTOM_INSET_STYLE,
   VIEW_BAR_HEIGHT_REM,
+  VIEW_BAR_WIDTH_VARIABLE,
 } from './canvasCornerSeats';
 
 /**
@@ -24,6 +28,10 @@ import {
  * census recorded a fifth failure that outlived it: at 1024×768 with a coarse
  * pointer the contextual strip's wide-viewport seat sat INSIDE the view bar on
  * six surfaces.
+ *
+ * E2-1 (2026-12-06) folded the stack into one row from `sm` up: the view bar,
+ * the bell at its left end and the bottom-centre action seat. The phone tier
+ * keeps the vertical stack, and both are measured below.
  *
  * So this is not a "the constants exist" test. It reads the arithmetic back out
  * of the constants, checks that each seat actually clears the one below it in
@@ -82,9 +90,16 @@ const HUD_INSET = {
 };
 const STRIP_SEAT = {
   phone: rem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'bottom-[')),
-  wideCoarse: rem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
-  wideFine: spacingRem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:bottom-')),
+  wide: spacingRem(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:bottom-')),
 };
+const WIDE_BELL_SEAT = {
+  coarse: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
+  fine: rem(token(NOTIFICATION_TRIGGER_INSET_CLASS, 'sm:bottom-[')),
+};
+/** The rem terms of a `right-[calc(…)]` token, in order. */
+function remTerms(classToken: string): number[] {
+  return [...classToken.matchAll(/(\d+(?:\.\d+)?)rem/gu)].map((match) => Number(match[1]));
+}
 
 describe('canvas bottom-right corner seats', () => {
   it('stacks the four seats strictly upward on a fine pointer', () => {
@@ -111,36 +126,44 @@ describe('canvas bottom-right corner seats', () => {
     expect(VIEW_BAR_HEIGHT_REM.coarse).toBeGreaterThan(VIEW_BAR_HEIGHT_REM.fine);
   });
 
-  it('clears the view bar on BOTH pointer tiers at sm and wider', () => {
-    /*
-      The fine tier was `sm:bottom-12`, 3 rem, against a fine bar whose top is
-      0.75 + 2.375 = 3.125 rem — a 2 px overlap, measured at 1440x900 on
-      2026-09-16 (strip bottom 825, bar top 823). The module used to guess that
-      the 2 px came from a different containing block; it does not. The portal
-      and the bar bottom out on the same edge (both 873 in that measurement),
-      so the two insets are directly comparable and the arithmetic below is the
-      whole story. `bottom-14` is the smallest quarter-rem step that clears the
-      fine bar, and it clears it by the same 0.375 rem of air the bell takes.
-    */
-    const viewBarFineTop = VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine;
-
-    expect(STRIP_SEAT.wideFine).toBeGreaterThanOrEqual(viewBarFineTop + 0.25);
-    expect(STRIP_SEAT.wideFine - viewBarFineTop).toBeCloseTo(0.375, 5);
+  it('E2-1: puts the view bar, the bell and the action bar on ONE row at sm and wider', () => {
+    // The action seat sits on the canvas edge exactly where the view bar does,
+    // and is the bar's own 36 px tall, so the two share a top edge too.
+    expect(STRIP_SEAT.wide).toBe(VIEW_BAR_SEAT);
+    expect(CONTEXTUAL_ACTION_BAR_ROW_REM).toBe(VIEW_BAR_HEIGHT_REM.fine);
+    expect(VIEW_BAR_HEIGHT_REM.fine).toBe(2.25);
+    // The bell is the bar's height on a fine pointer, so it takes the bar's
+    // inset; on a coarse one it is a 44px chip centred on the 52px bar.
+    expect(NOTIFICATION_TRIGGER_WIDTH_REM).toBe(VIEW_BAR_HEIGHT_REM.fine);
+    expect(WIDE_BELL_SEAT.fine).toBe(VIEW_BAR_SEAT);
+    expect(WIDE_BELL_SEAT.coarse).toBeCloseTo(VIEW_BAR_SEAT + (VIEW_BAR_HEIGHT_REM.coarse - 2.75) / 2, 5);
+    // Nothing on the row is stacked above the bar any more.
+    expect(STRIP_SEAT.wide + CONTEXTUAL_ACTION_BAR_ROW_REM).toBe(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine);
   });
 
-  it('lifts the strip clear of the view bar at sm and wider on a coarse pointer', () => {
-    // The standing census debt this closes: `sm:bottom-12` is 3rem, and the view
-    // bar on a coarse pointer occupies 0.75rem to 4.125rem, so the strip sat
-    // inside it — `bar×viewBar` on six surfaces at 1024×768 touch. The coarse
-    // tier puts the strip on the bell's own row instead, which is the row the
-    // strip's right inset has always reserved a column in.
-    const viewBarCoarseTop = VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse;
+  it('E2-1: lines the row up from the view bar\'s measured left end, right to left', () => {
+    // Bar → 0.375rem air → bell → air → action bar. Every term is read back
+    // out of the classes; the bar's width is the variable it publishes.
+    const bellRight = token(NOTIFICATION_TRIGGER_INSET_CLASS, 'sm:right-[');
+    const stripRight = token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, 'sm:right-[');
 
-    expect(STRIP_SEAT.wideFine).toBeLessThan(viewBarCoarseTop);
-    expect(STRIP_SEAT.wideCoarse).toBeGreaterThan(viewBarCoarseTop);
-    expect(STRIP_SEAT.wideCoarse).toBe(BELL_SEAT.coarse);
-    // Both wide tiers stay below the phone tier they replace at sm.
-    expect(STRIP_SEAT.wideCoarse).toBeLessThan(STRIP_SEAT.phone);
+    expect(bellRight).toContain('var(' + VIEW_BAR_WIDTH_VARIABLE + ',0px)');
+    expect(stripRight).toContain('var(' + VIEW_BAR_WIDTH_VARIABLE + ',0px)');
+    expect(stripRight).toContain('var(--editor-right-gutter,0px)');
+    const [barInset, bellAir] = remTerms(bellRight);
+    expect(barInset).toBe(0.75);
+    expect(bellAir).toBe(0.375);
+    const [stripBarInset, stripReserve] = remTerms(stripRight);
+    expect(stripBarInset).toBe(0.75);
+    // The strip's reserve covers the bell and air on both of its sides.
+    expect(stripReserve).toBeGreaterThanOrEqual(bellAir! + NOTIFICATION_TRIGGER_WIDTH_REM + 0.375);
+    // ...and the Jobs launcher capsule that now stands left of the bell on the row.
+    expect(stripReserve).toBeGreaterThanOrEqual(bellAir! + NOTIFICATION_TRIGGER_WIDTH_REM + JOBS_LAUNCHER_ROW_RESERVE_REM);
+    expect(AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS).toContain('var(' + VIEW_BAR_WIDTH_VARIABLE + ',0px)+0.375rem+2.25rem+0.375rem');
+    // The bar publishes that width, and removes it when it goes.
+    expect(VIEW_BAR_WIDTH_VARIABLE).toBe('--canvas-view-bar-w');
+    expect(CANVAS_VIEW_BAR).toContain('root.style.setProperty(VIEW_BAR_WIDTH_VARIABLE, text)');
+    expect(CANVAS_VIEW_BAR).toContain('root.style.removeProperty(VIEW_BAR_WIDTH_VARIABLE)');
   });
 
   it('seats the bottom-LEFT selection HUD above the same bar in both tiers', () => {
@@ -156,9 +179,10 @@ describe('canvas bottom-right corner seats', () => {
     expect(HUD_INSET.coarse).toBeGreaterThan(VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse);
     // Strictly increasing between the tiers, because every control is taller.
     expect(HUD_INSET.coarse).toBeGreaterThan(HUD_INSET.fine);
-    // Same air above the bar in both tiers, and the same air the bell takes.
-    expect(HUD_INSET.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.375, 5);
-    expect(HUD_INSET.coarse - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse)).toBeCloseTo(0.375, 5);
+    // Same air above the bar in both tiers, and the same air the phone bell takes.
+    expect(HUD_INSET.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.5, 5);
+    expect(HUD_INSET.coarse - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.coarse)).toBeCloseTo(0.5, 5);
+    expect(BELL_SEAT.fine - (VIEW_BAR_SEAT + VIEW_BAR_HEIGHT_REM.fine)).toBeCloseTo(0.5, 5);
     // CanvasView takes the inset from here, and stays one row while it does.
     expect(CANVAS_VIEW).toMatch(/import \{[^}]*\bSELECTION_HUD_BOTTOM_INSET_CLASS\b[^}]*\} from '\.\/overlay\/canvasCornerSeats';/u);
     expect(CANVAS_VIEW).toContain('const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;');
@@ -199,7 +223,7 @@ describe('canvas bottom-right corner seats', () => {
   });
 
   it('is the only declaration of each seat: all four surfaces read it from here', () => {
-    expect(CANVAS_VIEW_BAR).toContain("import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';");
+    expect(CANVAS_VIEW_BAR).toContain("import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';");
     expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
 
     expect(NOTIFICATION_CENTER).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
@@ -207,8 +231,7 @@ describe('canvas bottom-right corner seats', () => {
     expect(NOTIFICATION_CENTER).not.toContain('bottom-[calc(3.5rem');
 
     expect(CONTEXTUAL_ACTION_BAR).toContain("import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';");
-    expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-12');
-    expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-14');
+    expect(CONTEXTUAL_ACTION_BAR).not.toContain('sm:bottom-');
 
     // The Jobs launcher renders in `automationRuntime`, outside `.app-chrome`,
     // and now reads its seat from here like the other three: this module is
@@ -216,7 +239,7 @@ describe('canvas bottom-right corner seats', () => {
     // bytes. It concatenates the two class strings whole — Tailwind cannot see
     // a class built by interpolating a `calc()` body — so no copy of the
     // arithmetic survives in the host.
-    expect(JOBS_LAUNCHER_HOST).toContain("import { AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
+    expect(JOBS_LAUNCHER_HOST).toContain("import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';");
     expect(JOBS_LAUNCHER_HOST).not.toContain('bottom-[calc(var(--editor-bottom-gutter');
   });
 
@@ -245,23 +268,24 @@ describe('canvas bottom-right corner seats', () => {
     expect(CANVAS_VIEW).toContain("export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';");
   });
 
-  it('MAGIC2 I3: seats the instant-effect pill above the strip in every tier, in the strip\'s own span', () => {
-    const pill = {
-      phone: rem(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'bottom-[')),
-      wideCoarse: rem(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'sm:[@media(pointer:coarse)]:bottom-[')),
-      wideFine: rem(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'sm:bottom-[')),
-    };
-    const AIR = 0.25;
-
-    expect(pill.wideFine).toBeGreaterThanOrEqual(STRIP_SEAT.wideFine + CONTEXTUAL_ACTION_BAR_ROW_REM + AIR);
-    expect(pill.wideCoarse).toBeGreaterThanOrEqual(STRIP_SEAT.wideCoarse + CONTEXTUAL_ACTION_BAR_ROW_REM + AIR);
-    expect(pill.phone).toBeGreaterThanOrEqual(STRIP_SEAT.phone + CONTEXTUAL_ACTION_BAR_ROW_REM + AIR);
-    // The strip's span already keeps the bell's and the launcher's column free.
-    for (const prefix of ['sm:left-[', 'sm:right-[']) {
+  it('E2-1: seats the instant-effect pill IN the action seat, which the strip gives up while it shows', () => {
+    // One bar at bottom-centre: the pill takes the strip's own row, span and
+    // phone tier, and the strip hides while the pill's seat is in the portal.
+    for (const prefix of ['bottom-[', 'sm:bottom-', 'sm:left-[', 'sm:right-[']) {
       expect(token(INSTANT_EFFECT_PILL_SEAT_CLASS, prefix)).toBe(token(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, prefix));
     }
+    expect(CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS.split(' ')).toContain('[:has(>[data-instant-effect-pill-seat])>&]:hidden');
+    expect(INSTANT_EFFECT_PILL).toContain('data-instant-effect-pill-seat="true"');
     expect(token(INSTANT_EFFECT_PILL_SEAT_CLASS, 'bottom-[')).toContain('var(' + CANVAS_PEEK_INSET_VARIABLE + ',0px)');
     expect(INSTANT_EFFECT_PILL).toContain("import { INSTANT_EFFECT_PILL_SEAT_CLASS } from './canvasCornerSeats';");
     expect(INSTANT_EFFECT_PILL).toContain('className={INSTANT_EFFECT_PILL_SEAT_CLASS}');
+  });
+});
+
+describe('Ask stage Jobs launcher seat', () => {
+  it('re-seats the launcher at the corner, right of the bell, so the row capsule offset cannot cover the zoom field', () => {
+    const css = readFileSync(new URL('../../../index.css', import.meta.url), 'utf8');
+    const rule = /\[data-ask-stage='true'\] \[data-automation-jobs-launcher\] \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toContain('right: calc(var(--editor-right-gutter, 0px) + 0.75rem);');
   });
 });

@@ -1,4 +1,4 @@
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -11,7 +11,7 @@ export function DocumentNavigatorHost({ visit, onClose }: {
   visit: DocumentNavigatorVisit;
   onClose: (visit: DocumentNavigatorVisit) => void;
 }) {
-  const actions = useCanvasActions();
+  const actions = useCanvasActionsView();
   if (!visit.active) return null;
 
   return (

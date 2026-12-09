@@ -65,6 +65,10 @@ const LOCAL_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => !WORK
 const WORKER_ONLY_SOURCES = [
   '../../src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts',
   '../../src/lib/library/photoMeasurementWorker.ts',
+  '../../src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts',
+  '../../src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts',
+  '../../src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
+  '../../src/lib/selection/areaMaskFeather.ts',
 ];
 
 function artifact(): string {
@@ -154,6 +158,31 @@ describe('segmentation built artifact evaluator', () => {
     expect(evaluateSegmentationLazyArtifact(dist)).toEqual([
       `Segmentation lazy boundary: local-segmentation-test.js contains unreviewed source ${missing}`,
       `Segmentation lazy boundary: segmentation-worker-math-test.js is missing ${missing.slice(6)}`,
+    ]);
+  });
+
+  it('admits Ask’s object selector in the worker chunk only as a complete set', () => {
+    const prompt = [
+      '../../src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts',
+      '../../src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts',
+      '../../src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts',
+      '../../src/lib/segmentation/promptObjectModel.ts',
+      '../../src/lib/segmentation/sam2PromptEncode.ts',
+      '../../src/lib/segmentation/sam2MaskSelection.ts',
+      '../../src/lib/segmentation/sam2ZoomSelection.ts',
+      '../../src/ui/canvas/segmentation-lazy/askObjectSelector.ts',
+    ];
+    const write = (sources: string[]) => {
+      const dist = artifact();
+      writeFileSync(resolve(dist, 'segmentation-lazy/segmentation-worker-math-test.js.map'), JSON.stringify({ sources: [...WORKER_SOURCES, ...WORKER_ONLY_SOURCES, ...sources] }));
+      return dist;
+    };
+    expect(evaluateSegmentationLazyArtifact(write(prompt))).toEqual([]);
+    expect(evaluateSegmentationLazyArtifact(write(prompt.slice(1)))).toEqual([
+      'Segmentation lazy boundary: segmentation-worker-math-test.js is missing src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts',
+    ]);
+    expect(evaluateSegmentationLazyArtifact(write([...prompt, '../../src/ui/canvas/segmentation-lazy/promptSegmentationExtra.ts']))).toEqual([
+      'Segmentation lazy boundary: segmentation-worker-math-test.js contains unreviewed source ../../src/ui/canvas/segmentation-lazy/promptSegmentationExtra.ts',
     ]);
   });
 

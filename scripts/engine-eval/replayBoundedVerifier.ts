@@ -1,6 +1,4 @@
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
   GENERAL_IMAGE_VERIFICATION_MAX_REGIONS,
@@ -27,6 +25,7 @@ import { readImageRgba } from './imageIo';
 import { loadEvalTaskSelection, resolveEvalPhotoPath } from './tasks';
 import { HOLDOUT_FIXTURE_PREFIX } from './taskSets';
 import { EVAL_TASK_SETS } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 export const KT3_MAX_DEFECT_MISS_RATE = 0.08;
 export const KT3_MAX_UNTOUCHED_FALSE_FLAG_RATE = 0.05;
@@ -513,6 +512,6 @@ async function main() {
   throw new Error('Supply --kt3 or --kt4-dry-run.');
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
 }

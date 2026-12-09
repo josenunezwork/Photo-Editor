@@ -11,7 +11,7 @@ import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTran
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
-import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GeneralImageLayerSourceTransportError } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { renderNativeLayerRoi } from '@/lib/automation/generalImage/layerProgramRunner';
 import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
@@ -20,6 +20,7 @@ import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
 import { renderLayerSource } from './layerSourceComposite';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
+import { CANDIDATE_CONNECTION_INTERRUPTED, isTransientCandidateRefusal } from './compete';
 import {
   COMPETITION_KIND_CALIBRATION,
   classifyCompetitionKind,
@@ -647,6 +648,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(result!.candidates[0]!.score.compositeScore).toBeGreaterThan(result!.candidates[1]!.score.compositeScore);
     expect(result?.winner.proposal.id).toBe(proposals[1]!.id);
     if (sharedReview) {
+      // A phase break against checker noise is a mixed signal tie, so the pairwise ranker still decides.
       expect(rankCandidates).toHaveBeenCalledOnce();
       expect(result?.contactSheet?.tiles[1]?.candidateId).toBe(proposals[1]!.id);
     } else {
@@ -1678,6 +1680,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       rankCandidates,
     });
     expect(result).not.toBeNull();
+    // Neither draft clears the mark and the removal signals tie, so the pairwise ranker still runs.
     expect(rankCandidates).toHaveBeenCalledTimes(1);
     expect(result!.usedReviewer).toBe(true);
   });
@@ -1767,8 +1770,8 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(bypassed!.reviewerCalls).toBe(0);
     expect(rankBypass).not.toHaveBeenCalled();
 
-    // Negative control: when the challenger keeps a comparable edge (flux within 75% of leader),
-    // pairwise review must still run instead of bypassing on non-flux axes alone.
+    // When the challenger keeps a comparable edge (flux within 75% of leader) the finalists are contested;
+    // removal draft signals keep the clean continuation without a pairwise call.
     const nearEdgeData = truthData.slice();
     for (let y = 32; y < 64; y += 1) {
       for (let x = 32; x < 64; x += 1) {
@@ -1802,8 +1805,9 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       rankCandidates: rankKeepReview,
     });
     expect(reviewed).not.toBeNull();
-    expect(reviewed!.reviewerCalls).toBe(1);
-    expect(rankKeepReview).toHaveBeenCalledTimes(1);
+    expect(reviewed!.reviewerCalls).toBe(0);
+    expect(rankKeepReview).not.toHaveBeenCalled();
+    expect(reviewed!.winner.proposal.sourceKind).toBe('inpaint:donor');
   });
 
   it('splits physical competition from deferred AB/BA finalist ranking with parity to single-call ranking', async () => {
@@ -1874,5 +1878,272 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     const unchanged = await rankLayerCompetitionFinalists(noShare!, neverCalled);
     expect(neverCalled).not.toHaveBeenCalled();
     expect(unchanged!.winner.proposal.id).toBe(noShare!.winner.proposal.id);
+  });
+});
+
+describe('deterministic removal finalist choice', () => {
+  // Textured surface (deterministic hash noise over soft diagonal grain) with an opaque dark mark.
+  function texturedMarkFixture() {
+    const width = 120, height = 96;
+    const tex = (x: number, y: number) => {
+      const h = Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 0;
+      return Math.round(128 + 18 * Math.sin((x + y) * 0.9) + ((h >>> 8) % 41) - 20);
+    };
+    const truth = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const v = tex(x, y);
+        truth.set([v, v - 6, v - 12, 255], (y * width + x) * 4);
+        if (x >= 48 && x < 72 && y >= 36 && y < 60) alpha[y * width + x] = 255;
+      }
+    }
+    const marked = truth.slice();
+    let mr = 0, mg = 0, mb = 0, n = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      if (alpha[i]) marked.set([28, 24, 30], i * 4);
+      else { mr += truth[i * 4]!; mg += truth[i * 4 + 1]!; mb += truth[i * 4 + 2]!; n++; }
+    }
+    const fill = (pick: (x: number, y: number, o: number) => readonly number[]) => {
+      const out = marked.slice();
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const o = (y * width + x) * 4;
+          if (alpha[y * width + x]) out.set(pick(x, y, o), o);
+        }
+      }
+      return out;
+    };
+    const flat = fill(() => [Math.round(mr / n), Math.round(mg / n), Math.round(mb / n)]);
+    // A same-photo continuation copied from texture 30 px to the left: right statistics, not the hidden truth.
+    const textured = fill((x, y) => {
+      const v = tex(x - 30, y);
+      return [v, v - 6, v - 12];
+    });
+    // The same continuation with the mark left as a 60% ghost over its left half.
+    const ghosted = fill((x, y, o) => {
+      const v = tex(x - 30, y);
+      const keep = x < 60 ? 0.6 : 0;
+      return [v, v - 6, v - 12].map((c, k) => Math.round(c * (1 - keep) + marked[o + k]! * keep));
+    });
+    const matte: ResolvedMatte = { roi: { x: 0, y: 0, width, height }, alpha, band: computeRing(alpha, width, height, 6), reliable: true };
+    return { baseRaster: { width, height, data: marked } as Raster, matte, flat, textured, ghosted };
+  }
+
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+  const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false })
+    .filter(proposal => proposal.sourceKind !== 'fill:match-ring');
+
+  async function compete(first: Uint8Array, second: Uint8Array, rankCandidates: CandidateRankerFn, deferRanking = false) {
+    const { baseRaster, matte } = texturedMarkFixture();
+    return (await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster, matte, proposals, sharePreviews: true, rankCandidates, deferRanking,
+      runSource: (source, crop) => ({ ...crop, data: (source === proposals[0]!.source ? first : second).slice() }),
+    }))!;
+  }
+  // A noisy pairwise ranker: on even runs it prefers the first proposal in both orders, on odd runs the second.
+  const noisyRanker = (run: number) => vi.fn<CandidateRankerFn>(async request => {
+    const preferred = proposals[run % 2]!.id;
+    const winner = request.candidates[0]!.candidateId === preferred ? 'A' : 'B';
+    return { winner, ranking: winner === 'A' ? ['A', 'B'] : ['B', 'A'], reason: 'Noise.', defectBox: null };
+  });
+
+  it('chooses the same removal draft on every run without asking the pairwise ranker', async () => {
+    const { flat, textured } = texturedMarkFixture();
+    const winners: string[] = [];
+    let calls = 0;
+    for (let run = 0; run < 5; run++) {
+      const rank = noisyRanker(run);
+      const result = await compete(flat, textured, rank);
+      calls += rank.mock.calls.length;
+      winners.push(result.winner.proposal.id);
+      expect(result.reviewerCalls).toBe(0);
+    }
+    expect(calls).toBe(0);
+    expect(new Set(winners).size).toBe(1);
+    const deferred = await compete(flat, textured, noisyRanker(0), true);
+    expect(deferred.finalists).toBeUndefined();
+    expect(deferred.winner.proposal.id).toBe(winners[0]);
+  });
+
+  it.each([
+    ['flat fill first', 'flat', 'textured'],
+    ['textured continuation first', 'textured', 'flat'],
+  ] as const)('a flat fill loses to a textured continuation (%s)', async (_name, a, b) => {
+    const fixture = texturedMarkFixture();
+    const result = await compete(fixture[a], fixture[b], noisyRanker(a === 'flat' ? 0 : 1));
+    expect(result.winner.proposal.id).toBe(proposals[a === 'textured' ? 0 : 1]!.id);
+  });
+
+  it.each([
+    ['ghost first', 'ghosted', 'textured'],
+    ['clean first', 'textured', 'ghosted'],
+  ] as const)('a draft that leaves residue loses (%s)', async (_name, a, b) => {
+    const fixture = texturedMarkFixture();
+    const result = await compete(fixture[a], fixture[b], noisyRanker(a === 'ghosted' ? 0 : 1));
+    expect(result.winner.proposal.id).toBe(proposals[a === 'textured' ? 0 : 1]!.id);
+  });
+});
+
+describe('a candidate whose worker connection drops', () => {
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+  const interrupted = () => new GeneralImageLayerSourceTransportError('The local fill connection was interrupted.');
+  const inverted: RunSourceFn = async (_source, crop) =>
+    ({ ...crop, data: crop.data.map((value, index) => index % 4 === 3 ? value : 255 - value) });
+  const compete = (runSource: RunSourceFn, extra: Partial<RunLayerCompetitionInput> = {}) => {
+    const { marked, matte } = makePeriodicStripedRaster(120, 96);
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: false, inpaintLamaAvailable: true, markRemovalAvailable: false });
+    expect(proposals.map(proposal => proposal.sourceKind)).toEqual(['fill:match-ring', 'inpaint:lama']);
+    return { proposals, pending: runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource, proposals, sharePreviews: false, ...extra,
+    }) };
+  };
+  const summary = (result: Awaited<ReturnType<typeof runLayerCompetition>>) => ({
+    winner: result?.winner.proposal.id,
+    candidates: result?.candidates.map(candidate => candidate.proposal.id),
+    refused: result?.refused.map(({ proposal, sourceKind, reason }) => [proposal.id, sourceKind, reason]),
+  });
+
+  it('rethrows when only the in-process fill rendered beside it', async () => {
+    const error = interrupted();
+    const render = vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
+      if ('inpaint' in source) throw error;
+      return runSource(source, crop, alpha, ring);
+    });
+    await expect(compete(render).pending).rejects.toBe(error);
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+
+  it('still throws when no candidate rendered', async () => {
+    const error = interrupted();
+    await expect(compete(async () => { throw error; }).pending).rejects.toBe(error);
+    const refusedAndInterrupted: RunSourceFn = async source => {
+      if ('inpaint' in source) throw error;
+      throw new SourceUnavailableError('fill:match-ring', 'Surround-matched fill requires unmasked pixels around the target.');
+    };
+    await expect(compete(refusedAndInterrupted).pending).rejects.toBe(error);
+  });
+
+  it('lets any other error through as before', async () => {
+    const bug = new TypeError('broken');
+    await expect(compete(async (source, crop, alpha, ring) => {
+      if ('inpaint' in source) throw bug;
+      return runSource(source, crop, alpha, ring);
+    }).pending).rejects.toBe(bug);
+  });
+
+  it('stays an abort when the signal was aborted', async () => {
+    const controller = new AbortController();
+    const { pending } = compete(async () => { controller.abort(); throw interrupted(); }, { signal: controller.signal });
+    await expect(pending).resolves.toBeNull();
+  });
+
+  it('keeps worker refusals and clean competitions unchanged', async () => {
+    const refusing: RunSourceFn = async (source, crop, alpha, ring) => {
+      if ('inpaint' in source) throw new SourceUnavailableError('inpaint:lama', 'No worker.');
+      return runSource(source, crop, alpha, ring);
+    };
+    const refused = compete(refusing);
+    expect(summary(await refused.pending)).toEqual({
+      winner: refused.proposals[0]!.id,
+      candidates: [refused.proposals[0]!.id],
+      refused: [[refused.proposals[1]!.id, 'inpaint:lama', 'No worker.']],
+    });
+    const clean = compete(async (source, crop, alpha, ring) =>
+      'inpaint' in source ? inverted(source, crop, alpha, ring) : runSource(source, crop, alpha, ring));
+    const result = await clean.pending;
+    expect(summary(result)).toEqual({
+      winner: clean.proposals[0]!.id,
+      candidates: clean.proposals.map(proposal => proposal.id),
+      refused: [],
+    });
+  });
+
+  describe('on a removal whose worker is gone', () => {
+    const removal = { ...layer, source: { op: 'remove-mark', params: {} } } as const;
+    const removalProposals = () => proposeLayerCandidates(removal, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: false,
+    });
+    const competeRemoval = (render: RunSourceFn, extra: Partial<RunLayerCompetitionInput> = {}) => {
+      const { marked, matte } = makePeriodicStripedRaster(120, 96);
+      return runLayerCompetition({
+        layer: removal, intent: 'Remove the mark.', baseRaster: marked, matte, runSource: render,
+        proposals: removalProposals(), sharePreviews: false, ...extra,
+      });
+    };
+    // Every worker Source drops its connection; only the in-process flat fill can render.
+    const outage = (error: Error, onCall?: () => void) => vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
+      onCall?.();
+      if ('fill' in source) return runSource(source, crop, alpha, ring);
+      throw error;
+    });
+
+    it('proposes every worker Source beside the in-process flat fill', () => {
+      expect(removalProposals().map(proposal => proposal.sourceKind))
+        .toEqual(['op:remove-mark', 'inpaint:donor', 'inpaint:lama', 'fill:match-ring']);
+    });
+
+    it('rethrows the transport error instead of returning the flat fill as winner', async () => {
+      const error = interrupted();
+      const render = outage(error);
+      await expect(competeRemoval(render)).rejects.toBe(error);
+      const kinds = render.mock.calls.map(([source]) => ('fill' in source ? 'fill' : 'worker'));
+      expect(kinds.filter(kind => kind === 'fill')).toHaveLength(1);
+      expect(kinds.filter(kind => kind === 'worker')).toHaveLength(3);
+    });
+
+    it('keeps the outcome when LaMa drops while the worker donor renders', async () => {
+      const { truth } = makePeriodicStripedRaster(120, 96);
+      const render = vi.fn<RunSourceFn>(async (source, crop, alpha, ring) => {
+        if ('fill' in source) return runSource(source, crop, alpha, ring);
+        if ('inpaint' in source && source.inpaint === 'lama') throw interrupted();
+        if ('inpaint' in source) return { ...crop, data: truth.data.slice() };
+        throw new SourceUnavailableError('op:remove-mark', 'No measured removal here.');
+      });
+      const proposals = removalProposals();
+      const id = (kind: string) => proposals.find(proposal => proposal.sourceKind === kind)!.id;
+      const result = await competeRemoval(render);
+      expect(summary(result)).toEqual({
+        winner: id('inpaint:donor'),
+        candidates: [id('inpaint:donor'), id('fill:match-ring')],
+        refused: [
+          [id('op:remove-mark'), 'op:remove-mark', 'No measured removal here.'],
+          [id('inpaint:lama'), 'inpaint:lama', 'The image worker connection was interrupted for this candidate.'],
+        ],
+      });
+    });
+
+    it('stays an abort when the signal was aborted', async () => {
+      const controller = new AbortController();
+      await expect(competeRemoval(outage(interrupted(), () => controller.abort()), { signal: controller.signal }))
+        .resolves.toBeNull();
+    });
+
+    it('names the interruption as transient and a donor phase refusal as not', () => {
+      expect(isTransientCandidateRefusal(CANDIDATE_CONNECTION_INTERRUPTED)).toBe(true);
+      expect(CANDIDATE_CONNECTION_INTERRUPTED).toBe('The image worker connection was interrupted for this candidate.');
+      expect(isTransientCandidateRefusal(GENERAL_IMAGE_DONOR_PHASE_REFUSAL)).toBe(false);
+    });
+  });
+
+  it('still renders the queued candidates after a sibling failed with concurrency above one', async () => {
+    const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
+    const removal = { ...layer, source: { op: 'remove-mark', params: {} } } as const;
+    const proposals = proposeLayerCandidates(removal, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    const render = vi.fn<RunSourceFn>(async (_source, crop) => {
+      if (render.mock.calls.length === 1) throw interrupted();
+      await Promise.resolve();
+      return { ...crop, data: truth.data.slice() };
+    });
+    const result = await runLayerCompetition({
+      layer: removal, intent: 'Remove the mark.', baseRaster: marked, matte, runSource: render,
+      proposals, sharePreviews: false, sandboxConcurrency: 2,
+    });
+    expect(render).toHaveBeenCalledTimes(4);
+    expect(result?.candidates.map(candidate => candidate.proposal.id)).toEqual(proposals.slice(1).map(proposal => proposal.id));
+    expect(result?.refused.map(entry => entry.proposal.id)).toEqual([proposals[0]!.id]);
   });
 });

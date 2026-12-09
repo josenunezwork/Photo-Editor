@@ -119,3 +119,43 @@ describe('FboPool ownership', () => {
     expect(mocks.created[1]?.destroy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('FboPool ownership exchange', () => {
+  it('detach hands a lease over for good: no longer counted, never handed out again, not destroyed by dispose', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    const kept = pool.acquire(4, 5);
+    pool.detach(kept);
+
+    expect(pool.allocationStats()).toMatchObject({ acquired: 0, idle: 0, estimatedTextureBytes: 0 });
+    expect(() => pool.release(kept)).toThrow(/not currently acquired/);
+    expect(() => pool.detach(kept)).toThrow(/not currently acquired/);
+    expect(pool.acquire(4, 5)).not.toBe(kept);
+    pool.dispose();
+    expect((kept as unknown as { destroy: ReturnType<typeof vi.fn> }).destroy).not.toHaveBeenCalled();
+  });
+
+  it('adopt stocks a foreign framebuffer as idle so the next acquire of that size allocates nothing', () => {
+    mocks.created.length = 0;
+    const pool = new FboPool(gl, formats);
+    const lease = pool.acquire(4, 5);
+    const foreign = new mocks.FakeFramebuffer(4, 5) as unknown as Parameters<FboPool['adopt']>[0];
+
+    // The cache exchange: keep the lease, give the previous cache framebuffer back.
+    pool.detach(lease);
+    pool.adopt(foreign);
+
+    expect(pool.allocationStats()).toMatchObject({ acquired: 0, idle: 1, idleBytes: 160 });
+    expect(pool.acquire(4, 5)).toBe(foreign);
+    expect(mocks.created).toHaveLength(1);
+    expect(() => pool.adopt(foreign)).toThrow(/already owns/);
+  });
+
+  it('adopt after dispose destroys the framebuffer instead of stranding it', () => {
+    const pool = new FboPool(gl, formats);
+    pool.dispose();
+    const foreign = new mocks.FakeFramebuffer(4, 5);
+    pool.adopt(foreign as unknown as Parameters<FboPool['adopt']>[0]);
+    expect(foreign.destroy).toHaveBeenCalledTimes(1);
+  });
+});

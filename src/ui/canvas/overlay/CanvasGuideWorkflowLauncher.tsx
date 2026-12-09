@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -60,8 +60,11 @@ function presented(visit: GuideVisit, records: MutationRecord[] = []): boolean {
     .every((surface) => Boolean(own && surface.contains(own)));
 }
 
-/** This resident owner observes loading and open visits; native edit proof lives in guide-workflow-lazy. */
-export function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props) {
+/**
+ * This resident owner observes loading and open visits; native edit proof lives in guide-workflow-lazy.
+ * Memoised on its two props: it sits in the view bar, which re-renders on every zoom step.
+ */
+export const CanvasGuideWorkflowLauncher = memo(function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props) {
   const contextRef = useRef(editIsActive);
   contextRef.current = editIsActive;
   const visitRef = useRef<GuideVisit | null>(null);
@@ -237,16 +240,19 @@ export function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props
 
   const Body = review.Body;
   return <>
-    <Tooltip content={hasDocument ? COPY.tooltip : COPY.noDocument} side="top">
+    {/* Below the row: above it the tip covered Keep and Discard on the Ask draft bar. */}
+    <Tooltip content={hasDocument ? COPY.tooltip : COPY.noDocument} side="bottom">
       <button aria-disabled={!hasDocument || review.visit !== null || undefined} aria-haspopup="dialog"
-        className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:opacity-40 [@media(pointer:coarse)]:h-11"
+        className="focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:opacity-40 [@media(pointer:coarse)]:h-11"
+        // A refusal is a passing note: it leaves with focus so the row returns to its own width and centre.
+        onBlur={() => setReview((previous) => previous.visit === null && previous.message ? { visit: null, Body: null, message: '' } : previous)}
         onClick={(event) => { if (hasDocument) void open(new WeakRef(event.currentTarget)); }} type="button">{COPY.launch}</button>
     </Tooltip>
     {review.visit && Body ? <Body visit={review.visit} message={review.message} available={available} present={present}
       retire={retire} reviewCurrent={reviewCurrent} close={close} /> : null}
-    {!Body && review.message ? <p className="max-w-[240px] shrink-0 text-[11px] text-secondary" role="status">{review.message}</p> : null}
+    {!Body && review.message ? <p className="max-w-[240px] shrink-0 text-[11px] leading-[14px] text-secondary" data-guide-launcher-note="true" role="status">{review.message}</p> : null}
     {review.visit && !Body ? <button ref={cancelLoadingRef} data-guide-loading-visit={review.visit.token}
       className="focus-ring shrink-0 rounded border border-border px-2 py-1 text-[11px] text-primary hover:bg-hover"
       onClick={() => close()} type="button">{COPY.cancelLoading}</button> : null}
   </>;
-}
+});

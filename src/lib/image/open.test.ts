@@ -329,7 +329,7 @@ describe('colour-profile notice on open', () => {
     expect(imageColorProfileWarning({ source: 'assumed', name: 'Display P3' })).toBeNull();
   });
   it('says in one plain sentence that a wider-gamut photo was converted', () => {
-    expect(imageColorProfileWarning({ source: 'embedded', name: 'Display P3' })).toBe('This photo’s colours (Display P3) were converted to sRGB for editing.');
+    expect(imageColorProfileWarning({ source: 'embedded', name: 'Display P3' })).toBe('This photo’s colors (Display P3) were converted to sRGB for editing.');
     expect(imageColorProfileWarning({ source: 'embedded', name: 'Adobe RGB (1998)' })).toContain('Adobe RGB (1998)');
   });
 });

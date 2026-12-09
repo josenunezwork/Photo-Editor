@@ -1,6 +1,8 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { withContainmentFence } from '@/lib/automation/generalImage/matteWriteScope';
 import { parseGeneralImageLayerProgramContext, parseLayerProgram, type LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
@@ -9,6 +11,7 @@ import type {
   Doubt,
   LayerProgram,
   PartAtlas,
+  RankCropsFn,
   Raster,
   RgbCrop,
   RunSourceFn,
@@ -1518,6 +1521,49 @@ describe('runLayerProgramFlow', () => {
     },
   );
 
+  it('shows the grouped repair turn only major, actionable findings besides the one it repairs', async () => {
+    const source = makeSolidRaster(64, 64, 220, 220, 220);
+    const atlas = makeAtlas(64, 64, {}, {
+      1: makeBoxMask(64, 64, 8, 8, 32, 40),
+      2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+    const base = { id: 'base', kind: 'patch', where: { pick: 1 }, source: { fill: [180, 180, 180] }, detail: 'none' } as const;
+    const overlay = { ...base, id: 'edge', over: 'base', source: { fill: [185, 185, 185] } } as const;
+    const corner = { ...base, id: 'corner', where: { pick: 2 } } as const;
+    const program: LayerProgram = {
+      programId: 'minor-findings', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'finish', layerId: 'base', say: 'Correct the tones in the selected areas.' }],
+      pre: [base, overlay, corner], post: [], reframe: null,
+    };
+    const defect: Doubt = {
+      layerId: 'base', primitive: 'intent', about: 'intent', box: { left: 1250, top: 1250, right: 5000, bottom: 6250 },
+      from: 'review', gating: false, repairable: true, note: 'The surface still looks flat.',
+    };
+    const minorEdge: Doubt = { ...defect, layerId: 'edge', primitive: 'seam', about: 'where', severity: 'minor',
+      note: 'A faint edge shows at zoom.' };
+    const cornerFinding: Doubt = { ...defect, layerId: 'corner', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 },
+      note: 'The corner is too dark.' };
+    const unfixable: Doubt = { ...cornerFinding, primitive: 'seam', about: 'where', actionable: false,
+      box: { left: 7500, top: 7500, right: 9000, bottom: 9000 }, note: 'The original corner grain differs.' };
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(async () =>
+      ({ state: 'look', doubts: [defect, minorEdge, cornerFinding, unfixable] }));
+    const grouped: string[][] = [];
+    const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
+      const open = context.repair?.openFindings;
+      if (open) grouped.push(open.map(finding => finding.doubt.note));
+      return { kind: 'layer-program-cannot-meet', layerId: context.repair?.targetLayerId ?? null,
+        reason: 'No repair.', deliverBestDraft: true, summary: 'The issue persists.' };
+    });
+    await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, runSource, review, propose,
+    });
+    expect(grouped[0], 'the grouped turn ran').toBeDefined();
+    expect(grouped[0]).toEqual([defect.note, cornerFinding.note]);
+  });
+
   it('keeps a checked draft if a later repair Source is refused and cannot be replaced', async () => {
     const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
     const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
@@ -2474,7 +2520,8 @@ describe('runLayerProgramFlow', () => {
       signal: new AbortController().signal,
       competitionConfig: { maxCandidates: 2, planCandidatesByLayerId: { mark: [{ inpaint: 'lama' }] } },
     });
-    expect(rank).toHaveBeenCalledTimes(2);
+    // The surround-matched draft wins on removal draft signals at $0, so the pairwise ranker is not asked.
+    expect(rank).not.toHaveBeenCalled();
     expect(result.status).toBe('completed');
     if (result.status !== 'completed') throw new Error(result.status);
     const alternative = variant === 'terminal' ? onLocalVariants.mock.calls[0]?.[1][0]
@@ -2547,7 +2594,8 @@ describe('runLayerProgramFlow', () => {
     if (output.status !== 'completed') throw new Error(output.status);
     expect(run).toHaveBeenCalledTimes(2);
     expect(readNativeRoi).toHaveBeenCalledOnce();
-    expect(rank).toHaveBeenCalledOnce();
+    // The surround-matched draft wins on removal draft signals at $0, so the pairwise ranker is not asked.
+    expect(rank).not.toHaveBeenCalled();
     expect(output.execution.traces[0]?.fromCache).toBe(true);
     expect(output.execution.retainedPatches[0]?.nativeRoi).toBeDefined();
     const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(output.execution).programSteps!).after;
@@ -2856,7 +2904,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose2).toHaveBeenCalledOnce();
   });
 
-  it('keeps ranking active on an openProgram memory candidate without retiring it after a clean review', async () => {
+  it('keeps competition active on an openProgram memory candidate without retiring it after a clean review', async () => {
     // Periodic striped raster with a red mark in the post layer so match-ring and donor produce distinct outputs.
     const width = 96;
     const height = 80;
@@ -2915,9 +2963,9 @@ describe('runLayerProgramFlow', () => {
     });
     expect(outcome.status).toBe('completed');
     if (outcome.status !== 'completed') return;
-    // Ranking ran on the post layer EVEN THOUGH openProgram was active!
-    expect(rankSpy.mock.calls[0]?.[0].candidates).toHaveLength(2);
-    expect(rankSpy).toHaveBeenCalledTimes(rankSpy.mock.calls[0]?.[0].candidates[0]?.sourceKind === 'inpaint:donor' ? 1 : 2);
+    // Competition ran on the post layer EVEN THOUGH openProgram was active; removal draft signals chose the
+    // stripe-continuing donor at $0 without a pairwise ranking call.
+    expect(rankSpy).not.toHaveBeenCalled();
     expect(outcome.program.post[0]?.kind === 'patch' && outcome.program.post[0].source).toEqual({ inpaint: 'donor' });
     expect(outcome.verdict).toEqual({ state: 'clean', doubts: [] });
     expect(onFallback).not.toHaveBeenCalled();
@@ -3123,7 +3171,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose).toHaveBeenCalledOnce();
   });
 
-  it('escalates a gating review doubt to the ranked competition runner-up Source at $0 and attaches reframe crops on upscale', async () => {
+  it('tries the competition runner-up at $0 on a gating doubt, skips a flat one over texture, and attaches reframe crops on upscale', async () => {
     const width = 96;
     const height = 80;
     const data = new Uint8Array(width * height * 4);
@@ -3190,15 +3238,13 @@ describe('runLayerProgramFlow', () => {
       },
       propose: proposeSpy,
     });
-    expect(outcome.status).toBe('completed');
-    if (outcome.status === 'completed') {
-      expect(outcome.verdict.state).toBe('clean');
-      // Only 1 planner call (initial plan) — repair switched to runner-up competition Source at $0!
-      expect(outcome.modelCalls).toBe(1);
-      expect(outcome.repairSteps).toBe(1);
-      expect(outcome.program.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
-      expect(outcome.program.attempts.some(att => att.rung.startsWith('host:competition-alternative:'))).toBe(true);
-    }
+    // Removal draft signals pick the stripe-continuing donor at $0; the ranker preferring the flat fill is not asked.
+    expect(rankSpy).not.toHaveBeenCalled();
+    // The only runner-up is a flat match-ring fill over a striped surround: the ladder skips it before rendering it
+    // (surround texture gate, live w14-mug) instead of rendering it and refusing it as flatter than the donor draft.
+    const alternative = outcome.program?.attempts.find(att => att.rung.startsWith('host:competition-alternative:'));
+    expect(alternative).toBeUndefined();
+    expect(outcome.program?.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
 
     // Verify upscale + post sharpen passes reframe cross-grid native crops to the reviewer.
     let observedCropIds: string[] = [];
@@ -3323,7 +3369,10 @@ describe('measured paid removal before review', () => {
           return roi ? projectWriteScope(alpha, size, size, roi) : alpha;
         },
         listEdgeProtectedParts: () => ['hardware'],
-        getWriteScope: () => (_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi),
+        // The query's box is a hint (where to look) in every mode but 'query fence', where it is a containment fence (stay
+        // inside this part): a paid removal zone may cross the hint, never the fence (paidZoneWriteScope).
+        getWriteScope: () => withContainmentFence((_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi),
+          mode === 'query fence' ? (_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi) : null),
         getMarkCore: (_ref, _grid, roi) => roi ? projectWriteScope(detector, size, size, roi) : detector,
       };
       const source = competed ? { inpaint: 'donor' } as const
@@ -3377,9 +3426,16 @@ describe('measured paid removal before review', () => {
             const at = (x: number, y: number) => alpha[(y - crop.roi.y) * crop.width + x - crop.roi.x];
             expect(at(28, 27)).toBe(255);
             expect(at(22, 30)).toBe(mode === 'query fence' ? 0 : 255);
-            expect(at(19, 30)).toBe(0);
+            // Outside the box: the zone's halo crosses a hint, never a containment fence; the permission (x < 19) and the
+            // protected hardware hold either way.
+            expect(at(19, 30)).toBe(mode === 'query fence' ? 0 : 255);
             expect(at(18, 30)).toBe(0);
             expect(at(43, 30)).toBe(0);
+            if (mode === 'query fence') {
+              for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+                if (alpha[y * crop.width + x]) expect(hardScope[(y + crop.roi.y) * 64 + x + crop.roi.x], `(${x + crop.roi.x},${y + crop.roi.y}) leaves the fence`).toBe(255);
+              }
+            }
           }
           const data = crop.data.slice();
           for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
@@ -3422,8 +3478,10 @@ describe('measured paid removal before review', () => {
         },
       };
       const outcome = await runLayerProgramFlow(flowInput);
-      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
-      const triesPaid = wins || mode === 'review split' || mode === 'invented detail';
+      // Selection is at $0 (no visual rank): a paid draft that redraws a nameplate is rejected on its landmark, and the
+      // review-split rank disagreement no longer exists, so the cleaner paid draft wins there.
+      const wins = mode === 'rescue' || mode === 'review split' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
+      const triesPaid = wins || mode === 'redrawn plaque' || mode === 'invented detail';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
@@ -3435,7 +3493,8 @@ describe('measured paid removal before review', () => {
         expect(events).toEqual(['plan', 'local unmix', 'keepable']);
         console.info('Paid removal feasibility reached=1 classP=0 classE=0 classH=1 dispatches=0');
       }
-      expect(events.filter(event => event === 'rank')).toHaveLength(wins || mode === 'review split' ? 2 : 0);
+      // Paid-vs-local selection is decided at $0 on truth-free signals: no visual rank call (rankCalls 0).
+      expect(events.filter(event => event === 'rank')).toHaveLength(0);
       if (triesPaid) {
         expect(events.indexOf('paid candidate')).toBeGreaterThan(events.indexOf('keepable'));
         expect(events.indexOf('paid candidate')).toBeLessThan(events.indexOf('critic'));
@@ -3448,10 +3507,10 @@ describe('measured paid removal before review', () => {
       if (competed) expect(events.indexOf('local unmix')).toBeGreaterThanOrEqual(0);
       if (mode === 'competed rescue') expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
       if (mode === 'clean runner-up') {
-        expect(events).toContain('local rank');
-        expect(current(drafts[0]!)).toBe(135);
-        expect(current(drafts[1]!)).toBe(65);
-        console.info('Local alternative veto reached=1 triggered=1 adversarialRejected=1');
+        // The donor draft keeps the mark (residue), so removal draft signals keep the clean draft at $0 and the
+        // ranker's preference for the donor is never asked.
+        expect(events).not.toContain('local rank');
+        expect(drafts.map(current)).toEqual([135]);
       }
       if (mode === 'person overlap') {
         expect(peopleChecked).toBe(true);
@@ -3534,7 +3593,7 @@ describe('measured paid removal before review', () => {
         }
       }
       if (mode === 'redrawn plaque') expect(outcome.execution.raster.data[(36 * 64 + 44) * 4]).toBe(32);
-      if (mode === 'review split' || mode === 'invented detail') {
+      if (mode === 'invented detail') {
         expect(drafts.every(draft => current(draft) === 65)).toBe(true);
         expect(cacheWrites.mock.calls.some(([, hash]) => hash.includes('generative'))).toBe(false);
         expect(outcome.execution).toBe(firstExecution);
@@ -4208,6 +4267,7 @@ describe('draft-first competition and deferred pairwise ranking', () => {
 });
 
 describe('delta review on reviewed unconfirmed grounding', () => {
+  const DELTA_MAIN_VERDICT = '{"state":"clean","doubts":[]}';
   type Variant = 'unchanged' | 'alpha' | 'query' | 'where' | 'where-doubt' | 'detail-doubt';
   const box = { left: 6250, top: 6250, right: 8500, bottom: 8500 };
   const patch = { id: 'patch', kind: 'patch', where: { part: 'q_mark' }, source: { fill: [180, 180, 180] }, detail: 'none' } as const;
@@ -4222,7 +4282,7 @@ describe('delta review on reviewed unconfirmed grounding', () => {
     kind: 'resolved' as const, id: entry.id, reliable: true, box, unconfirmed: true as const,
   });
 
-  async function runVariant(variant: Variant) {
+  async function runVariant(variant: Variant, rankCropsSpy?: RankCropsFn, rankedAtReview?: number[]) {
     const source = makeSolidRaster(64, 64, 220, 220, 220);
     let markMask = makeBoxMask(64, 64, 40, 40, 54, 54);
     // Pick 2 lies inside the sticker, so a where that adds it keeps the same alpha.
@@ -4234,6 +4294,7 @@ describe('delta review on reviewed unconfirmed grounding', () => {
     let deltaReviewCalls = 0;
     const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
       async (_overview, _crops, _intent, _grounding, unconfirmed, delta) => {
+        if (rankCropsSpy) rankedAtReview?.push(vi.mocked(rankCropsSpy).mock.calls.length);
         if (delta) {
           deltaReviewCalls += 1;
           return { state: 'clean', doubts: [] };
@@ -4260,6 +4321,7 @@ describe('delta review on reviewed unconfirmed grounding', () => {
       workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
       imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
       signal: new AbortController().signal, groundQuery: unconfirmedGroundQuery, runSource, review, propose,
+      ...(rankCropsSpy ? { rankCrops: rankCropsSpy } : {}),
       nextRepair: (current, doubt) => {
         if (current.attempts.length) return { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt };
         if (variant === 'query') return { kind: 'model-prompt', layerId: 'patch', mode: 'repair-layer', doubt, rung: 'model:test' };
@@ -4275,6 +4337,22 @@ describe('delta review on reviewed unconfirmed grounding', () => {
     expect(fullTargets[0]).toEqual(['patch']);
     expect({ fullReviewCalls, deltaReviewCalls }).toEqual({ fullReviewCalls: 1, deltaReviewCalls: 1 });
     expect(outcome).toMatchObject({ status: 'completed', verdict: { state: 'clean' } });
+  });
+
+  it('ranks no crops for the delta review (it sends none) and returns the same verdict as main', async () => {
+    const spy = vi.fn<RankCropsFn>(rankCrops);
+    const rankedAtReview: number[] = [];
+    const { outcome, fullReviewCalls, deltaReviewCalls } = await runVariant('unchanged', spy, rankedAtReview);
+    expect({ fullReviewCalls, deltaReviewCalls }).toEqual({ fullReviewCalls: 1, deltaReviewCalls: 1 });
+    // Ranker calls before the full review, then before the delta review: none were added for the delta review.
+    console.info(`[delta-rank] ranker calls at each review: ${rankedAtReview.join(', ')}`);
+    expect(rankedAtReview[0]).toBeGreaterThan(0);
+    expect(rankedAtReview[1]).toBe(rankedAtReview[0]);
+    // The verdict main returns for this fixture (f1aa56cb9).
+    const { outcome: unspied } = await runVariant('unchanged');
+    const verdictOf = (result: typeof outcome) => 'verdict' in result ? result.verdict : undefined;
+    expect(verdictOf(outcome)).toEqual(verdictOf(unspied));
+    expect(JSON.stringify(verdictOf(outcome))).toBe(DELTA_MAIN_VERDICT);
   });
 
   it('runs a full review with grounding targets on the first review', async () => {

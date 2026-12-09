@@ -276,7 +276,11 @@ function itemLookStateRank(
   if (!itemMatchesTargetCurrent(target, ref, item)) return LOOK_STATE_RANK.none;
   if (item.status === 'succeeded' && item.methodResult && !keep) return LOOK_STATE_RANK.ready;
   if (projectMethodItemHasStaleLook(item) || keep?.state === 'undone') return LOOK_STATE_RANK.none;
-  if (!active && (item.status === 'skipped' || item.status === 'uncertain'
+  // A skipped photo is final the moment it commits (a run never revisits it), so it reads as needing a check while
+  // the run goes on. An uncertain boundary or an unfinished Keep can still be settled by the live run or its recovery,
+  // so those wait until the run is no longer live.
+  if (item.status === 'skipped') return LOOK_STATE_RANK['needs-check'];
+  if (!active && (item.status === 'uncertain'
     || keep?.state === 'intent' || keep?.state === 'uncertain'
     || (item.status === 'succeeded' && !item.methodResult))) {
     return LOOK_STATE_RANK['needs-check'];

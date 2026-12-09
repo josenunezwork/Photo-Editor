@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { useCropSession } from '@/tools/cropSession';
+import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 
 const MIN_ASPECT = 0.01;
@@ -33,8 +34,8 @@ function CustomAspectInput({ label, value, onCommit }: {
 export function CropSessionOptions({ restart }: { restart: () => void }) {
   const session = useCropSession();
   const update = (patch: Partial<typeof session>) => { useCropSession.setState(patch); restart(); };
-  const button = 'focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover';
-  return <div className="flex shrink-0 items-center gap-1">
+  const button = GHOST_OPTION_BUTTON_CLASS;
+  return <div className="flex shrink-0 items-center gap-2">
     <button aria-pressed={session.custom} className={button} onClick={() => update({ custom: !session.custom })} type="button">{COPY.custom}</button>
     {session.custom ? <>
       <CustomAspectInput label={COPY.customWidth} value={session.width} onCommit={width => update({ width })} />

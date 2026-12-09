@@ -6,16 +6,19 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError, localRemovalTarget } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  computeLayerHash, createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError, localRemovalTarget,
+} from '@/lib/automation/generalImage/layerProgramRunner';
 import type {
   Layer,
+  LayerRenderCache,
+  LayerRenderCacheEntry,
   LayerProgram,
   MatteExpr,
   PartAtlas,
@@ -32,7 +35,7 @@ import { exactMatteScope, layerWriteScope, limitWriteAlpha } from '@/lib/automat
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
-import { describeSourceKind } from '@/lib/automation/generalImage/sources/types';
+import { describeSourceKind, SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
@@ -50,6 +53,7 @@ import type {
   RecordedLayerMatteCapture,
   RecordedFrozenAtlasMeta,
 } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const execFileAsync = promisify(execFile);
 const RUN_KEY_PATTERN = /^[a-z0-9-]+(?:__r[1-9][0-9]*)?(?:__p[0-9]{2})?$/i;
@@ -59,7 +63,17 @@ export function askTierDockerMemoryLimit(): string {
   return `${mib}m`;
 }
 
-export type FrozenSolverRankingMode = 'source' | 'captured' | 'off';
+/**
+ * How a recorded removal layer picks its source.
+ * - source: replays the source the program names; no competition runs unless that source refuses.
+ * - captured: applies the captured rank pick, else competes.
+ * - off: proposes candidates and runs the competition with no ranker and previews unshared, so it stops at the physical leader.
+ * - compete: the same proposal and competition, ranked the way the flow ranks without a model: previews shared and
+ *   ranking deferred, so a contested removal pair is settled by the draft-signal finalist choice before the physical leader.
+ *   The program then replays the winner's own ranked pixels, as the flow does.
+ */
+export const FROZEN_SOLVER_RANKING_MODES = ['source', 'captured', 'off', 'compete'] as const;
+export type FrozenSolverRankingMode = typeof FROZEN_SOLVER_RANKING_MODES[number];
 
 export interface FrozenSolverCliOptions {
   readonly captureDir: string;
@@ -88,8 +102,8 @@ export function parseFrozenSolverArgs(args: readonly string[]): FrozenSolverCliO
   });
   if (!values.capture) throw new Error('Supply --capture <receipt directory>.');
   if (!values['docker-image']) throw new Error('Supply --docker-image <tag or sha256 id>.');
-  const ranking = values.ranking === 'source' ? 'source' : values.ranking === 'off' ? 'off' : values.ranking === 'captured' ? 'captured' : null;
-  if (!ranking) throw new Error('Invalid --ranking value. Use source, captured, or off.');
+  const ranking = FROZEN_SOLVER_RANKING_MODES.find(mode => mode === values.ranking);
+  if (!ranking) throw new Error('Invalid --ranking value. Use source, captured, off, or compete.');
   const memory = values.memory ?? askTierDockerMemoryLimit();
   if (!/^[1-9][0-9]*[mg]$/i.test(memory)) throw new Error(`Invalid --memory value: ${memory}`);
   const only = values.only
@@ -301,7 +315,7 @@ interface LoadedFrozenAtlasMeta {
   readonly partMasks: ReadonlyMap<string, Uint8Array>;
 }
 
-interface LoadedCapturedCase {
+export interface LoadedCapturedCase {
   readonly atlasMeta: LoadedFrozenAtlasMeta | null;
   readonly runKey: string;
   readonly record: EvalTaskRunRecord;
@@ -468,7 +482,7 @@ async function loadFrozenAtlasMeta(path: string, width: number, height: number):
   return { parts: meta.listPartMeta, edgeProtectedParts: meta.listEdgeProtectedParts, partMasks };
 }
 
-async function loadCapturedCase(
+export async function loadCapturedCase(
   captureDir: string,
   runKey: string,
   record: EvalTaskRunRecord,
@@ -509,8 +523,13 @@ async function loadCapturedCase(
     const authoredFile = join(captureDir, meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`);
     const authoredPath = !meta?.authoredFile && executionFiles.has(resolve(authoredFile).toLowerCase())
       ? null : await regularDevFile(authoredFile, true);
+    // The production resolver records a working matte's box tight to its coverage, with the ring outside it. A loaded
+    // matte is cropped to its box, so the box is widened by the ring here; without that the ring is empty and a
+    // surround-matched fill is refused. The executed matte's box (`meta.roi`) already holds that context.
     const authoredResolved = authoredPath ? resolveCapturedMatte(await readImageRgba(authoredPath),
-      workingWidth, workingHeight, meta ? { ...meta, roi: meta.authoredRoi ?? meta.roi } : undefined, ringWidthPx).resolved : undefined;
+      workingWidth, workingHeight, meta ? { ...meta,
+        roi: meta.authoredRoi ? padRect(meta.authoredRoi, ringWidthPx, workingWidth, workingHeight) : meta.roi } : undefined,
+      ringWidthPx).resolved : undefined;
     mattesByLayerId.set(layer.id, {
       meta: meta ?? {
         layerId: layer.id,
@@ -794,6 +813,8 @@ export async function replayFrozenCase(input: {
   let sourcesForcedFromProgram = 0;
   let stalePicksIgnored = 0;
   const capturedWinners = new Map<string, { layer: Layer; sourceKind: string; baseRaster: Raster }>();
+  const cache = createLayerRenderCache();
+  const pendingWinners = new Map<string, { readonly layer: Layer; readonly entry: LayerRenderCacheEntry }>();
   const resolveLayer = async (layer: Layer, baseRaster: Raster, refusedSourceKind?: string): Promise<Layer> => {
     if (!isRemovalPatchLayer(layer)) return layer;
     const capturedEntry = mattesByLayerId.get(layer.id);
@@ -835,7 +856,8 @@ export async function replayFrozenCase(input: {
       matte: capturedMatte,
       runSource,
       proposals,
-      sharePreviews: Boolean(replayRank),
+      sharePreviews: Boolean(replayRank) || ranking === 'compete',
+      ...(ranking === 'compete' ? { deferRanking: true } : {}),
       ...(loaded.atlasMeta ? {
         stage: { atlas, grid: 'working' as const, frame: null, where: layer.where },
         writeLimit,
@@ -863,16 +885,60 @@ export async function replayFrozenCase(input: {
       } : {}),
     });
     if (!competition) return layer;
-    forcedRankPicks[layer.id] = competition.winner.proposal.sourceKind;
-    return { ...layer, source: competition.winner.proposal.source, detail: competition.winner.proposal.detail };
+    const { winner } = competition;
+    forcedRankPicks[layer.id] = winner.proposal.sourceKind;
+    const competed: Layer = { ...layer, source: winner.proposal.source, detail: winner.proposal.detail };
+    // As the flow does (layerProgramFlow cacheCandidate), the program keeps the exact pixels that were ranked: a
+    // synthesized winner (guided-patch, component-local, bounded fill) is not reproducible from its source alone.
+    if (ranking === 'compete') {
+      pendingWinners.set(layer.id, { layer: competed, entry: { raster: winner.raster, patch: winner.crop, patchAlpha: winner.alpha,
+        nativeReplay: winner.nativeReplay, nativeRoi: winner.nativeRoi, preserveCoverage: winner.preserveCoverage } });
+    }
+    return competed;
   };
-  const cache = createLayerRenderCache();
   const protectedLayers = new Set<string>();
   const protectedPartIds = new Set([...(loaded.atlasMeta?.edgeProtectedParts ?? []),
     ...(loaded.atlasMeta?.parts.filter(part => part.kind === 'product' || part.kind === 'product-subpart').map(part => part.id) ?? [])]);
+  /**
+   * Stores each pending competition winner under the key executeLayerProgram itself computes for that layer (write
+   * scope, structural lines, goal and all): a probe run of the program replays the cached prefix and is stopped at the
+   * cache lookup whose layer hash names the competed layer. If the probe never reaches that lookup, the layer renders
+   * from its source, as before.
+   */
+  const bindPendingWinners = async (current: LayerProgram) => {
+    for (const [layerId, pending] of [...pendingWinners]) {
+      pendingWinners.delete(layerId);
+      const { layer } = pending;
+      const blank = computeLayerHash(layer, '', 'preview', layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
+      const layerPrefix = blank.slice(0, blank.indexOf('"matteDigest":'));
+      const found: { key?: { readonly parentDigest: string; readonly layerHash: string } } = {};
+      const stop = new Error('winner key found');
+      const probe: LayerRenderCache = {
+        get: (parentDigest, layerHash) => {
+          if (layerPrefix && layerHash.startsWith(layerPrefix)) {
+            found.key = { parentDigest, layerHash };
+            throw stop;
+          }
+          return cache.get(parentDigest, layerHash);
+        },
+        set: () => undefined,
+      };
+      try {
+        await executeLayerProgram({ ...executionInput(current), cache: probe });
+      } catch (error) {
+        if (error !== stop && !(error instanceof LayerSourceRefusedError) && !(error instanceof SourceUnavailableError)) throw error;
+      }
+      if (found.key) cache.set(found.key.parentDigest, found.key.layerHash, pending.entry);
+    }
+  };
+  const executionInput = (program: LayerProgram) => ({
+    program, recolorGoal: () => record.prompt, atlas, target: 'preview' as const,
+    workingSource, nativeSource, cache, resolveMatte, runSource, signal,
+  });
   const executeWithFallback = async (initial: LayerProgram, observeProtection = false) => {
     let current = initial;
     for (;;) {
+      await bindPendingWinners(current);
       try {
         if (observeProtection) { protectedLayers.clear(); takeAtlasMetaMaskReadIds(); }
         const execution = await executeLayerProgram({
@@ -886,8 +952,7 @@ export async function replayFrozenCase(input: {
               if (reads.some(id => protectedPartIds.has(id) && !targetIds.has(id))) protectedLayers.add(layer.id);
             },
           } : {}),
-          program: current, recolorGoal: () => record.prompt, atlas, target: 'preview',
-          workingSource, nativeSource, cache, resolveMatte, runSource, signal,
+          ...executionInput(current),
         });
         return { execution, program: current };
       } catch (error) {
@@ -1148,6 +1213,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   await main();
 }

@@ -6,9 +6,18 @@ import { describeImageEngineFallback } from '@/lib/automation/agent/creativePart
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
+import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
 
-export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
-export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-2 text-[12px] font-medium text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+/** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
+export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+/**
+ * ASKTOUR: a row in More Options. Menu-style (left-aligned, no border until hover) so a list of launchers reads as a
+ * menu, one height, instead of a stack of same-weight buttons; 28 px at a fine pointer, 44 px at a coarse one.
+ */
+export const ASK_MENU_ROW_CLASS = 'focus-ring flex min-h-7 w-full items-center justify-start rounded-[8px] border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+/** A row's reason or meaning, attached directly under its label. */
+export const ASK_MENU_ROW_NOTE_CLASS = 'px-2 text-[11px] leading-4 text-secondary';
+export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
 
@@ -64,14 +73,18 @@ export const ASK_COPY = Object.freeze({
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
-  selectedArea: 'Selected Area',
+  /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
+  selectedArea: 'This Area',
   keepToSelectedArea: 'Keep It to This Area',
-  wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
+  wholePhoto: 'This Photo', reviewedArea: 'This Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
+  /** A request refused with an area marked: never "mark the area" again. The chips after it work in the area. */
+  areaCannot: 'I can’t do that in this area yet. These work here:', areaRefusalStarters: 'Works in this area',
   showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
+  optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
   dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
@@ -109,7 +122,6 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
-  composerExample: 'Try “make it brighter”',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
@@ -121,19 +133,23 @@ export const ASK_COPY = Object.freeze({
   writeRequest: 'Describe a change before sending',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
   noSourceDraft: 'Open a photo, then send these words.',
+  /** The open photo is being read for a request already sent; never said as "no photo". */
+  checkingPhoto: 'Checking this photo…',
+  /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
+  draftKeysHold: 'hold', draftKeysEscape: 'Esc',
   readyToAdmit: 'Send your request to use this photo.',
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
   draftPreview: 'Draft Preview',
-  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
+  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   noDraftToKeep: 'Make a draft first, then keep the result you want.',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
-  keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
+  keeping: 'Keeping this draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
   stop: 'Stop', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words and the earlier direction are retained.',
@@ -149,6 +165,10 @@ export const ASK_COPY = Object.freeze({
   constraintQuestion: (words: readonly string[]) => words.length > 0
     ? `Which direction should this draft follow? ${words.map(text => `“${text}”`).join(' or ')}`
     : 'Which requirement should this draft follow?',
+  partsQuestion: (parts: readonly string[], starters: readonly string[]) => `This asks for ${parts.length.toString()} changes: ${parts.map(part => `“${part}”`).join(', ')}. ${starters.length === 0
+    ? 'Say each one in a few words, one at a time.'
+    : starters.length === parts.length ? `Quick edits can make them as ${starters.join(' and ')}.` : `Quick edits can make ${starters.join(' and ')}; say the rest in a few words.`}`,
+  partsBoth: (count: number) => count === 2 ? 'Do Both' : `Do All ${count.toString()}`,
   temperatureQuestion: 'Would you like the photo warmer or cooler?',
   warmerAnswer: { label: 'Warmer', words: 'Make it warmer' },
   coolerAnswer: { label: 'Cooler', words: 'Make it cooler' },
@@ -200,7 +220,7 @@ export const ASK_COPY = Object.freeze({
     ? `Draft ${aw.toString()}:${ah.toString()} crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`
     : `Draft crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`,
   cropDraftDragHint: 'Drag to reposition crop before Keep',
-  samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
+  samePhoto: 'Your photo is back to how it was. Nothing to keep.', followUps: 'Next words',
 });
 
 export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefusal, string>> = {
@@ -229,6 +249,14 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
   'finish-draft': { label: 'Finish for Me', description: 'Prepare your best editable result for me to keep.' },
 };
 
+/** Why “lift this” / “duplicate this” was refused before its draft, and what to do instead (ADR 0231). */
+export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefusalV1, string>> = {
+  'photo-layer': 'I can only put an area on its own layer from a plain photo layer at the bottom of Layers; use Flatten Image first, then ask again.',
+  'photo-effects': 'The photo layer has an effect that blurs or sharpens across pixels, so a copied area would not look the same; use Flatten Image first, then ask again.',
+  'clipped-above': 'The layer above the photo is clipped to it, so a new layer in between would change the picture; turn off its clipping or use Flatten Image first.',
+  'see-through-copy': 'This area is partly see-through, so a copy over it would look more solid; ask to lift it instead.',
+};
+
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'Review your request before sending it.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
@@ -242,15 +270,15 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'stale-region': 'Review this area again on the current photo.',
   'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
   'ownership-changed': 'Your photo changed. Continue from the photo you see now.',
-  'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
+  'proof-unavailable': 'The full-size draft is still being checked. Keep is ready when that finishes.',
   capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
   // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
-  cancelled: 'The action was cancelled. Your request is retained.',
-  busy: 'Wait for this step to finish, then try again.',
+  cancelled: 'Cancelled. Your request is saved.',
+  busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
-  'provider-unavailable': 'The selected model is unavailable. Your local request and draft are retained.',
+  'provider-unavailable': 'The model Ask uses isn’t responding. Your request and draft are saved; try again in a moment.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
 };
@@ -289,9 +317,9 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
-    interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
-    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
-    paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',
+    interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
+    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: 'Stopped. Ask for another change when you’re ready.',
   };
   return phases[view.execution];
 }
@@ -355,6 +383,11 @@ export function askWithdrawLabel(wording: string): string {
 
 export function askCharacterCount(length: number, limit: number): string {
   return `${length.toString()} / ${limit.toString()}`;
+}
+
+/** The send button's tooltip carries the keyboard hint, so the composer needs no hint line of its own. */
+export function askSendTooltip(keyTitle: string): string {
+  return `${keyTitle}. ${ASK_COPY.shortcut}`;
 }
 
 /**
@@ -460,13 +493,27 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
 
 /**
  * Requests only the image service can serve (GIA-ASK decision 3): offered beside the engine's own starters only while
- * the engine is connected and the person's remembered setup lets the image service edit the photo. Each leaves the
- * cursor where the person names the scene or the thing to remove.
+ * the engine is connected and says the image route is available. Each leaves the cursor where the person names the
+ * thing to remove. Place in a Scene is not offered: scene staging was shelved on 2026-12-02 and a typed scene
+ * request is refused at admission (SCENE_STAGING_COPY).
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
   Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
 ]);
+
+/**
+ * One line in place of the image-service starting points when the engine is paired but that route is closed. It
+ * names what is missing and offers no button: nothing here can be started until the cause changes.
+ */
+export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
+  'consent-off': 'Remove uses paid image generation. Turn it on in Preferences.',
+  'consent-declined': 'Remove uses paid image generation, which your last request turned off. Type a request to allow it again.',
+  'service-unavailable': 'This engine has no image service, so Remove is not offered.',
+  'provider-error': 'The image service is refusing requests, so Remove is not offered.',
+  'no-headroom': 'The image allowance is too small for Remove. Raise it when you send a request.',
+  'scope-refused': null,
+  unknown: null,
+} as const);
 
 
 const ASK_LAYER_REASON_COPY = {

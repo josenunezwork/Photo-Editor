@@ -34,7 +34,8 @@ export const CURVE_EDIT_COPY = {
   add: 'Add point',
   resetChannel: 'Reset channel',
   presets: 'Curve preset',
-  presetPlaceholder: 'Choose a preset…',
+  /** Half the panel width beside Channel: one word fits where "Choose a preset…" was cut. */
+  presetPlaceholder: 'Preset',
   picker: 'Adjust on photo',
   pickerHelp: 'Click a tone on the photo, then drag up to lighten or down to darken. Escape cancels. Use the curve points and Input and Output fields for keyboard editing.',
   inputHistogram: 'Tones entering this curve',
@@ -42,6 +43,7 @@ export const CURVE_EDIT_COPY = {
   output: 'Output',
   inputLabel: 'Curve point input',
   outputLabel: 'Curve point output',
+  helpLabel: 'How to edit the curve',
   help: 'Click to add. Drag off the graph, double-click or Delete to remove. Arrows move 1/255; Shift moves 10. Tab visits points. Escape cancels.',
   pointHelp: 'Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Escape cancels a move.',
   limit: 'Point limit reached. Delete an interior point, or press Escape to cancel this edit.',

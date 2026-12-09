@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import {
@@ -182,6 +182,62 @@ it('leaves worker remove-mark clean plates byte-identical', async () => {
   const expected = clampCropToMatte(f.source, f.plate, f.oldMark, { preserveAlpha: true, linearBlend: true });
   expect(result.substrateSource).toBe('local-remove-mark');
   expect(result.cleanPlate.data).toEqual(expected.data);
+});
+
+it('tries the texture-capable worker removal before a flat fill when the donor is unverified', async () => {
+  const f = grainPlate(0.15), asset = graphic(), ring = computeRing(f.allowed, 160, 128, 8);
+  for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
+  const donor = vi.fn(async () => { throw new SourceUnavailableError('inpaint:donor', 'No verified donor.'); });
+  const textured = grainPlate(1).plate;
+  const flat = fillMatchRing(f.source, f.oldMark, computeRing(f.oldMark, 160, 128, 8));
+  const removal = vi.fn(async () => textured);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: f.source, asset, allowed: f.allowed, ring,
+    markReplace: { oldMarkAlpha: f.oldMark, localMethod: 'donor' },
+    ctx: { runWorkerDonorInpaint: donor, runWorkerMarkRemoval: removal },
+  });
+  expect(removal).toHaveBeenCalledTimes(1);
+  expect(result.substrateSource).toBe('local-remove-mark');
+  expect(interiorGrain(result.cleanPlate, f.oldMark)).toBeGreaterThan(2 * interiorGrain(flat, f.oldMark) + 1);
+});
+
+it('replaces the whole matte, leaving no inward-ramped rim of the removed object', async () => {
+  const width = 40, height = 40;
+  const roi = { x: 0, y: 0, width, height };
+  const base = new Uint8Array(width * height * 4);
+  const plate = new Uint8Array(width * height * 4);
+  const mark = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x, inside = x >= 10 && x < 30 && y >= 10 && y < 30;
+    const edge = Math.min(x - 10, 29 - x, y - 10, 29 - y);
+    mark[i] = inside ? Math.min(255, 60 + edge * 60) : 0; // soft matte: ramps inward over the first 4 px
+    base.set(inside ? [220, 30, 30, 255] : [60, 60, 60, 255], i * 4);
+    plate.set([60, 60, 60, 255], i * 4);
+  }
+  const source = { width, height, roi, data: base }, textured = { width, height, roi, data: plate };
+  const asset = graphic(), ring = computeRing(mark, width, height, 8);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: source, asset, allowed: new Uint8Array(width * height).fill(255), ring,
+    markReplace: { oldMarkAlpha: mark, localMethod: 'remove-mark' },
+    ctx: { runWorkerMarkRemoval: async () => textured },
+  });
+  let leftover = 0;
+  for (let i = 0; i < mark.length; i++) if (mark[i] && result.cleanPlate.data[i * 4] !== 60) leftover++;
+  expect(leftover).toBe(0);
+});
+
+it('uses the flat ring fill only when the worker texture removal also refuses', async () => {
+  const f = grainPlate(0.15), asset = graphic(), ring = computeRing(f.allowed, 160, 128, 8);
+  for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
+  const refuse = async () => { throw new SourceUnavailableError('op:remove-mark', 'refused'); };
+  const removal = vi.fn(refuse);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: f.source, asset, allowed: f.allowed, ring,
+    markReplace: { oldMarkAlpha: f.oldMark, localMethod: 'remove-mark' },
+    ctx: { runWorkerDonorInpaint: refuse, runWorkerMarkRemoval: removal },
+  });
+  expect(removal).toHaveBeenCalledTimes(1);
+  expect(result.substrateSource).toBe('local-match-ring');
 });
 
 it.each(['local', 'paid'] as const)('passes pre-restoration plate bytes to both paid decisions (%s wins)', async winner => {
@@ -1734,4 +1790,38 @@ it('places fit:mark proportionately clear of hardware without flattening wood gr
     expect(placed.data[(270 * width + 1230) * 4]!).toBeGreaterThan(190);
     expect(placed.data[(40 * width + 40) * 4]!).toBe(150);
   }
+});
+
+describe('small nameplate on a tilted panel', () => {
+  it('fits the replacement to the old plaque sub-quad, not the whole panel, live and cold', async () => {
+    const { raster, allowed } = panel();
+    const { width, height } = raster;
+    const oldMark = new Uint8Array(width * height);
+    let oldArea = 0;
+    for (let y = 40; y < 48; y++) for (let x = 48; x < 62; x++) {
+      if (!allowed[y * width + x]) continue;
+      oldMark[y * width + x] = 255;
+      oldArea++;
+      raster.data.set([200, 30, 30, 255], (y * width + x) * 4);
+    }
+    const asset = graphic();
+    for (let k = 0; k < asset.data.length; k += 4) asset.data.set([30, 200, 60, 255], k);
+    const ring = computeRing(allowed, width, height, 8);
+    const live = await executeMarkReplaceSandwich({
+      rgbCrop: raster, asset, allowed, ring, markReplace: { oldMarkAlpha: oldMark, localMethod: 'match-ring' },
+    });
+    const cold = replayLocalMarkReplaceCrop({
+      rgbCrop: raster, fullPhoto: raster, asset, allowed, ring, oldMarkAlpha: oldMark, localMethod: 'match-ring',
+    });
+    expect(cold?.data).toEqual(live.crop.data);
+    // Count pixels whose green channel moves clearly toward the asset's green over the old grey plate.
+    let ink = 0;
+    for (let i = 0; i < width * height; i++) {
+      const p = i * 4;
+      if (!allowed[i]) continue;
+      if (live.crop.data[p + 1]! - live.crop.data[p]! > 40) ink++;
+    }
+    expect(ink).toBeGreaterThan(0);
+    expect(ink).toBeLessThanOrEqual(oldArea * 1.25);
+  });
 });

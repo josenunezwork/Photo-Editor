@@ -26,9 +26,6 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
-vi.mock('./generalImageOriginalReferenceIntake', () => ({
-  generalImageOriginalReferenceIntake: vi.fn(async () => null),
-}));
 
 const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
 const sourceAsset: GeneralImageAsset = { id: 'source', name: 'lockers.webp', role: 'source', ...sourcePixels };
@@ -161,7 +158,7 @@ function accentButtons(): HTMLButtonElement[] {
 }
 
 describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
-  it('Ruling 5 & 6: renders heading "Stopped" only, one non-redundant sentence, no duplicate Nothing is held line, plain Start Again when Keep is shown, and strictly one accent button', async () => {
+  it('Ruling 5 & 6 (ENGINEPANEL): renders heading "Stopped" only, one non-redundant sentence, no duplicate Nothing is held line, no Start Again beside the box that continues, and strictly one accent button', async () => {
     const task = await startPaidTask();
     act(() => {
       task.setView({
@@ -203,18 +200,20 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(lastResult).toBeTruthy();
     expect(lastResult.textContent).toContain('Locker glass draft 1.');
 
-    // Ruling 6: when a draft is on the canvas with Keep This Result, Start Again is a plain button
-    // and there is strictly ONE accent button in the panel.
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(false);
-    expect(startAgain.className).not.toContain(ACCENT_TOKEN);
+    // ENGINEPANEL (replaces Ruling 6's plain Start Again): the box's Continue Request is the one way to continue, so the
+    // card offers no Start Again; Keep This Result is strictly the ONE accent button in the panel.
+    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
+    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
+    expect(continueRequest.disabled).toBe(false);
+    expect(continueRequest.className).not.toContain(ACCENT_TOKEN);
     expect(accentButtons()).toHaveLength(1);
     expect(accentButtons()[0]!.textContent).toContain(COPY.keep);
 
-    // Ruling 4: Start Again states 1 image and held amount before click.
-    expect(card.textContent).toContain('1 image · up to $1.50 held');
+    // Ruling 4: the one way to continue states 1 image and the held amount before click, once in the view.
+    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(document.querySelectorAll('[data-general-image-paid-hold]')).toHaveLength(1);
 
-    fireEvent.click(startAgain);
+    fireEvent.click(continueRequest);
     expect(task.controller.continueAssignment).toHaveBeenCalledTimes(1);
     expect(task.controller.continueWithThreeOptions).not.toHaveBeenCalled();
   });
@@ -259,14 +258,15 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    expect(card.querySelector('[data-general-image-paid-hold="start-again"]')?.textContent).toBe('1 image · up to $1.50 held');
-    fireEvent.click(screen.getByRole('button', { name: COPY.startAgain }));
+    // ASKTOUR2: the failure card's Try Again is the one retry after a failure; it discloses the same hold.
+    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
+    expect(document.querySelector('[data-general-image-paid-hold="failure-retry"]')?.textContent).toBe('1 image · up to $1.50 held');
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     expect(vi.mocked(task.controller.start).mock.calls[1]![0].candidateCount).toBe(1);
   });
 
-  it('Ruling 6: without a keepable draft after Stop, Start Again is the single accent button and Continue Request is plain', async () => {
+  it('Ruling 6 (ENGINEPANEL): without a keepable draft after Stop, Continue Request is the single accent button', async () => {
     const task = await startPaidTask();
     act(() => {
       task.setView({
@@ -288,10 +288,11 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.className).toContain(ACCENT_TOKEN);
+    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
+    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
+    expect(continueRequest.className).toContain(ACCENT_TOKEN);
     expect(accentButtons()).toHaveLength(1);
-    expect(accentButtons()[0]).toBe(startAgain);
+    expect(accentButtons()[0]).toBe(continueRequest);
   });
 
   it('Ruling 2: renders unconfirmed hold copy, counts it against allowance, and puts the explicit clear control in Details', async () => {
@@ -325,9 +326,9 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(card.querySelector('[data-general-image-terminal-spend="true"]')?.textContent).toContain(
       '$1.50 is counted for an image the service has not confirmed.',
     );
-    // $0.50 left of $2.00 -> Start Again disabled!
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(true);
+    // $0.50 left of $2.00 -> Continue Request disabled!
+    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
+    expect(continueRequest.disabled).toBe(true);
     expect(card.textContent).toContain('$0.50 left of $2.00; one image needs $1.50 held.');
 
     // Clear control lives inside Details, states the amount, and calls clearUnconfirmedHold only on explicit click.
@@ -342,7 +343,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(task.controller.clearUnconfirmedHold).toHaveBeenCalledExactlyOnceWith('res-unconfirmed-1', 'asg-1');
   });
 
-  it('Ruling 4: after a 3-option run is stopped, Start Again discloses 1 image ($1.50) and Make 3 Options is its own explicit button disclosing 3 images ($4.50)', async () => {
+  it('Ruling 4: after a 3-option run is stopped, Continue Request discloses 1 image ($1.50) and no retired three-option control is offered', async () => {
     const task = await startPaidTask();
     act(() => {
       task.setView({
@@ -366,20 +367,19 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     });
 
     const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    expect(card.textContent).toContain('1 image · up to $1.50 held');
-    const makeThree = card.querySelector<HTMLButtonElement>('[data-general-image-make-three-options="true"]')!;
-    expect(makeThree).toBeTruthy();
-    expect(card.textContent).toContain('3 images · up to $4.50 held');
-    // Default $2.00 allowance has $1.859 left < $4.50, so Make 3 Options is disabled while Start Again (1 image, $1.50) is enabled!
-    expect(makeThree.disabled).toBe(true);
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(false);
-    fireEvent.click(startAgain);
+    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('1 image · up to $1.50 held');
+    // The paid best-of-three path was retired; even a controller that still exposes the method gets no button or 3-image hold.
+    expect(card.querySelector('[data-general-image-make-three-options="true"]')).toBeNull();
+    expect(card.querySelector('[data-general-image-paid-hold="make-three"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('3 images');
+    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
+    expect(continueRequest.disabled).toBe(false);
+    fireEvent.click(continueRequest);
     expect(task.controller.continueAssignment).toHaveBeenCalledTimes(1);
     expect(task.controller.continueWithThreeOptions).not.toHaveBeenCalled();
   });
 
-  it('disables Start Again with the plain allowance reason when remaining allowance after Stop is below the minimum hold', async () => {
+  it('disables Continue Request with the plain allowance reason when remaining allowance after Stop is below the minimum hold', async () => {
     const task = await startPaidTask();
     act(() => {
       task.setView({
@@ -399,11 +399,26 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(true);
+    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
+    expect(continueRequest.disabled).toBe(true);
     expect(document.querySelector('[data-general-image-terminal-summary="true"]')?.textContent).toContain(
       '$0.21 left of $2.00; one image needs $1.50 held.',
     );
+  });
+
+  it('ASKTOUR2: a failure whose card offers Try Again shows one retry, not Start Again beside it', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable',
+        source: sourceAsset, goal: 'Make locker glass look real.', canContinue: false, error: 'The planner did not answer.',
+      });
+    });
+    const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
+    expect(card.querySelector('[data-general-image-terminal-spend="true"]')).toBeTruthy();
+    expect(document.querySelector('[data-general-image-failure-action="try-again"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Try Again' })).toHaveLength(1);
   });
 
   it('renders spent, nothing held, and Start Again outside collapsed Details after failure without a result', async () => {
@@ -433,7 +448,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(details.contains(card)).toBe(false);
     expect(card.querySelector('[data-general-image-terminal-spend="true"]')?.textContent).toContain('$0.05');
     expect(card.querySelector('[data-general-image-terminal-last-result="true"]')).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.startAgain })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u })).toHaveLength(1);
     // Strictly one accent button in the panel.
     expect(accentButtons().length).toBeLessThanOrEqual(1);
   });
@@ -459,8 +474,8 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(true);
+    const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
+    expect(continueRequest.disabled).toBe(true);
     const resetBtn = document.querySelector<HTMLButtonElement>('[data-general-image-reset-spending-record="true"]')!;
     expect(resetBtn).toBeTruthy();
     expect(resetBtn.textContent).toBe(COPY.startNewSpendingRecord);
@@ -783,17 +798,15 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(assignments.size).toBe(1);
 
     const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(true);
-    expect(card.textContent).toContain('$0.70 left of $2.00; one image needs $1.50 held.');
-
-    // ActionBar Try Again must also be disabled by the $0.70 remaining allowance.
-    const tryAgain = screen.getByRole('button', { name: 'Try Again' }) as HTMLButtonElement;
-    expect(tryAgain.disabled).toBe(true);
+    // ASKTOUR2: the failure's one retry (Start Again, or the card's Try Again when it offers one) is refused by the $0.70 left.
+    const retries = screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u }) as HTMLButtonElement[];
+    expect(retries).toHaveLength(1);
+    expect(retries[0]!.disabled).toBe(true);
+    expect(document.body.textContent).toContain('$0.70 left of $2.00; one image needs $1.50 held.');
+    void card;
 
     // Even attempting clicks must never create a fresh $2.00 assignment or dispatch another $1.50 hold.
-    fireEvent.click(startAgain);
-    fireEvent.click(tryAgain);
+    for (const retry of retries) fireEvent.click(retry);
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(assignments.size).toBe(1);
     expect(imageDispatches).toBe(1);
@@ -827,9 +840,9 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       });
     });
 
-    const startAgain = screen.getByRole('button', { name: COPY.startAgain }) as HTMLButtonElement;
-    expect(startAgain.disabled).toBe(false);
-    fireEvent.click(startAgain);
+    const [startAgain] = screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u }) as HTMLButtonElement[];
+    expect(startAgain!.disabled).toBe(false);
+    fireEvent.click(startAgain!);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     const retryInput = vi.mocked(task.controller.start).mock.calls[1]![0];
     expect(retryInput.assignmentId).toBe('asg-1');
@@ -964,5 +977,60 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     await runScenario(true);
     // Outcome 2: contention persists -> Start reaches worker retryLock, refuses with the worker's message, zero dispatches.
     await runScenario(false);
+  });
+});
+
+describe('ENGINEPANEL: one obvious next step per engine state', () => {
+  it('a question: the photo-permission button is primary while the box is empty, Answer once it has text', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'needs-input', source: sourceAsset, goal: 'Make locker glass look real.',
+        question: { text: 'Which window do you mean?', options: ['The left window', 'The right window'] },
+      });
+    });
+    const letItSee = await screen.findByRole('button', { name: 'Let It See the Photo and Try Again' });
+    expect(accentButtons()).toEqual([letItSee]);
+    fireEvent.change(screen.getByLabelText(COPY.answer), { target: { value: 'The left one' } });
+    expect(accentButtons().map(button => button.textContent)).toEqual([COPY.answer]);
+    expect(letItSee.className).not.toContain(ACCENT_TOKEN);
+  });
+
+  it('a partial result says what is done and what is left outside Details, in one truncated line', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'partial', terminalReason: 'deadline-minor', source: sourceAsset, goal: 'Make locker glass look real.',
+        requirements: [{ id: 'req-1', text: 'Glass shows the scene behind it', status: 'open', step: null, basis: null }, { id: 'req-2', text: 'Nothing outside the glass changes', status: 'open', step: null, basis: null }],
+        candidates: [{ ...sampleCandidate, metRequirementIds: ['req-2'] }], selectedCandidateId: sampleCandidate.id, canContinue: true,
+      });
+    });
+    const line = document.querySelector<HTMLElement>('[data-general-image-partial-progress="true"]')!;
+    expect(line.textContent).toBe('1 of 2 done · left: Glass shows the scene behind it');
+    expect(line.title).toBe(line.textContent);
+    expect(line.className).toContain('truncate');
+    expect(document.querySelector('details[data-general-image-details="true"]')!.contains(line)).toBe(false);
+  });
+
+  it('Try Again after a failure asks consent in at most two sentences that keep the recipient, what is sent, and the cost', async () => {
+    const task = await startPaidTask();
+    act(() => {
+      task.setView({
+        ...idleView, taskId: 'task-1', assignmentId: 'asg-1', phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable',
+        source: sourceAsset, goal: 'Make locker glass look real.', canContinue: false, error: 'The planner did not answer.',
+      });
+    });
+    const retry = screen.getByRole('button', { name: 'Try Again' });
+    const consent = document.getElementById(retry.getAttribute('aria-describedby')!)!;
+    const sentence = consent.querySelector('p:not([data-general-image-paid-hold])')!.textContent!;
+    expect(sentence.match(/[.!?](?:\s|$)/gu)).toHaveLength(2);
+    expect(sentence).toContain('codex-cli / gpt-6.2-sol');
+    expect(sentence).toContain('name and size');
+    expect(sentence).toMatch(/previews stay off/u);
+    expect(sentence).toMatch(/limit/u);
+    expect(sentence).toMatch(/empty reply may retry once/u);
+    // The image hold is the line above, said once.
+    expect(consent.textContent!.split('$1.50 held')).toHaveLength(2);
+    expect(sentence).not.toContain('held for each image');
   });
 });

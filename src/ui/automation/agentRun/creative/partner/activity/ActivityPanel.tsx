@@ -9,9 +9,11 @@ export interface ActivityPanelProps {
   readonly savedReadState?: ActivitySavedReadState;
   readonly onOpenReview: (target: ActivityReviewTarget) => void;
   readonly onStop?: (target: ActivityReviewTarget) => void;
+  /** Inside Ask, whose body already shows the Activity heading and gutter: no second title, no extra inset. */
+  readonly embedded?: boolean;
 }
 const ORDER: readonly ActivitySection[] = ['attention', 'current', 'parked', 'completed'];
-export function ActivityPanel({ cards, onOpenReview, onStop, reviewUnavailableReasonsByKey, savedReadState = 'ready' }: ActivityPanelProps) {
+export function ActivityPanel({ cards, embedded, onOpenReview, onStop, reviewUnavailableReasonsByKey, savedReadState = 'ready' }: ActivityPanelProps) {
   const id = useId();
   const groups = groupActivityCards(cards);
   const handoff = useRef<ActivityReviewFocusHandoffV1>({ live: true, request: null });
@@ -31,8 +33,8 @@ export function ActivityPanel({ cards, onOpenReview, onStop, reviewUnavailableRe
     if (active && active !== ownerDocument.body && active.isConnected) return;
     replacement.focus({ preventScroll: true });
   });
-  return <section aria-labelledby={id} className="grid min-w-0 gap-4 p-3 text-primary">
-    <h2 id={id} className="text-[13px] font-medium">{COPY.title}</h2>
+  return <section aria-labelledby={id} className={`grid min-w-0 gap-4 text-primary ${embedded ? '' : 'p-3'}`}>
+    <h2 id={id} className={embedded ? 'sr-only' : 'text-[13px] font-medium'}>{COPY.title}</h2>
     <p className="text-[12px] leading-5 text-secondary">{COPY.history}</p>
     {!cards.length ? <p className="text-[12px] text-secondary">{activityEmptyCopy(savedReadState)}</p> : null}
     {ORDER.map(section => groups[section].length ? <section key={section} aria-labelledby={`${id}-${section}`} className="grid min-w-0 gap-2">

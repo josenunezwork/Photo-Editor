@@ -53,6 +53,7 @@ export const CPU_SEPARATION_SOURCES = [
   'src/lib/color/color.ts',
   'src/lib/image/colorProfile.ts',
   'src/lib/image/documentColorSettings.ts',
+  'src/lib/image/tiffIcc.ts',
   'src/lib/library/captureMetadata.ts',
   'src/lib/mathUtils.ts',
   'src/lib/pixelOps/connectedComponents.ts',

@@ -1,23 +1,13 @@
+import { REVIEW_INSPECTOR_SHORTCUT_HINTS, REVIEW_PHOTO_SHORTCUT_HINTS, type ShortcutHint } from '@/lib/shell/shortcutContexts';
+
+const keyRows = (hints: readonly ShortcutHint[]): readonly (readonly [string, string])[] => hints.map(hint => [hint.shortcut, hint.action] as const);
+
 export const PROJECT_METHOD_REVIEW_KEYS_COPY = {
   readyKeys: 'J/K move · Enter inspects · H holds · X fixes',
   sheetLabel: 'Keyboard shortcuts',
   sheetTip: 'Keyboard shortcuts (?)',
   sheetPhotos: 'Photos',
-  sheetPhotoKeys: [
-    ['J / K', 'Next and previous photo'],
-    ['Enter', 'Open the photo to inspect it'],
-    ['H', 'Hold or release the photo'],
-    ['X', 'Open the fix menu'],
-    ['Space', 'Tick a photo that needs a check'],
-  ],
+  sheetPhotoKeys: keyRows(REVIEW_PHOTO_SHORTCUT_HINTS),
   sheetInspector: 'In the inspector',
-  sheetInspectorKeys: [
-    ['Enter', 'Keep the photo'],
-    ['F', 'Fit or actual size'],
-    ['B', 'Switch between before and after'],
-    ['S', 'Split view'],
-    ['G', 'Guides'],
-    ['A', 'Move on after Keep'],
-    ['E', 'Open in the editor'],
-  ],
+  sheetInspectorKeys: keyRows(REVIEW_INSPECTOR_SHORTCUT_HINTS),
 } as const satisfies Record<string, string | readonly (readonly [string, string])[]>;

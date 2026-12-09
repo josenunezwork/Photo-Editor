@@ -91,7 +91,7 @@ import {
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
 } from './exportPreviewCopy';
-import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
+import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
@@ -101,7 +101,7 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -474,6 +474,27 @@ describe('ExportDialog', () => {
     expect(metadata()).toHaveProperty('value', 'strip-all');
   });
 
+  it('gives the Export action the same filled primary every other dialog uses', () => {
+    renderExportDialog();
+    const primary = document.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+    expect(primary?.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
+    expect(primary?.className).not.toContain('bg-accent-muted');
+  });
+
+  it('lifts Cancel like every other dialog footer and does not repeat the preset label inside its select', () => {
+    renderExportDialog();
+    const cancel = screen.getByRole('button', { name: /Cancel/u });
+
+    expect(cancel.className).toBe(DIALOG_CANCEL_BUTTON_CLASS);
+    // Buttons lift only on a plain panel footer; on a raised one the same class sank to the field inset.
+    expect(cancel.closest('footer')!.className).toContain('bg-panel ');
+    expect(cancel.closest('footer')!.className).not.toContain('bg-panel-raised');
+    const preset = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
+    expect([...preset.querySelectorAll('option')].map(option => option.textContent)).not.toContain(EXPORT_FLOW_COPY.presets);
+    expect(preset.querySelector('option[value=""]')!.textContent).toBe(EXPORT_FLOW_COPY.presetPlaceholder);
+  });
+
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
     const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions();
@@ -791,6 +812,16 @@ describe('ExportDialog', () => {
     } finally {
       localStorage.removeItem('gimpshop:export-quick-presets:v1');
     }
+  });
+
+  it('keeps the preset row wrappable and the size fields on one label column for narrow windows', () => {
+    renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('label')!;
+    expect(presetRow.className).toContain('flex-wrap');
+    const edgeColumn = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).closest('label')!.parentElement!;
+    expect(edgeColumn.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
+    // Scale, Long edge, Width and Height all sit in that one label column, so every input starts at the same x.
+    expect(edgeColumn.querySelectorAll('label')).toHaveLength(4);
   });
 
   it('saves an edited long edge as a pixel cap on differently sized photos', async () => {
@@ -1373,7 +1404,9 @@ describe('ExportDialog', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
-    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint));
+    const failedName = (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName;
+    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchFailureMessage(1, 1, 0, failedName, false));
+    expect(failedName).toBeTruthy();
     expect(screen.getByText('Disk access was denied.')).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalled();
     await waitFor(() => expect(
@@ -1659,20 +1692,22 @@ describe('ExportDialog', () => {
     expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toBe(width);
   });
 
-  it('gives Width and Height their own two-column row so a four-digit size still reads', () => {
-    // G1 measured Width as "160(" at 1280x720: three columns inside the fixed
-    // 330 px right track leave ~99 px each, minus the label span and padding.
+  it('stacks Width and Height in the same label column as Scale so a four-digit size still reads', () => {
+    // G1 measured Width as "160(" at 1280x720 when Width and Height shared a
+    // two-column grid. Each field now takes the full column width and its input
+    // starts at the same x as Scale and Long edge.
     renderExportDialog();
 
     const width = screen.getByRole('spinbutton', { name: 'Width' });
     const height = screen.getByRole('spinbutton', { name: 'Height' });
     const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
 
-    const dimensionRow = width.closest('label')?.parentElement;
-    expect(dimensionRow).toBeTruthy();
-    expect(dimensionRow?.className).toContain('grid-cols-2');
-    expect(dimensionRow?.contains(height)).toBe(true);
-    expect(dimensionRow?.contains(scale)).toBe(false);
+    const column = width.closest('label')?.parentElement;
+    expect(column).toBeTruthy();
+    expect(column?.className).not.toContain('grid-cols-2');
+    expect(column?.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
+    expect(height.closest('label')?.parentElement).toBe(column);
+    expect(scale.closest('label')?.parentElement).toBe(column);
   });
 
   it('lets a refused export state its whole reason instead of one clipped line', async () => {
@@ -2207,7 +2242,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     });
     renderExportDialog({ onSubmit });
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint)));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchFailureMessage(1, 1, 0, (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName, false)));
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.notRequested)).toBeTruthy();
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.downloadRequested)).toBeNull();
   });
@@ -2266,7 +2301,7 @@ describe('Export for Web in Essentials', () => {
 
   const moreOptions = () => screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL });
   const form = () => screen.getByRole('dialog').getAttribute('data-export-form');
-  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .truncate')?.textContent;
+  const footerSummary = () => screen.getByRole('dialog').querySelector('footer .line-clamp-2')?.textContent;
 
   it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
     const user = userEvent.setup({ delay: null });
@@ -2279,7 +2314,7 @@ describe('Export for Web in Essentials', () => {
       ['spinbutton', 'Height'], ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
     ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
     // One file: the footer names it alone and the primary says Export, never the counts.
-    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export');
+    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');
     expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
     const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
     expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));

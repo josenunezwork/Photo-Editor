@@ -4,7 +4,7 @@ This is an append-oriented record of explicitly billed, synthetic-fixture evalua
 raw provider request or response, provider identifier, reasoning, image data URL, local path, user file, or project
 content. A row is evidence only for the named scenario and the stated local witness.
 
-The operating method is [the live evaluation playbook](../agents/agent-run-live-gemini-evaluation.md). The screenshots
+The operating method is [the live evaluation playbook](agent-run-live-gemini-evaluation.md). The screenshots
 below are dated observations separate from the deterministic [manual atlas](../screenshots/README.md).
 
 > **Historical scope.** “Current,” “now,” “final,” and “still” below refer to evaluator revision

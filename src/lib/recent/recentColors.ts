@@ -46,14 +46,19 @@ function recentPositionLabel(index: number): string {
   return 'recent color ' + (index + 1).toString();
 }
 
+/** A caller-supplied count as a whole, non-negative number; NaN and infinities count as zero. */
+function wholeCount(count: number): number {
+  return Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+}
+
 function recentColorCountLabel(count: number): string {
-  const boundedCount = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  const boundedCount = wholeCount(count);
 
   return boundedCount.toString() + ' recent ' + (boundedCount === 1 ? 'color' : 'colors');
 }
 
 export function recentColorsCountMeta(colorCount: number): RecentColorsCountMeta {
-  const count = Math.min(MAX_RECENT_COLORS, Math.max(0, Math.floor(Number.isFinite(colorCount) ? colorCount : 0)));
+  const count = Math.min(MAX_RECENT_COLORS, wholeCount(colorCount));
   const remaining = MAX_RECENT_COLORS - count;
   const label = count.toString() + '/' + MAX_RECENT_COLORS.toString();
 
@@ -104,7 +109,7 @@ export function recentColorSwatchMeta(color: string, index: number, target: Rece
 }
 
 export function recentColorsActionMeta(action: RecentColorsAction, colorCount: number): RecentColorsActionMeta {
-  const count = Math.max(0, Math.floor(Number.isFinite(colorCount) ? colorCount : 0));
+  const count = wholeCount(colorCount);
   const countLabel = recentColorCountLabel(count);
 
   if (action === 'copy') {

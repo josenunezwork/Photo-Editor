@@ -1,0 +1,238 @@
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { hasOpenModalLayer } from './focusLayer';
+
+// Which surface owns a key event: text fields, local listboxes and dialogs, the automation
+// workspace, the Project Hub. `keymap.ts` asks these before it dispatches and re-exports the
+// public names. The four it does not re-export (`documentHistoryShortcut`,
+// `isStandardEditableTarget`, `isDocumentNavigationBoundary`, `commandChordSurvivesBoundary`)
+// exist for that dispatch alone; import everything else through `@/lib/shell/keymap`.
+
+const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="treegrid"], [role="row"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+// Radix restores focus to the closed Select button after a pick. Let editor shortcuts work there.
+const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"]:not(button[aria-expanded="false"]), [data-editor-notice-seat], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+const EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR = '[data-editor-control-shortcuts]';
+/** The grid roles whose keyboard model owns row navigation. */
+const GRID_NAVIGATION_BOUNDARY_SELECTOR = '[role="treegrid"], [role="row"]';
+const DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR = GRID_NAVIGATION_BOUNDARY_SELECTOR + ', [role="option"][data-history-index]';
+/** Layered surfaces that own the WHOLE event, command chords included. */
+const OVERLAY_SHORTCUT_BOUNDARY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
+
+/**
+ * Automation owns its own keys by default, including during document isolation.
+ * The Ask column can share editor commands while it sits beside the live document.
+ */
+export const AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-automation-workspace-host';
+export const CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-creative-studio-root';
+
+export function isAutomationWorkspaceTarget(target: EventTarget | null): boolean {
+  // An icon-only control's pointer target is the lucide `<svg>`/`<path>`, which is an
+  // SVGElement, not an HTMLElement. `closest` is defined on Element, so the narrower check
+  // only made every icon button invisible to this exemption — and the canvas tab-transition
+  // fence then cancelled the press at `pointerdown`, suppressing the compatibility `click`
+  // altogether (R74). The boundary itself is unchanged: only targets inside the two marked
+  // subtrees are exempt. `Element` is preferred; `HTMLElement` is the fallback for hosts
+  // that define only it (the shell's stub test environment).
+  const base = typeof Element !== 'undefined' ? Element : typeof HTMLElement !== 'undefined' ? HTMLElement : null;
+  return base !== null
+    && target instanceof base
+    && (target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null
+      || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null);
+}
+
+function editorControlShortcutTarget(target: EventTarget | null): Element | null {
+  return typeof Element !== 'undefined' && target instanceof Element
+    && target.closest(EDITOR_CONTROL_SHORTCUT_BOUNDARY_SELECTOR) ? target : null;
+}
+
+type HistoryShortcutEvent = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>;
+type EditorKeymapEvent = HistoryShortcutEvent & Pick<KeyboardEvent, 'defaultPrevented' | 'isComposing' | 'keyCode' | 'target'>;
+
+export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | 'redo' | null {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+  if (key === 'y' && !event.metaKey && !event.shiftKey) return 'redo';
+  return null;
+}
+
+function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
+  const { target } = event;
+  if (!(event.metaKey || event.ctrlKey) || event.key === 'Escape' || event.defaultPrevented
+    || event.isComposing || event.keyCode === 229 || typeof Element === 'undefined' || !(target instanceof Element)) return false;
+
+  // An inner automation surface owns its keys even when it is displayed inside Ask.
+  const host = target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`);
+  if (!host?.hasAttribute('data-ask-document-shortcuts')
+    || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
+    || isEditableTarget(target) || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR + ', [role="textbox"]')) return false;
+
+  // A selection in an Ask reply still has the browser's text selection shortcuts.
+  const key = event.key.toLowerCase();
+  if (!event.shiftKey && !event.altKey && (key === 'a' || key === 'c' || key === 'x')
+    && target.ownerDocument.getSelection()?.isCollapsed === false) return false;
+
+  const editor = useEditorStore.getState();
+  const tabs = useDocumentTabsStore.getState();
+  return editor.document !== null && !editor.hubOpen && !editor.automationDocumentIsolationActive
+    && editor.automationIsolationQuarantine === null && editor.studioPublicationTransitionQuarantine === null
+    && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
+}
+
+export function shouldIgnoreGlobalEditorKeymapEvent(event: EditorKeymapEvent): boolean {
+  // A focusout with no destination can leave the event aimed at the body
+  // while a modal still owns the keyboard.
+  if (hasOpenModalLayer()) return true;
+  if (isAutomationWorkspaceTarget(event.target)) return !askSharesEditorCommand(event);
+  const controlTarget = editorControlShortcutTarget(event.target);
+  if (!controlTarget) return false;
+
+  // Inspector controls keep canvas keys local while sharing the document's history.
+  // Nested text fields and overlays still own their shortcuts.
+  return !documentHistoryShortcut(event) || event.defaultPrevented || event.isComposing || event.keyCode === 229
+    || isTextEntryTarget(controlTarget) || Boolean(controlTarget.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR));
+}
+
+export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  const combobox = target.closest?.('[role="combobox"]');
+  return Boolean(
+    target.closest?.(LOCAL_SHORTCUT_BOUNDARY_SELECTOR)
+    || combobox?.getAttribute('aria-expanded') === 'true',
+  );
+}
+
+/**
+ * Strict text-entry check: true only for form fields and contenteditable hosts.
+ * Unlike {@link isEditableTarget} it ignores the shortcut-boundary roles
+ * (dialog/listbox/option/…), so overlays that ARE dialogs/listboxes — Cull Mode —
+ * can run their own single-key models while still yielding to real typing.
+ */
+export function isTextEntryTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+  return isStandardEditableTarget(target) || editorControlShortcutTarget(target) !== null || hasOpenModalLayer();
+}
+
+export function isStandardEditableTarget(target: EventTarget | null): boolean {
+  return isTextEntryTarget(target)
+    || (target instanceof HTMLElement && Boolean(target.closest?.(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)));
+}
+
+/**
+ * Whether the target sits in the Layers treegrid or one of its navigable rows.
+ *
+ * Deliberately narrower than {@link isEditableTarget}: it excludes real text entry
+ * (the same distinction {@link isTextEntryTarget} was written for) and excludes a
+ * row nested inside a dialog, alert dialog or menu, because those surfaces own the
+ * whole event and a Cmd+Z escaping one would undo the document behind it.
+ */
+export function isGridNavigationBoundary(target: EventTarget | null): boolean {
+  return isDocumentNavigationBoundary(target, GRID_NAVIGATION_BOUNDARY_SELECTOR);
+}
+
+export function isDocumentNavigationBoundary(target: EventTarget | null, selector: string): boolean {
+  if (isTextEntryTarget(target) || !(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return Boolean(target.closest?.(selector))
+    && !target.closest?.(OVERLAY_SHORTCUT_BOUNDARY_SELECTOR);
+}
+
+/**
+ * Layers and History own row navigation. Their focused rows still route common
+ * document commands such as Undo and Save through the editor keymap. Use the
+ * History row marker so other listboxes retain their local shortcuts.
+ */
+export function commandChordSurvivesBoundary(
+  event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'target'>,
+): boolean {
+  return (event.metaKey || event.ctrlKey)
+    && isDocumentNavigationBoundary(event.target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
+}
+
+interface CommandPaletteKeyboardEvent {
+  ctrlKey: boolean;
+  key: string;
+  metaKey: boolean;
+  target: EventTarget | null;
+}
+
+export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
+  return (!isEditableTarget(event.target) || commandChordSurvivesBoundary(event))
+    && (event.metaKey || event.ctrlKey)
+    && event.key.toLowerCase() === 'k';
+}
+
+/**
+ * Canvas listeners read the live Hub state because the mounted, inert canvas
+ * still receives keys through `window`. The shell keymap has its own Hub
+ * allowlist in {@link editorKeymapAllowedInHub}.
+ */
+export function editorSurfaceKeysSuspended(): boolean {
+  return useEditorStore.getState().hubOpen;
+}
+
+/** Minimal keyboard-event shape consumed by {@link editorKeymapAllowedInHub}. */
+export interface HubKeymapEvent {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/**
+ * While the Project Hub is open, the global editor keymap early-returns for
+ * everything outside this allowlist. Otherwise a
+ * hub-focused keystroke would silently flip zen mode ('f'), swap/reset colors
+ * ('x'/'d'), pick a tool, or set the background layer's opacity (digits) —
+ * exactly the mutations the command palette already refuses with its "Open or
+ * create a document first" gating. Pure and event-shaped so both branches are
+ * unit-testable in the Node vitest env.
+ *
+ * Allowed in hub mode:
+ * - `Cmd/Ctrl+K` — command palette;
+ * - `Cmd/Ctrl+N` (no Shift) — new document (Shift+N is New Layer, which needs a
+ *   live document and stays gated out);
+ * - `Cmd/Ctrl+S` — save guidance or file copy for the resident project photo;
+ * - `Cmd/Ctrl+Shift+P` — toggle the Project Hub;
+ * - `?` or `F1` (no command/Alt) — keyboard-shortcuts cheat-sheet.
+ */
+export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPhoto = false): boolean {
+  const command = event.metaKey || event.ctrlKey;
+  const key = event.key.toLowerCase();
+
+  if (command && key === 'k') {
+    return true;
+  }
+
+  if (command && !event.shiftKey && key === 'n') {
+    return true;
+  }
+
+  if (command && !event.shiftKey && !event.altKey && key === 's') {
+    return canSaveProjectPhoto;
+  }
+
+  if (command && event.shiftKey && key === 'p') {
+    return true;
+  }
+
+  if ((event.key === '?' || event.key === 'F1') && !command && !event.altKey) {
+    return true;
+  }
+
+  return false;
+}

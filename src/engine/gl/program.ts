@@ -60,10 +60,7 @@ export class Program {
   /** A caller that needs the program now retains the synchronous correctness boundary. */
   ensureReady(): void {
     if (this.status !== 'failed' && this.status !== 'disposed' && this.gl.isContextLost()) this.status = 'lost';
-    if (this.status === 'issued') {
-      if (this.gl.isContextLost()) this.status = 'lost';
-      else this.settle();
-    }
+    if (this.status === 'issued') this.settle();
     if (this.status === 'failed') throw this.failure;
     if (this.status !== 'ready') throw new Error(`WebGL program is ${this.status}; its context or owner is unavailable.`);
   }

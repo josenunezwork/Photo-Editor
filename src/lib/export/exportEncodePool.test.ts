@@ -5,7 +5,9 @@ import type { EncodeOptions, PixelBuffer } from './encode';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import {
   batchExportPrepareWindow,
+  ExportEncodeStalledError,
   createExportEncodePool,
+  encodeStallTimeoutMs,
   exportEncodeByteBudget,
   exportEncodePoolSize,
   type ExportEncodeWorkerLike,
@@ -16,6 +18,7 @@ type Respond = (worker: TimedWorker, request: EncoderRequest) => void;
 class TimedWorker implements ExportEncodeWorkerLike {
   onmessage: ((event: MessageEvent<EncoderResponse>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
   terminated = false;
   readonly received: EncoderRequest[] = [];
   constructor(private readonly respond: Respond) {}
@@ -286,5 +289,80 @@ describe('pooled encodes are byte-identical to one worker', () => {
     expect(new Set(four).size).toBe(images.length);
     single.dispose();
     wide.dispose();
+  });
+});
+
+describe('an encode worker that stops answering', () => {
+  const silentThenAnswering = () => {
+    const workers: TimedWorker[] = [];
+    let answer = false;
+    const pool = createExportEncodePool({
+      size: 1, byteBudget: Number.MAX_SAFE_INTEGER, idleMs: 1000,
+      createWorker: () => {
+        const worker = new TimedWorker((self, request) => {
+          if (answer) queueMicrotask(() => self.reply({ id: request.id, blob: new Blob(['file']) }));
+        });
+        workers.push(worker);
+        return worker;
+      },
+    });
+    return { pool, workers, answerFromNowOn: () => { answer = true; } };
+  };
+
+  it('settles with a retryable stall after the size-scaled silence, then a fresh worker produces the next file', async () => {
+    vi.useFakeTimers();
+    const { pool, workers, answerFromNowOn } = silentThenAnswering();
+    const outcome = pool.run({ ...job('big'), megapixels: 48 }).then(() => 'resolved', (error: unknown) => error);
+    const budget = encodeStallTimeoutMs(48);
+    await vi.advanceTimersByTimeAsync(budget - 1);
+    expect(await Promise.race([outcome, Promise.resolve('pending')])).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    const error = await outcome;
+    expect(error).toBeInstanceOf(ExportEncodeStalledError);
+    expect(error).toMatchObject({ retryable: true, waitedMs: budget });
+    expect(workers[0]?.terminated).toBe(true);
+    expect(pool.state()).toMatchObject({ workers: 0, busy: 0, queued: 0, bytesInFlight: 0 });
+    answerFromNowOn();
+    const retry = pool.run(job('again'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await (await retry).text()).toBe('file');
+    expect(workers).toHaveLength(2);
+  });
+
+  it('treats an unreadable reply as a crash and retries on a fresh worker', async () => {
+    const workers: TimedWorker[] = [];
+    let first = true;
+    const pool = createExportEncodePool({
+      size: 1, byteBudget: Number.MAX_SAFE_INTEGER, idleMs: 1000,
+      createWorker: () => {
+        const worker = new TimedWorker((self, request) => {
+          if (first) { first = false; queueMicrotask(() => self.onmessageerror?.({} as MessageEvent)); }
+          else queueMicrotask(() => self.reply({ id: request.id, blob: new Blob(['file']) }));
+        });
+        workers.push(worker);
+        return worker;
+      },
+    });
+    expect(await (await pool.run(job('x'))).text()).toBe('file');
+    expect(workers).toHaveLength(2);
+    expect(workers[0]?.terminated).toBe(true);
+    pool.dispose();
+  });
+
+  it('allows a 100 MP encode at least twenty times its measured 3.5 s before calling it stalled', () => {
+    expect(encodeStallTimeoutMs(100)).toBeGreaterThanOrEqual(20 * 3_500);
+    expect(encodeStallTimeoutMs(12)).toBeGreaterThanOrEqual(20 * 3_500 / 8);
+  });
+
+  it('lets a queued job run on a fresh worker after the stalled one settles', async () => {
+    vi.useFakeTimers();
+    const { pool } = silentThenAnswering();
+    const first = pool.run(job('a')).then(() => 'ok', (error: unknown) => error);
+    const second = pool.run(job('b')).then(() => 'ok', (error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(encodeStallTimeoutMs(0.01));
+    expect(await first).toBeInstanceOf(ExportEncodeStalledError);
+    expect(pool.state().busy).toBe(1);
+    await vi.advanceTimersByTimeAsync(encodeStallTimeoutMs(0.01));
+    expect(await second).toBeInstanceOf(ExportEncodeStalledError);
   });
 });

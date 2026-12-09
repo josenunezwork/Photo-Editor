@@ -3,7 +3,7 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { eligibleTasteCoordinatesV1, tasteCoordinateValueV1, type TasteAxisV1 } from '@/lib/automation/agent/creativePartner/taste/tasteExperiment';
-import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_MENU_ROW_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { useCloseAskOptions } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import { TASTE_BUTTON, TASTE_COPY as copy } from './tasteCopy';
 
@@ -100,7 +100,7 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
     event.preventDefault(); event.stopPropagation();
     trigger.current?.focus({ preventScroll: true }); setState({ choices: null, failure: null });
   }}>
-    <button ref={trigger} type="button" className={`${TASTE_BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+    <button ref={trigger} type="button" className={ASK_MENU_ROW_CLASS}
       aria-disabled={!choices && !available} aria-expanded={choices !== null || properties.length > 1 ? choices !== null : undefined}
       aria-controls={choices ? `${ids}-choices` : undefined}
       aria-describedby={message ? `${ids}-status` : properties.length === 1 ? `${ids}-value` : undefined}

@@ -8,7 +8,7 @@ import { clsx } from 'clsx';
 
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
+import { EXPORT_DELIVERY_COPY, exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat, type PixelBuffer } from '@/lib/export/encode';
 import {
@@ -28,7 +28,7 @@ import {
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
-import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
@@ -37,7 +37,7 @@ import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportPreviewAssetLabe
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
@@ -1320,10 +1320,17 @@ export function ExportDialog({
           : exportNeedsDecision(admitted) ? EXPORT_WORKSPACE_COPY.chooseRecovery
             : admitted.files.some((file) => file.status === 'download-requested' && file.reason) ? EXPORT_WORKSPACE_COPY.publicationHint
               : EXPORT_WORKSPACE_COPY.retainedHint;
-        setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
+        // A plain failure leads with what happened; a stop, a recovery choice or a source change keeps its own reason.
+        const plainFailure = reason === EXPORT_WORKSPACE_COPY.retainedHint && !controller.signal.aborted;
+        const message = plainFailure
+          ? exportBatchFailureMessage(
+            Math.max(1, total - admitted.completed), total, admitted.completed, singleFileName,
+            admitted.files.some((file) => file.reason === EXPORT_DELIVERY_COPY.stalled))
+          : exportBatchOutcomeMessage(admitted.completed, total, reason);
+        setExportError(message);
         admitted = { ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed'
           : controller.signal.aborted && outstanding ? 'stopped' : outstanding ? 'failed' : 'finished',
-          announcement: exportBatchOutcomeMessage(admitted.completed, total, reason) };
+          announcement: message };
         setRunRecord(admitted);
         return;
       }
@@ -1606,9 +1613,9 @@ export function ExportDialog({
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
             </div> : null}
             {!successfulCompletion ? <section className="shrink-0 space-y-2 border-b border-border px-4 py-3 [@media(max-height:760px)]:py-2">
-              <label className="flex items-center gap-3 text-[11px] text-secondary">
+              <label className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-secondary">
                 <span className="shrink-0">{EXPORT_FLOW_COPY.presets}</span>
-                <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
+                <select aria-label={EXPORT_FLOW_COPY.presets} className="focus-ring h-9 min-w-[10rem] flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary"
                   disabled={exporting || !sourceCurrent} value={quickPresetIsModified ? 'modified' : quickPresetId} onChange={(event) => {
                     const id = event.currentTarget.value;
                     const preset = id === 'last-used' ? loadLastExportPreset() : quickPresets.find(value => value.id === id);
@@ -1617,7 +1624,7 @@ export function ExportDialog({
                       applyQuickPreset({ ...preset, id });
                     }
                   }}>
-                  <option value="" disabled>{EXPORT_FLOW_COPY.presets}</option>
+                  <option value="" disabled>{EXPORT_FLOW_COPY.presetPlaceholder}</option>
                   <option value="last-used" disabled={!loadLastExportPreset()}>{EXPORT_FLOW_COPY.lastUsed}</option>
                   {quickPresets.map(preset => <option key={preset.id} value={preset.id}>{exportQuickPresetLabel(preset)}</option>)}
                   {quickPresetIsModified ? <option value="modified" disabled>{EXPORT_FLOW_COPY.modifiedPreset}</option> : null}
@@ -2050,7 +2057,7 @@ export function ExportDialog({
               </div>
             </div>
 
-            <footer className={clsx('flex shrink-0 flex-col gap-3 border-t border-border bg-panel-raised px-4 py-3 sm:flex-row sm:items-center', successfulCompletion ? 'sm:justify-end' : 'sm:justify-between')}>
+            <footer className={clsx('flex shrink-0 flex-col gap-3 border-t border-border bg-panel px-4 py-3 sm:flex-row sm:items-center', successfulCompletion ? 'sm:justify-end' : 'sm:justify-between')}>
               <div className={clsx('min-w-0 flex-1', successfulCompletion && 'hidden')}>
                 {/* The summary line is what the bar measures, so the bar wraps it
                     rather than replacing it. `role="progressbar"` may own no
@@ -2065,7 +2072,7 @@ export function ExportDialog({
                   className="min-w-0"
                   role={exportBatchProgress ? 'progressbar' : undefined}
                 >
-                  <div className="truncate text-[11px] text-secondary">
+                  <div className="line-clamp-2 break-words text-[11px] text-secondary">
                     {runRecord
                       ? exportFooterSummary(simple, runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
                       : exportFooterSummary(simple, selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
@@ -2119,7 +2126,7 @@ export function ExportDialog({
                 {settledComplete ? null : <Tooltip content={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : exportFooterAction.tooltip} side="top">
                   <button
                     aria-label={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.ariaLabel}
-                    className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
+                    className={DIALOG_CANCEL_BUTTON_CLASS}
                     disabled={exportFooterAction.disabled}
                     onClick={() => {
                       if (canStopExportBatch) {
@@ -2148,7 +2155,7 @@ export function ExportDialog({
                   <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
                     <button
                       aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
-                      className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
+                      className={DIALOG_CANCEL_BUTTON_CLASS}
                       disabled={exportDisabledReason !== null}
                       onClick={() => { void submit('restart'); }}
                       type="button"
@@ -2161,7 +2168,7 @@ export function ExportDialog({
                   <button
                     ref={primaryActionRef}
                     aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
-                    className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
+                    className={`${DIALOG_SUBMIT_BUTTON_CLASS} inline-flex items-center gap-1.5`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
                     onClick={(event) => {
                       if (!settledComplete) return;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { memo, useEffect, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -33,10 +33,14 @@ function startsCanvasGesture(target: EventTarget | null): boolean {
 
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-const BUTTON_CLASS = 'focus-ring rounded-full px-2.5 py-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+/** E2-1: the action seat's 28 px ghost buttons, the same as the suggestion strip it replaces. */
+const BUTTON_CLASS = 'focus-ring inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-11';
 
-/** History owns the offer; navigation keeps it available while editing gestures retire it. */
-export function InstantEffectPill() {
+/**
+ * History owns the offer; navigation keeps it available while editing gestures retire it.
+ * Memoised: it takes no props, and CanvasView re-renders on every layer, tool and zoom change.
+ */
+export const InstantEffectPill = memo(function InstantEffectPill() {
   const [offer, setOffer] = useState<AppliedEffectOfferV1 | null>(null);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   // A primitive keeps the selector stable between renders; an empty value retires a stale offer.
@@ -92,7 +96,7 @@ export function InstantEffectPill() {
       {offer && status && valueText ? <div className={INSTANT_EFFECT_PILL_SEAT_CLASS} data-instant-effect-pill-seat="true">
         <section
           aria-label={'Last change: ' + offer.label}
-          className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-accent-muted bg-panel p-1 shadow-xl shadow-black/25 backdrop-blur-md"
+          className="floating-material pointer-events-auto inline-flex animate-pop-in items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
           data-instant-effect-pill="true"
           onMouseDown={keepFocus}
         >
@@ -141,4 +145,4 @@ export function InstantEffectPill() {
     </>,
     portal,
   );
-}
+});

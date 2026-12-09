@@ -1,0 +1,97 @@
+import type { Size } from '@/lib/marketplace/types';
+import type { LayerProgramWirePart } from './layerProgramContract';
+import type { MatteExpr, PixelRect } from './layerProgramTypes';
+import { normalizedBoxToPixelBox } from './sceneModelAnalysis';
+
+/**
+ * The paid removal brief's structured fields. The brief is built from these alone, never from a reviewer's sentence:
+ * a pasted finding ("no trace of <note>") changed the provider's wording on every run and named the defect's look
+ * (white, bright, ghost) in words that also describe untouched neighbours.
+ */
+export interface PaidRemovalBriefFields {
+  readonly target: string;
+  readonly keep: readonly string[];
+}
+
+const MAX_KEEP = 3;
+const MAX_LABEL_CHARS = 40;
+export const PAID_REMOVAL_FALLBACK_TARGET = 'marked object';
+/** Part kinds that are removal targets or the frame itself, never neighbours to keep. */
+const NOT_NEIGHBOURS: ReadonlySet<string> = new Set(['backdrop', 'mark', 'text', 'interior-hole']);
+
+function cleanLabel(label: string): string {
+  const words = label.toLowerCase().replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/gu, ' ').trim()
+    .replace(/^(?:the|a|an) /u, '').split(' ');
+  let text = '';
+  for (const word of words) {
+    const next = text ? `${text} ${word}` : word;
+    if (next.length > MAX_LABEL_CHARS) break;
+    text = next;
+  }
+  return text;
+}
+
+/** Part ids the matte adds (not the ones it subtracts or protects). */
+function targetPartRefs(where: MatteExpr, parts: readonly LayerProgramWirePart[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const visit = (expr: MatteExpr) => {
+    if ('part' in expr) ids.add(expr.part);
+    else if ('pick' in expr) { const part = parts.find(item => item.pick === expr.pick); if (part) ids.add(part.id); }
+    else if ('union' in expr) expr.union.forEach(visit);
+    else if ('intersect' in expr) { if (expr.intersect[0]) visit(expr.intersect[0]); }
+    else if ('minus' in expr) visit(expr.minus[0]);
+    else if ('ring' in expr) visit(expr.ring);
+    else if ('holesOf' in expr) visit(expr.holesOf);
+  };
+  visit(where);
+  return ids;
+}
+
+/**
+ * Names the target and up to three reliable neighbours whose box meets the area the provider's crop shows (the zone grown
+ * by half its long side, which the regional crop's context margin never exceeds), largest overlap first.
+ */
+export function paidRemovalBriefFields(input: Readonly<{
+  where: MatteExpr;
+  parts: readonly LayerProgramWirePart[];
+  roi: PixelRect;
+  working: Size;
+}>): PaidRemovalBriefFields {
+  const { where, parts, roi, working } = input;
+  const targets = targetPartRefs(where, parts);
+  const target = parts.filter(part => targets.has(part.id)).map(part => cleanLabel(part.label)).find(Boolean) ?? PAID_REMOVAL_FALLBACK_TARGET;
+  const grow = Math.ceil(Math.max(roi.width, roi.height) / 2);
+  const x0 = Math.max(0, roi.x - grow), y0 = Math.max(0, roi.y - grow);
+  const x1 = Math.min(working.width, roi.x + roi.width + grow), y1 = Math.min(working.height, roi.y + roi.height + grow);
+  const near = parts.flatMap(part => {
+    if (!part.reliable || targets.has(part.id) || part.id === 'whole-photo' || NOT_NEIGHBOURS.has(part.kind)) return [];
+    const box = normalizedBoxToPixelBox(part.box, working);
+    const overlap = Math.max(0, Math.min(x1, box.x + box.width) - Math.max(x0, box.x))
+      * Math.max(0, Math.min(y1, box.y + box.height) - Math.max(y0, box.y));
+    const label = cleanLabel(part.label);
+    return overlap > 0 && label && label !== target ? [{ label, overlap }] : [];
+  }).sort((a, b) => b.overlap - a.overlap || a.label.localeCompare(b.label));
+  const keep = [...new Set(near.map(item => item.label))].slice(0, MAX_KEEP);
+  return Object.freeze({ target, keep: Object.freeze(keep) });
+}
+
+/**
+ * The detail-slot budget: the `remove` template at a 1024 px carrier with all four frame edges named (paidPatchPrompt)
+ * leaves at least this many characters before its whole-word trim would cut a keep-list mid-phrase.
+ */
+export const PAID_REMOVAL_BRIEF_MAX_CHARS = 100;
+
+/**
+ * One positive clause for the `remove` template's detail slot, in the structured-clause form paidPatchPrompt uses for
+ * task classes; neighbours that do not fit the budget are left out whole.
+ */
+export function paidRemovalBrief(fields: PaidRemovalBriefFields): string {
+  const base = `the surface continuing unbroken where the ${fields.target} was`;
+  for (let count = fields.keep.length; count > 0; count--) {
+    const named = fields.keep.slice(0, count).map(label => `the ${label}`);
+    const list = named.length === 1 ? named[0]! : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`;
+    const brief = `${base}, and ${list} left intact`;
+    if (brief.length <= PAID_REMOVAL_BRIEF_MAX_CHARS) return brief;
+  }
+  return base.length <= PAID_REMOVAL_BRIEF_MAX_CHARS ? base : `the surface continuing unbroken where the ${PAID_REMOVAL_FALLBACK_TARGET} was`;
+}

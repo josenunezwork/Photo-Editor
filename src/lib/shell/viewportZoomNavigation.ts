@@ -1,7 +1,7 @@
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 
-import { nextZoomPercent, type ZoomStepDirection } from './viewportZoom';
+import { clampViewportZoom, nextZoomPercent, type ZoomStepDirection } from './viewportZoom';
 
 interface ZoomNavigationState {
   readonly document: { readonly id: string } | null;
@@ -34,7 +34,7 @@ function applyCenterZoom(
     return { status: 'refused' };
   }
 
-  const nextZoom = Math.min(64, Math.max(0.02, zoom));
+  const nextZoom = clampViewportZoom(zoom);
   const centerX = canvasSize.width / 2;
   const centerY = canvasSize.height / 2;
   const panX = centerX - ((centerX - viewport.panX) / viewport.zoom) * nextZoom;

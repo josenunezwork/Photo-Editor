@@ -3415,8 +3415,14 @@ describe('saved capabilities inside runLocalMethod (Ruling 2: pre-subject exclus
     expect(busyRes.receipt.failures).toEqual(['capability-mask-not-on-plain-background']);
 
     // 3. Valid plain-background exclusion mask resolves the detached mark while keeping source.rgba byte-identical.
+    // This Look keeps logos, so without the capability the corner piece is still counted as a second product. The
+    // catalogue's keep-logo retry of a remove Look sets it aside as a mark before the count instead.
     const withoutCap = await runLocalMethod(base, studioPhoto);
     expect(withoutCap.status).toBe('needs-check');
+    expect(withoutCap.receipt.failures).toEqual(['more-than-one-product']);
+    const releaseRetry = await runLocalMethod(base, studioPhoto, {}, undefined, { releaseRetryOfRemoveLook: true });
+    expect(releaseRetry.status).toBe('checks-passed');
+    expect(releaseRetry.receipt.subject?.cornerMarksSetAside).toBe(1);
     const withCap = await runLocalMethod(patchLook, studioPhoto, {}, undefined, { openCapabilitySandbox: openNode });
     expect(withCap.status).toBe('checks-passed');
     expect(studioPhoto.rgba).toEqual(originalBytesBefore);

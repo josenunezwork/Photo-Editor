@@ -92,7 +92,7 @@ describe('Inspector Add pickers', () => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     renderInspector();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 0 styles' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Layer styles 0 styles' }));
     const styles = globalThis.document.querySelector('[data-inspector-section="layer-effects"]');
     if (!(styles instanceof HTMLElement)) throw new Error('Expected the layer styles section.');
 

@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -12,9 +12,16 @@ import { maskCrop, removalMaskAtlas } from './removalMaskAtlas';
 import { compareTruth, scoreTruth, visibleFailure, type TruthScore } from './oracleBudgetMetrics';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 import {
-  groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
+  DRAFT_CHOICE_DUMP_MEMORY, hasDraftChoiceCase, privateDumpDirectory, writeDraftChoiceCase, writeDraftChoiceManifest,
+  type DraftChoiceDumpCandidate, type DraftChoiceDumpCase,
+} from './draftChoiceEval';
+import { measurePhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import {
+  ASK_TIER_DOCKER_MEMORY, groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
 } from './rehearseStructuredRemoval';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const exec = promisify(execFile);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -89,7 +96,7 @@ function preferRepair(after: Candidate, before?: Candidate): Candidate {
 
 type WorkerEntry = { after: GeneralImageExperimentOutcome; trace?: Trace };
 
-function createWorker(image: string, context: string, driver: string) {
+function createWorker(image: string, context: string, driver: string, memory: string) {
   let parameters: ParametersTruth | null = null;
   let beforeRepair = false;
   let entry: WorkerEntry | undefined;
@@ -98,7 +105,7 @@ function createWorker(image: string, context: string, driver: string) {
   let maxMeasuredCharacters = 0;
   const control = new Map<string, WorkerEntry>();
   const withParameters = new Map<string, WorkerEntry>();
-  const backend = startOfflineRunner(image, context, '1024m', {
+  const backend = startOfflineRunner(image, context, memory, {
     driver,
     request(request, packedCharacters) {
       const measured = request.program.includes('_MEASURED_REMOVAL_INPAINT_QUALIFIED = ');
@@ -153,8 +160,29 @@ function createWorker(image: string, context: string, driver: string) {
   };
 }
 
+/** Drafts compete.ts adds after its physical ranking; they never enter the ranked pool. */
+const STRUCTURAL_DRAFT = /:(?:continue-seam|extrude-rail|smooth-surface)$/;
+
+export function physicalFeatures(
+  working: Raster, matte: Parameters<typeof measurePhysicalDraftFeatures>[1],
+  result: { readonly fastPathTaken: boolean; readonly candidates: readonly { readonly proposal: { readonly id: string };
+    readonly raster: Raster; readonly score: Parameters<typeof measurePhysicalDraftFeatures>[2][number]['score'] }[] },
+) {
+  const noiseFloor = computePhotoPhysicsProfile(working).sigmaFlat ?? 0;
+  const set = measurePhysicalDraftFeatures(working, matte, result.candidates.map(candidate => ({
+    raster: candidate.raster, score: candidate.score, ranked: !STRUCTURAL_DRAFT.test(candidate.proposal.id),
+  })), noiseFloor);
+  return {
+    drafts: set.drafts,
+    context: {
+      noiseFloor, witnesses: set.witnesses, ringContamination: set.ringContamination, fastPathTaken: result.fastPathTaken,
+      leader: set.leader === null ? null : result.candidates[set.leader]!.proposal.id,
+    },
+  };
+}
+
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
-  crops: string, plain?: ReturnType<typeof startOfflineRunner>) {
+  crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string) {
   const path = await developmentPath(join(directory, item.id));
   const mode = rehearsalMaskMode(item, sampler);
   if (mode.kind === 'fixture') await developmentPath(join(sampler, `${item.id}.json.gz`));
@@ -167,6 +195,9 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
   const parameters = await readJson<ParametersTruth>(join(path, 'oracle-parameters.json'));
   const roi = roiAround(item.seedBox, native);
   const panels = new Map<string, Uint8Array>();
+  // Main-arm drafts kept for the draft-choice dump: the pool the route oracle chooses from.
+  const dumped: { frames: number; before?: DraftChoiceDumpCase['before']; matte?: DraftChoiceDumpCase['matte'];
+    candidates: DraftChoiceDumpCandidate[]; physical?: DraftChoiceDumpCase['physical'] } = { frames: 0, candidates: [] };
   const marked: Candidate = {
     ...scoreTruth(clean, native, native, ink, shadow, roi), id: 'no-draft', hardChecks: false,
     digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
@@ -184,7 +215,13 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       const observation: RehearsalObservation = {
         ground, substitute,
         competition(result, matte, scope) {
-          for (const candidate of result.candidates) {
+          const keep = Boolean(dump) && mask === 'main' && !withParameters && !before;
+          if (keep && !dumped.frames++) Object.assign(dumped, { before: working, matte });
+          // The physical ranking's per-draft features, recomputed on the same inputs (rehearsal ranks no finalists).
+          const physical = keep && dumped.frames === 1 && result.kind === 'removal'
+            ? physicalFeatures(working, matte, result) : null;
+          if (physical) dumped.physical = physical.context;
+          for (const [index, candidate] of result.candidates.entries()) {
             const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
             const output = nativeReplay?.result ?? candidate.raster;
             const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
@@ -202,6 +239,11 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
             };
             if (!panels.has(scored.digest)) panels.set(scored.digest, crop(output, roi));
             scores.push(scored);
+            if (keep) {
+              dumped.candidates.push({ id, hardChecks: scored.hardChecks, digest: scored.digest, raster: candidate.raster,
+                truth: { ink: scored.ink, shadow: scored.shadow, loss: scored.loss, outsideChanged: scored.outsideChanged },
+                ...(physical ? { physical: physical.drafts[index] } : {}) });
+            }
             if (candidate === result.winner) winner = scored;
           }
           refused.push(...result.refused.map(item => ({ id: item.proposal.id, reason: item.reason })));
@@ -264,6 +306,22 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       if (cropPath !== join(crops, `${item.id}.png`)) throw new Error('Do not redirect crop output.');
       await writePngRgba(cropPath, { width: roi.width, height: 5 * roi.height + 4 * 4, data: sheet });
     }
+    if (dump) {
+      if (dumped.candidates.length !== main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length) {
+        throw new Error(`${item.id}: the dump holds a different number of drafts than the study scored.`);
+      }
+      const { ink: markedInk, shadow: markedShadow, loss, outsideChanged } = marked;
+      await writeDraftChoiceCase(dump, {
+        id: item.id, group: item.group, sourceSha256: item.sha256, frames: dumped.frames,
+        mainChoice: main.winner.id === 'no-draft' ? null : main.winner.id,
+        noDraft: { ink: markedInk, shadow: markedShadow, loss, outsideChanged },
+        // A case that delivered no competition still gets a record, with no drafts to choose from.
+        before: dumped.before ?? working,
+        matte: dumped.matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
+        candidates: dumped.candidates,
+        ...(dumped.physical ? { physical: dumped.physical } : {}),
+      });
+    }
     return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,
       inputDigest: rehearsalRasterDigest(native), parameters, scores, needsCapability,
       cropFile: cropPath && `crops/${item.id}.png`,
@@ -277,8 +335,10 @@ async function main() {
   const { values } = parseArgs({ options: {
     out: { type: 'string', default: '.tmp/p26oracle' }, photos: { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
-    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:cx-p23merge-main-40bf5141d' },
+    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:experimental-toolkit-v4-lama' },
     prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
+    // Private directory outside the repository; every main-arm draft is saved there for draftChoiceEval.ts.
+    'dump-candidates': { type: 'string' },
   } });
   if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
     throw new Error('Worker identifiers must refer to development resources.');
@@ -297,6 +357,10 @@ async function main() {
     if (await developmentPath(path, true) !== path) throw new Error('Do not redirect study output.');
     return path;
   };
+  const dump = values['dump-candidates'] ? await privateDumpDirectory(values['dump-candidates'], repository) : undefined;
+  if (dump && DRAFT_CHOICE_DUMP_MEMORY !== ASK_TIER_DOCKER_MEMORY) throw new Error('The dump memory must equal the Ask worker memory.');
+  // The published study ran at 1024m. A dump feeds selector work, so it renders at the memory a person gets.
+  const memory = dump ? DRAFT_CHOICE_DUMP_MEMORY : '1024m';
   const banksPath = await writable('banks');
   if (!values.prepared) {
     if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
@@ -338,6 +402,11 @@ async function main() {
     throw new Error('The partial receipt belongs to different code, images, or cases.');
   }
   const results = previous?.cases ?? [];
+  if (dump) {
+    for (const row of results) {
+      if (!await hasDraftChoiceCase(dump, row.id)) throw new Error(`Resume found no dumped drafts for ${row.id}.`);
+    }
+  }
   let maxMeasuredCharacters = previous?.maxMeasuredCharacters ?? 0;
   const started = performance.now();
   const report = async (complete: boolean) => {
@@ -346,16 +415,23 @@ async function main() {
       elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
     }, null, 2) + '\n');
     await rename(temporary, resultPath);
+    if (dump) {
+      await writeDraftChoiceManifest(dump, {
+        revision: rev.trim(), image: image.trim(), memory, complete: complete && !values.case,
+        cases: results.map(row => ({ id: row.id,
+          candidates: row.arms.main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length })),
+      });
+    }
   };
   const seen = new Set(results.map(row => row.id));
   for (const group of groups) {
     const cases = selected.filter(item => item.path === group.path && !seen.has(item.item.id));
     if (!cases.length) continue;
-    const backend = createWorker(image.trim(), values['docker-context'], driver);
-    const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], '1024m') : undefined;
+    const backend = createWorker(image.trim(), values['docker-context'], driver, memory);
+    const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], memory) : undefined;
     try {
       for (const { item } of cases) {
-        const result = await runCase(item, group.path, group.sampler, backend, crops, plain);
+        const result = await runCase(item, group.path, group.sampler, backend, crops, plain, dump);
         results.push(result);
         maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
         await report(false);
@@ -368,4 +444,4 @@ async function main() {
   await report(true);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isEntryModule(import.meta.url)) await main();

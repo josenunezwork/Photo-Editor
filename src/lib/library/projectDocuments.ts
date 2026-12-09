@@ -22,6 +22,7 @@ import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextStyles,
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { downsamplePixelBuffer, fittedDimensionsForEdge } from '@/lib/image/downsamplePixelBuffer';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 
 import {
@@ -59,6 +60,7 @@ import {
   type TileIntegrityReconcileReport,
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
+import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.
@@ -109,7 +111,7 @@ export async function withProjectSnapshotDeletionQueue<T>(
     throw new Error('IndexedDB is unavailable; cannot delete project document snapshots.');
   }
   return enqueueSnapshotMutation(() => work(
-    (tileDocumentId) => snapshotStore.deleteDocument(tileDocumentId),
+    (tileDocumentId) => deleteSnapshotAndGridDerivative(tileDocumentId),
   ));
 }
 
@@ -642,18 +644,53 @@ export async function saveProjectDocumentSnapshotDetailed(input: ProjectDocument
 
 /** Final Keep staging only: the journal's preallocated identity is never replaced or overwritten. */
 export async function saveProjectDocumentSnapshotAtIdV1(input: ProjectDocumentSnapshotInput,
-  expectedNewTileDocumentId: string): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  expectedNewTileDocumentId: string, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (typeof expectedNewTileDocumentId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(expectedNewTileDocumentId)) throw new Error('The requested snapshot identity is invalid.');
-  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true);
+  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true, hashScope);
+}
+
+/**
+ * One batch's list of the stored pixel-resource hashes, shared by every save in the batch. Without it
+ * each save lists every stored hash again, which makes a large import quadratic in the photos stored.
+ * Start each batch with an empty object; the saves fill it. The list is only a hint: a save whose
+ * listed hash has since been deleted (a discarded photo, a peer tab) lists again and prepares anew.
+ */
+export interface ProjectSnapshotHashScope {
+  stored?: Promise<Set<string>>;
+}
+
+function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Promise<Set<string>> {
+  if (relist || !scope.stored) {
+    const listing = listProjectSnapshotCasHashes();
+    scope.stored = listing;
+    // A failed listing is not kept, so the next save in the batch lists again.
+    listing.catch(() => { if (scope.stored === listing) scope.stored = undefined; });
+  }
+  return scope.stored;
 }
 
 async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSnapshotInput,
-  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  tileDocumentId: string, createOnly: boolean, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
-  const knownHashes = await listProjectSnapshotCasHashes();
-  return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+  if (!hashScope) {
+    const knownHashes = await listProjectSnapshotCasHashes();
+    return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+  }
+  let prepared = prepareProjectDocumentSnapshot(input, await scopedStoredHashes(hashScope));
+  const written = new Set(prepared.casWrites.map(entry => entry.contentHash));
+  const reused = [...new Set(Object.values(prepared.resourceRefs).map(ref => ref.contentHash))].filter(hash => !written.has(hash));
+  if (reused.length > 0) {
+    const present = await snapshotStore.casResourceByteLengths(reused);
+    if (reused.some(hash => !present.has(hash))) {
+      prepared = prepareProjectDocumentSnapshot(input, await scopedStoredHashes(hashScope, true));
+    }
+  }
+  const saved = await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+  const stored = await hashScope.stored?.catch(() => undefined);
+  if (stored) for (const ref of Object.values(prepared.resourceRefs)) stored.add(ref.contentHash);
+  return saved;
 }
 
 export interface PreparedProjectDocumentSnapshot {
@@ -845,12 +882,18 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {
-      const originEstimate = await estimateBrowserStorage();
+      let originEstimate = await estimateBrowserStorage();
 
       const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
       if (hasOriginQuota && originEstimate) {
-        const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
-        const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+        const available = (estimate: NonNullable<typeof originEstimate>) => Math.max(0,
+          Math.max(0, estimate.quotaBytes - originHeadroomBytes(estimate.quotaBytes)) - estimate.usageBytes);
+        let availableBytes = available(originEstimate);
+        // Kept grid previews are a cache: their space goes back to photos before a save is refused.
+        if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
+          originEstimate = await estimateBrowserStorage() ?? originEstimate;
+          availableBytes = available(originEstimate);
+        }
         if (incrementalWriteBytes > availableBytes) {
           const reclaimable = await inspectReclaimableLibraryBytes();
           throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
@@ -886,18 +929,25 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         version: 1,
       };
 
+      const save = () => snapshotStore.saveCasDocument(
+        record,
+        [...casWrites.values()],
+        uniqueHashes,
+        createOnly
+          ? {
+              mode: 'create-only',
+              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+            }
+          : undefined,
+      );
       try {
-        await snapshotStore.saveCasDocument(
-          record,
-          [...casWrites.values()],
-          uniqueHashes,
-          createOnly
-            ? {
-                mode: 'create-only',
-                ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
-              }
-            : undefined,
-        );
+        try {
+          await save();
+        } catch (error) {
+          // The browser refused for space: free the kept grid previews and try once more.
+          if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error;
+          await save();
+        }
       } catch (error) {
         // Another tab can fill the budget between the check above and this commit.
         if (error instanceof Error && error.name === TILE_AGGREGATE_BUDGET_ERROR) {
@@ -1262,67 +1312,7 @@ export interface FittedCompositeResult {
   readonly sourceHeight: number;
 }
 
-function fittedDimensionsForEdge(width: number, height: number, maxEdge: number): { width: number; height: number } {
-  const safeEdge = Math.max(1, Math.floor(maxEdge));
-  const scale = Math.min(1, safeEdge / width, safeEdge / height);
-  return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
-  };
-}
-
-/**
- * Downsamples a packed straight-alpha RGBA8 buffer to fit within `maxEdge` on
- * its longer side without upscaling smaller inputs. RGB samples are weighted by
- * alpha so transparent pixels never darken semi-transparent or opaque edges.
- */
-export function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): PixelBuffer {
-  const target = fittedDimensionsForEdge(source.width, source.height, maxEdge);
-  if (target.width === source.width && target.height === source.height) {
-    return { width: source.width, height: source.height, data: source.data.slice() };
-  }
-  const dstW = target.width;
-  const dstH = target.height;
-  const dstCount = dstW * dstH;
-  const accR = new Uint32Array(dstCount);
-  const accG = new Uint32Array(dstCount);
-  const accB = new Uint32Array(dstCount);
-  const accA = new Uint32Array(dstCount);
-  const accSamples = new Uint32Array(dstCount);
-  const xMap = new Uint16Array(source.width);
-  for (let sx = 0; sx < source.width; sx += 1) {
-    xMap[sx] = Math.min(dstW - 1, Math.floor((sx * dstW) / source.width));
-  }
-  const srcData = source.data;
-  for (let sy = 0; sy < source.height; sy += 1) {
-    const dyOffset = Math.min(dstH - 1, Math.floor((sy * dstH) / source.height)) * dstW;
-    let srcOffset = sy * source.width * 4;
-    for (let sx = 0; sx < source.width; sx += 1) {
-      const dstIdx = dyOffset + xMap[sx]!;
-      const a = srcData[srcOffset + 3]!;
-      if (a > 0) {
-        accR[dstIdx] = accR[dstIdx]! + srcData[srcOffset]! * a;
-        accG[dstIdx] = accG[dstIdx]! + srcData[srcOffset + 1]! * a;
-        accB[dstIdx] = accB[dstIdx]! + srcData[srcOffset + 2]! * a;
-        accA[dstIdx] = accA[dstIdx]! + a;
-      }
-      accSamples[dstIdx] = accSamples[dstIdx]! + 1;
-      srcOffset += 4;
-    }
-  }
-  const out = new Uint8Array(dstCount * 4);
-  for (let index = 0; index < dstCount; index += 1) {
-    const totalA = accA[index]!;
-    const samples = accSamples[index]!;
-    if (totalA === 0 || samples === 0) continue;
-    const outOffset = index * 4;
-    out[outOffset] = Math.round(accR[index]! / totalA);
-    out[outOffset + 1] = Math.round(accG[index]! / totalA);
-    out[outOffset + 2] = Math.round(accB[index]! / totalA);
-    out[outOffset + 3] = Math.round(totalA / samples);
-  }
-  return { width: dstW, height: dstH, data: out };
-}
+export { downsamplePixelBuffer };
 
 /**
  * Streams a snapshot's saved composite into a display-resolution buffer (`<= maxEdge`
@@ -1572,7 +1562,13 @@ export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot delete a project document snapshot.');
   }
-  await enqueueSnapshotMutation(() => snapshotStore.deleteDocument(tileDocumentId));
+  await enqueueSnapshotMutation(() => deleteSnapshotAndGridDerivative(tileDocumentId));
+}
+
+/** A deleted snapshot's kept grid preview goes with it. */
+async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<void> {
+  await snapshotStore.deleteDocument(tileDocumentId);
+  await deleteGridDerivative(tileDocumentId);
 }
 
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */

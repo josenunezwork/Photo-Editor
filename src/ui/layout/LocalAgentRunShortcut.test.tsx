@@ -8,9 +8,43 @@ vi.mock('@/ui/primitives', () => ({
 }));
 
 import { LocalAgentRunShortcut } from './LocalAgentRunShortcut';
+import { act } from '@testing-library/react';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
+import { energyView } from '@/ui/primitives/energy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 
 afterEach(cleanup);
+
+describe('LocalAgentRunShortcut energy', () => {
+  afterEach(() => { act(() => { publishCanvasDraftPresence(false); useAgentWorkspaceStore.setState({ open: false, editorPanelsVisible: false }); }); });
+  const energy = () => screen.getByRole('button', { name: ASK_ENTRY_COPY.open }).getAttribute('data-ask-button-energy');
+
+  it('is grey at rest, and stays grey when a draft waits while Ask is showing', () => {
+    render(<LocalAgentRunShortcut onOpen={vi.fn()} />);
+    expect(energy()).toBe('rest');
+    act(() => { useAgentWorkspaceStore.setState({ open: true, editorPanelsVisible: false }); publishCanvasDraftPresence(true); });
+    expect(energy()).toBe('rest');
+  });
+
+  it('is lit when a draft waits and Ask is closed or hidden behind the editor panels', () => {
+    render(<LocalAgentRunShortcut onOpen={vi.fn()} />);
+    act(() => { publishCanvasDraftPresence(true); });
+    expect(energy()).toBe('waiting');
+    act(() => { useAgentWorkspaceStore.setState({ open: true, editorPanelsVisible: false }); });
+    expect(energy()).toBe('rest');
+    act(() => { useAgentWorkspaceStore.setState({ open: true, editorPanelsVisible: true }); });
+    expect(energy()).toBe('waiting');
+  });
+
+  it('is lit while a lit energy primitive is mounted anywhere, and grey again when it leaves', () => {
+    const view = render(<><LocalAgentRunShortcut onOpen={vi.fn()} /><EnergyEdge view={energyView('working')} /></>);
+    expect(energy()).toBe('working');
+    view.rerender(<><LocalAgentRunShortcut onOpen={vi.fn()} /><EnergyEdge view={energyView('drained')} /></>);
+    expect(energy()).toBe('rest');
+  });
+});
 
 describe('LocalAgentRunShortcut', () => {
   it('exposes the Ask opener without changing the stable chrome marker', async () => {
