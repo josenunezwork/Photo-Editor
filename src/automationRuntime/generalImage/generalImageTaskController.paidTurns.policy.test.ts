@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -115,9 +116,18 @@ function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMic
     binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-1', sharePreviews: true,
     maxImageCostMicros, maxModelCostMicros: 5_000_000,
   };
-  const start = () => controller.start(input);
+  /** What the re-ask's own paid control showed each time a marked-area turn stopped to ask for the whole photo. */
+  const reasks: ReturnType<typeof describePendingPaidAction>[] = [];
+  // Start, then the person's yes to the whole-photo re-ask when the marked-area turn stops for it.
+  const start = async (consent = true, shared: Partial<Parameters<typeof controller.start>[0]> = {}) => {
+    await controller.start({ ...input, ...shared });
+    const view = controller.getSnapshot();
+    if (view.phase !== 'needs-input' || view.question?.text !== PIXEL_LOCK_COPY.wholePhotoHoldHeadline) return;
+    reasks.push(describePendingPaidAction({ entry: 'question-answer', allowImageServices: true, perImageMicros: hold, maxCallHoldMicros: hold, view, remainingAllowanceMicros: maxImageCostMicros }));
+    if (consent) await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+  };
   const reserved = () => vi.mocked(worker.imageEdit).mock.calls.reduce((sum, [request]) => sum + request.maxCostMicros, 0);
-  return { controller, worker, heldAtSend, shown, start, input, reserved };
+  return { controller, worker, heldAtSend, shown, start, input, reserved, reasks };
 }
 
 const ONE = {};
@@ -235,7 +245,7 @@ describe('more than one paid image call in a turn', () => {
         assignment: { assignmentId: id!, allowanceMicros: 10_000_000, settledMicros: 10_000_000 - sharedRemaining, heldMicros: 0, unconfirmedMicros: 0, remainingMicros: sharedRemaining, calls: [] },
       }));
       try {
-        await f.controller.start({ ...f.input, assignmentId: 'shared-1', assignmentAllowanceMicros: 10_000_000, assignmentModelAllowanceMicros: 5_000_000, assignmentTotalAllowanceMicros: 15_000_000 });
+        await f.start(true, { assignmentId: 'shared-1', assignmentAllowanceMicros: 10_000_000, assignmentModelAllowanceMicros: 5_000_000, assignmentTotalAllowanceMicros: 15_000_000 });
         expect(f.worker.imageEdit).toHaveBeenCalledTimes(expectedCalls);
       } finally {
         f.controller.dispose();
@@ -272,6 +282,31 @@ describe('more than one paid image call in a turn', () => {
     expect(regionalImageDisclosedHoldMicros(service('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1'))).toBe(200_000);
     expect(regionalImageDisclosedHoldMicros(service('gemini-image-jpeg-full-frame-auto-v4', 120_000))).toBe(120_000);
     expect(regionalImageDisclosedHoldMicros({ ...service('gemini-image-jpeg-full-frame-auto-v4'), provider: 'openai' })).toBe(150_000);
+  });
+
+  it('a marked-area turn that needs the whole photo stops and asks under the true line, and sends only on a yes', async () => {
+    // Start beside the marked area showed $0.15; the plan's whole-photo call would reserve $1.50.
+    const f = makeFixture(ONE, 2_000_000, WHOLE);
+    try {
+      await f.start(false);
+      const paused = f.controller.getSnapshot();
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+      expect(paused).toMatchObject({ phase: 'needs-input', imageCostMicros: 0, imageHeldMicros: 0 });
+      expect(paused.question).toEqual({ text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline, detail: PIXEL_LOCK_COPY.wholePhotoHoldBody, options: [PIXEL_LOCK_COPY.wholePhotoHoldOption] });
+      expect(paused.error).toBeNull();
+      // The re-ask's own control shows the true line: one image at the service's hold.
+      expect(f.reasks).toEqual([{ images: 1, heldMicros: WHOLE }]);
+      await f.controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(f.reserved()).toBe(WHOLE);
+      expect(f.controller.getSnapshot()).toMatchObject({ imageCostMicros: CHARGE, imageHeldMicros: 0 });
+      // A new Start is shown the marked-area line again, so it asks again.
+      await f.controller.start(f.input);
+      expect(f.controller.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+      expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    } finally {
+      f.controller.dispose();
+    }
   });
 
   it('holds a regional first call to the amount the control beside a marked area showed', async () => {
@@ -383,15 +418,15 @@ describe('the reservation point', () => {
     }
   });
 
-  it('refuses, unsent and unreserved, a regional first call that would hold more than was shown for it', async () => {
+  it('refuses, unsent and unreserved, a first call that would hold more than was shown for it', async () => {
     const l = makeLedger();
     try {
       l.spend.startAssignment(10_000_000, false, ['regional']);
-      // Shown beside a marked area: a regional first call at $0.15 and a $0.20 retry; the service holds $1.50 for a whole photo.
+      // Shown beside a marked area: a first call at $0.15 and a $0.20 retry; the service holds $1.50 for a whole photo.
       l.spend.planTurn(WHOLE, 2_000_000, 150_000);
-      expect(l.spend.turnSlots(true)).toEqual({ firstFree: true, freeExtraHolds: [REGIONAL], firstHoldMicros: 150_000 });
-      expect(l.spend.turnSlots()).toEqual({ firstFree: true, freeExtraHolds: [REGIONAL], firstHoldMicros: null });
-      // A crop that stepped up to $0.20 takes neither its own place nor the retry's.
+      expect(l.spend.turnSlots()).toEqual({ firstFree: true, freeExtraHolds: [REGIONAL], firstHoldMicros: 150_000 });
+      // A whole-photo call, and a crop that stepped up to $0.20, take neither the first place nor the retry's.
+      await expect(l.dispatch(WHOLE)).rejects.toMatchObject(refused);
       await expect(l.dispatch(REGIONAL, true)).rejects.toMatchObject(refused);
       await expect(l.dispatch(150_001, true)).rejects.toMatchObject(refused);
       expect(l.imageEdit).not.toHaveBeenCalled();
@@ -400,15 +435,18 @@ describe('the reservation point', () => {
       await l.dispatch(150_000, true);
       await l.dispatch(REGIONAL, true);
       expect(l.imageEdit.mock.calls.map(([request]) => request.maxCostMicros)).toEqual([150_000, REGIONAL]);
-      // A later plan never raises what the regional first call may hold; a new turn starts with nothing shown.
+      // A later plan never raises what the first call may hold; only the person's consent to a larger line does.
       l.spend.startTurn(1);
-      expect(l.spend.turnSlots(true).firstHoldMicros).toBeNull();
+      expect(l.spend.turnSlots().firstHoldMicros).toBeNull();
       l.spend.planTurn(WHOLE, 2_000_000, 150_000);
       l.spend.planTurn(WHOLE, 2_000_000, REGIONAL);
-      expect(l.spend.turnSlots(true).firstHoldMicros).toBe(150_000);
-      await expect(l.dispatch(REGIONAL, true)).rejects.toMatchObject(refused);
-      // A whole-photo first call is bounded by the service's own hold, which is what it reserves.
+      expect(l.spend.turnSlots().firstHoldMicros).toBe(150_000);
+      await expect(l.dispatch(WHOLE)).rejects.toMatchObject(refused);
+      l.spend.agreeFirstCallHold(WHOLE);
       await l.dispatch(WHOLE);
+      // Consent given after the first call is out changes nothing: later calls fit an extra slot or are refused.
+      l.spend.agreeFirstCallHold(10 * WHOLE);
+      await expect(l.dispatch(150_000, true)).rejects.toMatchObject(refused);
     } finally {
       l.dispose();
     }

@@ -32,6 +32,7 @@ import { promisify } from 'node:util';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { boundGeneralImageReferencePixels, GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -62,6 +63,8 @@ export interface LiveTaskOptions {
   readonly reference: string | null;
   /** `--paid-graphic-print`: switches the paid graphic print on for this task (off by default). */
   readonly paidGraphicPrint: boolean;
+  /** `--marked-area`: the mask is an area the person marked, as when the editor starts the task beside one. */
+  readonly markedArea: boolean;
   readonly dockerSocket: string; readonly toolkitImage: string | null; readonly maxModelCostMicros: number;
   /** The task's image-service allowance; 0 (the default) means the task never asks the image service. */
   readonly maxImageCostMicros: number;
@@ -93,7 +96,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, reference, paidGraphicPrint: args.includes('--paid-graphic-print'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, reference, paidGraphicPrint: args.includes('--paid-graphic-print'), markedArea: args.includes('--marked-area'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
     lamaNative: lamaNativeConfiguration(value),
   });
@@ -413,8 +416,16 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
     timelineZero = started;
     const reference = options.reference ? await referenceAsset(options.reference) : null;
-    await controller.start({ goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])],
+    await controller.start({ goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])], ...(mask && options.markedArea ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
       ...(reference ? { approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const }] } : {}), binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
+    // A marked-area run whose edit must send the whole photo stops to ask under the larger hold. Here the hold the
+    // operator agreed to is --image-cost-micros on the command line, so the run records the stop and answers yes.
+    // It can only happen with --marked-area.
+    const paused = controller.getSnapshot();
+    if (paused.phase === 'needs-input' && paused.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline) {
+      console.log(`[live-task] ${PIXEL_LOCK_COPY.wholePhotoHoldHeadline}: answering "${PIXEL_LOCK_COPY.wholePhotoHoldOption}" (held ${String(paused.imageHeldMicros)}, sent 0 so far)`);
+      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+    }
     watch();
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;

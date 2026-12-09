@@ -317,18 +317,30 @@ export function createGeneralImageTaskController(
     input?.assignmentTotalAllowanceMicros === undefined || !worker.spendLedger ? Infinity
       : Math.min(spend.state.spendSnapshot?.remainingMicros ?? 0, spend.state.spendSnapshot?.remainingImageMicros ?? Infinity));
   /**
-   * Plans the turn just started; see `planTurn`. A regional first call is held to the regional amount the paid
-   * control beside a marked area shows (`regionalImageDisclosedHoldMicros`, the same function the panel reads).
+   * Plans the turn just started; see `planTurn`. Its first call is held to what the paid control showed: beside a
+   * marked area the regional amount (`regionalImageDisclosedHoldMicros`, the function the panel reads), otherwise
+   * the service's per-call hold.
    */
   const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
-    status?.imageService ? regionalImageDisclosedHoldMicros(status.imageService) : null);
+    status?.imageService && input?.areaEdit === true && !agreedServiceHold ? regionalImageDisclosedHoldMicros(status.imageService) : null);
+  /**
+   * Start beside a marked area shows the regional hold. Every later paid control of the task (the whole-photo
+   * re-ask, Send, an answer, the whole-photo go-ahead, Continue) shows the service's per-call hold, so using one
+   * lets the first call hold that. A new Start begins again at what Start shows.
+   */
+  let agreedServiceHold = false;
+  const agreeServiceHold = () => {
+    agreedServiceHold = true;
+    if (status?.imageService) spend.agreeFirstCallHold(status.imageService.maxCostMicrosPerCall);
+  };
   /**
    * The check a route passes before a paid call: the service is available and covered, and, inside a turn, a call
    * of this kind fits a slot the person was shown (`mayDispatchPaidCallThisTurn`). The ledger asks again, with the
-   * exact hold, when it reserves.
+   * exact hold, when it reserves. The first call's shown hold is not asked here: a whole-photo call above it stops
+   * at dispatch to ask the person under the true amount, and the ledger refuses it until they agree.
    */
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
-    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn(spend.turnSlots(regional),
+    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
@@ -1047,7 +1059,8 @@ export function createGeneralImageTaskController(
     expire: stopForDeadline,
     signal: () => lifecycle.abort?.signal,
     set,
-    onAuthorized: () => journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption),
+    // The whole-photo go-ahead's control shows the service's per-call hold.
+    onAuthorized: () => { agreeServiceHold(); journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption); },
     begin,
   });
 
@@ -1258,6 +1271,7 @@ export function createGeneralImageTaskController(
     },
     async start(nextInput) {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null || ACTIVE_PHASES.has(view.phase) || lifecycle.running) return;
+      agreedServiceHold = false;
       frozenForFollowup = false;
       const admission = validateGeneralImageTaskInput(nextInput);
       if ('error' in admission) {
@@ -1438,6 +1452,15 @@ export function createGeneralImageTaskController(
       }
       if (now() >= deadline) {
         stopForDeadline(view.taskId!);
+        return;
+      }
+      // The answer control shows the service's per-call hold.
+      agreeServiceHold();
+      // The whole-photo re-ask of a marked-area turn: the same request runs again, now under the hold just shown.
+      if (view.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline && answer === PIXEL_LOCK_COPY.wholePhotoHoldOption) {
+        journal('plan', PIXEL_LOCK_COPY.wholePhotoHoldOption);
+        set({ question: null });
+        await begin();
         return;
       }
       const question = view.groundingQuestion;
@@ -1640,6 +1663,7 @@ export function createGeneralImageTaskController(
     },
     steer(text) {
       if (stopTeardown || taskRetired()) return 'refused';
+      agreeServiceHold();
       const direction = text.trim();
       if (isLocalUpscaleTask() || (isLocalFrameTask() && !layerProgramSession)) {
         if (disposed || lifecycle.running || lifecycle.keeping || lifecycle.transition || direction.length === 0
@@ -1674,6 +1698,7 @@ export function createGeneralImageTaskController(
     },
     async resume() {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null) return;
+      agreeServiceHold();
       if (held === null) {
         if (view.holdRequested) set({ holdRequested: false });
         return;
@@ -1750,6 +1775,7 @@ export function createGeneralImageTaskController(
     keep,
     rejectReplayedProgram,
     async continueAssignment(direction) {
+      agreeServiceHold();
       await runContinuation(direction);
     },
     clearUnconfirmedHold: spend.clearHold,

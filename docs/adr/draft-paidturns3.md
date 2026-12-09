@@ -1,4 +1,4 @@
-# ADR — Draft: A paid turn is shown as one image and its tries; a regional first call is held to the amount shown
+# ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown
 
 Written by the paidturns lane (Claude Fable 5.2), 2026-12-08, on the second independent review of the paid call
 slots. Owner decision behind the series: 2026-12-08, "one image gen per turn isn't needed".
@@ -21,9 +21,16 @@ The second review found four gaps that must close before any extra call slot is 
 - **The regional amount shown is the most a regional call may reserve.** `regionalImageDisclosedHoldMicros`
   (imageRouteAvailability.ts) is the one function the panel and the controller both read: the 2K amount for a
   fixed-2K or automatic-size recipient, the 1K amount otherwise, never above the service's per-call hold.
-- **The ledger refuses a regional first call above that amount**, unsent and unreserved, at the reservation
-  point. `planTurn` records the amount; a later plan can only lower it; the call does not fall through to an extra
-  slot. A whole-photo first call reserves the service's per-call hold, which is its only bound.
+- **The ledger refuses a first call above the hold the person was shown**, unsent and unreserved, at the
+  reservation point. `planTurn` records the amount (the regional amount for a turn started beside a marked area,
+  the service's per-call hold otherwise); a later plan can only lower it; the call does not fall through to an
+  extra slot.
+- **A marked-area turn that needs the whole photo stops and asks.** Such a call holds the service's per-call hold,
+  more than the marked-area line showed. The turn pauses before reserving, with the question "This edit needs the
+  whole photo", the reason beneath it, and one option, "Send the whole photo", whose paid control shows the true
+  line ("1 image · up to $1.50 held"). Only that yes, or another control of the task that shows the service's hold
+  (Send, an answer, the whole-photo go-ahead, Continue), lifts the first call's limit. A new Start begins again at
+  what Start shows. Nothing is disclosed up front that the turn may not need.
 - **The shared remainder is checked where the money is reserved.** The worker's reservation ledger already refuses
   an image reservation that the shared total does not cover, inside the same locked update that adds the hold. No
   code changed there; a test now pins it with two task ledgers reserving through one worker ledger.
@@ -38,9 +45,10 @@ The second review found four gaps that must close before any extra call slot is 
 
 - Corrected sentence: beside a marked area, on an automatic-size recipient, the one-call line reads
   "1 image · up to $0.20 held" where it read "1 image · up to $0.15 held". The allowance needed to send rises with it.
-- Open, not changed here: a turn with a marked area can still send a whole-photo call (for example when the person
-  asks for the image model by name). Start beside a marked area shows the regional amount, and that call reserves
-  the service's per-call hold. Holding every first call of such a turn to the regional amount stops those edits at
-  Start, and existing policy tests pin them; the choice between showing the larger amount and refusing the call
-  needs its own decision.
+- A marked-area edit that sends the whole photo now takes one more click, under the true amount. Thirty-four
+  existing tests started such turns; their fixtures now give the person's yes
+  (`withSimulatedWholePhotoHoldYes`), and the guard is unchanged for them.
+- The command-line live task has no marked-area line: its operator sets the per-call hold on the command line.
+  With `--marked-area` it behaves as the editor does, records the stop and answers yes.
+- The re-ask is a question with one option, so the Ask surface shows it through its ordinary question path.
 - The shared-allowance refusal waits, as before, while a sibling's open hold could still free enough room.

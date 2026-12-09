@@ -1330,6 +1330,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         super(PIXEL_LOCK_COPY.showAreaHeadline);
       }
     }
+    /** A whole-photo call would hold more than the marked-area turn showed: stop and ask under the true amount. */
+    class WholePhotoHoldConsentRequiredError extends Error {
+      constructor() {
+        super(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+      }
+    }
     let lastGenerativePixelLock: import('@/lib/automation/generalImage/pixelLock').GeneralImagePixelLockSummary | null = null;
     let lastGenerativeApprovedDigests: readonly string[] = [];
     const dispatchGenerativeSource = async (
@@ -1376,6 +1382,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       const serviceCeiling = cropOnly
         ? stepUp2K ? REGIONAL_2K_RESERVATION_MICROS : Math.min(regionalCeiling(), feasibilityOverrideCeiling ?? Infinity)
         : configuredCeiling;
+      const shownFirstHold = ports.spend.turnSlots();
+      if (!cropOnly && activeImageService && shownFirstHold.firstFree && shownFirstHold.firstHoldMicros !== null
+        && serviceCeiling > shownFirstHold.firstHoldMicros && ports.imageServiceCapacity(true)) {
+        throw new WholePhotoHoldConsentRequiredError();
+      }
       if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
         throw new SourceUnavailableError(
           'source:generative',
@@ -2813,6 +2824,20 @@ export function createGeneralImageProgramTask<RequestToken>(
       const reason = error instanceof ModelAdmissionError ? error.reason
         // A malformed, unparseable or truncated reply is the model's answer, not an outage: say so.
         : error instanceof GeneralImageModelTurnError && MALFORMED_REPLY_REASONS.has(error.reason) ? 'invalid-proposal' : 'provider-unavailable';
+      if (error instanceof WholePhotoHoldConsentRequiredError) {
+        ports.lifecycle.running = false;
+        ports.journal('question', PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+        ports.set({
+          phase: 'needs-input',
+          terminalReason: 'needs-input',
+          question: Object.freeze({
+            text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline,
+            detail: PIXEL_LOCK_COPY.wholePhotoHoldBody,
+            options: Object.freeze([PIXEL_LOCK_COPY.wholePhotoHoldOption]),
+          }),
+        });
+        return;
+      }
       if (repairStarted || (latestCandidate && !(error instanceof WholePhotoScopeRequiredError))) {
         if (await deliverRetainedDraft(reason, undefined, error instanceof ModelAdmissionError ? error.refusalCause : null) || !current()) return;
       }

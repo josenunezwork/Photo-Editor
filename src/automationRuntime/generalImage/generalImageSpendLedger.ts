@@ -68,8 +68,8 @@ export function createGeneralImageSpendLedger(
     /** The current turn's free slots (paidTurnCalls.ts); `turnPaidImageCallLimit` counts every planned slot. */
     turnFirstFree: true,
     turnFreeExtraHolds: [] as number[],
-    /** The hold a paid control shows for a regional first call (`planTurn`); null until the turn is planned. */
-    turnFirstRegionalHoldMicros: null as number | null,
+    /** The hold the person was shown for the turn's first call (`planTurn`, `agreeFirstCallHold`); null until the turn is planned. */
+    turnFirstHoldMicros: null as number | null,
   };
   let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
   let turnPlanned = false;
@@ -551,8 +551,8 @@ export function createGeneralImageSpendLedger(
     const reserved = request.maxCostMicros;
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
-    // even if a route did not ask first. A regional first call must fit the hold shown for it; a later call an extra slot's hold.
-    const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(request.cropOnly === true), reserved) : null;
+    // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
+    const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(), reserved) : null;
     if (freeSlot === null) {
       throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
     }
@@ -1014,7 +1014,7 @@ export function createGeneralImageSpendLedger(
     state.turnPaidImageCallLimit = 1;
     state.turnFirstFree = true;
     state.turnFreeExtraHolds = [];
-    state.turnFirstRegionalHoldMicros = null;
+    state.turnFirstHoldMicros = null;
   }
 
   /**
@@ -1022,11 +1022,11 @@ export function createGeneralImageSpendLedger(
    * hold. The first plan fixes the turn; a later one can only drop slots, and nothing changes once a call is
    * reserved: what a person was shown never grows because an earlier call settled below its hold.
    */
-  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, regionalFirstHoldMicros: number | null = maxCallHoldMicros) {
+  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, firstCallHoldMicros: number | null = maxCallHoldMicros) {
     if (state.turnPaidImageCalls > 0 || maxCallHoldMicros === null) return;
-    // A regional first call is held to what a control beside a marked area shows for it; a later plan can only lower that.
-    const firstHold = Math.min(regionalFirstHoldMicros ?? maxCallHoldMicros, maxCallHoldMicros);
-    state.turnFirstRegionalHoldMicros = turnPlanned && state.turnFirstRegionalHoldMicros !== null ? Math.min(state.turnFirstRegionalHoldMicros, firstHold) : firstHold;
+    // The first call is held to what was shown for it; a later plan can only lower that (`agreeFirstCallHold` raises it).
+    const firstHold = Math.min(firstCallHoldMicros ?? maxCallHoldMicros, maxCallHoldMicros);
+    state.turnFirstHoldMicros = turnPlanned && state.turnFirstHoldMicros !== null ? Math.min(state.turnFirstHoldMicros, firstHold) : firstHold;
     const holds = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
     state.turnFreeExtraHolds = turnPlanned ? holds.slice(0, state.turnFreeExtraHolds.length) : [...holds];
     turnPlanned = true;
@@ -1034,11 +1034,15 @@ export function createGeneralImageSpendLedger(
   }
 
   /**
-   * The turn's free slots for a call of this kind. A regional (crop-only) first call is held to the regional amount
-   * shown for it; a whole-photo first call is bounded by the service's own per-call hold, which is what it reserves.
+   * The person agreed to a control that showed this hold for the turn's next call (the whole-photo re-ask, Send, an
+   * answer, Continue all show the service's per-call hold): a first call not yet reserved may now hold that much.
    */
-  function turnSlots(regional = false) {
-    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: regional ? state.turnFirstRegionalHoldMicros : null };
+  function agreeFirstCallHold(holdMicros: number) {
+    if (state.turnFirstHoldMicros !== null && state.turnFirstFree) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
+  }
+
+  function turnSlots() {
+    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: state.turnFirstHoldMicros };
   }
 
   /**
@@ -1094,6 +1098,7 @@ export function createGeneralImageSpendLedger(
     startTurn,
     releaseTurnPaidCallSlot,
     planTurn,
+    agreeFirstCallHold,
     turnSlots,
     pendingPaidTurn,
     startTask,
