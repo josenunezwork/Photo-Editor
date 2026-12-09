@@ -368,7 +368,9 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     const policyId = status.modelRouting.policyId;
     const reservation = status.modelRouting.routine.maxCostMicrosPerCall;
     if (!Number.isSafeInteger(reservation) || reservation < 0) throw new Error('The planner route has no whole per-call max.');
-    maxSpendMicros = options.maxSpendMicros ?? options.concurrency * reservation;
+    // A route max of 0 cannot hold anything: every call holds at least one micro-dollar, so a $0 cap dispatches nothing.
+    const hold = Math.max(1, reservation);
+    maxSpendMicros = options.maxSpendMicros ?? options.concurrency * hold;
     // Budget and routing fields the variant may not change: re-applied after it runs.
     const pinned = {
       routingPolicyId: policyId, maxModelCostMicros: reservation, maxImageCostMicros: 0, role: 'planner',
@@ -390,17 +392,26 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
      * receipt) releases its hold.
      */
     let heldMicros = 0;
+    let released = null as (() => void) | null;
+    let releasedAt = new Promise<void>((resolve) => { released = resolve; });
     const settle = (receipt: GeneralImageModelReceipt | null | undefined, sent: boolean) => {
-      heldMicros -= reservation;
+      heldMicros -= hold;
       const reported = receipt?.usage?.estimatedCostMicros;
-      spentMicros += !sent ? 0 : typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= 0 ? reported : reservation;
+      const kept = Math.max(hold, receipt?.reservedMicros ?? 0);
+      spentMicros += !sent ? 0 : typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= 0 ? reported : kept;
+      // Wake workers waiting for a sibling's hold to clear.
+      const wake = released;
+      releasedAt = new Promise<void>((resolve) => { released = resolve; });
+      wake?.();
     };
     let next = 0;
     const worker = async () => {
       while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
         // Reserve before any await, so the check and the hold are one step across workers.
-        if (spentMicros + heldMicros + reservation > maxSpendMicros) { stoppedEarly ??= 'spend-cap'; break; }
-        heldMicros += reservation;
+        if (spentMicros + hold > maxSpendMicros) { stoppedEarly ??= 'spend-cap'; break; }
+        // Room exists once siblings settle: wait for one instead of stopping the run.
+        if (spentMicros + heldMicros + hold > maxSpendMicros) { await releasedAt; continue; }
+        heldMicros += hold;
         const { turn, arm, repeat } = jobs[next++]!;
         let settled = false;
         const base: GeneralImageModelRequest = { ...turn.request, ...pinned };

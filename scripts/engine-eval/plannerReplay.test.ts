@@ -388,6 +388,21 @@ describe('fix round 2', () => {
     expect(zeroRun.summary.stoppedEarly).toBe('spend-cap');
   });
 
+  it('R3-1: a route max of 0 still holds one micro-dollar per call, so a $0 cap dispatches nothing', async () => {
+    const free = backendWith(() => 0, { routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: 0 } });
+    const run = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 1, concurrency: 3, maxSpendMicros: 0, backend: free });
+    expect(free.calls).toHaveLength(0);
+    expect(run.summary.stoppedEarly).toBe('spend-cap');
+  });
+
+  it('R3-2: a worker blocked only by siblings\' holds waits for them instead of stopping the run', async () => {
+    const agy = backendWith(() => 0);
+    const run = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 3, maxSpendMicros: 1000, backend: agy });
+    expect(agy.calls).toHaveLength(6);
+    expect(run.summary.stoppedEarly).toBeNull();
+    expect(run.summary.spentMicros).toBe(0);
+  });
+
   it('R2-1c: keeps the full reservation as spent when a dispatched call fails without usage', async () => {
     const timedOut = backendWith(deadline);
     const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, maxSpendMicros: 2000, backend: timedOut });
