@@ -390,6 +390,12 @@ it('stamps a contract digest that moves with the worker toolkit revision', () =>
   expect(layerProgramContractDigest('a')).not.toBe(layerProgramContractDigest('b'));
 });
 
+/** The first pre layer's source, when it has one (adjust layers do not). */
+function firstSource(program: LayerProgram | null): unknown {
+  const layer = program?.pre[0];
+  return layer && 'source' in layer ? layer.source : undefined;
+}
+
 it('writes a plan turn\'s own reply beside the program the host applied, inside the run folder', async () => {
   const root = await makeTempDir();
   const source = syntheticSource();
@@ -407,9 +413,9 @@ it('writes a plan turn\'s own reply beside the program the host applied, inside 
     { turnIndex: 1, mode: 'plan', file: 'runs/case-r/programs/1.json', replyFile: 'runs/case-r/programs/1.reply.json' },
     { turnIndex: 2, mode: 'repair', file: 'runs/case-r/programs/2.json' },
   ]);
-  const read = async (file: string) => parseLayerProgram(JSON.parse(await readFile(join(root, file), 'utf8')));
-  expect((await read('runs/case-r/programs/1.reply.json'))?.pre[0]?.source).toEqual({ fill: 'match-ring' });
-  expect((await read('runs/case-r/programs/1.json'))?.pre[0]?.source).toEqual({ inpaint: 'donor' });
+  const read = async (file: string) => firstSource(parseLayerProgram(JSON.parse(await readFile(join(root, file), 'utf8'))));
+  expect(await read('runs/case-r/programs/1.reply.json')).toEqual({ fill: 'match-ring' });
+  expect(await read('runs/case-r/programs/1.json')).toEqual({ inpaint: 'donor' });
   await expect(access(join(root, 'runs/case-r/programs/2.reply.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   // Held-out refusal is unchanged with replies present.
   await expect(writeFrozenReplayCapture({
@@ -433,5 +439,5 @@ it('a reply-file fault leaves the applied program and the rest of the capture as
   await mkdir(join(root, 'runs', 'r', 'programs', '1.reply.json'), { recursive: true });
   const capture = await recorder.write(join(root, 'runs', 'r'), { layerProgram: rewritten });
   expect(capture?.programs).toEqual([{ turnIndex: 1, mode: 'plan', file: 'runs/r/programs/1.json' }]);
-  expect(parseLayerProgram(JSON.parse(await readFile(join(root, 'runs/r/programs/1.json'), 'utf8')))?.pre[0]?.source).toEqual({ inpaint: 'lama' });
+  expect(firstSource(parseLayerProgram(JSON.parse(await readFile(join(root, 'runs/r/programs/1.json'), 'utf8'))))).toEqual({ inpaint: 'lama' });
 });
