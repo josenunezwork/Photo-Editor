@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c7f0a134803bf66f6997165375856c3feabbebca",
-  "editorRevision": "c7f0a134803bf66f6997165375856c3feabbebca",
+  "qualifiedBase": "7c1e935ff9aa38dc8c7577b7405af6136e88431b",
+  "editorRevision": "7c1e935ff9aa38dc8c7577b7405af6136e88431b",
   "files": [
     {
       "path": "index.html",
@@ -5776,8 +5776,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "f3155729d29dae8d94ed5fa92d23604d698ba00938262d29dd21f6d13d853e6a",
-      "bytes": 96576
+      "sha256": "ffaff71c23ffff63d750b7c6f08aaee1e05accf33e0e83a675f26cfb17b077f0",
+      "bytes": 95220
+    },
+    {
+      "path": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
+      "sha256": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6",
+      "bytes": 2004
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
@@ -6421,8 +6426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/reviewContract.ts",
-      "sha256": "28626eebc20b9956641aa973f8282b4315f365b0870d1410d497b17808ac086b",
-      "bytes": 81056
+      "sha256": "3c6cfc4158362f41a74d6acdbe3a7d106da16b0d92a440c2e9048a9c34415412",
+      "bytes": 81064
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
@@ -18671,8 +18676,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "f936f32f3963ec5b1672992fe55af6c87be0d26c910e7b0b7232456f23bbe867",
-      "bytes": 154801
+      "sha256": "e8a23581eb3d06a07e2a86cdb699fcc6e99b4a8b16e566b6781eb68f7324a074",
+      "bytes": 155504
     }
   ]
 }
