@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fff738240643942d08752630d9d251df08da95c4",
-  "editorRevision": "fff738240643942d08752630d9d251df08da95c4",
+  "qualifiedBase": "58c11e6662f44aab662cfd767e9e55262c016573",
+  "editorRevision": "58c11e6662f44aab662cfd767e9e55262c016573",
   "files": [
     {
       "path": "index.html",
@@ -1441,13 +1441,13 @@
     },
     {
       "path": "scripts/generalImageWorker/contactShadow.py",
-      "sha256": "27044130af56bafac4a493cd93538e3865b82c1719cf11ab0cea91e774ba4be1",
-      "bytes": 47711
+      "sha256": "09f0957a154eb18611ebfc96e4c94657c36dd39cb0b0a5f24ddf8f41ea66ec88",
+      "bytes": 48557
     },
     {
       "path": "scripts/generalImageWorker/contactShadow_test.py",
-      "sha256": "007d04efa1b14f9225ba8314f47e9e0777254f75d119ab0494cc0a4d0767fddb",
-      "bytes": 38217
+      "sha256": "37c7486cba86d46ab4f892ad85afe5c68b580119d3fddac068d24ae117874cd9",
+      "bytes": 40662
     },
     {
       "path": "scripts/generalImageWorker/defringeComponentBench.py",
@@ -6701,8 +6701,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "sha256": "925b65385515f5c85386bc21ae1ad83857adf652b4e52915588df1af4c3d9e4d",
-      "bytes": 18752
+      "sha256": "051b1e77a651c2ede37e58e5edd0faaa3939fa8e304c3758c9a67d5f71459f1b",
+      "bytes": 21834
     },
     {
       "path": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
