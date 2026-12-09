@@ -13,6 +13,7 @@ import {
   locateNearMissResidual,
   measureNearMissResidualDeparture,
   NEAR_MISS_MAX_ZONE_SHARE,
+  NEAR_MISS_MIN_RELATIVE_GAIN,
   planNearMissSecondPaidCall,
   resolveNearMissSecondPaidSetting,
   type NearMissSecondPaidInput,
@@ -160,7 +161,8 @@ describe('composeNearMissResult and chooseNearMissResult', () => {
     expect(measureNearMissResidualDeparture(paid, residual.zone)).toBeGreaterThan(10);
     const choice = chooseNearMissResult({ before: photo, base: paid, refined, matte: layerMatte(), core: coreOnRoi(), residual: residual.zone });
     expect(choice).toMatchObject({ keep: 'refined', reason: 'cleaner', outsideChanged: 0 });
-    expect(choice.refinedDeparture).toBeLessThan(choice.baseDeparture / 2);
+    // The mean-departure term keeps the truth's own texture in the refined score, so the bar is the choose rule's gain.
+    expect(choice.refinedDeparture).toBeLessThan(choice.baseDeparture * (1 - NEAR_MISS_MIN_RELATIVE_GAIN));
   });
 
   it('keeps the paid composite when the refinement is not measurably cleaner or adds a dark blotch', () => {

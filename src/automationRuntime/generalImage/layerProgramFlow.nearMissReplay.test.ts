@@ -1,0 +1,297 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { generativeSourcePlugin } from '@/lib/automation/generalImage/sources/generativeSource';
+import type { Doubt, Layer, PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn } from '@/lib/automation/generalImage/paidTurnCalls';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { NEAR_MISS_PAID_RUNG, runLayerProgramFlow, type LayerProgramFlowOutcome } from './layerProgramFlow';
+import { createPaidPatchCache } from './paidPatchCache';
+import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { initialGeneralImageTaskView } from './generalImageTaskView';
+
+// The near-miss second paid call on the real flow, with the paid image service stubbed only at the worker boundary
+// (`imageEdit`). Between the flow and that stub run the real pieces a live call goes through: generativeSourcePlugin
+// (paid prompt, crop-only), the service request on the wire (parseGeneralImageServiceRequest), and the real spend ledger
+// (`dispatchImageEdit`: the per-call reservation, the turn's call slots and the task allowance). The slots are the ones a
+// Start turn declares by default (`declaredExtraPaidSlots({ nearMissRefine: true })`), and the flow's
+// hasImageServiceCapacity / maySendAnotherPaidCall read that ledger as the program task's do.
+//
+// The service is sent the ORIGINAL photo with the call's mask (the worker's service is bound to the task photo); the
+// paid composite is the base, because the runner writes the reply only inside the residual zone.
+//
+// Synthetic pixels by default. `NEAR_MISS_REPLAY_DIR=<live-task out dir>` replays a saved live paid response instead
+// (runs/live-task/source.png, result.png and the layer's authored matte): nothing from it is committed.
+
+const REGIONAL = 200_000;
+const CHARGE = 38_000;
+type Rect = PixelRect;
+const inRect = (rect: Rect, x: number, y: number) => x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height;
+
+interface ReplayScene {
+  readonly size: Readonly<{ width: number; height: number }>;
+  /** The original photo (the witness's before, and the map every call is sent). */
+  readonly source: Raster;
+  /** The clean paid response: what the provider returns when the removal is complete. */
+  readonly paidClean: Raster;
+  /** The grounded target (full frame, 255 inside). */
+  readonly part: Uint8Array;
+  /** The seeded leftover: inside it the first response keeps the photo's own pixels (the object is still there). */
+  readonly residual: Rect;
+}
+
+function syntheticScene(): ReplayScene {
+  const size = { width: 256, height: 256 };
+  const matte = { x: 64, y: 100, width: 128, height: 40 };
+  const source: Raster = { ...size, data: new Uint8Array(size.width * size.height * 4) };
+  const paidClean: Raster = { ...size, data: new Uint8Array(size.width * size.height * 4) };
+  const part = new Uint8Array(size.width * size.height);
+  for (let i = 0; i < part.length; i++) {
+    const x = i % size.width, y = Math.floor(i / size.width);
+    const v = 120 + (i * 7) % 31, paid = 118 + (i * 5) % 13;
+    const inside = inRect(matte, x, y);
+    if (inside) part[i] = 255;
+    source.data.set(inside ? [235, 236, 232, 255] : [v, v + 3, v - 5, 255], i * 4);
+    paidClean.data.set(inside ? [paid, paid + 3, paid - 5, 255] : [v, v + 3, v - 5, 255], i * 4);
+  }
+  return { size, source, paidClean, part, residual: { x: 120, y: 112, width: 10, height: 10 } };
+}
+
+async function savedScene(dir: string): Promise<ReplayScene> {
+  if (/holdout|heldout/iu.test(dir)) throw new Error('Refusing a held-out path.');
+  const png = async (file: string) => decodeRgba8Png(new Uint8Array(await readFile(join(dir, file))));
+  const capture = JSON.parse(await readFile(join(dir, 'runs/live-task.json'), 'utf8')) as {
+    capturedReplay: { mattes: Array<{ authoredFile: string }> };
+  };
+  const [source, paidClean, matte] = await Promise.all([png('runs/live-task/source.png'), png('runs/live-task/result.png'),
+    png(capture.capturedReplay.mattes[0]!.authoredFile)]);
+  const size = { width: source.width, height: source.height };
+  const part = new Uint8Array(size.width * size.height);
+  for (let i = 0; i < part.length; i++) if (matte.data[i * 4]! >= 128 || matte.data[i * 4 + 3]! >= 128 && matte.data[i * 4]! > 0) part[i] = 255;
+  // The leftover: a 24 px box on the target where the saved result really changed the photo (the plug, a cable stretch).
+  let best = -1, bestScore = -1;
+  for (let i = 0; i < part.length; i += 7) {
+    if (!part[i]) continue;
+    const x = i % size.width, y = Math.floor(i / size.width);
+    if (x < 12 || y < 12 || x >= size.width - 12 || y >= size.height - 12) continue;
+    let changed = 0;
+    for (let dy = -12; dy < 12; dy += 3) for (let dx = -12; dx < 12; dx += 3) {
+      const at = ((y + dy) * size.width + x + dx) * 4, p = (y + dy) * size.width + x + dx;
+      if (part[p] && Math.abs(source.data[at]! - paidClean.data[at]!) > 30) changed++;
+    }
+    if (changed > bestScore) { bestScore = changed; best = i; }
+  }
+  const cx = best % size.width, cy = Math.floor(best / size.width);
+  return { size, source: { ...size, data: source.data }, paidClean: { ...size, data: paidClean.data }, part, residual: { x: cx - 12, y: cy - 12, width: 24, height: 24 } };
+}
+
+const toNorm = (rect: Rect, size: Readonly<{ width: number; height: number }>) => ({
+  left: Math.round(rect.x / size.width * 10_000), top: Math.round(rect.y / size.height * 10_000),
+  right: Math.round((rect.x + rect.width) / size.width * 10_000), bottom: Math.round((rect.y + rect.height) / size.height * 10_000) });
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+interface Run {
+  readonly second?: 'clean' | 'same';
+  /** The task allowance; below two regional holds the near-miss slot is not planned. */
+  readonly allowance?: number;
+}
+
+async function replay(scene: ReplayScene, options: Run = {}) {
+  const { size, source, paidClean, part, residual } = scene;
+  const allowance = options.allowance ?? 1_000_000;
+  // The first response: the clean paid fill, except the seeded leftover keeps the photo's own pixels.
+  const firstReply: Raster = { ...size, data: paidClean.data.slice() };
+  for (let y = residual.y; y < residual.y + residual.height; y++) for (let x = residual.x; x < residual.x + residual.width; x++) {
+    const at = (y * size.width + x) * 4;
+    if (part[y * size.width + x]) firstReply.data.set(source.data.subarray(at, at + 4), at);
+  }
+  const requests: GeneralImageServiceRequest[] = [];
+  const heldAtSend: number[] = [];
+  let view = { ...initialGeneralImageTaskView(), assignmentId: 'assignment-1', taskId: 'near-miss-replay' };
+  // The network boundary: the worker's paid image edit. Everything before it is the real client path.
+  const imageEdit = vi.fn(async (request: GeneralImageServiceRequest) => {
+    requests.push(request);
+    heldAtSend.push(view.imageHeldMicros ?? 0);
+    const reply = requests.length === 1 || options.second === 'same' ? firstReply : paidClean;
+    return { pixels: encodeGeneralImagePixels(size.width, size.height, reply.data)!, summary: 'Edited.', measurements: {},
+      chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
+  });
+  const spend = createGeneralImageSpendLedger({ imageEdit } as unknown as GeneralImageWorkerPort, {
+    view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'near-miss-replay' }; },
+    disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: () => undefined,
+  });
+  // A Start turn as the controller begins it by default: the near-miss slot declared, then planned against the allowance.
+  spend.startAssignment(allowance, false, declaredExtraPaidSlots({ nearMissRefine: true }));
+  spend.planTurn(REGIONAL, allowance);
+  const slotFree = () => mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null }, REGIONAL)
+    && spend.state.taskImageCeilings + REGIONAL <= allowance;
+
+  const atlas: PartAtlas = {
+    workingSize: size, nativeSize: size,
+    getMask: (ref, _grid, roi) => 'part' in ref && ref.part === 'target' ? roi ? projectWriteScope(part, size, size, roi) : part : null,
+    getMarkCore: (ref, _grid, roi) => 'part' in ref && ref.part === 'target' ? roi ? projectWriteScope(part, size, size, roi) : part : null,
+    isReliable: () => true, listParts: () => ['target'], listPicks: () => [], listEdgeProtectedParts: () => [],
+  };
+  let bx0 = size.width, by0 = size.height, bx1 = 0, by1 = 0;
+  part.forEach((v, i) => { if (!v) return; const x = i % size.width, y = Math.floor(i / size.width);
+    bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x + 1); by1 = Math.max(by1, y + 1); });
+  const scene0: LayerProgramWireScene = { native: size, working: size, backdrop: 'plain', subject: { x: 4, y: 4, width: size.width - 8, height: size.height - 8 },
+    tilt: null, corners: [], logoReference: false, upscale: false, inpaintDonorAvailable: true, inpaintLamaAvailable: true, generativeEditAvailable: true,
+    parts: [{ id: 'target', kind: 'mark', label: 'cable', reliable: true, box: toNorm({ x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 }, size) }] };
+  const removal: Extract<Layer, { kind: 'patch' }> = { id: 'remove-target', kind: 'patch', where: { part: 'target' }, detail: 'none', source: { inpaint: 'donor' } };
+  const local: Doubt = { findingId: 'f1', layerId: 'remove-target', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true,
+    repairable: true, note: 'cable left as a grey silhouette' };
+  // Two boxed halves of the leftover: two gating findings, so the one $0 local touch-up (single finding) does not apply.
+  const half = Math.max(1, residual.width >> 1);
+  const leftover: Doubt[] = [
+    { findingId: 'f9', layerId: 'remove-target', primitive: 'surface', about: 'what', box: toNorm({ ...residual, width: half }, size),
+      from: 'review', gating: true, repairable: true, note: 'The plug is still visible where the cable ended.' },
+    { findingId: 'f10', layerId: 'remove-target', primitive: 'surface', about: 'what', box: toNorm({ ...residual, x: residual.x + half, width: residual.width - half }, size),
+      from: 'review', gating: true, repairable: true, note: 'The plug is still visible where the cable ended.' },
+  ];
+  const probe = (residual.y + (residual.height >> 1)) * size.width + residual.x + (residual.width >> 1);
+  vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockResolvedValue({ winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
+  const journal: string[] = [];
+
+  const outcome = await runLayerProgramFlow({
+    paidPatchCache: createPaidPatchCache(), programId: 'near-miss-replay', sourceSha256: 'c'.repeat(64), goal: 'Remove the white charging cable.',
+    workingSource: source, scene: scene0, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
+    signal: new AbortController().signal, isSteerEpochCurrent: () => true,
+    groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+    competitionConfig: { enabledKinds: { removal: false } }, checkPaidPatchPeople: async () => true,
+    onJournal: (_stage, text) => { journal.push(text); },
+    hasImageServiceCapacity: slotFree,
+    maySendAnotherPaidCall: () => spend.state.turnPaidImageCalls > 0 && slotFree(),
+    hasPaidComparisonCapacity: () => true,
+    propose: async context => context.mode === 'plan'
+      ? { kind: 'layer-program-plan' as const, queries: [], reframe: null, post: [], pre: [removal],
+        intent: [{ id: 'i-1', layerId: 'remove-target', say: 'Remove the cable.' }], summary: 'Remove the cable.' }
+      : { kind: 'layer-program-cannot-meet', layerId: 'remove-target', reason: 'Retain the result.', deliverBestDraft: true, summary: 'Retain result.' },
+    review: async ({ after }) => {
+      if (requests.length === 0) return { state: 'partial', doubts: [local] };
+      const at = probe * 4;
+      const left = Math.abs(after.data[at]! - paidClean.data[at]!) + Math.abs(after.data[at + 1]! - paidClean.data[at + 1]!) > 24;
+      return left ? { state: 'partial', doubts: leftover } : { state: 'clean', doubts: [] };
+    },
+    runSource: async (operation, crop, alpha, ring) => {
+      if (!('generative' in operation)) {
+        // The on-device draft: a dull grey fill (the critic faults it, so the paid call is sent).
+        const data = crop.data.slice();
+        for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([150, 150, 150, 255], i * 4);
+        return { ...crop, data };
+      }
+      return generativeSourcePlugin.execute(operation, crop, alpha, ring, {
+        runGenerative: async req => {
+          // The program task's crop-only request: the original photo, and the call's mask placed on the frame.
+          const mask = new Uint8Array(size.width * size.height * 4);
+          for (let y = 0; y < req.rgbCrop.height; y++) for (let x = 0; x < req.rgbCrop.width; x++) {
+            const value = req.alpha[y * req.rgbCrop.width + x]!;
+            if (value) mask.fill(value, ((req.rgbCrop.roi.y + y) * size.width + req.rgbCrop.roi.x + x) * 4, ((req.rgbCrop.roi.y + y) * size.width + req.rgbCrop.roi.x + x) * 4 + 4);
+          }
+          const wire = parseGeneralImageServiceRequest(JSON.parse(JSON.stringify({
+            version: GENERAL_IMAGE_PROTOCOL, taskId: 'near-miss-replay', intentEpoch: 0, prompt: req.prompt,
+            source: { id: 'source', role: 'source', name: 'Photo', ...encodeGeneralImagePixels(size.width, size.height, source.data)! },
+            mask: { id: 'mask', role: 'mask', name: 'Mask', ...encodeGeneralImagePixels(size.width, size.height, mask)! },
+            cropOnly: req.cropOnly, patchKind: req.patchKind, maskOrigin: 'engine', maxCostMicros: REGIONAL,
+          })));
+          if (!wire) throw new Error('The paid request does not parse on the worker side.');
+          const reply = await spend.dispatchImageEdit(wire, { signal: new AbortController().signal, live: () => true,
+            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels });
+          const pixels = decodeGeneralImagePixels(reply)!;
+          const data = new Uint8Array(req.rgbCrop.width * req.rgbCrop.height * 4);
+          for (let y = 0; y < req.rgbCrop.height; y++) {
+            const from = ((req.rgbCrop.roi.y + y) * size.width + req.rgbCrop.roi.x) * 4;
+            data.set(pixels.subarray(from, from + req.rgbCrop.width * 4), y * req.rgbCrop.width * 4);
+          }
+          return { ...req.rgbCrop, data };
+        },
+      });
+    },
+  });
+  spend.dispose();
+  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend };
+}
+
+const nearMissAttempts = (outcome: LayerProgramFlowOutcome) => outcome.program?.attempts.filter(a => a.rung === NEAR_MISS_PAID_RUNG) ?? [];
+const attemptsOf = (outcome: LayerProgramFlowOutcome) => JSON.stringify(outcome.program?.attempts.map(a => `${a.rung}/${a.outcome}/${a.reason ?? ''}`));
+const maskPixels = (request: GeneralImageServiceRequest) => {
+  const mask = decodeGeneralImagePixels(request.mask!)!;
+  const out: number[] = [];
+  for (let i = 0; i < mask.length / 4; i++) if (mask[i * 4]) out.push(i);
+  return out;
+};
+
+const savedDir = process.env.NEAR_MISS_REPLAY_DIR;
+describe.each([
+  ['synthetic', () => Promise.resolve(syntheticScene())],
+  ...(savedDir ? [['saved live response', () => savedScene(savedDir)] as const] : []),
+] as const)('near-miss replay on the real flow (%s)', (_name, load) => {
+  it('locates the leftover, sends ONE second call on the original through the ledger, keeps it by the witness, never a third', async () => {
+    const scene = await load();
+    const { outcome, requests, heldAtSend, journal, imageEdit, firstReply } = await replay(scene);
+    const attempts = attemptsOf(outcome);
+    // ONE second call, then none: the ledger saw exactly two dispatches, each reserved before it was sent.
+    expect(imageEdit, attempts).toHaveBeenCalledTimes(2);
+    expect(nearMissAttempts(outcome).map(a => a.outcome), attempts).toEqual(['applied']);
+    expect(heldAtSend, 'each call\'s own hold was reserved before it left').toEqual([REGIONAL, REGIONAL]);
+    const [first, second] = requests;
+    for (const request of [first!, second!]) {
+      expect(request.cropOnly).toBe(true);
+      expect(request.patchKind).toBe('remove');
+      expect(request.maxCostMicros).toBe(REGIONAL);
+      // Original as map: the service is sent the task photo itself, both times.
+      expect(decodeGeneralImagePixels(request.source)).toEqual(scene.source.data);
+    }
+    // Residual located: the second mask is only the leftover (finding boxes grown 8 px, inside the first call's mask).
+    const firstMask = new Set(maskPixels(first!)), secondMask = maskPixels(second!);
+    expect(secondMask.length).toBeGreaterThanOrEqual(64);
+    expect(secondMask.length).toBeLessThan(0.2 * firstMask.size);
+    for (const i of secondMask) {
+      const x = i % scene.size.width, y = Math.floor(i / scene.size.width);
+      expect(firstMask.has(i)).toBe(true);
+      expect(inRect({ x: scene.residual.x - 9, y: scene.residual.y - 9, width: scene.residual.width + 18, height: scene.residual.height + 18 }, x, y)).toBe(true);
+    }
+    // Witness choice applied, and the reply written only inside the residual: result as base everywhere else.
+    expect(journal.find(line => line.startsWith('Near-miss witness:')), journal.join('\n')).toMatch(/^Near-miss witness: cleaner/);
+    if (savedDir) {
+      console.log(`[near-miss replay] ${_name}: calls=${requests.length} holds=${heldAtSend.join(',')} first mask=${firstMask.size}px `
+        + `second mask=${secondMask.length}px; ${journal.filter(line => line.startsWith('Near-miss')).join(' | ')}`);
+    }
+    expect('verdict' in outcome && outcome.verdict?.state, attempts).toBe('clean');
+    const raster = 'execution' in outcome ? outcome.execution!.raster : null;
+    const second2 = new Set(secondMask);
+    let outsideMoved = 0, leftoverCleared = 0;
+    for (let i = 0; i < scene.part.length; i++) {
+      if (!firstMask.has(i)) continue;
+      const at = i * 4;
+      const same = (a: Uint8Array) => a[at] === raster!.data[at] && a[at + 1] === raster!.data[at + 1] && a[at + 2] === raster!.data[at + 2];
+      if (!second2.has(i) && !same(firstReply.data) && same(scene.paidClean.data) === false) outsideMoved++;
+      if (second2.has(i) && scene.part[i] && inRect(scene.residual, i % scene.size.width, Math.floor(i / scene.size.width)) && same(scene.paidClean.data)) leftoverCleared++;
+    }
+    expect(outsideMoved, 'pixels outside the residual moved away from the first paid composite').toBe(0);
+    expect(leftoverCleared).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('a second reply that is not cleaner is dropped by the witness, and no third call is asked', async () => {
+    const scene = await load();
+    const { outcome, imageEdit } = await replay(scene, { second: 'same' });
+    const attempts = attemptsOf(outcome);
+    expect(imageEdit, attempts).toHaveBeenCalledTimes(2);
+    expect(nearMissAttempts(outcome).map(a => a.outcome), attempts).toEqual(['superseded']);
+  }, 120_000);
+
+  it('an allowance that covers only one regional hold plans no near-miss slot: one call, the first result stands', async () => {
+    const scene = await load();
+    const { outcome, imageEdit, spend } = await replay(scene, { allowance: REGIONAL + 50_000 });
+    expect(imageEdit, attemptsOf(outcome)).toHaveBeenCalledTimes(1);
+    expect(spend.state.turnFreeExtraHolds).toEqual([]);
+    expect(nearMissAttempts(outcome)).toEqual([]);
+  }, 120_000);
+});

@@ -3373,7 +3373,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     findings.recordRung(doubt, NEAR_MISS_PAID_RUNG);
     lastRepairTargetDoubt = doubt;
     postPaid = {
-      refinement: Object.freeze({ doubt, paidLayerId: paid.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
+      // The fence is the registered paid zone, not the patch's written alpha: where the provider handed back the photo's
+      // own pixels (the leftover itself) the first patch wrote nothing, and a written-alpha fence would refuse the fix.
+      refinement: Object.freeze({ doubt, paidLayerId: paid.id, zone: Object.freeze({ roi: paidZone.roi, alpha: paidZone.zone }),
         box: residual.zone.bounds }),
       // The fallback delivers the paid draft with this run's attempt records (a rolled-back touch-up stays recorded).
       outcome: current === outcome.program ? outcome : Object.freeze({ ...outcome, program: current }),
@@ -4716,7 +4718,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               ? 'The touch-up wrote outside the paid patch\'s defect area.'
               : execution.raster === bestExecution.raster || execution.outputDigest === bestExecution.outputDigest
                 ? 'The touch-up did not change the draft.'
-                : repairFlattensRemoval(bestExecution.raster, execution.raster, refinement.zone.roi, inBox, workingSource)
+                // A near-miss refinement replaces a leftover object (high contrast) with surface, which always reads flatter;
+                // its texture is judged against the surrounding ring by chooseNearMissResult instead.
+                : !postPaid.nearMiss && repairFlattensRemoval(bestExecution.raster, execution.raster, refinement.zone.roi, inBox, workingSource)
                   ? 'The touch-up painted a flatter fill than the paid draft.' : null;
           if (reason) {
             program = rollBackRepair(program, reason);

@@ -77,5 +77,15 @@ The flow wiring landed in `layerProgramFlow.ts` (`startNearMissPaid`). Three cho
   that fits the hold may use a declared slot, so the existing second-draft route (`sendSecondPaidDraft`) can also use
   it in a turn where it was eligible.
 
+- **Found by the $0 real-flow replay** (`layerProgramFlow.nearMissReplay.test.ts`, synthetic, plus a saved live
+  watch response through `NEAR_MISS_REPLAY_DIR`). Each was proven by break-and-restore.
+  1. The fence is the registered paid zone, not the first patch's written alpha. Where the provider returned the
+     photo's own pixels (the leftover), the first patch wrote nothing, so a written-alpha fence refused every fix.
+  2. The "flatter fill" check is skipped for this pass. Replacing a leftover object with surface always reads
+     flatter; texture is judged by the witness ring instead.
+  3. The witness tone term is the larger of the median step and the mean absolute departure from the ring's median.
+     The finding boxes are grown by 8 px, so a leftover often covers under half of the residual, and the median
+     alone missed it ("no-measurable-gain").
+
 Default: `'auto'`. The owner's dated words: "refine near-miss results" (2026-11-20) and "one image gen per turn isn't
 needed" (2026-12-08).

@@ -222,8 +222,9 @@ function median(values: number[]): number {
 }
 
 /**
- * How far the residual zone departs from the ring just outside it (2-10 px), in luma levels: the median tone step plus
- * any texture the fill lost (ring 3x3 high-pass MAD above the fill's). A soft lighter blur scores on both terms.
+ * How far the residual zone departs from the ring just outside it (2-10 px), in luma levels: the mean absolute departure
+ * from the ring's median (or the median step when larger), plus any texture the fill lost (ring 3x3 high-pass MAD above the fill's).
+ * A soft lighter blur scores on both terms; a leftover object over part of the residual scores on the first.
  */
 export function measureNearMissResidualDeparture(raster: Raster, zone: PaidRemovalZone): number {
   const { width, height } = raster;
@@ -270,7 +271,11 @@ export function measureNearMissResidualDeparture(raster: Raster, zone: PaidRemov
     const m = median(values.slice());
     return 1.4826 * median(values.map(v => Math.abs(v - m)));
   };
-  const tone = Math.abs(median(inside) - median(ring));
+  // The median step, or the mean absolute departure from the ring's median when larger: a leftover that covers only part
+  // of the residual (finding boxes are grown, so it is often under half) moves the mean but not the median.
+  const ringMedian = median(ring.slice());
+  const meanDeparture = inside.reduce((sum, v) => sum + Math.abs(v - ringMedian), 0) / inside.length;
+  const tone = Math.max(Math.abs(median(inside) - ringMedian), meanDeparture);
   const textureLoss = hpInside.length && hpRing.length ? Math.max(0, mad(hpRing) - mad(hpInside)) : 0;
   return tone + textureLoss;
 }
