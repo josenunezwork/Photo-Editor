@@ -44,32 +44,50 @@ describe('per-push CI workflow', () => {
 });
 
 describe('dependency audit gate', () => {
-  const report = (entries: Record<string, string>) => ({
-    vulnerabilities: Object.fromEntries(Object.entries(entries).map(([name, severity]) => [name, { severity }])),
+  const advisory = (id: string, severity: string) => ({ url: `https://github.com/advisories/${id}`, severity });
+  type Entry = { severity: string; via: Array<string | { url: string; severity: string }> };
+  // A fresh report per call: one test adds an advisory to an excused package's entry.
+  const report = (extra: Record<string, Entry>) => ({
+    vulnerabilities: {
+      ...Object.fromEntries(Object.keys(EXCUSED).map((id): [string, Entry] => [`pkg-${id}`, {
+        severity: 'critical', via: [advisory(id, 'critical')],
+      }])),
+      ...extra,
+    },
   });
-  const excusedNow = Object.fromEntries(Object.keys(EXCUSED).map(name => [name, 'critical']));
 
   it('is the step CI runs, and that step can fail the job', () => {
     expect(ci).toMatch(/- name: Audit dependencies\n\s+run: node scripts\/ci-audit-gate\.mjs\n/u);
-    expect(ci).not.toMatch(/continue-on-error:\s*true/u);
+    expect(ci).not.toMatch(/continue-on-error/u);
   });
 
-  it('fails on an unexcused high or critical advisory, dev tooling included', () => {
-    expect(auditGateProblems(report({ ...excusedNow, 'some-dev-tool': 'high' }))).toEqual([
-      'some-dev-tool: high advisory (run npm audit for details)',
-    ]);
-    expect(auditGateProblems(report({ ...excusedNow, other: 'moderate' }))).toEqual([]);
-  });
-
-  it('only shrinks: an excused package without a blocking advisory fails', () => {
+  it('passes the excused advisories alone, and a package flagged only through them', () => {
     const [first] = Object.keys(EXCUSED);
-    const rest = Object.fromEntries(Object.entries(excusedNow).filter(([name]) => name !== first));
-    expect(auditGateProblems(report(rest))).toEqual([
-      `${first!}: no longer has a high or critical advisory; remove it from EXCUSED`,
-    ]);
+    expect(auditGateProblems(report({ runner: { severity: 'critical', via: [`pkg-${first!}`] } }))).toEqual([]);
   });
 
-  it('fails closed when npm audit gives no report', () => {
+  it('fails on an unexcused high or critical advisory, dev tooling and excused packages included', () => {
+    const [first] = Object.keys(EXCUSED);
+    expect(auditGateProblems(report({ 'some-dev-tool': { severity: 'high', via: [advisory('GHSA-aaaa-bbbb-cccc', 'high')] } })))
+      .toEqual(['some-dev-tool: high advisory GHSA-aaaa-bbbb-cccc (run npm audit for details)']);
+    // A new advisory on a package that already has an excused one is not covered by that excuse.
+    const again = report({});
+    again.vulnerabilities[`pkg-${first!}`]!.via.push(advisory('GHSA-dddd-eeee-ffff', 'critical'));
+    expect(auditGateProblems(again)).toEqual([`pkg-${first!}: critical advisory GHSA-dddd-eeee-ffff (run npm audit for details)`]);
+    expect(auditGateProblems(report({ other: { severity: 'moderate', via: [advisory('GHSA-1111-2222-3333', 'moderate')] } })))
+      .toEqual([]);
+  });
+
+  it('fails closed on a blocking rating no advisory explains, and on no report', () => {
+    expect(auditGateProblems(report({ odd: { severity: 'high', via: ['missing-package'] } })))
+      .toEqual(['odd: high with no advisory to excuse']);
     expect(auditGateProblems(null)).toEqual(['npm audit returned no vulnerability report']);
+  });
+
+  it('only shrinks: an excused advisory the audit no longer reports fails', () => {
+    const [first] = Object.keys(EXCUSED);
+    const gone = report({});
+    delete gone.vulnerabilities[`pkg-${first!}`];
+    expect(auditGateProblems(gone)).toEqual([`${first!}: no longer reported as high or critical; remove it from EXCUSED`]);
   });
 });

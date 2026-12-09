@@ -126,15 +126,30 @@ describe('hosted CI release requirements', () => {
     expect(validateHostedCiWorkflows(ci, nightly)).toEqual([]);
   });
 
-  it('refuses a continue-on-error step, which no release gate can sit on', () => {
-    const softened = ci.replace(
-      '      - name: Audit dependencies\n',
-      '      - name: Audit dependencies\n        continue-on-error: true\n',
-    );
-    expect(softened).not.toBe(ci);
-    expect(validateHostedCiWorkflows(softened, nightly)).toEqual([
-      'CI must not mark a step continue-on-error: a release gate there can never fail the run.',
-    ]);
+  it('refuses a continue-on-error step in any spelling, which no release gate can sit on', () => {
+    for (const value of ['true', '$' + '{{ true }}', 'true # report only']) {
+      const softened = ci.replace(
+        '      - name: Audit dependencies\n',
+        `      - name: Audit dependencies\n        continue-on-error: ${value}\n`,
+      );
+      expect(softened).not.toBe(ci);
+      expect(validateHostedCiWorkflows(softened, nightly)).toEqual([
+        'CI must not mark a step continue-on-error: a release gate there can never fail the run.',
+      ]);
+    }
+  });
+
+  it('requires the audit gate as a live step of its own', () => {
+    for (const masked of [
+      '        # run: node scripts/ci-audit-gate.mjs',
+      '        run: node scripts/ci-audit-gate.mjs || true',
+    ]) {
+      const softened = ci.replace('        run: node scripts/ci-audit-gate.mjs', masked);
+      expect(softened).not.toBe(ci);
+      expect(validateHostedCiWorkflows(softened, nightly)).toContain(
+        'CI must run the dependency audit gate as its own step: `run: node scripts/ci-audit-gate.mjs`.',
+      );
+    }
   });
 
   it('requires an actual build and coverage step in automatic workflows', () => {
