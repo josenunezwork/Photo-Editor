@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "97df9e72b321d45b642cd05454b70bca475a6a04",
-  "editorRevision": "97df9e72b321d45b642cd05454b70bca475a6a04",
+  "qualifiedBase": "cba7a835497c43735bcf7f8f1f138508a3a2ba38",
+  "editorRevision": "cba7a835497c43735bcf7f8f1f138508a3a2ba38",
   "files": [
     {
       "path": "index.html",
@@ -9086,8 +9086,8 @@
     },
     {
       "path": "src/lib/library/projectDocuments.ts",
-      "sha256": "e14635e824e2dacd08ccb746c682dc7efa76826d6f426e4a70d92107e32d27c8",
-      "bytes": 71078
+      "sha256": "13507646b5ab30044db4011a3e359c5c0b3c75afcf635a3ae60db4f9723717f2",
+      "bytes": 74094
     },
     {
       "path": "src/lib/library/projectExportActivity.ts",

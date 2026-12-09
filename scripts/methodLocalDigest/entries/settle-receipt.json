@@ -1,14 +1,14 @@
 {
-  "base": "9839ec0c6318eea44255b19f6f7df4618047a8fa967e0c29e75e801b82de6a20",
-  "accepted": "895bbb7d4d0f902a2f35c88e6e03e04f6034ea1940933ce814b5533eb4f73ef2",
+  "base": "895bbb7d4d0f902a2f35c88e6e03e04f6034ea1940933ce814b5533eb4f73ef2",
+  "accepted": "72fa27cf37f04bcf866d312ae53891d430dd6bd1f8abb3c3224e7eb17285b807",
   "declarations": [
     {
-      "lane": "askhandoff",
+      "lane": "perf-ingestcodec",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."
+      "reason": "Snapshot pixel resources are now hashed, deflated and inflated by the recovery worker, which runs the same recoveryResourceCodec functions; the sync prepare keeps the same body through a shared generator. Stored CAS bytes and decoded pixels are identical: projectDocuments.codecCompat.test.ts compares the worker path with bytes committed from the old sync codec, and the sync prepare with the same bytes."
     }
   ],
   "legacyIdentity": []

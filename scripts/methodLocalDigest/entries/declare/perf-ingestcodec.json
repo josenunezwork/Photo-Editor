@@ -1,6 +1,0 @@
-{
-  "lane": "perf-ingestcodec",
-  "files": ["src/lib/library/projectDocuments.ts"],
-  "kind": "equivalent",
-  "reason": "Snapshot pixel resources are now hashed, deflated and inflated by the recovery worker, which runs the same recoveryResourceCodec functions; the sync prepare keeps the same body through a shared generator. Stored CAS bytes and decoded pixels are identical: projectDocuments.codecCompat.test.ts compares the worker path with bytes committed from the old sync codec, and the sync prepare with the same bytes."
-}
