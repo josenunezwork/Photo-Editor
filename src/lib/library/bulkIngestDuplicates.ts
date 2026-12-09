@@ -583,6 +583,69 @@ async function reconcileSidewaysSnapshot(
   }
 }
 
+/**
+ * A linked (handle) row main wrote with one layer for a TIFF whose Photoshop layers the editor now opens
+ * as layers. Carries the row as proven; the count itself is read again from `file` when written.
+ */
+export interface HandleLayerCountFix {
+  readonly docId: string;
+  readonly sourceByteHash: string;
+  readonly width: number;
+  readonly height: number;
+  /** The row's revisionAtAdd when it was proven (null when it had none); a row whose value changed is not rewritten. */
+  readonly revisionAtAdd: number | null;
+  /** The dropped file: its bytes are hashed again and its layers counted through the shared layered-TIFF gate. */
+  readonly file: File;
+}
+
+/**
+ * Records the real layer count on an unedited linked layered-TIFF row that still says 1, in ONE row
+ * write (layerCount and updatedAt), so a stop leaves the old row whole and the next add finishes it.
+ * The count comes only from readTiffPhotoshopLayersFromFile, the gate every layered surface shares, so
+ * a file it doubts (lossy, composite mismatch, broken ancestor chain, too large) leaves the row alone.
+ *
+ * Refused (the row keeps its count) when: the dropped file is not the stored bytes; the gate reads it
+ * flat or at another size; the photo is open in an editor in this or another tab; the project is in
+ * Recently deleted; or the row no longer holds the proven file unedited with one layer.
+ */
+export async function reconcileHandleLayerCount(projectId: string, fix: HandleLayerCountFix): Promise<void> {
+  if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return;
+  if (await computeSourceByteHash(fix.file) !== fix.sourceByteHash) return;
+  const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+  const layered = await readTiffPhotoshopLayersFromFile(fix.file, baseName(fix.file.name));
+  if (!layered) return;
+  const layerCount = layered.parsed.document.layers.length;
+  if (!Number.isSafeInteger(layerCount) || layerCount <= 1) return;
+  if (layered.composite.width !== fix.width || layered.composite.height !== fix.height) return;
+  const stillOneLayer = (doc: LibraryDocumentRef): boolean => (
+    doc.id === fix.docId
+    && doc.source.kind === 'handle'
+    && doc.sourceByteHash === fix.sourceByteHash
+    && doc.width === fix.width
+    && doc.height === fix.height
+    && doc.layerCount === 1
+    // The unedited-row lineage the proof required (buildExistingPhotoCandidateIndex, isProvingCandidateStillCurrent).
+    && (doc.revisionAtAdd ?? null) === fix.revisionAtAdd
+    && (doc.versions === undefined || doc.versions.length === 0)
+    && doc.replacedSource === undefined
+    && doc.originalHandle === undefined
+  );
+  const now = Date.now();
+  const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
+    if (project.deletedAt !== undefined) return null;
+    if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return null;
+    const matches = project.documents.filter((doc) => doc.id === fix.docId);
+    if (matches.length !== 1 || !stillOneLayer(matches[0]!)) return null;
+    return {
+      ...project,
+      // Like every project write, so sync and expected-updatedAt fences read before it see the change.
+      updatedAt: Math.max(now, project.updatedAt + 1),
+      documents: project.documents.map((doc) => (doc.id === fix.docId ? { ...doc, layerCount } : doc)),
+    };
+  }));
+  if (typeof gated !== 'string' && gated.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
+}
+
 /** Identity of a candidate as proven: the row's head (snapshot) or handle record size and revision. */
 function anyCandidateKey(candidate: ExistingPhotoCandidate): string {
   return candidate.kind === 'snapshot'
@@ -623,6 +686,8 @@ export async function proveDuplicateStoredCopy(
   readonly decodedMeta?: HandleMeta;
   /** Set when the proven record (handle or untouched snapshot) was stored sideways for an XMP-only-oriented JPEG. */
   readonly sidewaysRecord?: SidewaysRecordFix;
+  /** Set when the proven handle row records one layer for a TIFF whose layers the shared gate reads. */
+  readonly layerCountFix?: HandleLayerCountFix;
 }> {
   let decodedMeta: HandleMeta | undefined;
   let readsAttempted = 0;
@@ -646,6 +711,21 @@ export async function proveDuplicateStoredCopy(
         if (sameSize || sideways) {
           const currentDocuments = await readCurrentDocuments();
           if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
+            // decodedMeta counted the file's layers through readTiffPhotoshopLayersFromFile (readHandleMeta).
+            const row = currentDocuments?.find((doc) => doc.id === candidate.docId);
+            if (!sideways && kind === 'raster' && decodedMeta.layerCount > 1 && row?.layerCount === 1) {
+              return {
+                duplicate: true,
+                layerCountFix: {
+                  docId: candidate.docId,
+                  sourceByteHash: candidate.hintHash,
+                  width: candidate.width,
+                  height: candidate.height,
+                  revisionAtAdd: candidate.revisionAtAdd,
+                  file: source.file,
+                },
+              };
+            }
             return sideways
               ? {
                   duplicate: true,
