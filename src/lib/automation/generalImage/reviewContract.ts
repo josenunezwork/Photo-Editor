@@ -1126,17 +1126,31 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { 
  * comes from the calibration of the finding's layer kind, and the two drafts are different kinds (patch-generative vs
  * patch-inpaint), so the same `surface` finding gates on the paid draft and advises on the local one. Live g-nearmiss
  * short-2/short-3 (watch cable, 2026-12-09): paid 1 major + 1 minor surface (2 gating) lost to local 4 majors (0
- * gating). Review findings are therefore weighed by severity on both sides; measured gating doubts (failed checks,
- * grounding, surgery) and protected-detail findings still rank first, so a paid draft with either does not beat a
- * local draft without it.
+ * gating). Gating review findings therefore do not rank by count here. In order, the paid draft loses on:
+ * an unreviewed reply; more measured gating doubts (failed checks, grounding, surgery); a `partial` state no gating
+ * review finding explains (cannot-meet); a protected-detail finding the local verdict does not carry under the same
+ * findingId; more critical gating review findings (the calibrated cells are the best-proven ones); more intent or
+ * edit-effect findings (goal not met); then the severity weight of the critic's reading.
  */
 export function compareReviewerDecidedPaidVerdicts(paid: Verdict, local: Verdict, options?: { readonly resolvedTargetFinding?: string }): number {
   const measuredGating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating && doubt.from !== 'review').length;
-  const protectedDetail = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'protected-detail').length;
+  const unexplainedPartial = (verdict: Verdict) => Number(verdict.state === 'partial'
+    && !verdict.doubts.some(doubt => doubt.gating && doubt.from === 'review'));
+  const protectedDetail = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'protected-detail');
+  const newProtectedDetail = protectedDetail(paid).some(doubt => doubt.findingId === undefined
+    || !protectedDetail(local).some(old => old.findingId === doubt.findingId));
+  const criticalGating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating && doubt.severity === 'critical').length;
+  const goalNotMet = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.primitive === 'intent' || doubt.primitive === 'edit-effect').length;
+  // A doubt without a severity weighs as major when the critic wrote it and as minor otherwise (an advisory measured note).
+  const readingWeight = (verdict: Verdict) => verdict.doubts.reduce((sum, doubt) =>
+    sum + (doubt.severity ? SEVERITY_WEIGHT[doubt.severity] : doubt.from === 'review' ? SEVERITY_WEIGHT.major : SEVERITY_WEIGHT.minor), 0);
   return Number(Boolean(paid.reviewIncomplete)) - Number(Boolean(local.reviewIncomplete))
     || measuredGating(paid) - measuredGating(local)
-    || protectedDetail(paid) - protectedDetail(local)
-    || severityWeight(paid) - severityWeight(local)
+    || unexplainedPartial(paid) - unexplainedPartial(local)
+    || (newProtectedDetail ? 1 : protectedDetail(paid).length - protectedDetail(local).length)
+    || criticalGating(paid) - criticalGating(local)
+    || goalNotMet(paid) - goalNotMet(local)
+    || readingWeight(paid) - readingWeight(local)
     || compareLayerProgramVerdicts(paid, local, options);
 }
 
