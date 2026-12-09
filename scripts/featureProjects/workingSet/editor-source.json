@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "91fe5b3393bc778eaf022bf3f280d85e7269c121",
-  "editorRevision": "91fe5b3393bc778eaf022bf3f280d85e7269c121",
+  "qualifiedBase": "1b7039b2002bc887e61d4c348fa60470ad9dfa66",
+  "editorRevision": "1b7039b2002bc887e61d4c348fa60470ad9dfa66",
   "files": [
     {
       "path": "index.html",
@@ -17106,8 +17106,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "32cf575f534a23d3080ffcaa4f19c75032412af673736a3343532df5e8c6c36f",
-      "bytes": 9532
+      "sha256": "8a078afb0235193476e125ef705ded8df364420c5831b9c758ebf70478cb9f1d",
+      "bytes": 9668
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
