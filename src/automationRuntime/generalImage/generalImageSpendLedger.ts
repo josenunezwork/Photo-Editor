@@ -83,6 +83,10 @@ export function createGeneralImageSpendLedger(
   /** The turn was planned with a near-miss slot (taken or not): it is the near-miss call's own and never another call's. */
   let turnNearMissPlanned = false;
   let lastTurnSlot = null as TurnSlot | null;
+  /** What the turn's last call reserved: an empty-reply retry in a near-miss turn must fit the near-miss hold. */
+  let lastTurnReserved = 0;
+  /** The empty-reply retry took the near-miss slot's place and is held to its hold; nothing raises it again this turn. */
+  let turnRetryCapped = false;
   const remainingTurnImages = () => Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls);
   /** Every free extra hold, the near-miss slot's last: what an in-turn paid control shows may still be held. */
   const freeExtraHolds = () => [...state.turnFreeExtraHolds, ...(state.turnNearMissHold !== null ? [state.turnNearMissHold] : [])];
@@ -582,6 +586,7 @@ export function createGeneralImageSpendLedger(
     state.taskImageCalls += 1;
     const slot = takeTurnSlot(freeSlot);
     lastTurnSlot = slot;
+    lastTurnReserved = reserved;
     const reservationAssignment = ports.view().assignmentId;
     const reservationTask = ports.view().taskId;
     const inFlight: InFlightImageEdit = {
@@ -1030,6 +1035,8 @@ export function createGeneralImageSpendLedger(
     turnEmptyGiveBack = false;
     turnSequence += 1;
     lastTurnSlot = null;
+    lastTurnReserved = 0;
+    turnRetryCapped = false;
     state.turnPaidImageCalls = 0;
     state.turnPaidImageCallLimit = 1;
     state.turnFirstFree = true;
@@ -1070,7 +1077,7 @@ export function createGeneralImageSpendLedger(
    * answer, Continue all show the service's per-call hold): a first call not yet reserved may now hold that much.
    */
   function agreeFirstCallHold(holdMicros: number) {
-    if (state.turnFirstHoldMicros !== null && state.turnFirstFree) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
+    if (state.turnFirstHoldMicros !== null && state.turnFirstFree && !turnRetryCapped) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
   }
 
   function turnSlots() {
@@ -1081,21 +1088,34 @@ export function createGeneralImageSpendLedger(
 
   /**
    * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
-   * in a one-call turn. In a turn shown as "up to N tries" the retry must instead fit a slot still free, so the
-   * turn never sends more calls than were shown. The near-miss slot is not counted (it is the near-miss call's own),
-   * but the retry uses up its place, and an empty near-miss reply gives nothing back. Returns whether the place was given back.
+   * in a turn shown as one call ("1 image", no tries). A turn shown in tries (its routes declared extra slots, even
+   * if the allowance then dropped them to "1 try") gives nothing back: its retry must fit a slot still free, so the
+   * turn never sends more calls than were shown. The one exception is a turn whose only extra is the near-miss slot
+   * and that slot is still free: the retry takes that slot's place AND its hold (review round 2, agy-carbon), so the
+   * first call plus its retry reserve and settle no more than the first hold plus the near-miss hold that were shown,
+   * and no near-miss call follows. A retry that would reserve more than the near-miss hold gets nothing back. An
+   * empty near-miss reply gives nothing back. Returns whether the place was given back.
    */
   function releaseTurnPaidCallSlot(): boolean {
-    if (turnEmptyGiveBack || state.turnPaidImageCallLimit - (turnNearMissPlanned ? 1 : 0) > 1
-      || lastTurnSlot?.turn !== turnSequence || lastTurnSlot.nearMiss
-      || (turnNearMissPlanned && state.turnNearMissHold === null)) return false;
-    turnEmptyGiveBack = true;
-    // The retry takes the near-miss slot's place (review round 2): a turn shown as "up to 2 tries" sends the first
-    // call and its retry, and then no near-miss call, so it never sends more calls than were shown.
-    if (turnNearMissPlanned) {
+    if (turnEmptyGiveBack || lastTurnSlot?.turn !== turnSequence || lastTurnSlot.nearMiss) return false;
+    if (turnDeclaredExtras.length > 0) {
+      const nearMissHold = state.turnNearMissHold;
+      const onlyNearMissFree = turnNearMissPlanned && nearMissHold !== null && state.turnFreeExtraHolds.length === 0
+        && state.turnPaidImageCallLimit === 2 && turnDeclaredExtras.every(kind => kind === 'near-miss');
+      if (!onlyNearMissFree || lastTurnReserved > nearMissHold) return false;
+      turnEmptyGiveBack = true;
+      turnRetryCapped = true;
+      // The near-miss slot is gone for good: a later `planTurn` of this turn (its calls are back at 0) must not plan it again.
+      turnNearMissPlanned = false;
       state.turnNearMissHold = null;
       state.turnPaidImageCallLimit -= 1;
+      freeTurnSlot(lastTurnSlot);
+      state.turnFirstHoldMicros = state.turnFirstHoldMicros === null ? nearMissHold : Math.min(state.turnFirstHoldMicros, nearMissHold);
+      ports.set({ pendingPaidTurn: pendingPaidTurn() });
+      return true;
     }
+    if (state.turnPaidImageCallLimit > 1) return false;
+    turnEmptyGiveBack = true;
     freeTurnSlot(lastTurnSlot);
     ports.set({ pendingPaidTurn: pendingPaidTurn() });
     return true;
