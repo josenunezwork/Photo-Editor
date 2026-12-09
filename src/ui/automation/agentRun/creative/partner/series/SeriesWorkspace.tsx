@@ -16,8 +16,11 @@ import { SeriesReviewPanel } from './SeriesReviewPanel';
 import { SeriesComparisonReview } from './SeriesComparisonReview';
 import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel, seriesPutBackReviewCopy, seriesUnknownRecordsCopy } from './seriesCopy';
 import { createSeriesReviewController, type SeriesReviewController } from './seriesReviewController';
+import { peekSeriesReviewController, releaseSeriesReviewController, retainSeriesReviewController } from './seriesReviewControllers';
 
-const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+export { peekSeriesReviewController };
+
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 const noSubscription = () => () => undefined;
 /** The application retains controller/runtime lifetime; only the visible review subscribes. */
 export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead, onOpenActivity, subscriptionActive = true }: {
@@ -115,7 +118,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     <p className="leading-5 text-secondary">{view.contextIncluded ? COPY.contextIncluded : COPY.noContextSelected}</p>
     {view.message ? <p role="status">{view.message}</p> : null}
     {!view.targets.length ? <p>{COPY.empty}</p> : null}
-    <div className="grid min-w-0 gap-2">{view.targets.map(target => <label key={target.documentRefId} className="flex min-h-11 min-w-0 items-center gap-3 rounded border border-border p-2">
+    <div className="grid min-w-0 gap-2">{view.targets.map(target => <label key={target.documentRefId} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 min-w-0 items-center gap-3 rounded border border-border p-2">
       <input type="checkbox" className="focus-ring h-4 w-4 shrink-0" checked={view.consideredIds.includes(target.documentRefId)} disabled={snapshot.busy || view.reviewingRemaining && !snapshot.remainingRefIds.includes(target.documentRefId)}
         aria-label={seriesTargetLabel(COPY.includeInSet, target.name)} onChange={event => controller.include(target.documentRefId, event.target.checked)} />
       <LibraryThumbnailImage value={target.thumbnailUrl} fallback={null} wrapperClassName="block h-11 w-11 shrink-0" className="h-11 w-11 object-contain" />
@@ -169,14 +172,6 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
   </div>;
 }
 
-// The weak key is the app-owned runtime. Closing this body neither ends its work nor
-// loses its exact review choices; releasing the runtime releases the binding too.
-const retainedControllers = new WeakMap<CreativePartnerSeriesRuntimeV1, SeriesReviewController>();
-/** Reading Activity cannot establish a controller or load its project. */
-export function peekSeriesReviewController(runtime: CreativePartnerSeriesRuntimeV1): SeriesReviewController | null {
-  return retainedControllers.get(runtime) ?? null;
-}
-
 export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOpenActivity, subscriptionActive = true }: {
   readonly runtime: CreativePartnerSeriesRuntimeV1;
   readonly onReturn: () => void;
@@ -186,7 +181,7 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOp
 }) {
   const hosted = useHostedAccess();
   const [binding, setBinding] = useState<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController }> | null>(null);
-  const controller = binding?.runtime === runtime ? binding.controller : retainedControllers.get(runtime) ?? null;
+  const controller = binding?.runtime === runtime ? binding.controller : peekSeriesReviewController(runtime);
   const foreground = useRef<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController | null }> | null>(null);
   const [libraryReadRevision, setLibraryReadRevision] = useState(0);
   const [projects, setProjects] = useState<readonly LibraryProject[]>([]);
@@ -210,14 +205,14 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOp
   }, [controller, runtime, libraryReadRevision]);
   const returnToPhoto = () => { foreground.current = null; onReturn(); };
   const canRecoverController = () => controller !== null && foreground.current?.runtime === runtime
-    && foreground.current.controller === controller && retainedControllers.get(runtime) === controller
+    && foreground.current.controller === controller && peekSeriesReviewController(runtime) === controller
     && controller.canRecoverInitialSetup(runtime);
   if (controller) return <SeriesWorkspace controller={controller} onReturn={returnToPhoto} onOpenActivity={onOpenActivity} subscriptionActive={subscriptionActive} onRetryProjectRead={() => {
     if (canRecoverController()) void controller.retryProjectRead();
   }} onChooseAnotherProject={() => {
     if (!canRecoverController()) return;
     foreground.current = null;
-    retainedControllers.delete(runtime); controller.dispose();
+    releaseSeriesReviewController(runtime); controller.dispose();
     setBinding(current => current?.runtime === runtime && current.controller === controller ? null : current);
     setLoadState('loading'); setProjectId(''); setExampleRefId('');
     setLibraryReadRevision(value => value + 1);
@@ -247,16 +242,16 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOp
     <p className="text-secondary">{COPY.localSnapshotRequired}</p>
     <div className="flex flex-wrap gap-3">
       {loadState === 'unavailable' ? <button type="button" className={CONTROL} onClick={() => {
-        if (foreground.current?.runtime !== runtime || foreground.current.controller !== null || retainedControllers.has(runtime)) return;
+        if (foreground.current?.runtime !== runtime || foreground.current.controller !== null || peekSeriesReviewController(runtime) !== null) return;
         foreground.current = null; setLoadState('loading'); setLibraryReadRevision(value => value + 1);
       }}>{COPY.retryLibraryRead}</button> : null}
       <button type="button" className={CONTROL} disabled={!valid} onClick={() => {
-        if (!valid || foreground.current?.runtime !== runtime || foreground.current.controller !== null || retainedControllers.has(runtime)) return;
+        if (!valid || foreground.current?.runtime !== runtime || foreground.current.controller !== null || peekSeriesReviewController(runtime) !== null) return;
         const next = createSeriesReviewController({ runtime, projectId, exampleRefId,
           isAccountBoundBackup: projectHasAccountBoundBackup,
           ...(contextSelection?.projectId === projectId ? { contextSelection } : {}) });
         foreground.current = { runtime, controller: next };
-        retainedControllers.set(runtime, next); setBinding({ runtime, controller: next }); void next.load();
+        retainSeriesReviewController(runtime, next); setBinding({ runtime, controller: next }); void next.load();
       }}>{COPY.openSeriesReview}</button>
       <button type="button" className={CONTROL} onClick={returnToPhoto}>{COPY.cancel}</button>
     </div>

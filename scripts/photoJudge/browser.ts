@@ -3,6 +3,7 @@ import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { thumbnail } from './images';
+import { ASK_MORE_BUTTON_SELECTOR, ASK_MORE_MOODS_TILES_SELECTOR, ASK_RECOMMENDED_TILES_SELECTOR } from './askStarterSelectors';
 import { requireReply } from './observation';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 export const REQUESTS = [...ASK_STARTERS, ...ASK_MORE_MOODS].map(s => ({ id: s.id, label: s.label, text: s.text, starter: true }))
@@ -97,14 +98,18 @@ export async function capturePhoto(page: Page) {
 }
 export async function requestLook(page: Page, request: typeof REQUESTS[number]) {
   const composer = page.locator('[data-ask-composer="true"]');
-  if (request.starter && ASK_MORE_MOODS.some(s => s.id === request.id)) {
-    const details = page.locator('[data-ask-starters] details');
-    if (!await details.evaluate(e => (e as HTMLDetailsElement).open)) await details.locator('summary').click();
+  if (request.starter) {
+    // Only some leading starters and the extra moods sit behind the More button; expand it when this starter's tile is not in the recommended grid.
+    const more = page.locator(ASK_MORE_BUTTON_SELECTOR);
+    const onRecommended = page.locator(ASK_RECOMMENDED_TILES_SELECTOR).getByRole('button', { name: request.label, exact: true });
+    if (await more.count() > 0 && await onRecommended.count() === 0 && await more.getAttribute('aria-expanded') === 'false') {
+      await more.click({ timeout: 15000 });
+    }
   }
   if (request.starter) {
-    const group = ASK_MORE_MOODS.some(s => s.id === request.id)
-      ? '[data-ask-starter-tiles="more-moods"]'
-      : '[data-ask-starter-tiles]:not([data-ask-starter-tiles="more-moods"])';
+    // The extension is nested inside the recommended grid, so look in the extension first.
+    const inExtension = await page.locator(ASK_MORE_MOODS_TILES_SELECTOR).getByRole('button', { name: request.label, exact: true }).count() > 0;
+    const group = inExtension ? ASK_MORE_MOODS_TILES_SELECTOR : ASK_RECOMMENDED_TILES_SELECTOR;
     await page.waitForFunction(
       sel => document.querySelectorAll(`${sel} [data-ask-starter-thumb="empty"], ${sel} [data-ask-starter-thumb="placeholder"]`).length === 0,
       group,

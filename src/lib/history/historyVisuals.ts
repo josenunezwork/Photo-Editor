@@ -88,6 +88,7 @@ export class HistoryThumbnailCache {
     void capture(controller.signal).then((captured) => {
       if (controller.signal.aborted || this.pending.get(key) !== controller) return;
       this.pending.delete(key);
+      if (this.automaticCaptureKey === key) this.automaticCaptureKey = null;
       if (!captured || !captured.dataUrl) {
         this.failed.add(key);
         this.onChange();
@@ -106,6 +107,7 @@ export class HistoryThumbnailCache {
     }).catch(() => {
       if (controller.signal.aborted || this.pending.get(key) !== controller) return;
       this.pending.delete(key);
+      if (this.automaticCaptureKey === key) this.automaticCaptureKey = null;
       this.failed.add(key);
       this.onChange();
     });
@@ -143,8 +145,16 @@ export class HistoryThumbnailCache {
     this.scheduled?.cancel();
     this.scheduled = null;
     if (this.automaticCaptureKey) {
-      this.pending.get(this.automaticCaptureKey)?.abort();
+      const key = this.automaticCaptureKey;
       this.automaticCaptureKey = null;
+      const controller = this.pending.get(key);
+      // The settled promise ignores an aborted controller, so the entry must go here or the
+      // state reads 'pending' forever and `request` refuses it when it becomes current again.
+      if (controller) {
+        controller.abort();
+        this.pending.delete(key);
+        this.onChange();
+      }
     }
   }
 

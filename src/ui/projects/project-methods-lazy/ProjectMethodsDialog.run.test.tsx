@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption, selectValueText } from './projectMethodSelectTestHelpers';
 import { webcrypto } from 'node:crypto';
 import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -23,8 +24,14 @@ import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
+import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+
+/** A scope choice is a native radio for four or more options and a toggle-group item for fewer. */
+const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttribute('aria-checked') === 'true';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn(), unsavedEdit: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
@@ -45,6 +52,7 @@ vi.mock('./ProjectMethodTeachStep', () => ({
     <button onClick={() => onSaved({ name: 'Updated look', version: 2 })} type="button">{TEACH.teachStepSaveToLook}</button>
   </>,
 }));
+const affectedRows: string[] = [];
 vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onRetryChangedPhoto, onTryGroupAgain, onSelectInProject, onTeachStep }: {
   jobId: string;
   onApplyAgain?: (id: string, undoneOperationId: string) => void;
@@ -59,7 +67,8 @@ vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApply
     {onTryGroupAgain ? <button onClick={() => onTryGroupAgain(['photo-1', 'photo-2', 'photo-3'])} type="button">{COPY.tryGroupAgain(3)}</button> : null}
     {onSelectInProject ? <button onClick={() => onSelectInProject(['photo-2', 'photo-4'])} type="button">{COPY.selectGroupInProject(2)}</button> : null}
     {onTeachStep ? <button onClick={event => onTeachStep({
-      group: { groupKey: 'margin-text', kind: 'margin-text', title: '', fix: '', canRetryWithSettings: false, rows: [] },
+      group: { groupKey: 'margin-text', kind: 'margin-text', title: '', fix: '', canRetryWithSettings: false,
+        rows: affectedRows.map((documentRefId, ordinal) => ({ ordinal, documentRefId, state: 'needs-check', reason: null })) },
       readyPhotoIds: [], opener: event.currentTarget,
     })} type="button">{TEACH.teachStepAction}</button> : null}
   </div>
@@ -94,8 +103,8 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>) {
-  return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={vi.fn()} /></TooltipProvider>);
+function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal'>, onClose = vi.fn()) {
+  return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
 }
 
 function holdBrandMarkLearning() {
@@ -136,6 +145,16 @@ it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the T
   expect(await screen.findByRole('button', { name: TEACH.teachStepAction })).toBe(opener);
   await waitFor(() => expect(document.activeElement).toBe(opener));
   expect(opener.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+});
+
+it('puts Review\'s Back in the dialog title bar so the photo pairs keep the body height', async () => {
+  const { project, method } = await catalogue();
+  mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
+  await screen.findByRole('button', { name: TEACH.teachStepAction });
+  const back = screen.getByRole('button', { name: COPY.back });
+  const title = screen.getByRole('heading', { name: COPY.title });
+  expect(title.parentElement?.contains(back)).toBe(true);
+  expect(document.querySelector('[data-project-method-step-header]')).toBeNull();
 });
 
 it('reopens Review for version checks when Teach saves a new look version', async () => {
@@ -255,14 +274,15 @@ it('keeps a two-photo finding on-device and scoped through applying a saved look
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(targetPhotoIds);
 });
 
-it('offers all 600 photos and opens a single Review for the entire job', async () => {
+it('offers all 600 photos and submits a single job for the entire project', async () => {
   const { project, sources } = await catalogue();
   const ids = Array.from({ length: 600 }, (_, index) => `catalogue-${index}`);
   project.documents = ids.map(id => ({ ...project.documents[0]!, id, title: id,
     source: { kind: 'snapshot', tileDocumentId: id } }));
   ports.coverage.mockReturnValue(new Map());
   ports.readSource.mockImplementation(async (_project, id) => ({ ...sources[0]!, identity: id }));
-  mount({ project, selectedIds: [] });
+  const onClose = vi.fn();
+  mount({ project, selectedIds: [] }, onClose);
 
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
   expect(screen.getByText(COPY.runProject(ids.length))).toBeTruthy();
@@ -274,8 +294,75 @@ it('offers all 600 photos and opens a single Review for the entire job', async (
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod?.targets.map(target => target.documentRefId)).toEqual(ids);
   expect(ports.readSource.mock.calls.map(([, id]) => id)).toEqual(ids);
-  await waitFor(() => expect(document.querySelectorAll('[data-review-job]')).toHaveLength(1));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(document.querySelectorAll('[data-review-job]')).toHaveLength(0);
 }, 15_000);
+
+it('fills Apply, not New Look, when a saved look can be applied', async () => {
+  const { project } = await catalogue();
+  mount({ project, selectedIds: [] }, vi.fn());
+  const apply = await screen.findByRole('button', { name: COPY.apply });
+  const filled = screen.getAllByRole('button').filter(button => button.className === PRIMARY);
+  expect(filled).toEqual([apply]);
+  expect(screen.getByRole('button', { name: COPY.newMethod }).className).toBe(BUTTON);
+});
+
+async function openWholeProjectApply(unmountOnClose = false) {
+  const { project } = await catalogue();
+  ports.coverage.mockReturnValue(new Map());
+  const onClose = vi.fn(() => { if (unmountOnClose) cleanup(); });
+  mount({ project, selectedIds: [] }, onClose);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  await screen.findByText(COPY.runProject(project.documents.length));
+  return { onClose };
+}
+
+it('Apply Look on the whole project records the run, closes to the page and focuses its run status', async () => {
+  takeClosedProjectMethodRun('shop');
+  const status = document.body.appendChild(document.createElement('div'));
+  status.tabIndex = -1;
+  status.setAttribute('data-project-method-run-status', 'true');
+  onTestFinished(() => { status.remove(); });
+  const { onClose } = await openWholeProjectApply(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(takeClosedProjectMethodRun('shop')).toBe('scoped-review');
+  expect(document.querySelector('[data-review-job]')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(status));
+});
+
+it('focuses the page band, not the header launcher that comes before it in the page', async () => {
+  takeClosedProjectMethodRun('shop');
+  const launcher = document.body.appendChild(document.createElement('button'));
+  launcher.setAttribute('data-project-methods-open', 'true');
+  const band = document.body.appendChild(document.createElement('section'));
+  band.tabIndex = -1;
+  band.setAttribute('data-project-method-band', 'true');
+  onTestFinished(() => { launcher.remove(); band.remove(); });
+  const { onClose } = await openWholeProjectApply(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(document.activeElement).toBe(band));
+});
+
+it('keeps the dialog open with its message when the run is refused', async () => {
+  takeClosedProjectMethodRun('shop');
+  const { onClose } = await openWholeProjectApply();
+  ports.submit.mockResolvedValue({ status: 'conflict' });
+  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  await screen.findByText(COPY.runFailed);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(takeClosedProjectMethodRun('shop')).toBeNull();
+});
+
+it('Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
+  takeClosedProjectMethodRun('shop');
+  const { onClose } = await openWholeProjectApply();
+  fireEvent.click(screen.getByRole('button', { name: RUNNING_COPY.watchHere }));
+  await waitFor(() => expect(document.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(takeClosedProjectMethodRun('shop')).toBeNull();
+});
 
 it('starts a fresh run of the reviewed look with its offline setting for just the changed photo', async () => {
   const { ids, project, sources, version, proof } = await catalogue();
@@ -375,11 +462,12 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
     COPY.reviewMore,
   ]);
   expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
-  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(false);
+  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.newMethod }).classList.contains('bg-action')).toBe(false);
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }).checked).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const normalNewSubmission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
@@ -415,7 +503,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, COPY.reviewMore]);
   fireEvent.click(within(row).getByRole('button', { name: COPY.apply }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
-  expect(selection.checked).toBe(true);
+  expect(on(selection)).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual(ids.slice(0, 3));
@@ -460,18 +548,18 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
     COPY.runSelection(2),
     COPY.runProject(8),
   ]);
-  expect(radios.map(radio => radio.checked)).toEqual([true, false, false, false]);
+  expect(radios.map(on)).toEqual([true, false, false, false]);
   fireEvent.click(screen.getByRole('radio', { name: COPY.runProject(8) }));
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(2) }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }).checked).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   allFour.unmount();
 
   // 2) Without new photos, matching size group beats selection and project, and submits the exact group ids.
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 4, prepared: 0, total: 8, newPhotoIds: [] }]]));
   const groupDefault = mount({ project: mixedProject, selectedIds: ['m-0', 'm-1'] });
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(4, 32, 32) }).checked).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(4, 32, 32) }))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId))
@@ -591,18 +679,18 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   const savedRow = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
   expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, TEACH.teachStepAction, COPY.reviewMore]);
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }).checked).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }))).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   fireEvent.click(await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' }));
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
   expect(screen.getByText(COPY.mixedSizesGroupSummary(75, 320, 320), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
-  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(320, 320) })).toHaveProperty('selected', true);
+  expect(selectValueText(COPY.resultSizeLabel)).toContain(COPY.sameAsPhotos(320, 320));
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.lightGrey }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.removeShadow }).checked).toBe(true);
-  expect(screen.getByRole('combobox', { name: COPY.referenceToneLabel })).toHaveProperty('value', 'm-1');
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
+  expect(selectValueText(COPY.referenceToneLabel)).not.toContain(COPY.referenceToneNone);
 });
 
 it('places secondary look actions in the row More menu in order, omits inapplicable items, and exports kept photos', async () => {
@@ -712,8 +800,10 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   fireEvent.click(screen.getByRole('button', { name: COPY.newMethod }));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
-  const fixedOptions = screen.getAllByRole('button').flatMap(button => button.getAttribute('data-project-method-sample-option') ?? []);
-  expect(fixedOptions).toHaveLength(4);
+  const sampleOptionIds = () => screen.getAllByRole('button').flatMap(button => button.getAttribute('data-project-method-sample-option') ?? []);
+  // The inventory now streams in while logos are learned, so wait for all six photos in scope.
+  await waitFor(() => expect(sampleOptionIds()).toHaveLength(6));
+  const fixedOptions = sampleOptionIds();
   expect(fixedOptions.every(id => fixedGroup.includes(id))).toBe(true);
   scopedRender.unmount();
 
@@ -737,7 +827,7 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   await screen.findByText(COPY.importedLookBanner(fileMethod.name));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false));
-  expect(screen.getByText(COPY.scope(118, false), { exact: false })).toBeTruthy();
+  expect(screen.getByText(COPY.scope(118, false), { exact: false }).textContent).toMatch(/118 photos in this project\.$/);
 });
 
 it('scopes Try Again from a need-check group to just those photos through proof, run, and return to review', async () => {
@@ -765,7 +855,7 @@ it('scopes Try Again from a need-check group to just those photos through proof,
   expect(onReviewJob).toHaveBeenCalledWith(null, groupIds);
   expect(screen.queryByRole('heading', { name: COPY.engineTitle })).toBeNull();
 
-  fireEvent.change(screen.getByRole('combobox', { name: COPY.resultSizeLabel }), { target: { value: 'custom' } });
+  await chooseSelectOption(COPY.resultSizeLabel, COPY.customSize);
   fireEvent.change(screen.getByRole('spinbutton', { name: COPY.sizeWidth }), { target: { value: '32' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: COPY.sizeHeight }), { target: { value: '32' } });
 
@@ -947,10 +1037,10 @@ it('offers arrivals and replacements as new while an older edited original waits
 
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
   const newRadio = await screen.findByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) });
-  expect(newRadio.checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(1) }).checked).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }).checked).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(false);
+  expect(on(newRadio)).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(1) }))).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }))).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
 
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
@@ -968,7 +1058,7 @@ it('labels existing photos as waiting on the first run and preserves their scope
   await screen.findByText(COPY.coverage(0, 5, 0, 0, 5));
   expect(screen.queryByRole('button', { name: COPY.applyNew(5) })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(5) }).checked).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(5) }))).toBe(true);
   expect(screen.queryByRole('radio', { name: COPY.runNew(5) })).toBeNull();
   first.unmount();
 
@@ -1234,7 +1324,7 @@ it('opens a focused local repeat instead of the studio sample workflow after Kee
   const { project } = await catalogue();
   mount({ project, selectedIds: [], repeatGoal: 'Reduce subject exposure.' });
   const dialog = await screen.findByRole('dialog', { name: ROLE_COPY.heading });
-  expect(within(dialog).getByText(ROLE_COPY.noMatch)).toBeTruthy();
+  expect(await within(dialog).findByText(ROLE_COPY.noMatch)).toBeTruthy();
   expect(within(dialog).queryByRole('button', { name: COPY.continue })).toBeNull();
   expect(within(dialog).getByRole('button', { name: ROLE_COPY.openQueue })).toBeTruthy();
 });
@@ -1278,4 +1368,20 @@ it('offers no Edit Look on a stale look or a fixed-scope list', async () => {
   mount({ project, selectedIds: [], targetPhotoIds: ids.slice(0, 2) });
   await screen.findByText(method.name);
   expect(screen.queryByRole('button', { name: EDIT_COPY.editLook })).toBeNull();
+});
+
+it('defaults the next run to the photos a saved Teach step was for, with the wider scope one click away', async () => {
+  const { project, ids, method } = await catalogue();
+  affectedRows.splice(0, affectedRows.length, ids[0]!, ids[1]!);
+  onTestFinished(() => { affectedRows.length = 0; });
+  mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: TEACH.teachStepAction }));
+  await user.click(await screen.findByRole('button', { name: TEACH.teachStepSaveToLook }));
+  await user.click(await screen.findByRole('button', { name: COPY.back }));
+  await user.click(await screen.findByRole('button', { name: COPY.apply }));
+  const radios = screen.getAllByRole<HTMLInputElement>('radio');
+  expect(radios[0]!.textContent).toBe('The 2 photos this change was for');
+  expect(on(radios[0]!)).toBe(true);
+  expect(radios.map(radio => radio.textContent)).toContain(COPY.runProject(5));
 });

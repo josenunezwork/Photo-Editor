@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import {
   effectOpacityPercent,
-  effectPresetSaveDescription,
   effectPresetSaveMeta,
   effectPresetSearchEmptyState,
   effectRowMetaText,
@@ -99,7 +98,6 @@ describe('effectPresetSaveMeta', () => {
       disabled: false,
       tooltip: 'Save 2 effect nodes from this layer as a reusable look preset; 1 effect node excluded',
     });
-    expect(effectPresetSaveDescription(2, 1)).toContain('1 effect node is excluded');
   });
 
   it('explains why empty stacks cannot be saved as presets', () => {

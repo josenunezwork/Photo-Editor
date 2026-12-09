@@ -9,6 +9,7 @@ import { loadRemovalRouteTasks } from './removalTasks';
 import { evalTaskSplit } from './taskSets';
 import { loadEvalTasks, resolveEvalPhotoPath } from './tasks';
 import type { EvalTaskDefinition } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 interface SavedMeasureRow {
   readonly taskId: string;
@@ -153,7 +154,7 @@ async function scoreSavedMeasures(args: string[]) {
   }
 }
 
-if (process.argv[1]?.endsWith('/scoreSavedMeasures.ts')) {
+if (isEntryModule(import.meta.url)) {
   void scoreSavedMeasures(process.argv.slice(2)).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

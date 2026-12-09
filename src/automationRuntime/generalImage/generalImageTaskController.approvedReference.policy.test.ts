@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
+
+/**
+ * For a test whose marked-area plan sends the whole photo: the controller, with the person's yes to the whole-photo
+ * stop given after Start. Tests that never reach that stop use `createGeneralImageTaskController` itself.
+ */
+const createControllerWithWholePhotoYes: typeof createGeneralImageTaskController = (...args) => withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(...args));
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { createGeneralImageWorkerClient, GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from '@/lib/automation/generalImage/client';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
@@ -126,7 +133,7 @@ function makeHarness(status: GeneralImageWorkerStatus = geminiStatus()) {
     publish: vi.fn(async () => ({ status: 'cancelled' as const })),
   };
 
-  const createController = () => createGeneralImageTaskController(worker, canvas);
+  const createController = () => createControllerWithWholePhotoYes(worker, canvas);
   return { createController, controller: createController(), canvas, worker, source, mask, plannerRequests, imageRequests };
 }
 

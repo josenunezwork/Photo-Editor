@@ -2,13 +2,25 @@ import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/l
 import { earlierVersionCount, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
-import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow } from './projectWaitingModel';
+import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
+import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
+import { projectDeliverableDocuments } from './projectDeliverableDocuments';
+import { catalogueBandFillsPrimary, catalogueBandOffersExport, catalogueStage } from './catalogue-flow/catalogueStage';
+import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
+import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
+import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
+import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { readCatalogueCheckSession, rememberCatalogueCheckSession, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
+import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
+import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
+import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
-import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -34,7 +46,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, ImagePlus, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -84,8 +96,10 @@ import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { ExportDepartureConfirm } from './ExportDepartureConfirm';
+import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
-import { INGEST_STOP_LABEL, type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
+import { type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 
 import { addCurrentDocument } from './addCurrentDocument';
 import {
@@ -96,11 +110,17 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
+import { loadFixes } from './projectMethodFixes';
+import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
-import { ProjectGridViewControls } from './ProjectGridViewControls';
+import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
+import { ProjectAddMenu } from './ProjectAddMenu';
+import {
+  PROJECT_HEADER_GHOST_ICON as HEADER_GHOST_ICON, PROJECT_HEADER_PRIMARY as HEADER_PRIMARY,
+  PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
+} from './projectToolbarStyles';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
-import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoQueryEmptyMessage, projectPhotoRemoveRejectsBody } from './projectPhotoQueryCopy';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { PROJECT_CLEANUP_COPY } from './projectCleanupCopy';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
@@ -138,7 +158,9 @@ import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
-import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
+import { ProjectBatchExportStatus, projectBatchExportStatusShown } from './ProjectBatchExportStatus';
+import { PROJECT_DELIVERY_LEDGER_COPY } from './projectDeliveryLedgerCopy';
+import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
@@ -176,6 +198,7 @@ import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnaps
 import {
   photoQueryBatchExportLabel,
   buildMetadataRows,
+  showLayerCountRow,
   captureLine,
   photoQueryCullTooltip,
   documentSourceBadge,
@@ -189,7 +212,11 @@ import {
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
+import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
+
+/** The "Add files…" picker: the shared single-image list plus the layered formats project import reads. */
+const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
@@ -216,6 +243,10 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH);
+// Photos needing a check, settled on the page; it shares Review's chunk, so it loads on first use.
+const CatalogueCheckStrip = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueCheckStrip }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+// The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
+const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 const CatalogueCheckDialog = retryableSurface(() => import('@/ui/projects/catalogue-check-lazy/CatalogueCheckDialog'), PROJECT_DETAIL_COPY.catalogueCheck);
 
 
@@ -243,8 +274,8 @@ const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
   { value: 'title', label: 'Title' },
 ];
 
-export const EMPTY_PROJECT_PRIMARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyTitle;
-export const EMPTY_PROJECT_SECONDARY_MESSAGE = FIRST_RUN_EMPTY_COPY.projectEmptyBody;
+export const EMPTY_PROJECT_PRIMARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropTitle;
+export const EMPTY_PROJECT_SECONDARY_MESSAGE = PROJECT_DETAIL_COPY.emptyDropBody;
 export const PROJECT_BRIEF_CONSENT_COPY = PROJECT_DETAIL_COPY.projectBriefStorage;
 
 /**
@@ -281,6 +312,14 @@ export interface ProjectDetailCardIngest {
   } | null;
 }
 
+interface ReviewExportReturn {
+  readonly jobId: string;
+  /** The card before the one that had focus; null when no card had it. */
+  readonly afterRefId: string | null;
+  readonly ready: number;
+  readonly kept: number;
+}
+
 interface ReviewedExportGuard {
   readonly lookName: string;
   readonly namingUniverse: readonly LibraryDocumentRef[];
@@ -296,6 +335,8 @@ interface ProjectDetailProps {
   cardIngest?: ProjectDetailCardIngest;
   importResults?: ProjectImportResultPublisher;
   importNotice?: ReactNode;
+  /** What `importNotice` is showing, so the status band can name it; the notice itself lives in the band's Details. */
+  importStatus?: ProjectDetailImportStatus | null;
   project: LibraryProject;
   /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
@@ -307,6 +348,13 @@ interface ProjectDetailProps {
    * now, so the flag is informational (each dialog owns its own Esc via Radix).
    */
   onDialogOpenChange: (open: boolean) => void;
+}
+
+export interface ProjectDetailImportStatus {
+  /** The newest import result needs a look (files skipped, stopped, incomplete). */
+  readonly needsLook: boolean;
+  /** A hub drop still adding photos to this project, as its progress line. */
+  readonly landing: string | null;
 }
 
 /** Identity passed to the grid only after this project's deletion committed. */
@@ -329,6 +377,12 @@ interface DetailIngestOwner {
   scanLimitReached: boolean;
 }
 
+/** A tooltip opened by focus the screen set itself (not a hover, not keyboard focus) is not wanted. */
+function backTipWanted(button: HTMLElement | null): boolean {
+  if (!button) return false;
+  try { return button.matches(':hover') || button.matches(':focus-visible'); } catch { return true; }
+}
+
 /**
  * `ProjectDetail` — the interior of the Projects hub section shown when a project
  * is selected (`hubProjectId`). Free in both editions. It renders the project
@@ -342,7 +396,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, focusAfterCreation, importResults, importNotice, importStatus, initialCullQuery, onBack, onDeleted, onDialogOpenChange, waitingInputs, onLooksChanged }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -368,19 +422,69 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const methodsFlowRevision = useRef(0);
   const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
+  // Closing the dialog returns focus to its button; that focus must not reopen the hint over the photos.
+  const methodsHintAfterClose = useRef(false);
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // Export Kept / Export Reviewed close Review first. This remembers where the person was so a cancelled export can offer the way back.
+  const lastReviewCardBefore = useRef<string | null>(null);
+  const exportReturnRef = useRef<ReviewExportReturn | null>(null);
+  const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
   const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
+    if (value) setReviewReturn(null);
     setMethodsOpenState(value);
   }, [project.id]);
+  // The check strip under the status band. Its place survives a remount of this page (Keep, Ask) for the session.
+  const [checkStrip, setCheckStripState] = useState<CatalogueCheckSession | null>(() => readCatalogueCheckSession(project.id));
+  const setCheckStrip = useCallback((value: CatalogueCheckSession | null) => {
+    rememberCatalogueCheckSession(project.id, value);
+    setCheckStripState(value);
+  }, [project.id]);
+  const checkStripJobId = checkStrip?.jobId;
+  const rememberCheckStripPhoto = useCallback((refId: string | null) => {
+    if (checkStripJobId) rememberCatalogueCheckSession(project.id, { jobId: checkStripJobId, refId });
+  }, [checkStripJobId, project.id]);
+  const focusCatalogueBand = useCallback(() => {
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
+  }, []);
+  const openFullCheckReview = useCallback((jobId: string) => {
+    rememberDialogOpener(document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band-primary]'));
+    setCheckStrip(null);
+    setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks' });
+  }, [setCheckStrip, setMethodsOpen]);
+  const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
+    if (reason === 'nothing-here' && checkStripJobId) { openFullCheckReview(checkStripJobId); return; }
+    setCheckStrip(null);
+    focusCatalogueBand();
+  }, [checkStripJobId, focusCatalogueBand, openFullCheckReview, setCheckStrip]);
+  const keepingReady = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
+  // The suggested look: put away per project with Not Now; whether this project can have one is learned when it mounts.
+  const lookProposalPutAway = useSyncExternalStore(subscribeLookProposalDismissals, () => lookProposalDismissed(project.id));
+  const [lookProposalFound, setLookProposalFound] = useState<{ readonly projectId: string; readonly available: boolean } | null>(null);
+  const lookProposalAsked = useRef(false);
+  // Settings the full dialog held when it closed without saving; the suggestion (kept mounted beneath it) adopts them.
+  const [lookProposalAdopt, setLookProposalAdopt] = useState<{ readonly id: number; readonly settings: HandBuiltMethodSettings } | null>(null);
+  const lookProposalAvailable = lookProposalFound?.projectId === project.id ? lookProposalFound.available : null;
+  useEffect(() => {
+    if (!methodsOpen) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const card = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-project-method-result]') : null;
+      if (!card) return;
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-project-method-result]'));
+      // Review focuses the card after the one it is given, so give it the one before.
+      lastReviewCardBefore.current = cards[cards.indexOf(card) - 1]?.dataset.projectMethodResult ?? '';
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [methodsOpen]);
   const openMethods = useCallback(() => {
     const closedRun = takeClosedProjectMethodRun(project.id);
     const activeRun = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
-    setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun });
+    setMethodsOpen({ reviewJobId: activeRun?.id ?? closedRun, makeConsistent: true });
   }, [project.id, setMethodsOpen]);
   useEffect(() => {
     const openRequestedMethods = () => {
@@ -460,8 +564,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
-  const photoLookStates = useProjectPhotoLookStates(project);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoLookStates);
+  const photoLookSnapshot = useProjectPhotoLookSnapshot(project);
+  const photoLookStates = photoLookSnapshot.states;
+  // The grid, its filters and the search-hit check show a fix as `fixed`; exports keep the recorded states.
+  const photoResolvedStates = photoLookSnapshot.resolvedStates;
+  const photoFixKinds = useProjectFixKinds(project);
+  const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -485,6 +594,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const filePickerProjectEpochRef = useRef(0);
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailBackRef = useRef<HTMLButtonElement>(null);
+  // The screen focuses Back itself on entry; that focus must not open its tooltip (only hover or keyboard focus does).
+  const [backTipOpen, setBackTipOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
   const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
   const mountedDetailsRef = useRef<string | null>(null);
@@ -821,7 +932,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoLookStates)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates)) {
       scrollToHit();
       return undefined;
     }
@@ -1419,15 +1530,24 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const editor = useEditorStore.getState();
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     void batchExportReview.review({ ...request, namingUniverse, unsavedPhotoIds }).then(async review => {
-      if (!review) return;
+      const back = exportReturnRef.current;
+      exportReturnRef.current = null;
+      if (!review) {
+        if (back) {
+          if (back.afterRefId !== null) rememberProjectMethodFocusReturn(project.id, { jobId: back.jobId, afterRefId: back.afterRefId });
+          requestAnimationFrame(() => methodsTriggerRef.current?.focus({ preventScroll: true }));
+        }
+        return;
+      }
+      setReviewReturn(null);
       if (!selection.isCurrentView()) {
         guard?.refuse();
         return;
       }
       if (guard) {
         const current = await guard.recheck();
-        if (review.settings.sourceChoice !== 'edited' || review.documents.length !== request.documents.length
-          || review.documents.some((photo, index) => photo !== request.documents[index])
+        if (review.settings.sourceChoice !== 'edited'
+          || !reviewedExportKeepsRequest(request.documents, review.documents, request.fixedPhotoIds)
           || !current() || documentWorkRef.current || !selection.isCurrentView()) {
           guard.refuse();
           return;
@@ -1460,12 +1580,26 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   ) => reviewExport({
     documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
     namingUniverse: exportableProjectDocuments,
-    lookStates: photoLookStates, initialSettings, lookName, scope,
+    lookStates: photoLookStates, fixKinds: photoFixKinds, initialSettings, lookName, scope,
+    ...(lookName && exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
   }, guard);
 
+  /** Called while Review is still on screen, before an export closes it. */
+  const captureReviewExportReturn = (): ReviewExportReturn | null => {
+    const jobId = methodsOpen?.reviewJobId ?? activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id)?.id;
+    if (!jobId) return null;
+    let ready = 0;
+    let kept = 0;
+    for (const state of photoLookStates.values()) {
+      if (state === 'ready') ready++;
+      else if (state === 'kept') kept++;
+    }
+    return { jobId, afterRefId: lastReviewCardBefore.current, ready, kept };
+  };
   const exportReviewed: ExportReviewedSelection = async (keptIds, originalIds, lookName, hasTransparency) => {
     if (!actions) return;
     const jobId = methodsOpen?.reviewJobId;
+    const returnToReview = captureReviewExportReturn();
     let expectedFlow = methodsFlowRevision.current;
     const getJob = () => useAutomationJobsStore.getState().jobs.find(job => job.id === jobId);
     const initialJob = getJob();
@@ -1499,7 +1633,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             || job.lease || (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled')
             || !freshProject || freshProject.createdAt !== project.createdAt
             || methodsFlowRevision.current !== expectedFlow || !selection.isCurrentView()) return null;
-          const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals);
+          // The Fix ledger may add Use the Original photos and omit Leave It Out ones; unreadable reads as no fixes.
+          const savedFixes = loadFixes(freshProject);
+          const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals,
+            { jobId, fixes: savedFixes.ok ? savedFixes.fixes : [] });
           return photos ? { photos, freshProject } : null;
         };
       };
@@ -1526,11 +1663,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }
         },
       };
-      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, new Set(originals).size);
+      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, captured.photos.filter(photo => 'originalDecision' in photo.disposition).length);
+      exportReturnRef.current = returnToReview;
       if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
+        exportReturnRef.current = null;
         refuse();
         return;
       }
+      setReviewReturn(returnToReview);
       setMethodsOpen(null);
       expectedFlow = methodsFlowRevision.current;
     } catch {
@@ -1542,13 +1682,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
     [project.documents, docSort],
   );
-  const beginProjectExportReview = () => {
+  /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
+  const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
+    const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
+    // Re-read against the live list so a photo removed since the bar rendered is not exported.
+    const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
+    if (changedIds && changedExportable.length === 0) return;
     const editedKept = exportableProjectDocuments.filter(
       ref => photoLookStates.get(ref.id) === 'kept' || earlierVersionCount(ref) > 0,
     );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
+      ...(changedIds ? [{ id: 'changed' as const, documents: changedExportable }] : []),
       ...(photoQuery.active ? [{
         id: 'shown' as const,
         documents: visibleDocuments.filter(ref => ref.source.kind !== 'placeholder'),
@@ -1561,8 +1707,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         : []),
     ];
     reviewExport({
-      documents: exportableProjectDocuments,
-      scope: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
+      documents: changedIds ? changedExportable : exportableProjectDocuments,
+      scope: changedIds ? PROJECT_BATCH_EXPORT_COPY.photoScopes.changed : PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
       lookStates: photoLookStates,
       hasLookReview: waiting?.destination.kind === 'review' || secondaryWaiting?.destination.kind === 'review',
       scopeOptions,
@@ -1863,12 +2009,147 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const ingestBusy = ingestPhase !== null;
   const { waiting, secondaryWaiting, dismissNewPhotos } = useProjectWaiting(project, waitingInputs, !ingestBusy);
   const cullWaiting = useMemo(() => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length), [project.documents]);
-  const waitingNotice = waiting ?? cullWaiting;
   const hasPhotos = project.documents.length > 0;
   useLayoutEffect(() => registerProjectMethodImportGuard(project.id,
     () => !!ingestOwnerRef.current || cardIngest?.hasRequest(project.id) === true), [project.id, cardIngest]);
   const methodsRefusal = project.documents.length < 3 ? PROJECT_DETAIL_COPY.methodsNeedsPhotos : ingestBusy ? PROJECT_DETAIL_COPY.methodsIngestBusy : null;
+  const dismissWaitingNewPhotos = () => {
+    dismissNewPhotos();
+    methodsTriggerRef.current?.focus({ preventScroll: true });
+  };
+  const openWaitingDestination = (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => {
+    const query = projectWaitingCullQuery(destination);
+    if (query) {
+      tileCull.cancelFocus();
+      photoQuery.change(query);
+      photoQuery.setExpanded(true);
+      return;
+    }
+    if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
+    // Photos needing a check are settled on the page; the strip offers the full Review from there.
+    if (destination.kind === 'review' && destination.section === 'checks') {
+      if (checkStrip?.jobId === destination.jobId) {
+        document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-check-strip]')?.focus({ preventScroll: true });
+      } else setCheckStrip({ jobId: destination.jobId, refId: null });
+      return;
+    }
+    rememberDialogOpener(opener);
+    setMethodsOpen(projectWaitingMethodsFlow(destination));
+  };
+  // The band's Keep All Ready: Review's own bulk Keep for one finished run, with its progress and Stop in the band.
+  const keepReadyFromBand = (jobId: string, total: number) => {
+    if (!actions) return;
+    const signal = beginCatalogueKeepAll(project.id, total);
+    if (!signal) return;
+    focusCatalogueBand();
+    void import('./catalogue-flow/catalogueKeepAllReady')
+      .then(({ keepAllReadyOnPage }) => keepAllReadyOnPage(actions, project, jobId, {
+        signal, onProgress: (done, count) => reportCatalogueKeepAll(project.id, done, count),
+      }))
+      .then(result => {
+        if (!result) actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error');
+        else if (result.kept < result.requested && !signal.aborted) actions.showToast(CATALOGUE_BAND_COPY.keptSome(result.kept, result.requested), 'error');
+      }, () => actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error'))
+      .finally(() => { endCatalogueKeepAll(project.id); focusCatalogueBand(); });
+  };
+  /** Opens Ask beside this project on one photo. Review's `Ask on This Photo` and the check strip share it. */
+  const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => {
+    const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
+    if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
+      actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
+      return false;
+    }
+    if (!openHubAskEntry(__AGENT_RUNS__, project.id)) return false;
+    selectProjectReviewPhotos(project.id, [refId]);
+    return true;
+  } : undefined;
+  const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoLookStates);
+  const exportView = batchExport.view;
+  const exportPending = exportView !== null && (exportView.phase === 'running' || exportView.phase === 'stopping');
+  const exportDetailsElsewhere = selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
+    && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'));
+  // One stage band in place of the stacked strips: import, waiting, last export and the export run.
+  // A finished export's receipt joins the status band's Details; removal, progress and mark notices stay on the page.
+  const exportResultInBand = selection.result?.operation.kind === 'export' && selection.removal === null
+    && selection.progress === null && !selection.markNotice;
+  const stageModel = catalogueStage({
+    photoCount: project.documents.length,
+    importing: ingestPhase ? {
+      label: ingestPhase === 'stopping' ? PROJECT_INGEST_STOPPING : !ingestProgress ? PROJECT_INGEST_PREPARING
+        : ingestProgress.total === null ? projectIngestScanning(ingestProgress.done) : projectIngestAdding(ingestProgress.done, ingestProgress.total),
+      stopping: ingestPhase === 'stopping',
+      stopTitle: ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP,
+    } : importStatus?.landing ? { label: importStatus.landing, stopping: false } : null,
+    importResult: importStatus ? { needsLook: importStatus.needsLook } : null,
+    exportRun: !exportView && exportResultInBand ? { pending: false, stopping: false, label: '', problem: false } : exportView ? {
+      pending: exportPending,
+      stopping: exportView.phase === 'stopping',
+      label: exportPending
+        ? exportView.delivery ? PROJECT_BATCH_EXPORT_COPY.deliveryProgress(exportView.processed, exportView.total, exportView.current?.title)
+          : PROJECT_BATCH_EXPORT_COPY.progress(exportView.processed, exportView.total, exportView.requested, exportView.current?.title)
+        : exportView.phase === 'unconfirmed' ? PROJECT_BATCH_EXPORT_COPY.unconfirmedDetail
+          : PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested),
+      problem: !exportPending && !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0),
+    } : null,
+    waiting,
+    secondaryWaiting: waiting ? secondaryWaiting : null,
+    cullWaiting,
+    withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
+    delivery: hasPhotos && delivery ? {
+      when: formatRecentRelativeTime(delivery.receipt.at),
+      summary: PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
+      changed: delivery.changed?.length ?? null,
+    } : null,
+    canChooseLook: methodsRefusal === null,
+    firstRun: shouldShowFirstRunHint(project.documents.length),
+    canKeepReady: Boolean(actions),
+    keeping: keepingReady,
+    proposal: lookProposalPutAway ? 'dismissed' : lookProposalAvailable && !methodsOpen ? 'showing' : null,
+  });
+  // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
+  const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
+    && lookProposalAvailable !== false && !checkStrip && !working;
   const recipeRefusal = recipeRefusalReason(project.documents.length, ingestBusy);
+  // The band's Export is one click with the remembered settings; Change… opens the dialog the band opened before.
+  const quickExportKind = stageModel.stage !== 'export-problem'
+    && (stageModel.primary?.kind === 'export' || stageModel.primary?.kind === 'export-changed') ? stageModel.primary.kind : null;
+  const quickExportCode = useCatalogueQuickExport(quickExportKind !== null);
+  const quickExportDocuments = useMemo(() => {
+    if (quickExportKind === 'export') return projectDeliverableDocuments(exportableProjectDocuments, photoLookStates);
+    const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
+    return changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
+  }, [delivery?.changed, exportableProjectDocuments, photoLookStates, quickExportKind]);
+  // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
+  const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
+    count: quickExportDocuments.length,
+    summary: quickExportCode.catalogueExportSummary(quickExportCode.catalogueExportSettings(), quickExportDocuments.length),
+  } : null;
+  const runQuickExport = () => {
+    const kind = quickExportKind;
+    if (!quickExportCode || !kind || !actions || documentWorkRef.current || batchExportReview.showing) return;
+    const openDialog = () => kind === 'export-changed' ? beginProjectExportReview(quickExportDocuments) : beginProjectExportReview();
+    const tabs = useDocumentTabsStore.getState();
+    const editor = useEditorStore.getState();
+    const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
+    // The dialog names photos with unsaved edits and waits for the look ledger; one click never skips either.
+    if (photoLookSnapshot.status !== 'ready' || quickExportDocuments.some(ref => unsaved.has(ref.id))) { openDialog(); return; }
+    const review = quickExportCode.catalogueQuickExport({
+      documents: quickExportDocuments,
+      namingUniverse: exportableProjectDocuments,
+      projectName: project.name,
+      scope: kind === 'export-changed' ? PROJECT_BATCH_EXPORT_COPY.photoScopes.changed
+        : quickExportDocuments.length === exportableProjectDocuments.length ? PROJECT_BATCH_EXPORT_COPY.photoScopes.all
+          : CATALOGUE_BAND_COPY.exportFinishedScope,
+      lookStates: photoLookStates,
+      fixKinds: photoFixKinds,
+    });
+    if (!review || !selection.isCurrentView()) return;
+    selection.run({
+      kind: 'export',
+      scope: review.scope,
+      resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
+    }, review.documents, runSelectedExportWithSettings(review));
+  };
   // The Project options menu's secondary actions keep the names, refusals and data hooks they had as buttons.
   const exportRefusal = openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null;
   const addCurrentLabel = PROJECT_DETAIL_COPY.addCurrentLabel(activeDocumentName);
@@ -1890,6 +2171,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }).catch(() => {});
   };
   const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
+  // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from the header's Looks…, and the
+  // header's Export Photos… steps into the options menu while the band offers an export.
+  const bandOffersExport = catalogueBandOffersExport(stageModel);
+  // The suggested look's Use button is the page's next step while it is on show, so it takes the primary too. While the
+  // suggestion is still finding out whether it applies (a fraction of a second after a folder lands) the header stays
+  // plain rather than flashing filled and back; it takes the primary once the suggestion says it does not apply, which
+  // ends `lookProposalShown`.
+  const bandFillsPrimary = catalogueBandFillsPrimary(stageModel) || (lookProposalShown && methodsOpen === null);
   const projectOptionActions: ProjectOptionsAction[] = [
     {
       key: 'match-product-list',
@@ -1900,6 +2189,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
     },
+    ...(hasPhotos && bandOffersExport ? [{
+      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
+      refused: working || !actions || exportableProjectDocuments.length === 0,
+      onSelect: () => beginProjectExportReview(),
+    }] : []),
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
       refused: working || ingestBusy,
@@ -1951,6 +2245,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
   ];
+  const addMenuItems: ProjectOptionsAction[] = [
+    {
+      key: 'add-photos', label: FIRST_RUN_EMPTY_COPY.addPhotos,
+      ariaLabel: refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null),
+      detail: ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name),
+      refused: ingestBusy, dataAttribute: 'data-project-add-photos', onSelect: () => void handleAddFiles(),
+    },
+    ...(canPickFolder ? [{
+      key: 'add-folder', label: PROJECT_DETAIL_COPY.addFolder,
+      ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null),
+      detail: ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip(),
+      refused: ingestBusy, dataAttribute: 'data-project-ingest-add-folder', onSelect: () => void handleAddFolder(),
+    }] : []),
+  ];
   if (continueInOptions) projectOptionActions.unshift({
     key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
     refused: openSessionBlocked,
@@ -1993,6 +2301,30 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   });
 
+  const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
+      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
+        exportProjectName={batchExport.view?.projectName}
+        exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
+        busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
+        returnFocusFallback={() => selectionTriggerRef.current ?? addPhotosRef.current}
+        onRetry={() => {
+          const operation = selection.result?.operation;
+          if (operation?.kind === 'export') {
+            const previous = reviewedExportRun.current;
+            const guard = previous?.operation === operation ? previous.guard : undefined;
+            selection.retry(refs => reviewExport({
+              documents: refs,
+              lookStates: photoLookStates,
+              scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
+              keptOnly: operation.keptOnly,
+              resume: operation.resume,
+              lookName: guard?.lookName,
+            }, guard));
+          } else selection.retry();
+        }}
+        onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
+        onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
+        notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null;
   return (
     <div
       className="relative min-h-0 flex-1 overflow-y-auto p-4"
@@ -2039,17 +2371,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onMakeConsistent={ids => {
           rememberDialogOpener(catalogueTriggerRef.current);
           setCatalogueProjectId(null);
-          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids });
+          setMethodsOpen({ reviewJobId: null, targetPhotoIds: ids, makeConsistent: true });
         }} /></Suspense> : null}
       {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
+        methodsHintAfterClose.current = true;
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+        onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({
           reviewJobId: jobId,
           targetPhotoIds: nextTargets === null ? undefined : nextTargets ?? methodsOpen.targetPhotoIds,
+          ...(methodsOpen.makeConsistent ? { makeConsistent: true as const } : {}),
         })}
         onSelectPhotos={ids => {
           tileCull.cancelFocus();
@@ -2075,6 +2410,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onExportKept={actions ? (photoIds, lookName, hasTransparency) => {
           const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
           if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          const returnToReview = captureReviewExportReturn();
+          setReviewReturn(returnToReview);
           setMethodsOpen(null);
           const byId = new Map(project.documents.map(ref => [ref.id, ref]));
           const refs = photoIds.flatMap(id => {
@@ -2083,23 +2420,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           });
           if (refs.length === 0) return;
           void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
-            reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName);
+            exportReturnRef.current = returnToReview;
+            if (!reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName)) exportReturnRef.current = null;
           });
         } : undefined}
-        onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
-          const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
-          if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
-            actions?.showToast(PROJECT_DOCUMENT_SELECTION_COPY.askPhotosUnavailable, 'error');
-            return;
-          }
-          if (openHubAskEntry(__AGENT_RUNS__, project.id)) {
-            selectProjectReviewPhotos(project.id, [refId]);
-            setMethodsOpen(null);
-          }
-        } : undefined} /></Suspense> : null}
+        onOpenInAsk={openPhotoInAsk ? refId => { if (openPhotoInAsk(refId)) setMethodsOpen(null); } : undefined} /></Suspense> : null}
       {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
       <input
-        accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"
+        accept={PROJECT_FILE_INPUT_ACCEPT}
         className="hidden"
         key={project.id}
         multiple
@@ -2114,34 +2442,37 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {dragActive && !ingestBusy ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent-veil"
+          className={`pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg ${project.documents.length > 0 ? 'border-2 border-dashed border-accent bg-accent-veil' : 'bg-accent-veil opacity-50'}`}
           data-project-ingest-affordance="true"
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
+          {/* An empty project's own box is the one lit target (dashed outline and label); this page layer is only a quiet tint there. */}
+          {project.documents.length > 0 ? <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
             <Upload aria-hidden="true" className="h-4 w-4 text-accent" />
-            Drop to add to {project.name}
-          </span>
+            {PROJECT_DETAIL_COPY.dropToAdd(project.name)}
+          </span> : null}
         </div>
       ) : null}
-      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-2 pt-4" data-project-sticky-top="true">
+      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
         <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
-          <button
-            aria-label="Back to all projects"
-            className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            data-project-detail-back="true"
-            onClick={onBack}
-            ref={detailBackRef}
-            type="button"
-          >
-            <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-            All projects
-          </button>
+          <Tooltip content={PROJECT_DETAIL_COPY.allProjects} side="bottom" open={backTipOpen}
+            onOpenChange={next => setBackTipOpen(next && backTipWanted(detailBackRef.current))}>
+            <button
+              aria-label="Back to all projects"
+              className={`${HEADER_GHOST_ICON} -ml-3`}
+              data-project-detail-back="true"
+              onClick={() => guardExportDeparture(onBack)}
+              ref={detailBackRef}
+              type="button"
+            >
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip>
           <input
             aria-label="Project title"
             aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
             aria-busy={rename.busy}
-            className="focus-ring h-8 min-w-0 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
+            className="focus-ring h-9 min-w-[8ch] max-w-full shrink truncate rounded border border-transparent bg-transparent px-1.5 text-[20px] font-semibold tracking-tight text-primary [field-sizing:content] hover:border-border focus:border-border focus:bg-input focus:text-clip"
             data-project-detail-title="true"
             onBlur={commitTitle}
             onChange={(event) => {
@@ -2175,46 +2506,52 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             title={rename.view?.name ?? project.name}
             value={rename.view?.name ?? project.name}
           />
-          <div className={`relative flex min-w-0 items-center gap-x-1 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
-            <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
-              <button
-                aria-disabled={ingestBusy || undefined}
-                aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-                className={`focus-ring inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-10 ${hasPhotos ? 'border-border bg-panel-raised text-primary hover:bg-hover' : 'border-action-border bg-action text-white hover:bg-action-hover'}`}
-                data-project-add-photos="true"
-                onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
-                ref={addPhotosRef}
-                type="button"
-              >
-                <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-                <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
-              </button>
-            </Tooltip>
-            {canPickFolder ? (
-              <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+          {hasPhotos ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary" data-project-detail-count="true">
+            {countNoun(project.documents.length, photosOnly ? 'photo' : 'document')}
+          </span> : null}
+          <div className={`relative ml-auto flex min-w-0 items-center gap-x-2 gap-y-2 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
+            {hasPhotos ? <ProjectAddMenu items={addMenuItems} label={PROJECT_DETAIL_COPY.add} triggerClassName={HEADER_SECONDARY}
+              triggerRef={addPhotosRef} /> : <>
+              <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
                 <button
                   aria-disabled={ingestBusy || undefined}
-                  aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
-                  className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-                  data-project-ingest-add-folder="true"
-                  onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                  aria-label={refusedProjectControlName(FIRST_RUN_EMPTY_COPY.addPhotos, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
+                  className={HEADER_PRIMARY}
+                  data-project-add-photos="true"
+                  onClick={() => { if (!ingestBusy) void handleAddFiles(); }}
+                  ref={addPhotosRef}
                   type="button"
                 >
-                  <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-                  {PROJECT_DETAIL_COPY.addFolder}
+                  <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span className="whitespace-nowrap">{FIRST_RUN_EMPTY_COPY.addPhotos}</span>
                 </button>
               </Tooltip>
-            ) : null}
+              {canPickFolder ? (
+                <Tooltip content={ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : addFolderTooltip()} side="bottom">
+                  <button
+                    aria-disabled={ingestBusy || undefined}
+                    aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
+                    className={HEADER_SECONDARY}
+                    data-project-ingest-add-folder="true"
+                    onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
+                    type="button"
+                  >
+                    <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                    {PROJECT_DETAIL_COPY.addFolder}
+                  </button>
+                </Tooltip>
+              ) : null}
+            </>}
             {canContinueProject ? <button type="button" data-project-continue={continueInOptions ? undefined : 'true'}
               aria-disabled={openSessionBlocked}
-              className={`focus-ring inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
+              className={`${HEADER_SECONDARY} aria-disabled:opacity-40${continueInOptions ? ' invisible pointer-events-none absolute' : ''}`}
               onClick={event => continueProject(event.currentTarget)}>{PROJECT_CONTEXT_RETURN_COPY.continue}</button> : null}
-            {hasPhotos ? (
+            {hasPhotos && !bandOffersExport ? (
               <button
-                className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                className={HEADER_SECONDARY}
                 data-project-export-photos="true"
                 disabled={working || !actions || exportableProjectDocuments.length === 0}
-                onClick={beginProjectExportReview}
+                onClick={() => beginProjectExportReview()}
                 type="button"
               >
                 <Download aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2222,22 +2559,36 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               </button>
             ) : null}
             {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
-              onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
+              onOpenChange={next => {
+                if (next && methodsHintAfterClose.current) { methodsHintAfterClose.current = false; return; }
+                setMethodsTooltipOpen(methodsOpen ? false : next);
+              }} side="bottom">
               <button
+                aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
-                aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
-                className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-2 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
+                aria-label={refusedProjectControlName(PROJECT_LOOKS_LAUNCH, methodsRefusal)}
+                className={bandFillsPrimary ? HEADER_SECONDARY : HEADER_PRIMARY}
                 data-project-methods-open="true"
                 ref={methodsTriggerRef}
+                onBlur={() => { methodsHintAfterClose.current = false; }}
+                onPointerEnter={() => { methodsHintAfterClose.current = false; }}
                 onClick={() => {
                   if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
+                    finishFirstRunHint();
                     setMethodsTooltipOpen(false);
-                    setMethodsOpen({ reviewJobId: null });
+                    if (reviewReturn) {
+                      takeClosedProjectMethodRun(project.id);
+                      setReviewReturn(null);
+                      setMethodsOpen({ reviewJobId: reviewReturn.jobId });
+                    } else setMethodsOpen({ reviewJobId: null });
                   }
                 }}
                 type="button"
-              >{PROJECT_METHODS_LAUNCH}</button>
+              >{PROJECT_LOOKS_LAUNCH}</button>
             </Tooltip> : null}
+            {hasPhotos && reviewReturn ? <span className="sr-only" id="project-methods-review-open">
+              {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
+            </span> : null}
             <ProjectOptionsMenu
               actions={projectOptionActions}
               colorTag={project.colorTag}
@@ -2260,7 +2611,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         </div>
 
-        <div className={project.documents.length > 0 ? 'mt-3' : undefined}>
+        <div className={project.documents.length > 0 ? 'mt-4' : undefined}>
           {project.documents.length > 0 ? (
             <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
               dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
@@ -2268,76 +2619,113 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
               onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
               stackGridControls={titleRow.layout === 'stacked'}>
-              {visibleDocuments.length > 0 ? (
-                <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
-                  open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
+              <div className="flex shrink-0 items-center gap-1">
+                <div className="relative" data-doc-sort="true">
+                  {/* The label reads inside the control ("Sort: Added"); the trigger's name stays "Sort photos" (or "Sort documents" in a mixed project). */}
+                  <span aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 z-[1] -translate-y-1/2 text-[12px] font-medium text-secondary">{PROJECT_DETAIL_COPY.sortPrefix}</span>
+                  <Select
+                    className="h-7 gap-1 pl-[38px] font-medium text-primary [&:not(:focus-visible)]:!shadow-none !border-transparent !bg-transparent hover:!bg-hover data-[state=open]:!bg-hover [@media(pointer:coarse)]:min-h-11"
+                    label={PROJECT_DETAIL_COPY.sortName(photosOnly)}
+                    onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
+                    options={DOCUMENT_SORT_OPTIONS}
+                    value={docSort}
+                  />
+                </div>
+                <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
+                  onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
+              </div>
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                {visibleDocuments.length > 0 ? (
+                  <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)}
+                    open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
+                    <button
+                      aria-haspopup="dialog"
+                      aria-label={PROJECT_DETAIL_COPY.cullName(photosOnly)}
+                      className={TOOLBAR_GHOST}
+                      data-cull-open="true"
+                      onClick={() => {
+                        if (visibleDocuments.length === 0) return;
+                        setCullTooltipOpen(false);
+                        const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
+                          ? groupedOrderRef.current : visibleDocuments;
+                        openCull(project.id, 0, ordered.map(ref => ref.id), true);
+                      }}
+                      type="button"
+                    >
+                      <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                      Cull
+                    </button>
+                  </Tooltip>
+                ) : null}
+                <Tooltip content={PROJECT_DETAIL_COPY.checkTooltip} side="bottom">
                   <button
                     aria-haspopup="dialog"
-                    aria-label="Cull documents"
-                    className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                    data-cull-open="true"
-                    onClick={() => {
-                      if (visibleDocuments.length === 0) return;
-                      setCullTooltipOpen(false);
-                      const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
-                        ? groupedOrderRef.current : visibleDocuments;
-                      openCull(project.id, 0, ordered.map(ref => ref.id), true);
-                    }}
+                    className={TOOLBAR_GHOST}
+                    onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
+                    ref={catalogueTriggerRef}
                     type="button"
                   >
-                    <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                    Cull
+                    {PROJECT_DETAIL_COPY.check}
                   </button>
                 </Tooltip>
-              ) : null}
-              <Tooltip content={PROJECT_DETAIL_COPY.checkTooltip} side="bottom">
-                <button
-                  aria-haspopup="dialog"
-                  className="focus-ring inline-flex h-8 items-center rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary"
-                  onClick={event => { rememberDialogOpener(event.currentTarget); setCatalogueProjectId(project.id); }}
-                  ref={catalogueTriggerRef}
-                  type="button"
-                >
-                  {PROJECT_DETAIL_COPY.check}
-                </button>
-              </Tooltip>
-              <div className="flex items-center gap-1.5" data-doc-sort="true">
-                <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
-                <Select
-                  className="h-8 [@media(pointer:coarse)]:min-h-11"
-                  label="Sort documents"
-                  onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
-                  options={DOCUMENT_SORT_OPTIONS}
-                  value={docSort}
-                />
+                {selectionToggle}
+                <ProjectGridShortcutsButton />
               </div>
-              {selectionToggle}
-              <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
-                onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
             </ProjectPhotoFilterBar>
           ) : null}
         </div>
       </div>
 
-      {importNotice}
-      {waitingNotice ? <ProjectWaitingNotice waiting={waitingNotice}
-        secondaryWaiting={waiting ? secondaryWaiting : null}
-        onDismissNewPhotos={() => {
-          dismissNewPhotos();
-          methodsTriggerRef.current?.focus({ preventScroll: true });
+      {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
+      <CatalogueBand model={stageModel} primaryDisabled={working || !actions} quickExport={quickExport}
+        details={{
+          'secondary-waiting': waiting && secondaryWaiting ? <ProjectWaitingNotice waiting={secondaryWaiting}
+            onOpen={openWaitingDestination} onDismissNewPhotos={dismissWaitingNewPhotos} /> : null,
+          import: importNotice ? <section aria-label={CATALOGUE_BAND_COPY.importSection}>{importNotice}</section> : null,
+          // A section with nothing to show stays null, so Details never opens an empty panel.
+          'export-run': projectBatchExportStatusShown(batchExport.view, exportDetailsElsewhere) || (exportResultInBand && selectionResults) ? <>
+            <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
+              detailsElsewhere={exportDetailsElsewhere} />
+            {exportResultInBand ? selectionResults : null}
+          </> : null,
+          delivery: delivery ? <div className="space-y-1 text-[11px] text-secondary" data-project-delivery-receipt="true">
+            <p className="text-primary">{CATALOGUE_BAND_COPY.lastExport(formatRecentRelativeTime(delivery.receipt.at),
+              PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status))}</p>
+            {delivery.changed ? <p>{delivery.changed.length > 0 ? PROJECT_DELIVERY_LEDGER_COPY.changedSince(delivery.changed.length)
+              : PROJECT_DELIVERY_LEDGER_COPY.noneChanged}</p> : null}
+            <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
+          </div> : null,
         }}
-        onOpen={(destination, opener) => {
-          const query = projectWaitingCullQuery(destination);
-          if (query) {
-            tileCull.cancelFocus();
-            photoQuery.change(query);
-            photoQuery.setExpanded(true);
-            return;
-          }
-          if (destination.kind === 'new-photos' && (ingestOwnerRef.current || cardIngest?.hasRequest(project.id))) return;
-          rememberDialogOpener(opener);
-          setMethodsOpen(projectWaitingMethodsFlow(destination));
-        }} /> : null}
+        handlers={{
+          onOpenWaiting: openWaitingDestination,
+          onDismissNewPhotos: dismissWaitingNewPhotos,
+          onStopImport: stopIngest,
+          onStopExport: batchExport.stop,
+          onExport: () => beginProjectExportReview(),
+          onExportChanged: () => { if (delivery?.changed?.length) beginProjectExportReview(delivery.changed); },
+          onKeepReady: jobId => keepReadyFromBand(jobId, stageModel.primary?.kind === 'keep-ready' ? stageModel.primary.count : 0),
+          onStopKeep: () => stopCatalogueKeepAll(project.id),
+          onQuickExport: runQuickExport,
+          onShowProposal: () => { lookProposalAsked.current = true; setLookProposalFound(null); setLookProposalDismissed(project.id, false); },
+        }} />
+
+      {lookProposalShown ? <Suspense fallback={null}><CatalogueLookProposal key={project.id} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt}
+        onAvailability={available => {
+          setLookProposalFound({ projectId: project.id, available });
+          // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
+          if (available) finishFirstRunHint();
+          else if (lookProposalAsked.current) setMethodsOpen({ reviewJobId: null });
+          lookProposalAsked.current = false;
+        }}
+        onStarted={focusCatalogueBand}
+        onChange={lookProposal => { rememberDialogOpener(methodsTriggerRef.current); setMethodsOpen({ reviewJobId: null, lookProposal }); }}
+        onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }} /></Suspense> : null}
+
+      {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
+      {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}
+        initialRefId={checkStrip.refId} onPosition={rememberCheckStripPhoto} onClose={closeCheckStrip}
+        onOpenFullReview={() => openFullCheckReview(checkStrip.jobId)}
+        onOpenInAsk={openPhotoInAsk} /></Suspense> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">
         <ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />
@@ -2352,41 +2740,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </Suspense>
       </section> : null}
 
-      {/* One import owner carries preparation, adding and file-boundary Stop. */}
-      {ingestPhase ? (
-        <div className="mt-2 flex items-center gap-2">
-          <p
-            className="flex items-center gap-1.5 text-[11px] text-secondary"
-            data-ingest-progress="true"
-            role="status"
-          >
-            <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-            {ingestPhase === 'stopping'
-              ? PROJECT_INGEST_STOPPING
-              : !ingestProgress
-                ? PROJECT_INGEST_PREPARING
-                : ingestProgress.total === null
-                  ? projectIngestScanning(ingestProgress.done)
-                  : projectIngestAdding(ingestProgress.done, ingestProgress.total)}
-          </p>
-          <button
-            className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center rounded border border-border bg-input px-2.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-wait disabled:opacity-50`}
-            data-ingest-stop="true"
-            disabled={ingestPhase === 'stopping'}
-            onClick={stopIngest}
-            title={ingestPhase === 'preparing' ? PROJECT_INGEST_PREPARING_STOP_TOOLTIP : PROJECT_INGEST_STOP_TOOLTIP}
-            type="button"
-          >
-            {INGEST_STOP_LABEL}
-          </button>
-        </div>
-      ) : null}
 
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
-      {/* The batch bar exports the projection; reject removal always names its whole-project scope. */}
-      {filterActive ? (
+      {/* The batch bar exports the projection; reject removal always names its whole-project scope.
+          With nothing shown the bar would hold one disabled button, so it waits for a match (reject removal excepted). */}
+      {filterActive && (visibleDocuments.length > 0 || photoQuery.query.flag === 'reject') ? (
         <div
           className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
           data-doc-batch-bar="true"
@@ -2483,33 +2843,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {selection.inspecting ? <Suspense fallback={null}><ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working} onLoadClose={selection.toggleInspection}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /></Suspense> : null}
-      <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
-        detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
-          && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />
-      {selection.result !== null || selection.removal !== null || selection.progress !== null || Boolean(selection.markNotice)
-        ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} projectName={project.name} progress={selection.progress}
-          exportProjectName={batchExport.view?.projectName}
-          exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
-          busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
-          returnFocusFallback={() => selectionTriggerRef.current ?? addPhotosRef.current}
-          onRetry={() => {
-            const operation = selection.result?.operation;
-            if (operation?.kind === 'export') {
-              const previous = reviewedExportRun.current;
-              const guard = previous?.operation === operation ? previous.guard : undefined;
-              selection.retry(refs => reviewExport({
-                documents: refs,
-                lookStates: photoLookStates,
-                scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
-                keptOnly: operation.keptOnly,
-                resume: operation.resume,
-                lookName: guard?.lookName,
-              }, guard));
-            } else selection.retry();
-          }}
-          onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}
-          onLoadClose={() => { selection.closeRemoval(); selection.dismiss(); batchExport.dismiss(); }}
-          notice={selection.markNotice} onUndo={selection.markReceipt ? () => void selection.undoMarks() : undefined} /></Suspense> : null}
+      {selectionResults && !exportResultInBand ? selectionResults : null}
 
       {gridMetadata.status ? <p role={gridMetadata.status.error ? 'alert' : 'status'} className={gridMetadata.status.error ? 'mt-2 text-[12px] text-secondary' : 'sr-only'}>{gridMetadata.status.message}</p> : null}
       {productList.notice}
@@ -2529,15 +2863,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {project.documents.length === 0 ? (
         <div
-          className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
+          className={`relative mt-3 flex flex-col items-center rounded-panel border-2 border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-strong bg-panel'}`}
           data-project-documents-empty="true"
+          data-project-documents-empty-drop={dragActive && !ingestBusy ? 'true' : undefined}
         >
-          <p>{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
-          <p className="mt-1 text-[11px]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
+          <span aria-hidden="true" className={`mb-3 grid size-11 place-items-center rounded-full ${dragActive && !ingestBusy ? 'bg-accent-veil text-accent' : 'bg-inset text-secondary'}`}>
+            {dragActive && !ingestBusy ? <Upload className="size-5" /> : <ImagePlus className="size-5" />}
+          </span>
+          <p className="max-w-md text-[14px] font-medium text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
+          <p className="mt-1 max-w-md text-[12px] text-secondary">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
-          <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : PROJECT_PHOTO_QUERY_COPY.empty}</p>
+          <p>{triageResult ? PHOTO_TRIAGE_COPY.empty : projectPhotoQueryEmptyMessage(photoQuery.query, photosOnly)}</p>
           <button className="focus-ring mt-2 inline-flex h-8 items-center rounded border border-border bg-panel-raised px-2.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
             onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} type="button">
             {PROJECT_PHOTO_QUERY_COPY.clear}
@@ -2560,7 +2898,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onMakeFamilyConsistent={(familyPhotos, opener) => {
               if (methodsRefusal !== null || ingestOwnerRef.current || cardIngest?.hasRequest(project.id)) return;
               if (opener) rememberDialogOpener(opener);
-              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id) });
+              setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
@@ -2594,7 +2932,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = projectDocumentHasEdits(ref, session);
-            const lookState = photoLookStates.get(ref.id) ?? 'none';
+            const lookState = photoResolvedStates.get(ref.id) ?? 'none';
             const tileThumbnail = projectUnsavedSessionPreview(ref, session);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
@@ -2627,38 +2965,38 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
-                      {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
+                      {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
                         onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
                       {productLabel ? (
-                        <span className="break-words text-[10px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                        <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
                           SKU {productLabel}
                         </span>
                       ) : null}
                       {ref.product?.title ? (
-                        <span className="break-words text-[10px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                        <span className="break-words text-[11px] text-secondary" data-project-doc-detail-product-title={ref.id}>
                           {ref.product.title}
                         </span>
                       ) : null}
-                  <span className="numeric text-[10px] text-muted">
+                  <span className="numeric text-[11px] text-muted">
                     {dimensionText(Math.round(ref.width), Math.round(ref.height))} ·{' '}
                     {countNoun(ref.layerCount, 'layer')}
                   </span>
                   {captured ? (
-                    <span className="numeric truncate text-[10px] text-muted" data-project-doc-captured={ref.id}>
+                    <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
                       Captured {captured.value}
                     </span>
                   ) : null}
                   {captured?.camera ? (
-                    <span className="truncate text-[10px] text-muted" data-project-doc-camera={ref.id}>
+                    <span className="truncate text-[11px] text-muted" data-project-doc-camera={ref.id}>
                       {captured.camera}
                     </span>
                   ) : null}
                   {typeof ref.lastOpenedAt === 'number' ? (
-                    <span className="text-[10px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
+                    <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
                   ) : null}
                   {edits !== null && edits > 0 ? (
-                    <span className="text-[10px] text-muted" data-project-doc-edits={ref.id}>
+                    <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
                       {`${countNoun(edits, 'edit')} since added`}
                     </span>
                   ) : null}
@@ -2768,7 +3106,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               type="button"
                             >
                               <History aria-hidden="true" className="h-3 w-3" />
-                              <span className="numeric text-[10px] font-medium">{reviewSourceCount.toString()}</span>
+                              <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
                             </button>
                           </Popover.Trigger>
                         </Tooltip>
@@ -2807,7 +3145,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               <ul className="flex flex-col gap-1">
                                 {ref.originalHandle ? <li className="rounded border border-border bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
                                   <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
-                                  <span className="text-[10px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
+                                  <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
                                 </li> : null}
                                 {versions.map((version, index) => {
                                   const description = projectVersionDescription(version, index + 1, versions.length);
@@ -2821,10 +3159,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                         <span className="break-words text-[11px] leading-4 text-primary">
                                           {description}
                                         </span>
-                                        <span className="numeric text-[10px] text-muted">
+                                        <span className="numeric text-[11px] text-muted">
                                           {formatProjectBytes(version.estimatedBytes)}
                                         </span>
-                                        <span className="text-[9px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
+                                        <span className="text-[11px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
                                           {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                                           {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
                                         </span>
@@ -2891,7 +3229,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                 })}
                               </ul>
                             )}
-                            <p className="mt-1.5 px-0.5 text-[10px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
+                            <p className="mt-1.5 px-0.5 text-[11px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
                               Versions are stored on this device only.
                             </p>
                           </Popover.Content>
@@ -3005,8 +3343,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <>
             <ProjectJobOutcome projectId={project.id} />
             <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-l border-border pl-3">
-              <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
-              <CompactStat label={PROJECT_FOOTER_COPY.megapixels} value={formatMegapixels(rollup.totalPixels)} />
+              {showLayerCountRow(project.documents.length, rollup.layerCount)
+                ? <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
+                : null}
+              {rollup.totalPixels > 0
+                ? <CompactStat label={PROJECT_FOOTER_COPY.megapixels} value={formatMegapixels(rollup.totalPixels)} />
+                : null}
               {buildMetadataRows(project).map((row) => (
                 <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
               ))}
@@ -3067,7 +3409,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">
             Instructions for Ask
           </span>
-          <span className="text-[10px] text-muted">
+          <span className="text-[11px] text-muted">
             {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'None yet'}
           </span>
         </button>
@@ -3103,12 +3445,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">Notes</span>
           {notesSession?.status === 'failed' ? (
-            <span className="rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] text-secondary">
+            <span className="rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
               {PROJECT_DETAIL_COPY.notesHeaderFailed}
             </span>
           ) : null}
           {shouldShowNotesCounter(notesLength) ? (
-            <span className="numeric text-[10px] text-muted" data-project-notes-counter="true">
+            <span className="numeric text-[11px] text-muted" data-project-notes-counter="true">
               {notesLength.toString()} / {MAX_LIBRARY_PROJECT_NOTES_CHARS.toString()}
             </span>
           ) : null}
@@ -3160,6 +3502,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         ) : null}
       </div>
+
+      <ExportDepartureConfirm onStop={batchExport.stop} running={batchExport.view?.phase === 'running'} />
 
       <ConfirmDialog
         body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}

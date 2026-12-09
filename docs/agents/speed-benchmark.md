@@ -3,7 +3,7 @@
 `npm run bench:speed` times seven steps a person waits through, from a fixed photo set, and prints one table and
 `TOTAL <seconds>s (median)`. It writes a numeric receipt to `.tmp/bench/speed/<timestamp>.json`. It is a
 measurement tool, not a gate: nothing runs it automatically and it asserts no threshold
-([decision](../adr/draft-speedbench.md)).
+([decision](../adr/0207-a-wall-clock-speed-bench-drives-the-real-app-headlessly.md)).
 
 ## Run it
 

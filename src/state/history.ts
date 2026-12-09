@@ -395,35 +395,15 @@ export function initiateHistorySpills(commands: readonly Command[] | undefined):
 
 /** Prefetches spilled commands near the Undo/Redo cursor back into RAM. */
 export function warmHistoryNearCursor(history: HistoryState, windowSize = 8): void {
-  const undoStart = Math.max(0, history.undoStack.length - windowSize);
-  for (let index = history.undoStack.length - 1; index >= undoStart; index -= 1) {
-    const command = history.undoStack[index];
-    if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
-      void command.spill.hydrate();
+  for (const stack of [history.undoStack, history.redoStack]) {
+    const start = Math.max(0, stack.length - windowSize);
+    for (let index = stack.length - 1; index >= start; index -= 1) {
+      const command = stack[index];
+      if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
+        void command.spill.hydrate();
+      }
     }
   }
-  const redoStart = Math.max(0, history.redoStack.length - windowSize);
-  for (let index = history.redoStack.length - 1; index >= redoStart; index -= 1) {
-    const command = history.redoStack[index];
-    if (command?.spill?.prefetch !== false && command?.spill?.needsHydration()) {
-      void command.spill.hydrate();
-    }
-  }
-}
-
-/** Hydrates all spilled commands in `history` so synchronous batch Undo/Redo loops run without waiting. */
-export async function hydrateHistoryTimeline(history: HistoryState): Promise<boolean> {
-  const tasks: Array<Promise<boolean>> = [];
-  for (const command of [...history.undoStack, ...history.redoStack]) {
-    if (command.spill?.needsHydration()) {
-      tasks.push(command.spill.hydrate());
-    }
-  }
-  if (tasks.length === 0) {
-    return true;
-  }
-  const outcomes = await Promise.all(tasks);
-  return outcomes.every(Boolean);
 }
 
 export function pushCommand(
@@ -725,6 +705,17 @@ export function historyTimelineStats(history: HistoryState): HistoryTimelineStat
     maxDepth: history.maxDepth,
     maxMemoryBytes: history.maxMemoryBytes,
   };
+}
+
+/** A command's full name where its label is a short form (a long Ask Keep), shown as the History row's tooltip. */
+const commandTitles = new WeakMap<Command, string>();
+
+export function setHistoryCommandTitle(command: Command, title: string): void {
+  commandTitles.set(command, title);
+}
+
+export function historyCommandTitle(command: Command): string | undefined {
+  return commandTitles.get(command);
 }
 
 export function historyIconForCommand(command: Command | null): HistoryIcon {

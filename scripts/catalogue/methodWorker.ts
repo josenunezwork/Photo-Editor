@@ -82,6 +82,7 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const result = await prepareCatalogueMethod({
     ...input,
     colorDecoder,
+    ...(logoRetry ? { releaseRetryOfRemoveLook: true } : {}),
     ...(work.captureProgram ? { onProgramRendered: (program: LayerProgram, placement?: CataloguePlacedMarkMeasurement) => { capturedProgram = { program, placement }; } } : {}),
     ...(subject ? { subject } : {}),
     ...(sessions ? { capabilitySessions: sessions } : {}),
@@ -125,8 +126,9 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     // Recompile the caption Look so the exported editable method and its pixel operations agree.
     const retry = await executeMethodWorkInner({ ...original, method: captionMethod }, colorDecoder, subjectSupport, capabilitySessions);
     if (retry.status === 'checks-passed' && 'derived' in retry.receipt && retry.receipt.derived?.marginTextLeftOut) return retry;
-    if (releaseEnabled && retry.status === 'needs-check' && retry.receipt.failures.length === 1
-      && LOGO_RELEASE_REFUSALS.has(retry.receipt.failures[0]!)) {
+    // Once the caption Look clears the margin text, its own hold is the photo's real reason. Returning the first
+    // pass would report margin-text and hide it (for example a source needing more enlargement than the Look allows).
+    if (retry.status === 'needs-check' && retry.receipt.failures.length > 0 && !retry.receipt.failures.includes('margin-text')) {
       effectiveWork = { ...original, method: captionMethod };
       result = retry;
     }

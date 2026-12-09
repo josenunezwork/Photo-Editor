@@ -859,8 +859,11 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(planRequests.length).toBe(1);
     expect(planRequests[0]?.role).toBe('planner');
     if (crossesProtectedPanel) {
-      // The donor has no writable mark pixels after the product and clean-surface limits.
-      expect(rankRequests).toHaveLength(0);
+      // The donor has no writable mark pixels after the product and clean-surface limits, so it never reaches the
+      // finals. The measured mark removal (which now synthesises the covered surface instead of refusing, englama)
+      // may meet the flat baseline in one pairwise review.
+      expect(rankRequests.length).toBeLessThanOrEqual(1);
+      for (const request of rankRequests) expect(request.layerProgram?.review?.instructions).not.toContain('inpaint:donor');
       controller.dispose();
       return;
     }

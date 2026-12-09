@@ -5,7 +5,8 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { commitFullSizeSubjectFrameOrShadowKeepV1, splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
+import { splitCreativeAssignmentGraphV1 } from './creativePartnerGeometryAndDenoise';
+import { commitFullSizeSubjectFrameOrShadowKeepV1 } from './creativePartnerKeepCommits';
 
 describe('Ask subject composition', () => {
   afterEach(() => useEditorStore.getState().setDocument(null));

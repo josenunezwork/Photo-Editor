@@ -583,6 +583,67 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('lets the person keep an accepted draft shown while a later round runs, and refuses unaccepted drafts', async () => {
+    const source = makeSourceAsset(64, 64);
+    const size = { width: 64, height: 64 };
+    const box = { left: 7187, top: 7187, right: 9375, bottom: 9375 };
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: null, tilt: null,
+      corners: ['bottom-right'], logoReference: false, upscale: false,
+      parts: [{ pick: 2, id: 'badge', kind: 'mark', label: 'Badge', box, reliable: true }],
+    };
+    const atlas: PartAtlas = {
+      nativeSize: size, workingSize: size, isReliable: () => true,
+      getMask: () => makeBoxMask(64, 64, 46, 46, 60, 60), listPicks: () => [2], listParts: () => ['badge'],
+    };
+    const doubt: Doubt = { layerId: 'edit', primitive: 'protected-detail', about: 'what', box, from: 'review', gating: true, note: 'Hardware detail was lost.' };
+    const patch = { id: 'edit', kind: 'patch', where: { pick: 2 }, source: { fill: [120, 120, 120] }, detail: 'none' } as const;
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request,
+      request.layerProgram?.mode === 'repair'
+        ? { kind: 'layer-program-repair', targetLayerId: 'edit', queries: [], reframe: null, summary: 'Repair the finish.',
+          replacementLayers: [{ ...patch, source: { fill: [180, 180, 180] } }] }
+        : { kind: 'layer-program-plan', intent: [{ id: 'i-edit', layerId: 'edit', say: 'Change the badge finish.' }],
+            queries: [], reframe: null, summary: 'Change the finish.', pre: [patch], post: [] }));
+    const waits: Array<(verdict: Verdict) => void> = [];
+    const later = () => new Promise<Verdict>(resolve => { waits.push(resolve); });
+    const review = vi.fn()
+      .mockResolvedValueOnce({ state: 'clean', doubts: [] })
+      .mockImplementationOnce(later).mockImplementationOnce(later);
+    const binding = { documentId: 'doc', revision: 1, generation: 1 };
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+      experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
+    }, { capture: vi.fn(), publish: vi.fn() }, { layerProgramHooks: {
+      buildSceneAndAtlas: () => ({ scene, atlas }), review,
+      nextRepair: (_program, finding) => ({ kind: 'model-prompt', layerId: 'edit', mode: 'repair-layer', rung: 'model:repair-layer', doubt: finding }),
+    } });
+    onTestFinished(() => controller.dispose());
+    controller.setPace('until-complete');
+    await controller.start({
+      goal: 'Change the badge finish.', assets: [source], binding,
+      sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    const accepted = controller.getSnapshot().candidates.find(candidate => candidate.review === 'accepted');
+    expect(accepted).toBeDefined();
+    const round = controller.correct('Make the finish a little lighter.');
+    await vi.waitFor(() => expect(waits).toHaveLength(1));
+    const arrived = controller.getSnapshot().candidates.find(candidate => candidate.id !== accepted!.id);
+    expect(arrived?.review).not.toBe('accepted');
+    // The accepted draft can be shown again mid-round; the unfinished one cannot be chosen.
+    controller.selectCandidate(accepted!.id);
+    expect(controller.getSnapshot().selectedCandidateId).toBe(accepted!.id);
+    controller.selectCandidate(arrived!.id);
+    expect(controller.getSnapshot().selectedCandidateId).toBe(accepted!.id);
+    // A newer draft arriving from the repair does not take the choice back.
+    waits[0]!({ state: 'look', doubts: [doubt] });
+    await vi.waitFor(() => expect(waits).toHaveLength(2));
+    expect(controller.getSnapshot().candidates.length).toBeGreaterThan(2);
+    expect(controller.getSnapshot().selectedCandidateId).toBe(accepted!.id);
+    controller.stop();
+    waits[1]!({ state: 'clean', doubts: [] });
+    await round;
+  });
+
   it('opens a local alternative after steering a retained resize into removal and tone', async () => {
     const size = { width: 96, height: 96 };
     const mark = makeBoxMask(96, 96, 32, 32, 56, 56);

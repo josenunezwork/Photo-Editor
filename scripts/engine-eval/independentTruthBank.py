@@ -13,7 +13,7 @@ SEED = 80261130
 FAMILIES = ("text", "logo", "badge", "sticker", "caption", "engraving", "sham")
 SURFACES = ("white", "studio", "textured")
 FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out", re.I)
-PHOTO_ROOT = Path("/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos")
+PHOTO_ROOT = Path.home() / "Projects/Photo Editor/tests/fixtures/photos"
 PHOTOS = {
     ("white", False): (
         "smb/lockers-1000/02-62362TN-A_f.jpg",

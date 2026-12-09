@@ -489,29 +489,6 @@ export function rankPaletteCommands(
     }));
 }
 
-/** Index of the next selectable (enabled) match when navigating with the keyboard. */
-export function nextSelectableIndex(
-  matches: readonly PaletteCommandMatch[],
-  from: number,
-  direction: 1 | -1,
-): number {
-  if (matches.length === 0) {
-    return -1;
-  }
-
-  const count = matches.length;
-
-  for (let step = 1; step <= count; step += 1) {
-    const candidate = (((from + direction * step) % count) + count) % count;
-
-    if (matches[candidate]?.command.enabled) {
-      return candidate;
-    }
-  }
-
-  return matches.findIndex((match) => match.command.enabled);
-}
-
 /** First selectable (enabled) match index, or `-1` when none can run. */
 export function firstSelectableIndex(matches: readonly PaletteCommandMatch[]): number {
   return matches.findIndex((match) => match.command.enabled);
@@ -548,14 +525,9 @@ export function nextActiveResultIndex(
   return (((normalizedFrom + direction) % count) + count) % count;
 }
 
+/** Any existing row takes pointer focus, runnable or not, so a disabled row's reason can be inspected. */
 export function canActivatePaletteResultByPointer(matches: readonly PaletteCommandMatch[], index: number): boolean {
-  const match = matches[index];
-
-  if (!match) {
-    return false;
-  }
-
-  return true;
+  return matches[index] !== undefined;
 }
 
 export function commandPaletteEmptyState(
@@ -805,23 +777,21 @@ export function commandPaletteSuggestedQueryItems(
 }
 
 /**
- * IMP39 — the "Plan this with the agent…" offer row.
+ * The palette's synthetic Ask row.
  *
  * When a query reads as an outcome sentence rather than a command name, the
- * palette may append ONE extra result that opens the Agent Run workspace with
- * the query drafted as the goal. Everything below is the pure, agent-free half
- * of that feature: the outcome heuristic and the row's view-model. The verdict
- * that actually admits the row (`agentGoalPreflight`'s `likely-supported`)
- * lives behind a dynamic import in the UI layer so this module — which sits on
- * the eager boot path — never touches the on-demand agent graph (ADR 0024).
+ * palette may append ONE extra result that carries the query to Ask. This
+ * module holds the pure half of that feature: the outcome heuristic and the
+ * row's view-model. The UI layer (`src/ui/layout/commandPaletteAgentOffer.ts`)
+ * replaces the row's title and group with Ask copy, and the served-request
+ * verdict arrives lazily so this module, which sits on the eager boot path,
+ * never touches the on-demand agent graph (ADR 0024).
  *
- * The row is draft-only by construction: its `run` is supplied by the caller
- * and must do exactly two things — publish the goal draft and invoke the
- * existing "Agent Run" open command. Nothing here can start a run, prepare a
- * plan, or grant consent.
+ * The row's `run` is supplied by the caller. Nothing here can start a run,
+ * prepare a plan, or grant consent.
  */
 
-/** The Window-menu command that opens the Agent Run workspace. */
+/** The Window-menu command that opens Ask; the row is offered only while it is enabled. */
 export const COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID = 'editor.window.agent-run';
 /** Synthetic row id. Never registered with the automation registry. */
 export const COMMAND_PALETTE_AGENT_OFFER_ROW_ID = 'command-palette:agent-goal-offer';
@@ -864,11 +834,6 @@ export function commandPaletteAgentOfferCandidateGoal(
 /** The subtitle names the goal verbatim, in the product's curly quotes. */
 export function commandPaletteAgentOfferSubtitle(goalText: string): string {
   return '“' + goalText + '”';
-}
-
-export function commandPaletteAgentOfferAriaLabel(goalText: string): string {
-  return 'Plan this with the agent, drafts “' + goalText
-    + '” as the Agent Run goal, draft only, nothing runs without your review';
 }
 
 /**

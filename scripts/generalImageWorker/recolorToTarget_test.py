@@ -970,7 +970,7 @@ class RecolorToTarget(unittest.TestCase):
         np.testing.assert_array_equal(out[fringe], expected[fringe])
 
     def test_real_t11_and_t12_lockers_auto_protect_all_handles_and_number_plates(self):
-        root = "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers"
+        root = os.path.join(os.path.expanduser("~"), "Projects/Photo Editor/tests/fixtures/photos/smb/lockers")
         t11_path = os.path.join(root, "92-vented-single-tier-3wide-71368gy-u_f.jpg")
         t12_path = os.path.join(root, "95-vented-double-tier-3wide-72358tn-u_f.jpg")
         if not (os.path.exists(t11_path) and os.path.exists(t12_path)):

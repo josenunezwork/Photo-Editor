@@ -1,6 +1,17 @@
 {
-  "base": "ed3e75b13caad97df212024fdad3046245ce883ce0ad742686021002e011f26a",
-  "accepted": "02ab4f4e3397b039e149dc82a720b1077d73e1788940b125b0e255e0a5529af3",
-  "declarations": [],
+  "base": "b5492f1fd767aceb1738bd7aafc942b1095870a965f53393e7d6f13998deb009",
+  "accepted": "822ec90ee9482630f518ed80c46bbeda95b28fa754006cb725e1cc704665ef5c",
+  "declarations": [
+    {
+      "lane": "heicopen",
+      "files": [
+        "src/lib/image/decode.worker.ts",
+        "src/lib/image/decodeWorkerClient.ts",
+        "src/lib/image/open.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only where a HEIC is decoded changes (a worker instead of the page's thread). Requests for every other format reach the worker and are answered exactly as before. For HEIC the opened pixels, size, orientation, colour profile summary and density were compared in the browser against the PNG route on five files (plain, Display P3, rotated, 12 MP), with and without a texture limit, and were identical; foreignImageDecode.offThread.test.ts holds the same equality for the worker job."
+    }
+  ],
   "legacyIdentity": []
 }

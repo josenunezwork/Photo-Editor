@@ -1,0 +1,518 @@
+import type { DrawableKind } from '@/engine/Compositor';
+import { replaceLayers, updateLayer, type Document } from '@/model/Document';
+import type { DuplicateLayerOptions, LayerDropPosition, NewGroupOptions, NewLayerOptions } from '@/model/EditorValueTypes';
+import { activeLayerOf, createGroupLayer, createId, createRasterLayer, findLayerById, layerSourceSize, type LayerColorLabel } from '@/model/Layer';
+import { layerName, stringListsEqual } from '@/state/editorStateHelpers';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import {
+  cloneLayerForest,
+  expandedLayerTreeIds,
+  insertClonesAfterSourceAnchors,
+  insertLayer,
+  insertionIndexAboveActive,
+  isolateLayerVisibilityInDocument,
+  layerFillColor,
+  moveLayerOneStep,
+  moveLayerToSiblingBoundary,
+  normalizeSelectedLayerIds,
+  operationLayerIdsForRequestedLayer,
+  parentForNewLayer,
+  removeLayerForest,
+  reorderLayerSet,
+  setDocumentForLayerMutation,
+  updateLayerSet,
+  type LayerMutationState,
+} from '@/state/layerStateHelpers';
+
+export interface LayerBatchNamingMember {
+  readonly layerId: string;
+  readonly originalName: string;
+  readonly name: string;
+}
+
+export interface LayerBatchNamingRequest {
+  readonly expectedDocument: Document;
+  readonly members: readonly LayerBatchNamingMember[];
+}
+
+export interface LayerStackSliceState extends LayerMutationState {
+  document: Document | null;
+  resourceBridge: LayerResourceBridge | null;
+  foregroundColor: string;
+  backgroundColor: string;
+}
+
+/** The layer stack: create, duplicate, delete and reorder layers, and set their per-layer flags. */
+export interface LayerStackSlice {
+  addLayer: (options?: NewLayerOptions) => void;
+  addGroup: (options?: NewGroupOptions) => void;
+  duplicateActiveLayer: (options?: DuplicateLayerOptions, includeSelection?: boolean) => void;
+  deleteActiveLayer: (includeSelection?: boolean) => void;
+  moveActiveLayer: (direction: -1 | 1) => void;
+  moveActiveLayerToBoundary: (direction: -1 | 1) => void;
+  reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
+  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean) => void;
+  isolateLayerVisibility: (layerId: string) => void;
+  showAllLayers: () => void;
+  setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
+  setLayerName: (layerId: string, name: string) => void;
+  setLayerNames: (request: LayerBatchNamingRequest) => void;
+  setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
+  toggleGroupCollapsed: (layerId: string) => void;
+  setAllGroupsCollapsed: (collapsed: boolean) => void;
+}
+
+export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
+  get: () => State;
+  /**
+   * Settles an in-flight asynchronous stroke commit. An action that builds its after-state
+   * from a document it read itself calls this BEFORE that read: the store's command core
+   * settles the stroke too, but by then a snapshot taken here would already predate it.
+   */
+  settlePendingStroke: () => void;
+  /**
+   * The store's history-commit core, forwarded positionally. `options` is narrowed to the one
+   * field these actions pass; `selectAfter` and `editTargetAfter` choose what is selected and
+   * targeted once the command publishes, and Undo restores what was selected before.
+   */
+  runDocumentCommand: (
+    label: string,
+    buildNext: (document: Document) => Document,
+    resourceDo?: (before: Document, after: Document) => void,
+    resourceUndo?: (before: Document, after: Document) => void,
+    backupIds?: string[],
+    memoryBytes?: number,
+    options?: { readonly consumesFreshCanvas?: boolean },
+    selectAfter?: (before: Document, after: Document, beforeSelectedLayerIds: readonly string[]) => readonly string[],
+    retainReplayWitness?: boolean,
+    editTargetAfter?: { kind: DrawableKind; layerId: string },
+  ) => void;
+  /**
+   * Commits a prepared before/after pair as one command. `property` names the single-layer
+   * change the store may mint a reusable recipe from; null when several layers changed.
+   */
+  commitLayerPropertyChange: (label: string, before: Document, after: Document, property: { visible: boolean } | null) => void;
+  /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
+  admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
+}
+
+export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
+  const { get, settlePendingStroke, runDocumentCommand, commitLayerPropertyChange, admitDocumentGrowthOrWarn } = ports;
+
+  return {
+    addLayer: (options = {}) => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const parentId = parentForNewLayer(before);
+      const name = options.name?.trim() || layerName(before, 'Layer');
+      const fill = options.fill ?? 'transparent';
+      const layer = createRasterLayer({
+        name,
+        width: before.width,
+        height: before.height,
+        parentId,
+      });
+      const index = insertionIndexAboveActive(before, layer.parentId);
+      const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
+
+      // A new layer retains a document-sized RGBA16F texture; admit that growth
+      // before the bridge allocates anything or history records the command.
+      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
+        return;
+      }
+
+      runDocumentCommand(
+        'Add layer',
+        (document) => insertLayer(document, layer, index),
+        () => {
+          const bridge = get().resourceBridge;
+
+          try {
+            bridge?.createLayer(layer, fillColor);
+          } catch (error) {
+            // createLayer may fail after allocating the texture. Keep the
+            // model/history transaction all-or-nothing by releasing its id.
+            bridge?.disposeLayer(layer.id);
+            throw error;
+          }
+        },
+        () => get().resourceBridge?.disposeLayer(layer.id),
+        undefined,
+        undefined,
+        { consumesFreshCanvas: fill !== 'transparent' },
+      );
+    },
+    addGroup: (options = {}) => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const parentId = activeLayerOf(before)?.parentId ?? null;
+      const group = createGroupLayer({
+        name: options.name?.trim() || layerName(before, 'Group'),
+        width: before.width,
+        height: before.height,
+        parentId,
+      });
+      const index = insertionIndexAboveActive(before, group.parentId);
+
+      runDocumentCommand('Add group', (document) => insertLayer(document, group, index));
+    },
+    duplicateActiveLayer: (options = {}, includeSelection = true) => {
+      settlePendingStroke();
+      const beforeState = get();
+      const before = beforeState.document;
+      const active = activeLayerOf(before);
+
+      if (!before || !active) {
+        return;
+      }
+
+      const rootIds = operationLayerIdsForRequestedLayer(
+        before,
+        beforeState.selectedLayerIds,
+        active.id,
+        'structural',
+        includeSelection,
+      );
+      const { clones, idMap, resourcePairs } = cloneLayerForest(
+        before,
+        rootIds,
+        active.id,
+        options.name,
+      );
+      const layersWithClones = insertClonesAfterSourceAnchors(before, rootIds, clones, idMap);
+      const activeCloneId = idMap.get(active.id) ?? clones[0]?.id ?? null;
+      const selectedCloneIds = normalizeSelectedLayerIds(
+        {
+          ...before,
+          layers: clones,
+          activeLayerId: activeCloneId,
+        },
+        beforeState.selectedLayerIds
+          .map((layerId) => idMap.get(layerId))
+          .filter((layerId): layerId is string => layerId !== undefined),
+        activeCloneId,
+      );
+
+      // Every cloned raster source (and mask) is a durable GPU copy; admit the
+      // whole cloned forest before the first duplicateLayer bridge call.
+      if (!admitDocumentGrowthOrWarn(before, replaceLayers(before, layersWithClones, activeCloneId ?? before.activeLayerId))) {
+        return;
+      }
+
+      runDocumentCommand(
+        'Duplicate layer',
+        (document) => {
+          return replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
+        },
+        () => {
+          const bridge = get().resourceBridge;
+          const allocatedIds: string[] = [];
+
+          try {
+            for (const pair of resourcePairs) {
+              // Track before the call: a WebGL upload can throw after the
+              // destination texture has already been inserted into the map.
+              allocatedIds.push(pair.target.id);
+              bridge?.duplicateLayer(pair.sourceId, pair.target);
+            }
+          } catch (error) {
+            for (const id of allocatedIds) {
+              bridge?.disposeLayer(id);
+            }
+
+            throw error;
+          }
+        },
+        () => {
+          for (const pair of resourcePairs) {
+            get().resourceBridge?.disposeLayer(pair.target.id);
+          }
+        },
+        undefined,
+        undefined,
+        undefined,
+        () => selectedCloneIds,
+        false,
+        activeCloneId ? { kind: beforeState.activeEditTarget?.kind ?? 'layer', layerId: activeCloneId } : undefined,
+      );
+    },
+    deleteActiveLayer: (includeSelection = true) => {
+      const beforeState = get();
+      const document = beforeState.document;
+
+      if (!document || !document.activeLayerId) {
+        return;
+      }
+
+      const rootIds = operationLayerIdsForRequestedLayer(
+        document,
+        beforeState.selectedLayerIds,
+        document.activeLayerId,
+        'structural',
+        includeSelection,
+      );
+      const deletedIds = expandedLayerTreeIds(document, rootIds);
+      const deletedLayers = document.layers.filter((layer) => deletedIds.has(layer.id));
+      const effectIds = deletedLayers.flatMap((layer) => layer.effects.map((effect) => effect.id));
+      const resourceBackups = deletedLayers
+        .filter((layer) => layer.type === 'raster' || layer.hasMask)
+        .map((layer) => ({
+          layer,
+          layerBackup: layer.type === 'raster' ? createId('delete-layer-backup') : null,
+          maskBackup: layer.hasMask ? createId('delete-mask-backup') : null,
+        }));
+      let backupsCaptured = false;
+
+      runDocumentCommand(
+        'Delete layer',
+        (current) => removeLayerForest(current, rootIds),
+        () => {
+          if (!backupsCaptured) {
+            for (const backup of resourceBackups) {
+              if (backup.layerBackup) {
+                get().resourceBridge?.copyLayer(backup.layer.id, backup.layerBackup);
+              }
+
+              if (backup.maskBackup) {
+                get().resourceBridge?.copyMask(backup.layer.id, backup.maskBackup);
+              }
+            }
+
+            backupsCaptured = true;
+          }
+
+          for (const layerId of deletedIds) {
+            get().resourceBridge?.disposeLayer(layerId);
+          }
+
+          get().resourceBridge?.invalidateEffectCaches(effectIds);
+        },
+        () => {
+          for (const backup of resourceBackups) {
+            if (backup.layerBackup) {
+              get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id);
+            } else if (backup.maskBackup) {
+              // Non-raster masks live beside a dummy source texture. Recreate
+              // that owner entry before copying the retained mask back.
+              get().resourceBridge?.createMask(backup.layer, 1);
+            }
+
+            if (backup.maskBackup) {
+              get().resourceBridge?.replaceMask(backup.maskBackup, backup.layer.id);
+            }
+          }
+        },
+        resourceBackups.flatMap((backup) => [backup.layerBackup, backup.maskBackup].filter(Boolean) as string[]),
+        resourceBackups.reduce((sum, backup) => {
+          const sourceSize = layerSourceSize(backup.layer);
+          const retainedTextures = Number(backup.layerBackup !== null) + Number(backup.maskBackup !== null);
+          return sum + sourceSize.w * sourceSize.h * 8 * retainedTextures;
+        }, 0),
+        undefined,
+        (_before, _after, selectedLayerIds) => selectedLayerIds.filter((layerId) => !deletedIds.has(layerId)),
+      );
+    },
+    moveActiveLayer: (direction) => {
+      const document = get().document;
+
+      if (!document || !document.activeLayerId) {
+        return;
+      }
+
+      runDocumentCommand(direction > 0 ? 'Move layer up' : 'Move layer down', (current) =>
+        moveLayerOneStep(current, document.activeLayerId ?? '', direction),
+      );
+    },
+    moveActiveLayerToBoundary: (direction) => {
+      const document = get().document;
+
+      if (!document || !document.activeLayerId) {
+        return;
+      }
+
+      runDocumentCommand(direction > 0 ? 'Move layer to top' : 'Move layer to bottom', (current) =>
+        moveLayerToSiblingBoundary(current, document.activeLayerId ?? '', direction),
+      );
+    },
+    reorderLayer: (layerId, targetId, position) => {
+      runDocumentCommand('Reorder layer', (document) => {
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'structural',
+        );
+        return reorderLayerSet(document, layerIds, targetId, position);
+      });
+    },
+    setLayerVisibility: (layerId, visible, includeSelection = true) => {
+      settlePendingStroke();
+      const before = get().document;
+      if (!before) return;
+      const layerIds = operationLayerIdsForRequestedLayer(
+        before,
+        get().selectedLayerIds,
+        layerId,
+        'property',
+        includeSelection,
+      );
+      const after = updateLayerSet(before, layerIds, (layer) => (
+        layer.visible === visible ? layer : { ...layer, visible }
+      ));
+      commitLayerPropertyChange(
+        visible ? 'Show layer' : 'Hide layer',
+        before,
+        after,
+        layerIds.length === 1 ? { visible } : null,
+      );
+    },
+    isolateLayerVisibility: (layerId) => {
+      runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+    },
+    showAllLayers: () => {
+      runDocumentCommand('Show all layers', (document) =>
+        document.layers.every((layer) => layer.visible)
+          ? document
+          : replaceLayers(
+            document,
+            document.layers.map((layer) => ({ ...layer, visible: true })),
+            document.activeLayerId,
+          ),
+      );
+    },
+    setLayerLocked: (layerId, locked, includeSelection = true) => {
+      runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) => {
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        );
+        return updateLayerSet(document, layerIds, (layer) => (
+          layer.locked === locked ? layer : { ...layer, locked }
+        ));
+      });
+    },
+    setLayerName: (layerId, name) => {
+      const trimmed = name.trim();
+      const document = get().document;
+      const layer = document ? findLayerById(document.layers, layerId) : undefined;
+
+      if (!trimmed || !layer || layer.name === trimmed) {
+        return;
+      }
+
+      runDocumentCommand('Rename layer', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, name: trimmed })),
+      );
+    },
+    setLayerNames: (request) => {
+      const state = get();
+      const document = state.document;
+      if (!document || document !== request.expectedDocument || request.members.length === 0
+        || request.members.length !== state.selectedLayerIds.length) return;
+      const layers = new Map(document.layers.map((layer) => [layer.id, layer]));
+      const selected = new Set(state.selectedLayerIds);
+      if (layers.size !== document.layers.length || selected.size !== state.selectedLayerIds.length) return;
+      const names = new Map<string, string>();
+      for (const member of request.members) {
+        if (typeof member.layerId !== 'string' || !member.layerId.trim() || names.has(member.layerId)
+          || !selected.has(member.layerId) || typeof member.originalName !== 'string'
+          || typeof member.name !== 'string' || !member.name.trim()) return;
+        const layer = layers.get(member.layerId);
+        if (!layer || layer.name !== member.originalName) return;
+        names.set(member.layerId, member.name === layer.name ? layer.name : member.name.trim());
+      }
+      if (![...names].some(([id, name]) => layers.get(id)?.name !== name)) return;
+      runDocumentCommand('Rename layers', (before) => {
+        if (before !== document || get().selectedLayerIds !== state.selectedLayerIds) return before;
+        const after = updateLayerSet(before, [...names.keys()], (layer) => {
+          const name = names.get(layer.id)!;
+          return layer.name === name ? layer : { ...layer, name };
+        });
+        // replaceLayers may normalize legacy metadata; naming must never publish that repair.
+        const sameFields = (a: object, b: object, except: readonly PropertyKey[]) => {
+          const keys = Reflect.ownKeys(a);
+          return keys.length === Reflect.ownKeys(b).length && keys.every((key) => Object.hasOwn(b, key)
+            && (except.includes(key) || Object.is(Reflect.get(a, key), Reflect.get(b, key))));
+        };
+        if (after === before || after.revision !== before.revision + 1
+          || !sameFields(before, after, ['layers', 'revision']) || after.layers.length !== before.layers.length
+          || !before.layers.every((layer, index) => {
+            const next = after.layers[index];
+            return next !== undefined && sameFields(layer, next, ['name'])
+              && next.name === (names.get(layer.id) ?? layer.name);
+          })) return before;
+        const context = setDocumentForLayerMutation(after, state, state.selectedLayerIds);
+        if (context.activeLayerId !== state.activeLayerId || !stringListsEqual(context.selectedLayerIds, state.selectedLayerIds)
+          || context.activeEditTarget?.kind !== state.activeEditTarget?.kind
+          || context.activeEditTarget?.layerId !== state.activeEditTarget?.layerId
+          || context.selectedEffectId !== state.selectedEffectId || context.effectSoloTarget !== state.effectSoloTarget
+          || context.compareEffectsEnabled !== state.compareEffectsEnabled || context.compareEffectsPeek !== state.compareEffectsPeek) return before;
+        return after;
+      });
+    },
+    setLayerColorLabel: (layerId, colorLabel, includeSelection = true) => {
+      runDocumentCommand('Set layer color label', (document) => {
+        const layer = findLayerById(document.layers, layerId);
+
+        if (!layer) {
+          return document;
+        }
+
+        const layerIds = operationLayerIdsForRequestedLayer(
+          document,
+          get().selectedLayerIds,
+          layerId,
+          'property',
+          includeSelection,
+        );
+        // updateLayerSet returns the same document when no layer changed, so an all-no-op label
+        // still pushes no command — the same guarantee the single-layer early return gives.
+        return updateLayerSet(document, layerIds, (current) => (
+          current.colorLabel === colorLabel ? current : { ...current, colorLabel }
+        ));
+      });
+    },
+    toggleGroupCollapsed: (layerId) => {
+      runDocumentCommand('Toggle group', (document) => {
+        const layer = findLayerById(document.layers, layerId);
+
+        if (layer?.type !== 'group' || !document.layers.some((candidate) => candidate.parentId === layerId)) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({ ...current, collapsed: !current.collapsed }));
+      });
+    },
+    setAllGroupsCollapsed: (collapsed) => {
+      runDocumentCommand(collapsed ? 'Collapse all groups' : 'Expand all groups', (document) => {
+        const parentIds = new Set(
+          document.layers
+            .map((layer) => layer.parentId)
+            .filter((parentId): parentId is string => parentId !== null),
+        );
+        let changed = false;
+        const layers = document.layers.map((layer) => {
+          if (layer.type !== 'group' || !parentIds.has(layer.id) || layer.collapsed === collapsed) {
+            return layer;
+          }
+
+          changed = true;
+          return { ...layer, collapsed };
+        });
+
+        return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
+      });
+    },
+  };
+}

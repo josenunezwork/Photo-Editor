@@ -1,5 +1,6 @@
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { ExportEncodeStalledError } from './exportEncodePool';
 import { ExportSourceChangedError } from './exportSource';
 
 export { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
@@ -32,6 +33,7 @@ export function assertExportByteLimit(byteLength: number, maxBytes: number | und
 export function exportDeliveryReason(error: unknown, status?: ExportDeliveryOutcome['status']): string {
   if (status === 'download-requested') return EXPORT_DELIVERY_COPY.publicationWarning;
   if (status === 'request-unconfirmed') return EXPORT_DELIVERY_COPY.unconfirmed;
+  if (error instanceof ExportEncodeStalledError) return EXPORT_DELIVERY_COPY.stalled;
   if (error instanceof ExportRefusal || error instanceof StorageFullError) return error.message;
   if (error instanceof ExportSourceChangedError) return EXPORT_DELIVERY_COPY.sourceChanged;
   return status === 'not-requested' ? EXPORT_DELIVERY_COPY.beforeDownload : EXPORT_DELIVERY_COPY.failed;

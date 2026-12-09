@@ -1,7 +1,7 @@
 {
   "base": "c9bb95ae9d20a14622f425053807c6c2bebb5425",
   "revision": "0c97c6c10cec783b0e96632069328c43b0535b08",
-  "capture": "/Users/josenunez/.gimpshop-worktrees/cx-abrun3/.tmp/abrun3-codex-capture",
+  "capture": "~/.gimpshop-worktrees/cx-abrun3/.tmp/abrun3-codex-capture",
   "identical": 14,
   "fastPathTaken": 13,
   "cornerWorkerCalls": {

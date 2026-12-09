@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { loadProject, loadTileMaintenanceRecords, mutateProject, readProjectIncarnationV1 } from '@/lib/library/libraryDb';
+import { deleteProjectWithTileIntegrity, loadProject, loadTileMaintenanceRecords, mutateProject, readProjectIncarnationV1 } from '@/lib/library/libraryDb';
 import { useLibraryStore } from './libraryStore';
 
 beforeEach(() => {
@@ -65,4 +65,25 @@ it('refuses a stale permanent confirmation after restore and a newer deletion', 
   await mutateProject(project.id, current => ({ ...current, deletedAt: first + 1 }));
   await expect(store.permanentlyDeleteProject(project.id, first)).rejects.toThrow('Recently deleted');
   expect(await loadProject(project.id)).not.toBeNull();
+});
+
+it('drops a cached project that another tab already deleted for good', async () => {
+  const store = useLibraryStore.getState();
+  const project = await store.createProject('Gone elsewhere');
+  // Another tab moves it to Recently deleted and then deletes it for good; this tab's cache never hears.
+  await mutateProject(project.id, current => ({ ...current, deletedAt: 5 }));
+  await deleteProjectWithTileIntegrity(project.id, Date.now(), undefined, true, 5);
+  expect(useLibraryStore.getState().projects.map(item => item.id)).toContain(project.id);
+  await store.deleteProject(project.id);
+  expect(useLibraryStore.getState().projects.map(item => item.id)).not.toContain(project.id);
+});
+it('shows a project another tab already moved to Recently deleted as deleted', async () => {
+  const store = useLibraryStore.getState();
+  const project = await store.createProject('Trashed elsewhere');
+  await mutateProject(project.id, current => ({ ...current, deletedAt: 5 }));
+  expect(useLibraryStore.getState().projects.find(item => item.id === project.id)?.deletedAt).toBeUndefined();
+  await store.deleteProject(project.id);
+  expect(useLibraryStore.getState().projects.find(item => item.id === project.id)?.deletedAt).toBe(5);
+  // Nothing was deleted by this call, so it offers no Undo.
+  expect(useLibraryStore.getState().lastDeletedProjectId).toBeNull();
 });

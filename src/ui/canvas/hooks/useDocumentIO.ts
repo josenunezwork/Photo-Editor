@@ -95,7 +95,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, recentAccessFallbackMessage, unsupportedDropMessage } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -129,6 +129,7 @@ import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
@@ -156,7 +157,6 @@ import type {
   NewDocumentRequest,
   OpenLibrarySnapshotResult,
   ToastAction,
-  ToastTone,
 } from '@/ui/canvas/CanvasActionsContext';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -184,7 +184,32 @@ class LayeredExportPreflightRefusal extends Error {
 /** File admission can supply its own recovery text before decoding begins. */
 class FileOpenRefusal extends Error {}
 
+/** Multi-file opens pass a collector so every failed file lands in one application notice. */
+interface BatchOpenFileOptions extends OpenImageFileOptions {
+  readonly onOpenFailure?: (error: unknown) => void;
+  /** Receives a file that opened as a smaller copy, so the batch notice can name it. */
+  readonly onOpenedSmallerCopy?: (fileName: string) => void;
+}
+
+/** Reported to a batch collector for a file no open route accepts. */
+class UnsupportedOpenFile extends Error {}
+
+/**
+ * A decode worker that went silent settles with `ImageDecodeStalledError`. Matched by
+ * name: a static import of the decode client would pull it into this boot chunk.
+ */
+function isStalledDecode(error: unknown): error is Error & { readonly fileName: string } {
+  return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
+}
+
+function openFailureReason(error: unknown): OpenFailureReason {
+  if (error instanceof UnsupportedOpenFile) return 'unsupported';
+  if (isStalledDecode(error)) return 'stalled';
+  return error instanceof TextureLimitError ? 'too-large' : 'damaged';
+}
+
 function fileOpenFailure(error: unknown, fallback: string): string {
+  if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
   return fallback;
@@ -206,7 +231,7 @@ interface OpenProjectRuntimeOptions {
 
 type OpenPublicationEffect = () => void;
 
-interface RepairOpenOptions extends OpenImageFileOptions {
+interface RepairOpenOptions extends BatchOpenFileOptions {
   beforeRepairPublication?: () => Promise<void>;
   repairPublicationStillAllowed?: () => boolean;
   onRepairPublication?: (owner: DocumentTabTransitionOwner) => void;
@@ -263,11 +288,11 @@ export interface DocumentIOPorts {
   readonly isOpenableName: (name: string) => boolean;
   readonly isProjectArchive: (file: Pick<File, 'name' | 'type'>) => boolean;
   readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
-  readonly openImage: (file: File, mode?: FilePickerMode, options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly openProject: (file: File, options?: OpenImageFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
-  readonly openOpenRaster: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
+  readonly openImage: (file: File, mode?: FilePickerMode, options?: BatchOpenFileOptions) => Promise<boolean | void>;
+  readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
+  readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
   readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
     liveDocument: EditorDocument | null,
@@ -295,6 +320,8 @@ export interface DocumentIOPorts {
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
       failureAction?: (error: unknown) => ToastAction | undefined;
+      /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
+      onFailure?: (error: unknown) => void;
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
@@ -642,6 +669,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'image');
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
+          if (resized) options.onOpenedSmallerCopy?.(file.name);
           if (warning) {
             showToast(warning, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
@@ -1504,6 +1532,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
       failureAction?: (error: unknown) => ToastAction | undefined;
+      /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
+      onFailure?: (error: unknown) => void;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1659,7 +1689,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (documentBefore) await hydratePagedDocument(documentBefore);
       if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
-      if (!storageFailure) {
+      if (!storageFailure && options.onFailure) {
+        options.onFailure(error);
+      } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
         const message = fileOpenFailure(error, IO_COPY.openTab);
         if (failureAction) showToast(message, 'error', failureAction);
@@ -1758,6 +1790,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       {
         origin: { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
+        onFailure: options.onOpenFailure,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
         preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
@@ -2102,7 +2135,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   const openProjectInDocumentTab = useCallback(async (
     file: File,
-    options: OpenImageFileOptions = {},
+    options: BatchOpenFileOptions = {},
     writableHandle?: FileSystemFileHandle,
   ): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
@@ -2111,6 +2144,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }, {
       origin: { kind: 'project', name: file.name },
       allowSessionByteCeiling: true,
+      onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
     });
@@ -2130,12 +2164,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return true;
   }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
 
-  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
       await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
       origin: { kind: 'opened-file', name: file.name },
+      onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
@@ -3489,7 +3524,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, []);
 
   const openFileByMode = useCallback(
-    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
+    async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
       // Every successful same-name open participates in ordering, including a
       // hidden-input/drop open with no File System Access handle. Otherwise a
       // later no-handle B could leave A's old re-grantable capability behind.
@@ -3556,10 +3591,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
           return createOpenFileResult(opened === true);
         }
-        showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+        if (options.onOpenFailure) options.onOpenFailure(new UnsupportedOpenFile(file.name));
+        else showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
         return createOpenFileResult(false);
       } catch (error) {
-        showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
+        if (options.onOpenFailure) options.onOpenFailure(error);
+        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
         return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
@@ -3589,20 +3626,29 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // opening once the residency cap is reached and reports the skipped count as a
   // single toast rather than one error per file. Shared by the folder picker and
   // (in wave 2) the Home dashboard and Project panel.
+  // `failures` seeds the batch with files the caller already refused; the one
+  // summary notice is published here, after the last tab has opened.
   const openFileList = useCallback(async (
     files: File[],
     options: OpenFileListOptions = {},
     handles: readonly (FileSystemFileHandle | null)[] = [],
+    failures: OpenBatchFailure[] = [],
   ): Promise<void> => {
-    const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handles[index] ?? null }] : []);
-
-    if (openable.length === 0) {
-      return;
-    }
+    const openable = files.flatMap((file, index) => {
+      if (isOpenableFile(file)) return [{ file, handle: handles[index] ?? null }];
+      failures.push({ name: file.name, reason: 'unsupported' });
+      return [];
+    });
 
     let skipped = 0;
+    const smallerCopies: string[] = [];
 
     for (const { file, handle } of openable) {
+      const batchOptions: BatchOpenFileOptions = {
+        ...options,
+        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error) }); },
+        onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
+      };
       if (isProjectArchiveFileCandidate(file)) {
         await openFileByMode(file, 'open', options, handle ?? undefined);
         continue;
@@ -3616,11 +3662,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         continue;
       }
 
-      await openFileByMode(file, 'open', options, handle ?? undefined);
+      await openFileByMode(file, 'open', batchOptions, handle ?? undefined);
     }
 
+    if (failures.length > 0) {
+      showToast(openBatchFailureMessage(failures, smallerCopies), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+    } else if (smallerCopies.length > 0) {
+      showToast(openBatchFailureMessage([], smallerCopies), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    }
     if (skipped > 0) {
-      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
+      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
   }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
 
@@ -3754,7 +3805,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
     const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
-    let unsupported = 0;
+    const unsupported: OpenBatchFailure[] = [];
     let folderCount = 0;
     let looseCount = 0;
     let scanTruncated = false;
@@ -3777,7 +3828,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const handle = dropHandles[index];
         const fileHandle = handle?.kind === 'file' ? handle : null;
         if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-        else unsupported += 1;
+        else unsupported.push({ name: file.name, reason: 'unsupported' });
       }
     } else if (dropHandles.length === files.length) {
       for (let index = 0; index < files.length; index += 1) {
@@ -3789,7 +3840,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           const file = files[index]!;
           const fileHandle = handle?.kind === 'file' ? handle : null;
           if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported += 1;
+          else unsupported.push({ name: file.name, reason: 'unsupported' });
         }
       }
     } else {
@@ -3804,23 +3855,23 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           if (!file) continue;
           const fileHandle = handle?.kind === 'file' ? handle : null;
           if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported += 1;
+          else unsupported.push({ name: file.name, reason: 'unsupported' });
         }
       }
       for (; fileIndex < files.length; fileIndex += 1) {
         looseCount += 1;
         const file = files[fileIndex]!;
         if (isOpenableFile(file)) openable.push({ file, handle: null });
-        else unsupported += 1;
+        else unsupported.push({ name: file.name, reason: 'unsupported' });
       }
     }
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
     if (scanTruncated) {
-      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info');
+      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
     if (hubOpenAtDrop && skippedDirectoriesAtMaxDepth > 0) {
-      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info');
+      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
 
     if (openable.length === 0) {
@@ -3853,12 +3904,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    if (unsupported > 0) {
-      showToast(unsupportedDropMessage(unsupported), 'info');
-    }
+    // Every later route publishes new tabs, so outcomes go to one application
+    // notice (see OPEN_BATCH_NOTICE_POLICY), never to the drop-time document.
     if (hasDirectory && openable.length === 1) {
       const { file, handle } = openable[0]!;
-      await openFileByMode(file, 'open', {}, handle ?? undefined);
+      await openFileList([file], {}, [handle], unsupported);
       return;
     }
     const singleFolderName =
@@ -3872,16 +3922,24 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');
+      if (unsupported.length > 0) {
+        showToast(openBatchFailureMessage(unsupported), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      }
       requestDropProject({
         files: photos,
         handles: photoHandles,
         folderName: singleFolderName,
         omitted: openable.length - admitted.length,
         openInTabs: () => { void openFileList([...photos], {}, photoHandles); },
+        onAlreadyInProject: (match) => showToast(
+          HUB_FOLDER_MATCH_COPY.alreadyInProject(match.name),
+          'info',
+          { label: HUB_FOLDER_MATCH_COPY.open, run: () => useLibraryStore.getState().selectHubProject(match.projectId) },
+        ),
       });
       return;
     }
-    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle));
+    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), unsupported);
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 
   const captureLibrarySnapshot = useCallback(async (
@@ -4388,10 +4446,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    const unsupported = files.length - openable.length;
-    if (unsupported > 0) showToast(unsupportedDropMessage(unsupported), 'info');
+    const refused: OpenBatchFailure[] = files.filter((file) => !isOpenableFile(file)).map((file) => ({ name: file.name, reason: 'unsupported' }));
 
     if (mode === 'replace-contents') {
+      if (refused.length > 0) showToast(openBatchFailureMessage(refused), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
       const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
       if (blocked) {
         showToast(blocked, 'info');
@@ -4402,8 +4460,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    await openFileByMode(first, mode);
-    if (rest.length > 0) await openFileList(rest);
+    if (files.length === 1) {
+      await openFileByMode(first, mode);
+      return;
+    }
+    // A multi-file pick reports every refused or failed file in one notice
+    // after the last tab opens. A placed first file keeps its own notice: it
+    // lands on the document that stays active.
+    if (mode === 'place') await openFileByMode(first, mode);
+    await openFileList(mode === 'place' ? rest : openable, {}, [], refused);
   }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
 
   return {

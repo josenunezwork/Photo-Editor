@@ -83,13 +83,23 @@ export function encodeBlobInWorker(blob: Blob, options: EncodeOptions, signal?: 
 
 const PREPARE_FAILED = 'The image could not be prepared. Try exporting again.';
 
+function requestMegapixels(request: Omit<EncoderRequest, 'id'>): number | undefined {
+  const size = request.deep?.pixels ?? request.pixels;
+  return size ? size.width * size.height / 1e6 : undefined;
+}
+
+function megapixelsOf(request: Omit<EncoderRequest, 'id'>): { megapixels?: number } {
+  const megapixels = requestMegapixels(request);
+  return megapixels === undefined ? {} : { megapixels };
+}
+
 function requestBytes(request: Omit<EncoderRequest, 'id'>): number {
   if (request.deep) return exportEncodeJobBytes(request.deep.pixels.width, request.deep.pixels.height, 8);
   return request.pixels ? exportEncodeJobBytes(request.pixels.width, request.pixels.height) : 0;
 }
 
 function send(request: Omit<EncoderRequest, 'id'>, transfer: Transferable[] = []): Promise<Blob> {
-  return exportEncodePool().run({ request, transfer, bytes: requestBytes(request), crashMessage: PREPARE_FAILED });
+  return exportEncodePool().run({ request, transfer, bytes: requestBytes(request), ...megapixelsOf(request), crashMessage: PREPARE_FAILED });
 }
 
 /** Each preview owns its encoder so cancellation stops CPU work as well as publication. */
@@ -111,8 +121,8 @@ export function encodePreviewInWorker(
       else { if (!data.thumbnailPending) stop(); resolve(data); }
     };
     active.onerror = () => { stop(); reject(new Error('The preview could not be prepared.')); };
-    const sample = 'visible' in input ? input : undefined;
-    try { active.postMessage({ id: 1, options, ...(sample ? { sample } : { pixels: input as PixelBuffer, ...(onThumbnail ? { previewMaxEdge: Math.max(input.width, input.height) <= 2048 ? Math.max(input.width, input.height) : 960 } : {}) }) } satisfies EncoderRequest); }
+    const longEdge = Math.max(input.width, input.height);
+    try { active.postMessage({ id: 1, options, ...('visible' in input ? { sample: input } : { pixels: input, ...(onThumbnail ? { previewMaxEdge: longEdge <= 2048 ? longEdge : 960 } : {}) }) } satisfies EncoderRequest); }
     catch (error) { stop(); reject(error); }
   });
 }
@@ -123,5 +133,5 @@ export function encodeCancelableInWorker(pixels: PixelBuffer, options: EncodeOpt
 }
 
 function encodeCancelableRequest(request: Omit<EncoderRequest, 'id'>, signal: AbortSignal, transfer: Transferable[] = []): Promise<Blob> {
-  return exportEncodePool().run({ request, transfer, signal, bytes: requestBytes(request), crashMessage: 'The image could not be encoded.' });
+  return exportEncodePool().run({ request, transfer, signal, bytes: requestBytes(request), ...megapixelsOf(request), crashMessage: 'The image could not be encoded.' });
 }

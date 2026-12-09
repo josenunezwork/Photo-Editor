@@ -3,16 +3,42 @@ import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
+import { folderCanvasEdge, headerLongEdge, skippedEntries, type ReleaseSkipped } from './auditSet';
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
+import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
+import { paidOutlineSpendCap } from './paidOutlineSpend';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
 
 export { RELEASE_USAGE } from './releaseUsage';
+export type { ReleaseSkipped } from './auditSet';
 
-export interface ReleaseOptions { input: string; out: string; look?: string; concurrency?: number; jobs?: number; dryRun?: boolean }
+export interface ReleaseOptions {
+  input: string; out: string; look?: string; concurrency?: number; jobs?: number; dryRun?: boolean;
+  /** `--paid-outline`: the spend cap in micro-dollars. Absent, the release sends nothing anywhere. */
+  paidOutlineCapMicros?: number;
+  /** `--paid-outline-max`: the most photos one run may send. */
+  paidOutlineMaxPhotos?: number;
+}
+
+/**
+ * Prepare checks that hold a photo for Method. `components` is here because a corner logo Prepare did not recognise
+ * stays in the matte as a detached island: without it Prepare released the photo with the logo kept and the frame
+ * fitted around product plus logo (batchrun 2026-12-08: 14 of 15 such releases carried components:warn, 0 of 25 clean
+ * ones). Method, which removes logos, then handles the photo.
+ */
+export const RELEASE_BLOCKING_QC = ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'] as const;
+
+/**
+ * How far the fallback Look may enlarge a product to fill its frame. Measured on the folder's 24 MP originals reduced and
+ * enlarged again with the Method's own linear resample: at 1.5x edges stay clean and fine texture keeps about a third of
+ * its energy (0.43 at the old 1.25x); at 2x edges are visibly soft and texture falls to 0.14-0.22. 1.5x is also the most
+ * a Look may ask for. A photo that needs more stays held, with the factor it needs in its reason.
+ */
+export const RELEASE_MAX_ENLARGEMENT = 1.5;
 
 const MAX_RELEASE_WORKERS = 8;
 function workerNumber(name: string, value: number | undefined, max: number): number | undefined {
@@ -34,9 +60,17 @@ type PrepareRow = Pick<ImageRow, 'sourceImage' | 'listingId' | 'imageId' | 'stat
   outputs: readonly { path: string; sha256: string }[];
   exceptions: readonly { reason: string; blocking: boolean }[];
 };
+/** One stderr line per Method photo, in the same shape as `method run --json` progress. */
+export function methodProgressLine(progress: { completed: number; count: number; skipped: boolean; row: MethodRunRow }): void {
+  const { row } = progress;
+  const reason = row.status === 'written' ? '' : ` (${reasonText(row.holdReason ?? row.failures[0] ?? row.status)})`;
+  console.error(`Method [${progress.completed}/${progress.count}] ${progress.skipped ? 'resumed ' : ''}${row.status} ${JSON.stringify(row.source)}${reason}`);
+}
 interface ReleaseDependencies {
   prepare: (options: Options) => Promise<readonly PrepareRow[]>;
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
+  /** Only called with `--paid-outline`. */
+  outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
 }
 const dependencies: ReleaseDependencies = {
   prepare: async options => {
@@ -47,7 +81,13 @@ const dependencies: ReleaseDependencies = {
   },
   method: async options => {
     const { runMethodFiles } = await import('./methodRun');
-    return (await runMethodFiles(options)).rows;
+    // Method is the long stage (seconds per photo); without these lines a 300-photo release prints nothing for minutes.
+    console.error(`Method: ${options.sources?.length ?? 0} held original(s), ${options.jobs ?? 'default'} worker(s).`);
+    return (await runMethodFiles({ ...options, onProgress: methodProgressLine })).rows;
+  },
+  outline: async options => {
+    const [{ runPaidOutline, sendPaidOutlineViaAiKeys }, { NANO_BANANA_3_OUTLINE_PRICING }] = await Promise.all([import('./paidOutline'), import('./paidOutlineSpend')]);
+    return runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, send: sendPaidOutlineViaAiKeys, log: line => console.error(line) });
   },
 };
 
@@ -56,24 +96,27 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
-    if (key === '--dry-run') {
+    if (key === '--dry-run' || key === '--paid-outline') {
       if (values.has(key)) throw new Error('Unknown, repeated or missing argument: ' + key);
       values.set(key, 'true');
       continue;
     }
     const value = args[++i];
-    if (!['--in', '--out', '--look', '--concurrency', '--jobs'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
+    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
       throw new Error('Unknown, repeated or missing argument: ' + key);
     }
-    if (key === '--concurrency' || key === '--jobs') {
+    if (key === '--concurrency' || key === '--jobs' || key === '--paid-outline-max') {
       if (!/^[1-9]\d{0,2}$/u.test(value)) throw new Error(key + ' must be a positive integer.');
       values.set(key, value);
-    } else values.set(key, refuseHeldOutPath(resolve(value)));
+    } else values.set(key, key === '--spend-cap' ? value : refuseHeldOutPath(resolve(value)));
   }
   if (!values.has('--in') || !values.has('--out')) throw new Error('--in and --out are required.');
+  if ((values.has('--spend-cap') || values.has('--paid-outline-max')) && !values.has('--paid-outline')) throw new Error('--spend-cap and --paid-outline-max are only for --paid-outline.');
   return { input: values.get('--in')!, out: values.get('--out')!, ...(values.has('--look') ? { look: values.get('--look')! } : {}),
     ...(values.has('--concurrency') ? { concurrency: Number(values.get('--concurrency')) } : {}),
-    ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}) };
+    ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}),
+    ...(values.has('--paid-outline') ? { paidOutlineCapMicros: paidOutlineSpendCap(values.get('--spend-cap')) } : {}),
+    ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -102,12 +145,25 @@ interface ReleaseRow {
   prepareReasons: string[];
   methodReasons: string[];
   advisory?: 'logo kept: removal unsafe';
+  /** The product outline came from the paid provider; everything else about the output was made on device. */
+  paidOutline?: true;
 }
+
+/** What `--paid-outline` did: its summary and the second Method pass over the photos whose outline was admitted. */
+export interface ReleasePaidOutline { summary: PaidOutlineSummary; rows: readonly MethodRunRow[] }
 
 // Stage errors can carry a browser stack with the dev server's port, so a resumed run on another
 // port would report a different reason for the same photo; keep only the first line.
+// The browser's "page.evaluate: Error: " wrapper is plumbing, not part of what went wrong.
 function reasonText(reason: string): string {
-  return reason.split('\n', 1)[0]!.trim();
+  return reason.split('\n', 1)[0]!.trim().replace(/^page\.evaluate: (?:Error: )?/u, '');
+}
+
+/** Says how much enlargement a too-small photo needs, so the owner knows what to supply. */
+function enlargementReason(failure: string, execution: unknown): string {
+  const needs = (execution as { requiredEnlargement?: unknown } | undefined)?.requiredEnlargement;
+  return failure === 'source-enlargement-required' && typeof needs === 'number'
+    ? `source-enlargement-required(needs=${needs.toFixed(2)}x,limit=${((execution as { enlargementLimit?: number }).enlargementLimit ?? RELEASE_MAX_ENLARGEMENT).toFixed(2)}x: supply a larger photo, or pass a --look with a smaller size)` : failure;
 }
 
 // Qualification reasons carry per-photo measurements in brackets, which would give every photo its
@@ -115,12 +171,15 @@ function reasonText(reason: string): string {
 function reasonGroup(reason: string): string {
   const check = reason.replace(/\(.*\)$/su, '');
   if (check.includes('room-scene')) return 'room-scene';
+  // Each decoder names the file differently ("source.jpg", "source.png"), so a damaged folder made one group per extension.
+  if (/unable to decode image|could not be decoded/iu.test(check)) return 'source-unreadable';
   if (check.includes('source-enlargement-required') || check === 'source-too-small' || check === 'enlargement'
     || check === 'qualification:enlargement') return 'source-too-small';
   return check;
 }
 
-export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string) {
+export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string,
+  skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -133,23 +192,28 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
   const rows: ReleaseRow[] = [...bySource.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([source, entries]) => {
     const approved = entries.find(row => row.approvedForRelease);
     const fallback = method.find(row => sourceName(row.source) === source);
-    const written = fallback?.status === 'written' ? fallback : undefined;
+    const outlined = fallback?.status === 'needs-check'
+      ? outline?.rows.find(row => row.status === 'written' && sourceName(row.source) === source) : undefined;
+    const written = fallback?.status === 'written' ? fallback : outlined;
+    const sent = outlined ? undefined : outline?.summary.photos.find(photo => photo.source === source && photo.status !== 'admitted');
     const prepareReasons = [...new Set(entries.flatMap(row => [
       ...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.filter(e => e.blocking).map(e => e.reason),
       ...(!row.approvedForRelease && !row.exceptions.some(e => e.blocking) ? ['prepare:' + row.status] : []),
     ].map(reasonText)))];
     const methodReasons = fallback?.status === 'needs-check'
-      ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures].map(reasonText))] : [];
+      ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
+        ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
     return {
       source, status: approved || written ? 'released' : 'held', route: approved ? 'prepare' : written ? 'method' : null,
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
       sourceSha256: approved?.sourceSha256 ?? fallback?.sourceSha256 ?? entries[0]!.sourceSha256,
       outputs: approved ? approved.outputs.map(output => ({ path: 'prepared/' + output.path, sha256: output.sha256 }))
-        : written ? written.outputs.map(output => ({ path: 'method/' + output.path, sha256: output.sha256 })) : [],
+        : written ? written.outputs.map(output => ({ path: (outlined ? 'outline/method/' : 'method/') + output.path, sha256: output.sha256 })) : [],
       reasons: approved || written ? [] : [...new Set([...prepareReasons, ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
       prepareReasons, methodReasons,
       ...(!approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
+      ...(!approved && outlined ? { paidOutline: true as const } : {}),
     };
   });
   const groups = new Map<string, string[]>();
@@ -157,13 +221,50 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     groups.set(group, [...(groups.get(group) ?? []), row.source]);
   }
   const held = rows.filter(row => row.status === 'held').length;
-  return { schema: 'catalogue-release-v1', complete: !error, localOnly: true, providerRequests: 0, providerSpend: 0,
-    count: rows.length, released: rows.length - held, held, logoKeptUnsafe: rows.filter(row => row.advisory).length,
-    exitCode: error ? 1 : held ? 2 : 0, ...(error ? { error } : {}),
-    holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows };
+  const skippedPhotos = skipped.filter(entry => entry.photo).length;
+  // Without --paid-outline these three stay exactly as they always were; with it they say what was sent and spent (USD).
+  const provider = outline ? { localOnly: false, providerRequests: outline.summary.sent, providerSpend: outline.summary.spend.thisRunMicros / 1_000_000 }
+    : { localOnly: true, providerRequests: 0, providerSpend: 0 };
+  return { schema: 'catalogue-release-v1', complete: !error, ...provider,
+    count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory).length,
+    exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
+    holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
+    ...(outline ? { paidOutline: outline.summary } : {}) };
 }
 
-async function inventory(input: string) {
+/** A few plain lines for the terminal; stdout keeps the full JSON report. */
+export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
+  const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released, ${report.held} held`
+    + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
+  for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
+  for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
+  if (report.paidOutline) {
+    const paid = report.paidOutline;
+    const dollars = (micros: number, digits: number) => '$' + (micros / 1_000_000).toFixed(digits);
+    lines.push(`  paid outline: ${paid.sent} sent, ${paid.admitted} admitted, ${paid.refused} refused, ${paid.cached} reused, ${paid.notSent} not sent; `
+      + `${dollars(paid.spend.thisRunMicros, 4)} this run, ${dollars(paid.spend.ledgerMicros, 4)} of the ${dollars(paid.spend.capMicros, 2)} cap in all.`);
+  }
+  if (report.error) lines.push('  ' + report.error);
+  lines.push(`Report: ${path} (exit ${report.exitCode})`);
+  return lines.join('\n');
+}
+
+/**
+ * The square edge of the fallback Look when no `--look` is given, from each original's long edge (null when its header
+ * could not be read). It is `deriveSetTarget`'s canvas rule, the same one the set audit uses (`folderCanvasEdge`):
+ * the largest standard size no longer than the 25th-percentile qualifying source, so a folder of 1000 px originals
+ * gets 1000 and not a 2000 px frame every photo would have to be enlarged into. Unreadable headers are ignored when at least one is readable; 2000 only when none is.
+ */
+export function releaseFallbackEdge(longEdges: readonly (number | null)[]): number {
+  return folderCanvasEdge(longEdges);
+}
+
+/** An original's long edge from its header, or null when the header does not say. */
+export function releaseLongEdge(bytes: Uint8Array): number | null {
+  return headerLongEdge(bytes);
+}
+
+async function inventory(input: string, edges?: (number | null)[]) {
   // Fixture banks require explicit filenames; a folder CLI must never discover a research bank.
   if (/(^|\/)fixtures(\/|$)/u.test(input)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const entries = await readdir(input, { withFileTypes: true });
@@ -172,7 +273,9 @@ async function inventory(input: string) {
     refuseHeldOutPath(entry.name);
     if (!/\.(png|jpe?g)$/iu.test(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
-    sources.push({ source: entry.name, sha256: hash(await batchRead(join(input, entry.name), 128 * 1024 ** 2)) });
+    const bytes = await batchRead(join(input, entry.name), 128 * 1024 ** 2);
+    sources.push({ source: entry.name, sha256: hash(bytes) });
+    edges?.push(releaseLongEdge(bytes));
   }
   if (!sources.length) throw new Error('Input needs PNG/JPEG originals in a flat folder.');
   return sources;
@@ -184,10 +287,13 @@ async function resolveRelease(options: ReleaseOptions) {
   const input = await batchInput(requestedInput);
   const out = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(options.out))));
   if (inside(input, out) || inside(out, input)) throw new Error('Input and output must be separate.');
-  const sources = await inventory(input);
+  const edges: (number | null)[] = [];
+  const sources = await inventory(input, edges);
+  const skipped = await skippedEntries(input);
+  const edge = releaseFallbackEdge(edges);
   const raw: unknown = options.look ? JSON.parse((await batchRead(options.look, 4 * 1024 ** 2)).toString('utf8'))
-    : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: 2000, height: 2000 },
-      background: '#ffffff', margin: 0.075, shadow: 'keep', logos: { policy: 'remove' } })).definition;
+    : (await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: edge, height: edge },
+      background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: RELEASE_MAX_ENLARGEMENT, logos: { policy: 'remove' } })).definition;
   const invocation = await resolveLocalMethodInvocation(raw);
   if (invocation.method.artifact.logos?.policy !== 'remove') throw new Error('The release Look must use logos: remove.');
   const target = invocation.method.artifact.targetProfile;
@@ -197,13 +303,13 @@ async function resolveRelease(options: ReleaseOptions) {
   const spec = parseSpec({ version: 1, background: target.background, shadow: target.shadow === 'add' ? 'rebuild' : target.shadow === 'remove' ? 'none' : 'keep',
     sizes: [{ name: 'square', width: target.width, height: target.height }], format: 'jpeg', quality: 95,
     framing: { rule: 'centre', margin }, mark: null, filename: '{listingId}-{n}.{ext}',
-    blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'], stages: { separation: 'editor', tone: 'match' } });
+    blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
   const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path: source }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
-  return { input, out, sources, invocation, spec, listings, binding, existed: Boolean(existed) };
+  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed) };
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
@@ -218,13 +324,17 @@ export async function planCatalogueRelease(options: ReleaseOptions) {
     } else if ((await readdir(run.out)).some(name => name !== '.batch-locks')) throw new Error('Destination is not a release run; use a fresh --out.');
   }
   const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
-  return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: true, providerRequests: 0, providerSpend: 0,
-    count: run.sources.length, sourceBytes: bytes, resumesExistingRun: resumes, stages: ['prepare', 'method'],
-    ...(await releaseWorkers(options)), report: join(run.out, 'report.json') };
+  const paid = options.paidOutlineCapMicros !== undefined;
+  // How many photos would be sent is known only after Method has run; the run prints it before the first call.
+  return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !paid, providerRequests: 0, providerSpend: 0,
+    count: run.sources.length, skipped: run.skipped, sourceBytes: bytes, resumesExistingRun: resumes,
+    stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
+    ...(await releaseWorkers(options)), report: join(run.out, 'report.json'),
+    ...(paid ? { paidOutline: { spendCapMicros: options.paidOutlineCapMicros, sends: 'held photos with no on-device outline, one 1K copy each' } } : {}) };
 }
 
 export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
-  const { input, out, sources, invocation, spec, listings, binding, existed } = await resolveRelease(options);
+  const { input, out, sources, skipped, invocation, spec, listings, binding, existed } = await resolveRelease(options);
   const workers = await releaseWorkers(options);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
@@ -242,8 +352,9 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     await atomic(out, 'remove-logo.look.json', invocation.method);
     let prepared: readonly PrepareRow[] = sources.map(({ source, sha256 }, i) => ({ sourceImage: source, listingId: `product-${i + 1}`,
       imageId: source, complete: true, approvedForRelease: false, status: 'error', sourceSha256: sha256, outputs: [], exceptions: [] }));
-    await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.'));
+    await atomic(out, 'report.json', combineReleaseReport(prepared, [], 'Release in progress.', skipped));
     let method: readonly MethodRunRow[] = [];
+    let outline: ReleasePaidOutline | undefined;
     let failure: string | undefined;
     try {
       const candidate = await ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
@@ -255,12 +366,23 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, catalogueRelease: true, resume: true, jobs: workers.jobs });
+        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs });
+      if (options.paidOutlineCapMicros !== undefined) {
+        if (!ports.outline) throw new Error('Paid outline is not available.');
+        const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros,
+          ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) });
+        outline = { summary: paid.summary, rows: [] };
+        // A second Method pass in its own folder, over just the photos with an admitted outline, so the first pass's
+        // journal (and every output it already wrote) is left exactly as it was.
+        if (paid.admittedSources.length) outline = { summary: paid.summary, rows: await ports.method({ method: invocation.method, input,
+          out: join(out, 'outline', 'method'), sources: [...paid.admittedSources], witnessSources: sources.map(({ source }) => source),
+          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes }) };
+      }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure); }
-    catch (error) { report = combineReleaseReport(prepared, [], message(error)); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped, outline); }
+    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped); }
     await atomic(out, 'report.json', report);
     return report;
   } finally { await unlock(); }

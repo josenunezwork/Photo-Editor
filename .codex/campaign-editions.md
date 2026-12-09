@@ -102,7 +102,7 @@ fixture is refused identically by the pre-feature verifier and this implementati
 
 The original implementation pilot handoff records its durable baseline, pinned
 approval, command grammar, UTC-stamped preliminary receipts and audited output paths are in:
-`/Users/josenunez/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/implementation/HANDOFF.md`.
+`~/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/implementation/HANDOFF.md`.
 No original proof/source/release was modified; no provider/network call, full gate, merge or push.
 Global indexes/changelog are outside this user's ownership grant. Quick verification retains
 exactly the pre-existing 37 app and 43 scripts TypeScript diagnostic lines; no new campaign
@@ -157,7 +157,7 @@ only. A new producer requires a fresh A release and separately pinned approval; 
 release cannot supply qualified hits merely because its PNG bytes match.
 
 New evidence and the exclusive heavy-run schedule live under:
-`/Users/josenunez/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/verified-reuse-fix/`.
+`~/Projects/Photo Editor Research/campaign-reuse-20261106/qualification/verified-reuse-fix/`.
 The required gate uses whole npm-command prepare time, including all audit/loader/PDF and
 completion overhead, at least 15% benefit (25% target) and at most 5% cold regression
 against a freshly measured pre-feature control. No full gate, dependency installation,

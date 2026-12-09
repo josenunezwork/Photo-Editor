@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { ACTIVITY_COPY as COPY } from './activityCopy';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { ActivityCardView, ActivityReviewTarget, ActivitySection } from './activityProjection';
 
 export interface ActivityReviewFocusHandoffV1 {
@@ -48,12 +49,12 @@ export function ActivityCard({ card, onOpenReview, onStop, reviewUnavailableReas
     {!card.snapshotsAvailable ? <p className="text-secondary">{COPY.snapshotsUnavailable}</p> : null}
     {reviewUnavailableReason ? <p id={reviewReasonId} className="mt-2 text-secondary">{reviewUnavailableReason}</p> : null}
     <div className="mt-3 flex flex-wrap gap-3">
-      <button ref={reviewButtonRef} type="button" className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover disabled:opacity-50"
+      <button ref={reviewButtonRef} type="button" className={ASK_CONTROL_CLASS}
         aria-labelledby={`${reviewActionId} ${titleId}`}
         aria-describedby={reviewUnavailableReason ? reviewReasonId : undefined}
         disabled={Boolean(reviewUnavailableReason)}
         onClick={() => onOpenReview(card.review)}><span id={reviewActionId}>{COPY.openReview}</span></button>
-      {card.canStop && onStop ? <button type="button" className="focus-ring min-h-11 rounded border border-control px-3 hover:bg-hover"
+      {card.canStop && onStop ? <button type="button" className={ASK_CONTROL_CLASS}
         aria-labelledby={`${stopActionId} ${titleId}`}
         onClick={() => onStop(card.review)}><span id={stopActionId}>{stopLabel}</span></button> : null}
     </div>

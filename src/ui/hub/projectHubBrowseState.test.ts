@@ -13,25 +13,38 @@ import {
 afterEach(resetProjectHubBrowseState);
 
 describe('the Projects list bookmark', () => {
-  it('starts at Updated, every colour and the top, and returns there after a reset', () => {
-    expect(readProjectHubBrowseState()).toEqual({ sortOrder: 'updated', colorTags: [], anchor: null, scrollTop: 0 });
-    rememberProjectHubBrowseState({ sortOrder: 'name', colorTags: ['blue'], scrollTop: 420,
-      anchor: { projectId: 'p-9', createdAt: 9, offset: -12 } });
-    expect(readProjectHubBrowseState()).toEqual({ sortOrder: 'name', colorTags: ['blue'], scrollTop: 420,
-      anchor: { projectId: 'p-9', createdAt: 9, offset: -12 } });
+  it('starts at Updated, every colour, every status and the top, and returns there after a reset', () => {
+    expect(readProjectHubBrowseState()).toEqual({
+      sortOrder: 'updated', sortOrderChosen: false, colorTags: [], statusKinds: [], anchor: null, scrollTop: 0,
+    });
+    rememberProjectHubBrowseState({
+      sortOrder: 'needs-you', sortOrderChosen: true, colorTags: ['blue'], statusKinds: ['running', 'review'], scrollTop: 420,
+      anchor: { projectId: 'p-9', createdAt: 9, offset: -12 },
+    });
+    expect(readProjectHubBrowseState()).toEqual({
+      sortOrder: 'needs-you', sortOrderChosen: true, colorTags: ['blue'], statusKinds: ['running', 'review'], scrollTop: 420,
+      anchor: { projectId: 'p-9', createdAt: 9, offset: -12 },
+    });
     rememberProjectHubBrowseState({ scrollTop: 30, anchor: null });
-    expect(readProjectHubBrowseState()).toMatchObject({ sortOrder: 'name', colorTags: ['blue'], scrollTop: 30, anchor: null });
+    expect(readProjectHubBrowseState()).toMatchObject({
+      sortOrder: 'needs-you', sortOrderChosen: true, colorTags: ['blue'], statusKinds: ['running', 'review'], scrollTop: 30, anchor: null,
+    });
     resetProjectHubBrowseState();
-    expect(readProjectHubBrowseState()).toEqual({ sortOrder: 'updated', colorTags: [], anchor: null, scrollTop: 0 });
+    expect(readProjectHubBrowseState()).toEqual({
+      sortOrder: 'updated', sortOrderChosen: false, colorTags: [], statusKinds: [], anchor: null, scrollTop: 0,
+    });
   });
 
-  it('keeps its own copy of the colour tags and touches no browser storage', () => {
+  it('keeps its own copy of the colour tags and status kinds and touches no browser storage', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const getItem = vi.spyOn(Storage.prototype, 'getItem');
     const tags: ('blue' | 'red')[] = ['blue'];
-    rememberProjectHubBrowseState({ colorTags: tags });
+    const statuses: ('running' | 'review')[] = ['running'];
+    rememberProjectHubBrowseState({ colorTags: tags, statusKinds: statuses });
     tags.push('red');
+    statuses.push('review');
     expect(readProjectHubBrowseState().colorTags).toEqual(['blue']);
+    expect(readProjectHubBrowseState().statusKinds).toEqual(['running']);
     expect(setItem).not.toHaveBeenCalled();
     expect(getItem).not.toHaveBeenCalled();
     setItem.mockRestore();

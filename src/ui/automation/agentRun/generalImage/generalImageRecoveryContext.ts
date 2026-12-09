@@ -134,3 +134,4 @@ export function generalImageStartOverLoses(view: GeneralImageTaskView): boolean 
   if (view.phase === 'published') return false;
   return view.candidates.some(candidate => candidate.hardChecks === 'passed' && !view.steps.some(step => step.candidateId === candidate.id));
 }
+

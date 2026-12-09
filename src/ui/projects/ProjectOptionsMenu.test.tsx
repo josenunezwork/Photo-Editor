@@ -25,6 +25,17 @@ function setup(overrides: Partial<ProjectOptionsAction> = {}) {
 }
 
 describe('ProjectOptionsMenu', () => {
+  it('gives every action the project page offers an icon, so labels share one alignment', async () => {
+    const keys = ['match-product-list', 'find-duplicates', 'run-recipe', 'recipe-history', 'archive-project', 'add-current', 'add-files', 'add-folder', 'export', 'continue-project', 'saved-context'];
+    const actions: ProjectOptionsAction[] = keys.map((key) => ({ key, label: key, dataAttribute: `data-${key}`, onSelect: vi.fn() }));
+    render(<ProjectOptionsMenu actions={actions} colorTag={null} onColor={vi.fn()} onDelete={vi.fn()} onRename={vi.fn()} triggerRef={createRef()} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    for (const key of keys) {
+      expect(screen.getByRole('menuitem', { name: key }).querySelector('svg'), key).not.toBeNull();
+    }
+  });
+
   it('reaches every action by keyboard under its own accessible name, refused ones included', async () => {
     setup();
     const user = userEvent.setup();
@@ -43,6 +54,20 @@ describe('ProjectOptionsMenu', () => {
       await user.keyboard('{ArrowDown}');
     }
     expect(visited).toEqual(['Add files…', 'Export project unavailable: Add a document', 'Rename Project', 'Color Label', 'Delete project']);
+  });
+
+  it('keeps every enabled item in primary text on one line, with Delete in the danger colour', async () => {
+    setup();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const rename = await screen.findByRole('menuitem', { name: 'Rename Project' });
+    expect(rename.className).toContain('text-primary');
+    expect(rename.className).not.toContain('text-secondary');
+    expect(screen.getByRole('menuitem', { name: 'Add files…' }).className).toContain('text-primary');
+    expect(screen.getByRole('menuitem', { name: 'Delete project' }).className).toContain('text-danger');
+    // The description is read by assistive technology but shown only as a tooltip, so no row has a second line.
+    const description = document.getElementById(screen.getByRole('menuitem', { name: 'Add files…' }).getAttribute('aria-describedby') ?? '');
+    expect(description?.className).toContain('sr-only');
   });
 
   it('runs an action, and leaves a refused one doing nothing with the menu still open', async () => {

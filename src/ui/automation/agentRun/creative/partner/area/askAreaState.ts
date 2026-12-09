@@ -153,6 +153,65 @@ export function clearAskMarkedArea(
   emit();
 }
 
+/**
+ * After a Keep, moves an Ask-marked area from the photo it was marked on to the kept photo, so the next request
+ * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`, or the
+ * Keep changed the photo's size, because the mask no longer lines up with the pixels.
+ */
+export function rebindAskMarkedAreaAfterKeep(
+  before: Pick<Document, 'id' | 'revision'> | null,
+  kept: Pick<Document, 'id' | 'revision' | 'width' | 'height'> | null,
+): void {
+  const entry = state.entry;
+  if (
+    entry === null
+    || before === null
+    || kept === null
+    || entry.documentId !== before.id
+    || entry.revision !== before.revision
+    || kept.id !== entry.documentId
+    || kept.width !== entry.width
+    || kept.height !== entry.height
+  ) {
+    clearAskMarkedArea();
+    return;
+  }
+  state = {
+    ...state,
+    entry: { ...entry, revision: kept.revision },
+    toolMode: 'idle',
+    finding: false,
+    pendingRequest: null,
+  };
+  emit();
+}
+
+/**
+ * After an Undo of a Keep, moves the Ask-marked area back onto the restored photo, but only when it is still the
+ * very mask that Keep used (`mask` by identity): a mark cleared or redrawn since says the person moved on. True when
+ * the area now resolves on `restored`.
+ */
+export function rebindAskMarkedAreaAfterUndo(
+  mask: Float32Array,
+  restored: Pick<Document, 'id' | 'revision' | 'width' | 'height'>,
+): boolean {
+  const entry = state.entry;
+  if (
+    entry === null
+    || entry.featheredMask !== mask
+    || entry.documentId !== restored.id
+    || entry.width !== restored.width
+    || entry.height !== restored.height
+  ) {
+    return false;
+  }
+  if (entry.revision !== restored.revision) {
+    state = { ...state, entry: { ...entry, revision: restored.revision } };
+    emit();
+  }
+  return true;
+}
+
 export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
   const nextPending = toolMode === 'idle' ? null : state.pendingRequest;
   if (state.toolMode === toolMode && state.pendingRequest === nextPending) return;

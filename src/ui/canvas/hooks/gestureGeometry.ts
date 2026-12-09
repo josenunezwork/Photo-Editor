@@ -24,7 +24,7 @@ import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocumen
 import type { AspectRatioPreset } from '@/model/EditorValueTypes';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
-import type { PointShape, Selection } from '@/model/Selection';
+import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 
@@ -171,4 +171,86 @@ export function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint,
 }
 export function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
   return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
+}
+
+/**
+ * The crop box an Escape-cancelled drag goes back to: the box the drag started
+ * from, or none when the drag was drawing the first box (nothing to keep).
+ */
+export function cancelledCropDragRect(drag: { baseRect: RectShape }): RectShape | null {
+  return drag.baseRect.w >= 1 && drag.baseRect.h >= 1 ? { ...drag.baseRect } : null;
+}
+
+/**
+ * Horizontal pan (screen px, positive = content moves left) a wheel event asks
+ * for, or null when the event zooms instead. Shift turns the wheel sideways; a
+ * mostly sideways delta (tilt wheel, trackpad swipe) pans as it is. Ctrl or Cmd
+ * always means zoom, so a pinch can never be read as a pan.
+ */
+export function wheelSidewaysPan(event: { deltaX: number; deltaY: number; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): number | null {
+  if (event.ctrlKey || event.metaKey) return null;
+  // Some platforms already swap the axes under Shift, so take whichever moved.
+  if (event.shiftKey) return event.deltaX !== 0 ? event.deltaX : event.deltaY;
+  return Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : null;
+}
+
+/** Screen px a Zoom tool press may travel and still count as a click, not a framing drag. */
+const ZOOM_CLICK_SLOP = 4;
+export function isZoomClick(press: LocalPoint, release: LocalPoint): boolean {
+  return Math.hypot(release.x - press.x, release.y - press.y) < ZOOM_CLICK_SLOP;
+}
+
+/**
+ * True when a press with a selection tool should move the existing selection
+ * outline instead of drawing a new shape: a plain press (no add, subtract or
+ * intersect, by modifier or by the tool's mode) that lands inside the selection.
+ */
+export function pressMovesSelection(input: {
+  selection: Selection | null;
+  point: LocalPoint;
+  shiftKey: boolean;
+  altKey: boolean;
+  mode: string;
+}): boolean {
+  return Boolean(input.selection?.bounds) && !input.shiftKey && !input.altKey && input.mode === 'replace'
+    && selectionValue(input.selection, input.point.x, input.point.y) >= 0.5;
+}
+
+/** Whole-pixel selection move that keeps the selection's bounds inside the document. */
+export function selectionMoveDelta(selection: Selection, start: LocalPoint, current: LocalPoint): LocalPoint {
+  const bounds = selection.bounds;
+  if (!bounds) return { x: 0, y: 0 };
+  const clampAxis = (delta: number, low: number, size: number, limit: number) =>
+    Math.min(Math.max(Math.round(delta), -low), limit - low - size);
+  return {
+    x: clampAxis(current.x - start.x, bounds.x, bounds.w, selection.width),
+    y: clampAxis(current.y - start.y, bounds.y, bounds.h, selection.height),
+  };
+}
+
+/**
+ * The same selection mask shifted by a whole-pixel delta from
+ * `selectionMoveDelta` (so nothing is clipped). Only the bounds rows are copied.
+ */
+export function translateSelectionMask(selection: Selection, delta: LocalPoint): Selection {
+  const bounds = selection.bounds;
+  if (!bounds || (delta.x === 0 && delta.y === 0)) return selection;
+  const data = new Float32Array(selection.width * selection.height);
+  for (let row = 0; row < bounds.h; row += 1) {
+    const from = (bounds.y + row) * selection.width + bounds.x;
+    data.set(selection.data.subarray(from, from + bounds.w), (bounds.y + row + delta.y) * selection.width + bounds.x + delta.x);
+  }
+  return createSelectionFromNormalizedMask(selection.width, selection.height, data, selection.feather,
+    { x: bounds.x + delta.x, y: bounds.y + delta.y, w: bounds.w, h: bounds.h });
+}
+
+/** A freehand lasso press that never really travelled (screen px) is a click, not a shape. */
+export function lassoPressIsClick(points: readonly PointShape[], zoom: number): boolean {
+  if (points.length < 3) return true;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const point of points) {
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+  }
+  return Math.max(maxX - minX, maxY - minY) * zoom < 3;
 }

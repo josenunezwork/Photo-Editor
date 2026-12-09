@@ -123,6 +123,8 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
 
 /** Rendering loads with Compositor before a document opens; strokes and Undo never await these modules. */
 export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
+  'src/engine/Compositor.lazyBackupTiles.ts',
+  'src/engine/Compositor.shaders.ts',
   'src/engine/CompositorReadback.ts',
   'src/engine/LayerStyleRenderer.ts',
   'src/engine/ResourceManager.ts',
@@ -228,6 +230,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/imageCollectionSchema.ts',
   'src/lib/library/imageCollectionTransactions.ts',
   'src/lib/library/libraryDb.ts',
+  'src/lib/library/libraryRecordGuards.ts',
   // Library writes and the canvas share these small boundaries from boot.
   'src/lib/library/libraryNotifications.ts',
   'src/lib/library/projectDocumentAccess.ts',
@@ -268,6 +271,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/projectHub.ts',
   'src/lib/shell/propertiesPanelState.ts',
   'src/lib/shell/savedColors.ts',
+  'src/lib/shell/shortcutBoundaries.ts',
+  'src/lib/shell/shortcutHelp.ts',
+  'src/lib/shell/shortcutLabels.ts',
   'src/lib/shell/toolStatus.ts',
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
@@ -314,7 +320,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/colorSamplerSlice.ts',
   'src/state/slices/guideSlice.ts',
   'src/state/slices/layerAlignmentSlice.ts',
+  'src/state/slices/layerMaskSlice.ts',
   'src/state/slices/layerPlacementSlice.ts',
+  'src/state/slices/layerStackSlice.ts',
   'src/state/slices/layerStyleSelectionSlice.ts',
   'src/state/slices/layerStyleSlice.ts',
   'src/state/slices/layerThumbnailSlice.ts',
@@ -370,6 +378,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agent-reviewed-areas',
+  'agent-ask-context',
   'agent-ask-draft',
   'agent-ask-replay',
   'agent-ask-export',
@@ -521,6 +530,7 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-upscale',
   'segmentation-worker-math',
   'objectSegmentation.worker',
+  'promptSegmentation.worker',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */
@@ -717,7 +727,7 @@ export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-met
  * (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because the fetcher is a person picking a
  * filter from the editor's own menu — no Agent Run workspace is involved. The
  * root question is always "who fetches this?", never "which program asked for
- * it" (docs/agents/bundle-audit.md §5.3).
+ * it".
  *
  * The honest cost, stated because it is not a size win: a first Filters use
  * goes from parse-only to fetch-then-parse, and a COLD first open with no
@@ -980,7 +990,7 @@ export function agentProviderOnDemandChunkRoot(name: string): string | null {
  *      there is no per-worker arm to add. Naming that single policy after the
  *      CPU filters would route a future decode or segmentation worker into the
  *      filters' directory, and a path name is a product contract, not a
- *      substring heuristic (docs/agents/bundle-audit.md §3).
+ *      substring heuristic.
  *   2. A worker bundle is a separate Rollup pass that shares no chunk with the
  *      main graph, so a worker's copy of the kernels is ADDITIONAL bytes, not
  *      relocated ones. Folding them into `whole-layer-filters-lazy/` would make

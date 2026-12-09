@@ -18,11 +18,7 @@
  * basic Kuwahara. Pure, deterministic, no GPU. Alpha preserved.
  */
 
-export interface KuwaharaImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface KuwaharaOptions {
   /** Sampling radius in px. Clamped >= 2. Default 6. */
@@ -32,8 +28,6 @@ export interface KuwaharaOptions {
   /** Anisotropy elongation strength (ellipse stretch along the edge). Default 2. */
   anisotropy?: number;
 }
-
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 
 /** Separable box blur (running sum, clamp-to-edge) of a single-channel field. */
 function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
@@ -87,9 +81,9 @@ function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Arr
  * Apply the anisotropic Kuwahara filter. Returns a new image; the input is not
  * mutated and alpha is preserved.
  */
-export function anisotropicKuwahara(img: KuwaharaImage, options: KuwaharaOptions = {}): KuwaharaImage {
+export function anisotropicKuwahara(img: RgbaImage, options: KuwaharaOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: KuwaharaImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const radius = Math.max(2, Math.floor(options.radius ?? 6));

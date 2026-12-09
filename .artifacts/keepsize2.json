@@ -47,7 +47,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/studio.look.json",
             "--name",
             "the mailbox store catalogue",
             "--size",
@@ -68,16 +68,16 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/output",
             "--json",
             "--save-brand-marks",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
           ],
           "exit": 2,
           "seconds": 15.825
@@ -627,7 +627,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/studio.look.json",
             "--name",
             "the locker store catalogue",
             "--size",
@@ -648,13 +648,13 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/lockers",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/lockers",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/lockers/output",
             "--json"
           ],
           "exit": 2,
@@ -1631,7 +1631,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/studio.look.json",
             "--name",
             "the mailbox store catalogue",
             "--size",
@@ -1652,13 +1652,13 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/mailboxes/output",
             "--json"
           ],
           "exit": 2,
@@ -2184,7 +2184,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/studio.look.json",
             "--name",
             "the locker store catalogue",
             "--size",
@@ -2205,13 +2205,13 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/lockers",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/lockers",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/lockers/output",
             "--json"
           ],
           "exit": 2,
@@ -3190,7 +3190,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/studio.look.json",
             "--name",
             "the mailbox store catalogue",
             "--size",
@@ -3211,16 +3211,16 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-reference/mailboxes/output",
             "--json",
             "--brand-marks",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
           ],
           "exit": 2,
           "seconds": 6.716
@@ -3328,7 +3328,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/studio.look.json",
             "--name",
             "the mailbox store catalogue",
             "--size",
@@ -3349,16 +3349,16 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate-five/mailboxes/output",
             "--json",
             "--brand-marks",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
           ],
           "exit": 2,
           "seconds": 5.493
@@ -3469,7 +3469,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/studio.look.json",
             "--name",
             "the mailbox store catalogue",
             "--size",
@@ -3492,16 +3492,16 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/mailboxes",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/diagnostic-five/mailboxes/output",
             "--json",
             "--brand-marks",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/mailboxes/marks.json"
           ],
           "exit": 0,
           "seconds": 5.738
@@ -3631,7 +3631,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/studio.look.json",
             "--name",
             "studioneat.com catalogue",
             "--size",
@@ -3652,13 +3652,13 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/studioneat",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/studioneat",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/isolated-baseline/studioneat/output",
             "--json",
             "--brand-marks",
             "off"
@@ -3695,7 +3695,7 @@
           "args": [
             "create",
             "--file",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/studio.look.json",
             "--name",
             "studioneat.com catalogue",
             "--size",
@@ -3716,13 +3716,13 @@
           "args": [
             "run",
             "--method",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/studio.look.json",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/studio.look.json",
             "--in",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/studioneat",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/inputs/studioneat",
             "--sources",
-            "@/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/sources.json",
+            "@~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/sources.json",
             "--out",
-            "/Users/josenunez/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/output",
+            "~/.gimpshop-worktrees/cx-keepsize2/.tmp/keepsize2/candidate/studioneat/output",
             "--json",
             "--brand-marks",
             "off"

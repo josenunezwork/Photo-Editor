@@ -107,31 +107,35 @@ describe('ProjectCard cover', () => {
   });
 });
 
+/** The card's one Meta line starts with its count, then the edit time. */
+const expectMetaCount = (text: string) =>
+  expect(document.querySelector('[data-project-card-meta]')?.textContent?.startsWith(`${text} · Edited `)).toBe(true);
+
 describe('ProjectCard summary', () => {
   it.each([1, 8])('calls %i single-layer items photos', (count) => {
     renderCard(Array.from({ length: count }, (_, index) => photo(index)));
-    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(count, true))).toBeTruthy();
+    expectMetaCount(PROJECT_CARD_COPY.itemCount(count, true));
   });
 
   it('keeps the document wording for an empty or mixed project', () => {
     const empty = renderCard([]);
-    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(0, false))).toBeTruthy();
+    expectMetaCount(PROJECT_CARD_COPY.itemCount(0, false));
     empty.unmount();
 
     renderCard([photo(0), { ...photo(1), layerCount: 2 }]);
-    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(2, false))).toBeTruthy();
+    expectMetaCount(PROJECT_CARD_COPY.itemCount(2, false));
   });
 
   it('calls a known single-layer project file a document', () => {
     renderCard([{ ...photo(0), title: 'Poster.PSD' }]);
-    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(1, false))).toBeTruthy();
+    expectMetaCount(PROJECT_CARD_COPY.itemCount(1, false));
   });
 
   it('counts a handleless photo by its imported version after keeping a layered look', () => {
     renderCard([{ ...photo(0), layerCount: 3, versions: [{
       id: 'original', tileDocumentId: 'original-tiles', savedAt: 2, estimatedBytes: 1, revisionAtSave: 0, layerCount: 1,
     }] }]);
-    expect(screen.getByText(PROJECT_CARD_COPY.itemCount(1, true))).toBeTruthy();
+    expectMetaCount(PROJECT_CARD_COPY.itemCount(1, true));
   });
 
   it('puts rejects to review ahead of unflagged photos', () => {
@@ -160,6 +164,19 @@ describe('ProjectCard summary', () => {
     const { container } = renderCard([{ ...photo(0), flag: 'reject' }], 'preparing');
     expect(screen.getByRole('status').textContent).toBe(PROJECT_CARD_COPY.importPreparing);
     expect(container.querySelector('[data-project-card-status]')).toBeNull();
+  });
+});
+
+describe('ProjectCard look', () => {
+  it('reads as one Meta line, with no hover slab and an Open pill only for keyboard focus', () => {
+    const { container } = renderCard([photo(0), photo(1)]);
+    expect(container.querySelector('[data-project-card-meta]')?.textContent).toMatch(/^2 photos · Edited \S/);
+    const card = document.querySelector<HTMLButtonElement>(`[data-project-card="${project.id}"]`)!;
+    expect(card.className).not.toMatch(/hover:bg-/);
+    const open = screen.getByRole('button', { name: PROJECT_CARD_COPY.openProject(project.name) });
+    expect(open.className).not.toMatch(/group-hover:opacity-100/);
+    expect(open.className).toMatch(/group-has-\[:focus-visible\]:opacity-100/);
+    expect(screen.getByRole('button', { name: `Project actions for ${project.name}` }).className).toMatch(/group-hover:opacity-100/);
   });
 });
 
@@ -303,6 +320,11 @@ describe('ProjectCard waiting status', () => {
       [project.id, { kind: 'review', jobId: newer.id, section: 'ready' }],
       [project.id, { kind: 'review', jobId: older.id, section: 'checks' }],
     ]);
+    // One state, one hue: ready is accent blue (coral is Ask's), a needed check is yellow.
+    const dot = (name: string) => screen.getByRole('button', { name }).querySelector('[data-project-card-status-dot]')!.classList;
+    expect([...dot(PROJECT_CARD_COPY.cardReady(6))]).toContain('bg-accent');
+    expect([...dot(PROJECT_CARD_COPY.cardReady(6))]).not.toContain('bg-ask');
+    expect([...dot(PROJECT_CARD_COPY.checks(17))]).toContain('bg-warn');
   });
 
   it('surfaces newly dropped photos on the card ahead of lingering checks', async () => {
@@ -367,5 +389,30 @@ describe('ProjectCard waiting status', () => {
     await user.click(await screen.findByRole('button', { name: PROJECT_CARD_COPY.checks(3) }));
     await user.click(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.reviewBatch(look.name, 2, 2) }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(project.id, { kind: 'review', jobId: first.id, section: 'checks' });
+  });
+});
+
+describe('ProjectCard as a drop target', () => {
+  it('asks for photos on an empty project, in words', () => {
+    const { container } = renderCard([]);
+    const hint = container.querySelector('[data-project-card-empty-drop]');
+    expect(hint).not.toBeNull();
+    expect(hint?.textContent).toBe(PROJECT_CARD_COPY.dropHere);
+    cleanup();
+    expect(renderCard([photo(0)]).container.querySelector('[data-project-card-empty-drop]')).toBeNull();
+  });
+
+  it('names the project a drag will add to while files hover the card', () => {
+    const { container } = render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard dropActive onDuplicate={() => false} onOpen={() => undefined} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+    const ring = container.querySelector('[data-project-card-drop-ring]');
+    expect(ring?.textContent).toBe(PROJECT_CARD_COPY.dropToAdd(project.name));
+    // The ring is a picture of the drop: it never takes the pointer from the card under it.
+    expect(ring?.classList.contains('pointer-events-none')).toBe(true);
   });
 });

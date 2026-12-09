@@ -15,7 +15,6 @@ import {
   measureAskStarterDifference,
   rankAskStarterLooks,
   chooseAskStarterCrop,
-  splitAskStarterPixels,
   askStarterModelKey,
   askStarterPhotoContentKey,
   compileAskBackgroundStarterDocumentV1,
@@ -221,6 +220,8 @@ describe('Ask starter thumbnail compiler and batch runner', () => {
     expect(onRanked).toHaveBeenCalledOnce();
     expect(onRanked.mock.calls[0]![0]).toHaveLength(1);
     expect(events.filter(event => event.endsWith(':null'))).toHaveLength(5);
+    // The tile shows the look on the whole photo: no before half, so its first pixel is the look's, not the plain 90.
+    expect(events.slice(1).find(event => !event.endsWith(':null'))).not.toMatch(/;v=90$/u);
     expect(disposeCalls).toHaveLength(1);
     expect(useEditorStore.getState().document).toBe(initialDocument);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(initialUndoLength);
@@ -352,16 +353,12 @@ describe('Ask difference crops and visible-change admission', () => {
     expect(chooseAskStarterCrop(pixels(40, 30, 90), pixels(40, 30, 94))).not.toBeNull();
   });
 
-  it('centres equal-score windows and preserves the same coordinates on both halves', () => {
+  it('centres equal-score windows', () => {
     const before = pixels(100, 80, 60);
     const after = pixels(100, 80, 90);
     const crop = chooseAskStarterCrop(before, after)!;
     expect(Math.abs(crop.x + crop.width / 2 - 50)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(crop.y + crop.height / 2 - 40)).toBeLessThanOrEqual(0.5);
-    const split = splitAskStarterPixels(before, after, crop);
-    expect(split.data[0]).toBe(60);
-    expect(split.data[(split.width - 1) * 4]).toBe(90);
-    expect(split.width).toBe(crop.width);
   });
 });
 

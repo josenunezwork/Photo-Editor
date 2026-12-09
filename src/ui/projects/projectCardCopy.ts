@@ -1,12 +1,20 @@
 import { RETRY_STALE_PROJECT_LOOK_LABEL } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { countNoun, sentenceFragment } from '@/lib/shell/copyFormat';
+import { projectItemCount } from './projectDetailCopy';
 
 export const PROJECT_CARD_COPY = {
   openAction: 'Open',
+  /** An empty project's cover: the card is where its photos go. */
+  dropHere: 'Drop photos here',
+  /** While files hover a card: which project the drop adds to. */
+  dropToAdd: (name: string) => `Drop to add to ${name}`,
   openProject: (name: string) => `Open project: ${name}`,
   edited: (time: string) => `Edited ${sentenceFragment(time)}`,
-  itemCount: (count: number, allPhotos: boolean) => countNoun(count, allPhotos ? 'photo' : 'document'),
+  itemCount: projectItemCount,
+  /** The card's one Meta line: "9 photos · Edited just now". */
+  cardMeta: (count: number, allPhotos: boolean, time: string) =>
+    `${projectItemCount(count, allPhotos)} · Edited ${sentenceFragment(time)}`,
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
@@ -14,6 +22,15 @@ export const PROJECT_CARD_COPY = {
   cardReady: (count: number) => `${count} ready`,
   held: (count: number) => `${count} held`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
+  stoppedResumable: (done: number, total: number) => `Stopped at ${done} of ${total} · can resume`,
+  // A resumable stop or pause says where it stopped, why when known, and what is ready, so ready photos never hide it.
+  stoppedAt: (done: number, total: number, ready: number, reason?: string) =>
+    `Stopped at ${done} of ${total}${reason ? ` · ${reason}` : ''}${ready ? ` · ${ready} ready` : ''}`,
+  pausedAt: (done: number, total: number, ready: number) => `Paused at ${done} of ${total}${ready ? ` · ${ready} ready` : ''}`,
+  stoppedCompact: 'Stopped · Resume',
+  pausedCompact: 'Paused · Resume',
+  resumeOrReview: 'Resume or Review',
+  holdReasons: { 'storage-full': 'storage full' } as Readonly<Record<string, string>>,
   leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {

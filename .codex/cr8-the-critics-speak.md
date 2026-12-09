@@ -35,7 +35,7 @@ The current program assigns CR8 dynamic-only critic wiring on handle and chip fr
 
 > **REVISION (review, 2026-09-03): north-star citations repointed.** The lane read the north-star at `1d0926f3`; commit `ffc3041f` reconciled it and moved § 6/§ 7 down. The three ranges above now resolve to the sections they name in the tree the implementation lane will read.
 
-The source brief merges “The Critics' Table,” “Ambient Coach,” “The Unsure Pile,” and only the measured-clause remainder of “The Second Shooter” (`/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:81-86`). Their judge/refine lines narrow the product to two critics per already-rendered frame, a quiet editor-side Guard, a dedicated optional Jobs receipt, and no free first-person narration (`fleet-proposals.md:208-217`, `:368-377`, `:447-456`, `:550-559`). This spec follows those refinements rather than the unbounded showcase prose.
+The source brief merges “The Critics' Table,” “Ambient Coach,” “The Unsure Pile,” and only the measured-clause remainder of “The Second Shooter” (`/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:81-86`). Their judge/refine lines narrow the product to two critics per already-rendered frame, a quiet editor-side Guard, a dedicated optional Jobs receipt, and no free first-person narration (`fleet-proposals.md:208-217`, `:368-377`, `:447-456`, `:550-559`). This spec follows those refinements rather than the unbounded showcase prose.
 
 ### 1.2 The eight critics ship as a pure, dormant, explicitly powerless evaluator
 

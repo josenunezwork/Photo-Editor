@@ -20,11 +20,7 @@
  * preserved. Pure, deterministic, no GPU.
  */
 
-export interface AnisotropicImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface AnisotropicOptions {
   /** Diffusion iterations. Clamped >= 1. Default 15. */
@@ -53,6 +49,7 @@ function diffuseChannel(
   iterations: number,
   lambda: number,
   lut: Float32Array,
+  visible: Uint8Array,
 ): Float32Array {
   const maxD2 = lut.length - 1;
   let cur = Float32Array.from(src);
@@ -62,11 +59,16 @@ function diffuseChannel(
       for (let x = 0; x < width; x += 1) {
         const p = y * width + x;
         const c = cur[p];
-        // Clamp-to-edge neighbours → out-of-bounds difference is 0 (no flux).
-        const dn = (y > 0 ? cur[p - width] : c) - c;
-        const ds = (y < height - 1 ? cur[p + width] : c) - c;
-        const de = (x < width - 1 ? cur[p + 1] : c) - c;
-        const dw = (x > 0 ? cur[p - 1] : c) - c;
+        if (!visible[p]) {
+          nxt[p] = c;
+          continue;
+        }
+        // Clamp-to-edge neighbours → out-of-bounds difference is 0 (no flux); so is an
+        // alpha-0 neighbour, whose hidden colour must not diffuse into the picture.
+        const dn = (y > 0 && visible[p - width] ? cur[p - width] : c) - c;
+        const ds = (y < height - 1 && visible[p + width] ? cur[p + width] : c) - c;
+        const de = (x < width - 1 && visible[p + 1] ? cur[p + 1] : c) - c;
+        const dw = (x > 0 && visible[p - 1] ? cur[p - 1] : c) - c;
 
         let i;
         i = (dn * dn) | 0;
@@ -90,11 +92,12 @@ function diffuseChannel(
 
 /**
  * Apply Perona–Malik anisotropic diffusion. Returns a new image; the input is not
- * mutated and alpha is preserved.
+ * mutated and alpha is preserved. Alpha-0 pixels neither diffuse nor receive (like
+ * median/bilateral); fully-opaque layers are byte-identical.
  */
-export function anisotropicDiffusion(img: AnisotropicImage, options: AnisotropicOptions = {}): AnisotropicImage {
+export function anisotropicDiffusion(img: RgbaImage, options: AnisotropicOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: AnisotropicImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const iterations = Math.max(1, Math.floor(options.iterations ?? 15));
@@ -106,12 +109,15 @@ export function anisotropicDiffusion(img: AnisotropicImage, options: Anisotropic
 
   const lut = conductanceLut(kappa);
   const n = width * height;
+  const visible = new Uint8Array(n);
+  for (let p = 0; p < n; p += 1) visible[p] = data[p * 4 + 3] === 0 ? 0 : 1;
 
   for (let c = 0; c < 3; c += 1) {
     const channel = new Float32Array(n);
     for (let p = 0; p < n; p += 1) channel[p] = data[p * 4 + c];
-    const diffused = diffuseChannel(channel, width, height, iterations, lambda, lut);
+    const diffused = diffuseChannel(channel, width, height, iterations, lambda, lut, visible);
     for (let p = 0; p < n; p += 1) {
+      if (!visible[p]) continue; // alpha-0 pixels keep their hidden RGB
       let v = Math.round(diffused[p]);
       if (v < 0) v = 0;
       else if (v > 255) v = 255;

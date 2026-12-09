@@ -1,8 +1,11 @@
 import { downloadBlob } from '@/lib/export/encode';
+import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, writeFolderFile } from '@/lib/export/folderConflictWriter';
 import { batchExportPrepareWindow } from '@/lib/export/exportEncodePool';
-import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
+import { batchExportBaseName, reserveExportFileName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
+  batchExportConflictPolicy,
+  type BatchExportConflictPolicy,
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   type BatchExportDestination,
@@ -20,24 +23,21 @@ import { createStoredZip } from './storedZip';
 
 const ZIP_STAGING_DIRECTORY = 'batch-export-zips';
 const ZIP_STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const FOLDER_LOCK = 'gimpshop-batch-export-folder';
 
-const errorNamed = (error: unknown, name: string) => error instanceof DOMException && error.name === name;
-const nameKey = (name: string) => name.normalize('NFC').toLowerCase();
+const nameKey = folderNameKey;
 
-async function occupied(directory: FileSystemDirectoryHandle, name: string): Promise<boolean> {
-  try {
-    await directory.getFileHandle(name);
-    return true;
-  } catch (error) {
-    if (errorNamed(error, 'NotFoundError')) return false;
-    if (errorNamed(error, 'TypeMismatchError')) return true;
-    throw error;
+function folderWriteRefusal(error: FolderConflictWriteError): string {
+  switch (error.code) {
+    case 'invalid-name': return COPY.folderInvalidName(error.fileName);
+    case 'target-is-directory': return COPY.folderTargetIsFolder(error.fileName);
+    case 'write-unavailable': return COPY.folderWriteUnavailable;
   }
 }
 
 export interface BatchExportDeliveryOptions {
   readonly plannedNames?: readonly string[];
+  /** Folder destinations only; absent means 'keep-both'. */
+  readonly conflictPolicy?: BatchExportConflictPolicy;
   readonly onFileWritten?: (plannedName: string, actualName: string, file?: File) => void;
   readonly buildManifest?: () => File | null;
   readonly buildManifests?: () => File[];
@@ -62,19 +62,12 @@ function reserveUniqueName(
   reservedNames?: ReadonlySet<string>,
 ): string {
   const dot = requestedName.lastIndexOf('.');
-  const stem = dot >= 0 ? requestedName.slice(0, dot) : requestedName;
-  const extension = dot >= 0 ? requestedName.slice(dot) : '';
-  let candidate = requestedName;
-  for (let suffix = 2; ; suffix += 1) {
-    const key = nameKey(candidate);
-    const collidesWithReserved =
-      candidate !== requestedName && Boolean(reservedNames?.has(key));
-    if (!seenNames.has(key) && !collidesWithReserved) {
-      seenNames.add(key);
-      return candidate;
-    }
-    candidate = `${stem} (${suffix.toString()})${extension}`;
-  }
+  return reserveExportFileName(
+    dot >= 0 ? requestedName.slice(0, dot) : requestedName,
+    dot >= 0 ? requestedName.slice(dot) : '',
+    seenNames,
+    reservedNames,
+  );
 }
 
 export interface DownloadsDeliverer {
@@ -126,6 +119,7 @@ export async function createFolderDelivery(
   options?: BatchExportDeliveryOptions,
 ): Promise<ProjectExportWriter> {
   const names = new Set<string>();
+  const policy = options?.conflictPolicy ?? 'keep-both';
   const plannedNames = new Set(options?.plannedNames?.map(nameKey));
   for await (const name of directory.keys()) names.add(nameKey(name));
   const writeToDirectory = async (
@@ -135,49 +129,21 @@ export async function createFolderDelivery(
     notifyWritten: boolean,
   ): Promise<boolean> => {
     const write = async () => {
-      const dot = fileName.lastIndexOf('.');
-      const stem = dot >= 0 ? fileName.slice(0, dot) : fileName;
-      const extension = dot >= 0 ? fileName.slice(dot) : '';
-      let name = fileName;
-      for (let suffix = 2; await current(); suffix++) {
-        const key = nameKey(name);
-        if (!names.has(key) && (name === fileName || !plannedNames.has(key)) && !await occupied(directory, name)) {
-          if (!await current()) return false;
-          const handle = await directory.getFileHandle(name, { create: true });
-          names.add(key);
-          if (!await current()) return false;
-          // The create call can return a file placed here since the lookup.
-          const emptyFile = await handle.getFile();
-          if (emptyFile.size === 0 && await current()) {
-            if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
-            const lockOptions = { mode: 'exclusive', keepExistingData: false };
-            const writer = await handle.createWritable(lockOptions);
-            let closed = false;
-            try {
-              if (!await current()) return false;
-              await writer.write(file);
-              if (!await current()) return false;
-              const checkEmpty = await handle.getFile();
-              if (checkEmpty.size === 0 && await current()) {
-                if (!handle.createWritable) throw new Error(COPY.folderWriteUnavailable);
-                await writer.close();
-                closed = true;
-                if (notifyWritten) options?.onFileWritten?.(fileName, name, file);
-                return true;
-              }
-            } finally {
-              if (!closed) await writer.abort?.().catch(() => {});
-            }
-          }
-        }
-        name = `${stem} (${suffix})${extension}`;
+      const result = await writeFolderFile(directory, file, fileName, { policy, current, names, plannedNames });
+      if (result.status === 'stopped') return false;
+      if (result.status === 'skipped-existing') {
+        // A manifest left alone is not an error; a photo left alone is reported as not exported.
+        if (notifyWritten) throw new Error(COPY.skippedExisting(result.name));
+        return true;
       }
-      return false;
+      if (notifyWritten) options?.onFileWritten?.(fileName, result.name, file);
+      return true;
     };
     // The picker has no create-if-absent operation. Serialize the lookup and write across app tabs.
     try {
-      return await (navigator.locks ? navigator.locks.request(FOLDER_LOCK, write) : write());
+      return await (navigator.locks ? navigator.locks.request(FOLDER_EXPORT_LOCK, write) : write());
     } catch (error) {
+      if (error instanceof FolderConflictWriteError) throw new Error(folderWriteRefusal(error));
       throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.exportFile, file.size, 'drive') ?? error;
     }
   };
@@ -361,7 +327,9 @@ export async function runConfiguredBatchExport(input: {
       delivery: {
         kind: destination.kind,
         open: () => destination.kind === 'folder'
-          ? createFolderDelivery(destination.directory, { ...deliveryOptions, plannedNames })
+          ? createFolderDelivery(destination.directory, {
+            ...deliveryOptions, plannedNames, conflictPolicy: batchExportConflictPolicy(settings),
+          })
           : createZipDelivery(project.name, deliveryOptions),
       },
     };

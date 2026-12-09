@@ -29,6 +29,14 @@ export function fitsLibraryThumbnailBudget(value: string): boolean {
 const LOCAL_LIBRARY_THUMBNAIL_DATA_URL = /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/iu;
 
 /**
+ * `true` only for a base64 PNG, JPEG or WebP data URL, the formats the local thumbnail pipeline writes.
+ * Any other scheme would make an `<img>` fetch. It does not check size: see {@link isBoundedLocalLibraryThumbnail}.
+ */
+export function isLocalLibraryImageDataUrl(value: string): boolean {
+  return LOCAL_LIBRARY_THUMBNAIL_DATA_URL.test(value);
+}
+
+/**
  * Returns a thumbnail only when it is safe to use as a local Library image
  * source. Library metadata is persistent and can be imported, so callers must
  * not rely on its size cap alone: arbitrary URL schemes would otherwise cause
@@ -41,7 +49,7 @@ const LOCAL_LIBRARY_THUMBNAIL_DATA_URL = /^data:image\/(?:png|jpe?g|webp);base64
 export function isBoundedLocalLibraryThumbnail(value: unknown): value is string {
   return typeof value === 'string'
     && fitsLibraryThumbnailBudget(value)
-    && LOCAL_LIBRARY_THUMBNAIL_DATA_URL.test(value);
+    && isLocalLibraryImageDataUrl(value);
 }
 
 /**
@@ -95,6 +103,16 @@ function isOpaque(pixels: PixelBuffer): boolean {
 }
 
 /**
+ * The pixels as the clamped view `ImageData` takes. `putImageData` only reads them, so a view over a
+ * plain ArrayBuffer is used as it is; a full-size composite is otherwise copied once just to be drawn.
+ */
+function clampedView(data: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  return data.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8ClampedArray(data);
+}
+
+/**
  * Downscales straight-alpha preview pixels through the bounded edge policy.
  * Degrades to `null` in DOM-less environments or when every candidate exceeds
  * `MAX_LIBRARY_THUMBNAIL_BYTES`.
@@ -113,7 +131,7 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
     return null;
   }
 
-  sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
+  sourceContext.putImageData(new ImageData(clampedView(pixels.data), pixels.width, pixels.height), 0, 0);
   const opaque = isOpaque(pixels);
 
   let previousWidth = 0;
@@ -140,8 +158,9 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
 }
 
 /**
- * Captures the compositor once, then makes smaller local PNG derivatives only
- * if that usual 192px capture cannot fit. The source never leaves the browser;
+ * Captures the compositor once, then makes smaller local derivatives (WebP,
+ * else PNG) only if that capture (192px from the editor's save paths) cannot
+ * fit. The source never leaves the browser;
  * this is intentionally separate from the WebGL capture to avoid re-rendering
  * the document for every fallback edge.
  */

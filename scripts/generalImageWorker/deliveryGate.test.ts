@@ -34,15 +34,15 @@ function fixture(getMasks: (text: string) => readonly Sam31Mask[] = text => text
 const measured = (value: GeneralImageDeliveryGateEvaluateResult | 'unprepared') => { expect(value).not.toBe('unprepared'); if (value === 'unprepared') throw Error('unprepared'); return value; };
 
 describe('worker delivery identity gate', () => {
-  it.each(['person', 'face', 'hand'])('batches scene prompts and vetoes changes to a detected %s', async protectedPrompt => {
+  it.each(['person', 'human face', 'human hand'])('batches scene prompts and vetoes changes to a detected %s', async protectedPrompt => {
     const segment = vi.fn();
     const segmentTextBatch = vi.fn(async (inputs: readonly Sam31TextRequest[]) => inputs.map(input =>
-      response(input, input.text === protectedPrompt ? [mask()] : [])));
+      response(input, input.text === protectedPrompt || (input.text === 'person' && protectedPrompt !== 'person') ? [mask()] : [])));
     const cache = new GeneralImageDeliveryGateCache({ segmenter: { segment, segmentTextBatch } });
     const prepared = await cache.prepare(request({ layerProgram: true, productPrompts: ['bicycle', 'person', 'Text'] }), signal);
     expect(segment).not.toHaveBeenCalled();
     expect(segmentTextBatch).toHaveBeenCalledOnce();
-    expect(segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['bicycle', 'text', 'person', 'face', 'hand']);
+    expect(segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['bicycle', 'text', 'person', 'human face', 'human hand']);
     const evaluate = (candidate: typeof source) => measured(cache.evaluate({
       version, taskId: 'task', sourceSha256: prepared.sourceSha256, promptsSha256: prepared.promptsSha256,
       candidate, targetAlpha8Base64: Buffer.from(square()).toString('base64'),

@@ -1,11 +1,14 @@
 import { useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Palette, Pencil, Play, Repeat, Trash2, type LucideIcon } from 'lucide-react';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
+import { Tooltip, TooltipProvider } from '@/ui/primitives';
+
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { PROJECT_HEADER_GHOST_ICON } from './projectToolbarStyles';
 
 /** One secondary project action. A `refusal` keeps it focusable and names why it cannot run. */
 export interface ProjectOptionsAction {
@@ -31,7 +34,20 @@ interface ProjectOptionsMenuProps {
   triggerRef: RefObject<HTMLButtonElement>;
 }
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+const DANGER_ITEM = ITEM.replace('text-primary', 'text-danger');
+const ICON = 'h-4 w-4 shrink-0';
+
+/** The 16 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
+const ACTION_ICONS: Record<string, LucideIcon> = {
+  'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
+  'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
+  'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'recipe-history': Repeat,
+};
+
+function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {
+  return Icon ? <Icon aria-hidden="true" className={ICON} /> : <span aria-hidden="true" className={ICON} />;
+}
 
 /**
  * The project page's one **Project options** menu: secondary actions (archive, add the open
@@ -50,13 +66,13 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
       <DropdownMenu.Trigger asChild>
         <button
           aria-label="Project options"
-          className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          className={PROJECT_HEADER_GHOST_ICON}
           data-project-options-trigger="true"
           ref={triggerRef}
+          title="Project options"
           type="button"
         >
           <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-          Options
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -71,31 +87,35 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
           }}
           sideOffset={4}
         >
-          {actions.map((action) => (
-            <DropdownMenu.Item
-              aria-disabled={action.refused ? true : undefined}
-              // The name is the label alone, as it was on the button; the detail line is the description.
-              aria-describedby={action.detail ? detailIdPrefix + action.key : undefined}
-              aria-label={action.ariaLabel ?? action.label}
-              className={ITEM}
-              key={action.key}
-              onSelect={(event) => {
-                if (action.refused) {
-                  event.preventDefault();
-                  return;
-                }
-                action.onSelect();
-              }}
-              {...{ [action.dataAttribute]: 'true' }}
-            >
-              <span>
-                <span className="block text-primary">{action.label}</span>
-                {action.detail ? <span className="block text-[11px] text-secondary" id={detailIdPrefix + action.key}>{action.detail}</span> : null}
-              </span>
-            </DropdownMenu.Item>
-          ))}
+          {actions.map((action) => {
+            const item = (
+              <DropdownMenu.Item
+                aria-disabled={action.refused ? true : undefined}
+                // The name is the label alone, as it was on the button; the description is announced after it.
+                aria-describedby={action.detail ? detailIdPrefix + action.key : undefined}
+                aria-label={action.ariaLabel ?? action.label}
+                className={ITEM}
+                key={action.key}
+                onSelect={(event) => {
+                  if (action.refused) {
+                    event.preventDefault();
+                    return;
+                  }
+                  action.onSelect();
+                }}
+                {...{ [action.dataAttribute]: 'true' }}
+              >
+                <IconSlot icon={ACTION_ICONS[action.key]} />
+                <span>{action.label}</span>
+                {action.detail ? <span className="sr-only" id={detailIdPrefix + action.key}>{action.detail}</span> : null}
+              </DropdownMenu.Item>
+            );
+            // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
+            return action.detail ? <TooltipProvider key={action.key}><Tooltip content={action.detail} side="left">{item}</Tooltip></TooltipProvider> : item;
+          })}
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
+            <IconSlot icon={Pencil} />
             Rename Project
           </DropdownMenu.Item>
           <ProjectColorSubmenu
@@ -107,6 +127,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             itemClassName={ITEM}
             onColor={onColor}
             trigger={<>
+              <IconSlot icon={Palette} />
               Color Label
               <ChevronRight aria-hidden="true" className="ml-auto h-3.5 w-3.5" />
             </>}
@@ -116,10 +137,11 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
           <DropdownMenu.Item
             // The name the delete control has always had; the label adds the ellipsis for its confirmation.
             aria-label="Delete project"
-            className={ITEM}
+            className={DANGER_ITEM}
             data-project-detail-delete="true"
             onSelect={onDelete}
           >
+            <IconSlot icon={Trash2} />
             Delete Project…
           </DropdownMenu.Item>
         </DropdownMenu.Content>

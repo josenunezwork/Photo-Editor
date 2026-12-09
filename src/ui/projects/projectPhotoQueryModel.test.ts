@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoCameraOptions,
@@ -153,5 +154,22 @@ describe('compound project photo discovery', () => {
 
     expect(filterProjectPhotos(refs, query({ size: 'under-1000', shape: 'tall', flag: 'pick', lookState: 'ready' }), lookStates).map(item => item.id))
       .toEqual(['med-tall']);
+  });
+});
+
+describe('fixed photos in the look filter', () => {
+  it('filters fixed photos under the fixed look and keeps them out of needs-check', () => {
+    const refs = [ref('fixed'), ref('check'), ref('kept')];
+    const states = new Map<string, ProjectPhotoResolvedLookState>([['fixed', 'fixed'], ['check', 'needs-check'], ['kept', 'kept']]);
+    expect(filterProjectPhotos(refs, query({ lookState: 'fixed' }), states)).toEqual([refs[0]]);
+    expect(filterProjectPhotos(refs, query({ lookState: 'needs-check' }), states)).toEqual([refs[1]]);
+  });
+
+  it('gives the same results as before when no photo is fixed', () => {
+    const refs = [ref('a'), ref('b'), ref('c')];
+    const states = new Map<string, ProjectPhotoResolvedLookState>([['a', 'needs-check'], ['b', 'kept']]);
+    expect(filterProjectPhotos(refs, query({ lookState: 'needs-check' }), states)).toEqual([refs[0]]);
+    expect(filterProjectPhotos(refs, query({ lookState: 'none' }), states)).toEqual([refs[2]]);
+    expect(filterProjectPhotos(refs, query(), states)).toEqual(refs);
   });
 });

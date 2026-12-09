@@ -38,6 +38,42 @@ function renderStrip(completionRef = createRef<CropPreviewCompletion>()) {
   return { onApply, onCancel, onCanvasKeyDown };
 }
 
+describe('CropActionStrip seated before a box exists', () => {
+  it('keeps the full row but is inert, says what to do, and is not a live preview', () => {
+    const completionRef = createRef<CropPreviewCompletion>();
+    const canvasFocusRef = createRef<HTMLDivElement>();
+    const onApply = vi.fn(() => true);
+    render(
+      <TooltipProvider>
+        <div ref={canvasFocusRef} tabIndex={-1}>
+          <CropActionStrip
+            completionRef={completionRef}
+            canvasFocusRef={canvasFocusRef}
+            documentSize={{ width: 200, height: 160 }}
+            idle
+            onApply={onApply}
+            onCancel={vi.fn()}
+            onRectChange={vi.fn()}
+            onAngleChange={vi.fn()}
+            rect={{ x: 0, y: 0, w: 200, h: 160 }}
+          />
+        </div>
+      </TooltipProvider>,
+    );
+    const strip = screen.getByRole('group', { name: cropActionStripCopy.idleLabel });
+    // Other surfaces read this marker as "a crop is live"; an empty strip is not.
+    expect(strip.hasAttribute('data-crop-preview')).toBe(false);
+    expect(document.querySelector('[data-crop-preview="true"]')).toBeNull();
+    expect(strip.getAttribute('data-crop-strip-idle')).toBe('true');
+    // Same controls as the live strip, so the row cannot change height later.
+    expect(strip.querySelectorAll('input[type="number"]')).toHaveLength(4);
+    expect(strip.querySelectorAll('[inert]')).toHaveLength(2);
+    expect(strip.querySelector('[role="status"]')?.textContent).toBe(cropActionStripCopy.idle);
+    expect(completionRef.current?.apply()).toBe(false);
+    expect(onApply).not.toHaveBeenCalled();
+  });
+});
+
 describe('CropActionStrip geometry shortcuts', () => {
   it('shows both exit labels and returns focus to the canvas after a completed exit', () => {
     const { onApply, onCancel } = renderStrip();

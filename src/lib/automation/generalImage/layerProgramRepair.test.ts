@@ -12,6 +12,7 @@ import {
   isLocalizedDoubtBox,
   nextRepair,
   nextRepairWithContext,
+  type NextRepairContext,
   prepareSurgicalDispatch,
   recordLayerProgramAttempt,
   repairLayerProgramDraft,
@@ -207,7 +208,10 @@ describe('layerProgramRepair', () => {
     const local = { id: 'l-sticker', kind: 'patch', where: { part: 'sticker' },
       source: { inpaint: 'lama' }, detail: 'none' } as const;
     const original = { ...baseProgram, pre: [local, ...baseProgram.pre.slice(1)] };
-    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true })).toMatchObject({ rung: 'model:generative-source' });
+    // The paid rung follows one free attempt on the same finding.
+    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true })).not.toMatchObject({ rung: 'model:generative-source' });
+    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true, triedForFinding: new Set(['host:retry-source:inpaint:donor']) }))
+      .toMatchObject({ rung: 'model:generative-source' });
     const paid = spliceLayerProgramRepair(original, local.id, [{ ...local, id: 'l2',
       source: { generative: { prompt: 'Restore surface texture.', refs: [] } } }], [], null, {
       attemptId: 'paid', layerId: local.id, rung: 'model:generative-source', sourceKind: 'source:generative', outcome: 'applied',
@@ -592,6 +596,72 @@ describe('deterministic post-draft layer repair', () => {
     expect(surgery.nativeRoi?.roi.width).toBeLessThanOrEqual(roi.width);
   });
 
+  it.each([
+    ['frame', { kind: 'frame', width: 80, height: 60, square: false, margin: 0.1, marginPixels: null, padding: [130, 130, 130] }],
+    ['crop', { kind: 'crop', box: { left: 0, top: 500, right: 10000, bottom: 9500 }, width: 64, height: 44, margin: 0, padding: [130, 130, 130] }],
+  ] as const)('repairs a pre-reframe removal layer on the pre-reframe grid and re-applies the %s', async (_name, reframe) => {
+    const { size, truth, source, draft, mask, atlas, program: plain } = removalDraft();
+    const program: LayerProgram = { ...plain, reframe: reframe as LayerProgram['reframe'] };
+    let arrival: LayerProgramExecutionResult | undefined;
+    const signal = new AbortController().signal;
+    const flow = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: source, atlas, pace: 'until-complete', imageServicesAllowed: false,
+      sharePreviews: false, steerEpoch: 0, signal, isSteerEpochCurrent: () => true,
+      review: async () => ({ state: 'clean' as const, doubts: [] }), propose: async () => null,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], parts: [], logoReference: false, upscale: false },
+      writePermissionMask: { alpha: mask, size },
+      competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (_source, crop) => ({ ...crop, data: sliceDestinationRoi(draft, crop.roi) }),
+      onDraftArrived: ({ execution }) => { arrival ??= execution; },
+    });
+    expect(flow.status).not.toBe('failed');
+    expect(arrival?.reframeFrame).toBeTruthy();
+    // The free repair lands on the pre-reframe grid, and the shown draft is that grid re-framed.
+    expect(arrival!.preReframeRaster!.data).toEqual(truth.data);
+    expect(arrival!.retainedPatches.map(patch => [patch.layerId, patch.section])).toEqual([['mark', 'pre'], ['$surgical:mark', 'pre']]);
+    const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+    const reframed = renderRetainedOperationFrame(truth, arrival!.raster, arrival!.reframeFrame!);
+    expect(arrival!.raster.data).toEqual(reframed.data);
+    expect(arrival!.postReframeRaster!.data).toEqual(reframed.data);
+    expect(arrival!.outputDigest).toBe(await computeRasterDigest(arrival!.raster));
+    // Keep replays the repair before the frame and lands on the same pixels.
+    const steps = buildLayerProgramOperationRaster(arrival!).programSteps!;
+    expect(steps.map(step => step.kind)).toEqual(['masked-patch', 'masked-patch', 'frame']);
+    const publication = await renderNativeLayerProgramPublication(source, steps, signal, mask);
+    expect(publication.after.data).toEqual(arrival!.raster.data);
+  });
+
+  it('leaves a reframed draft alone when the frame cannot be re-applied faithfully or later layers follow it', async () => {
+    const fixture = removalDraft();
+    const { size, draft, mask, program: plain } = fixture;
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const reframe = { kind: 'frame', width: 64, height: 48, square: false, margin: 0, marginPixels: null, padding: [130, 130, 130] } as const;
+    const program: LayerProgram = { ...plain, reframe };
+    const frame = { transform: { source: size, output: size, centerX: size.width / 2, centerY: size.height / 2, scale: 1, rotation: 0 },
+      subjectMask: null, requestedSize: null } as const;
+    const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+    const shown = renderRetainedOperationFrame(draft, size, frame);
+    const reframed: LayerProgramExecutionResult = { ...execution, raster: shown, outputDigest: await computeRasterDigest(shown),
+      reframeFrame: frame, preReframeRaster: draft, postReframeRaster: shown };
+    const fence = [{ alpha: mask, size }];
+    // Control: a faithful frame is repaired.
+    expect(await repairLayerProgramDraft(program, reframed, atlas, fence)).not.toBeNull();
+    // No retained frame, a shown draft the frame does not reproduce, or a post-frame layer: no repair.
+    expect(await repairLayerProgramDraft(program, { ...reframed, reframeFrame: null }, atlas, fence)).toBeNull();
+    const tampered = { ...shown, data: shown.data.slice() };
+    tampered.data[0] = 7;
+    expect(await repairLayerProgramDraft(program, { ...reframed, raster: tampered, postReframeRaster: tampered }, atlas, fence)).toBeNull();
+    const post = { ...plain.pre[0]!, id: 'later', source: { fill: [130, 130, 130] } } as const;
+    expect(await repairLayerProgramDraft({ ...program, post: [post] }, reframed, atlas, fence)).toBeNull();
+    // A reframed repair never offers a paid checkpoint or a scope for a model repair.
+    const repaired = await repairLayerProgramDraft(program, reframed, atlas, fence);
+    expect(repaired?.paid).toBeUndefined();
+    expect(repaired?.remaining).toBeNull();
+  });
+
   it('replays a retained native checkpoint without resampling a repair across the permission edge', async () => {
     const fixture = removalDraft();
     const { size, truth, source, draft, mask, program, pixel } = fixture;
@@ -810,8 +880,15 @@ describe('detector-scoped image service fallback', () => {
     expect(result!.retainedPatches.at(-1)!.nativeRoi!.writes[protectedPixel]).toBe(0);
   });
 
-  it.each(['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop'] as const)(
-    'keeps the renderer and image service bound to the detector fence (%s)', async mode => {
+  // Acceptance is deterministic on the source witness and the hardware inventory; no ranker is asked (a rejecting one
+  // is never consulted). Each guard mode also runs without a ranker, the CLI/batch path. Evidence that cannot carry an
+  // inventory audit (no source or write mask) never reaches the paid call.
+  const surgeryModes = ['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop', 'no-inventory-evidence'] as const;
+  it.each([
+    ...surgeryModes.map(mode => [mode, true] as const),
+    ...surgeryModes.filter(mode => mode !== 'reject-position-bias').map(mode => [mode, false] as const),
+  ])(
+    'keeps the renderer and image service bound to the detector fence (%s, ranker %s)', async (mode, ranked) => {
       const { source, truth, draft, atlas, program, size, mask, pixel } = removalDraft();
       const protectedPixel = pixel(39, 20);
       const translucentPixel = pixel(43, 19);
@@ -832,7 +909,10 @@ describe('detector-scoped image service fallback', () => {
       let rejected = 0;
       const detector = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementation(input => {
         // Exercise the real detector while simulating a local operator that cannot produce a proposal.
-        const result = repair(input, { propose: () => null });
+        const full = repair(input, { propose: () => null });
+        const { source: _source, ...withoutSource } = full.paidRepair ?? {};
+        const result = mode === 'no-inventory-evidence' && full.paidRepair
+          ? { ...full, paidRepair: withoutSource as surgeryModule.PaidSurgicalRepairEvidence } : full;
         detectorRuns++;
         triggered += result.triggered;
         rejected += result.adversarialRejected;
@@ -883,7 +963,7 @@ describe('detector-scoped image service fallback', () => {
           return true;
         },
         resolvePersonMask: () => people,
-        steerEpoch: 0, signal: abort.signal, isSteerEpochCurrent: () => true, rankLayerCandidates: rank,
+        steerEpoch: 0, signal: abort.signal, isSteerEpochCurrent: () => true, ...(ranked ? { rankLayerCandidates: rank } : {}),
         review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
         scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null, markRemoval: true,
           corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
@@ -903,14 +983,15 @@ describe('detector-scoped image service fallback', () => {
         const result = await run();
         expect(detectorRuns).toBeGreaterThan(0);
         expect(triggered).toBeGreaterThan(0);
-        const sent = mode === 'accept' || mode === 'reject-position-bias' || mode === 'stop';
+        const accepted = mode === 'accept' || mode === 'reject-position-bias';
+        const sent = accepted || mode === 'stop';
         expect(service).toHaveBeenCalledTimes(Number(sent));
-        expect(rank).toHaveBeenCalledTimes(mode === 'accept' || mode === 'reject-position-bias' ? 2 : 0);
-        expect(arrivals).toHaveLength(mode === 'accept' ? 2 : 1);
-        expect(result.status).toBe(mode === 'stop' ? 'aborted' : mode === 'accept' ? 'completed' : 'cannot-meet');
+        expect(rank, 'the paid repair is accepted on its witnesses, without a ranker call').not.toHaveBeenCalled();
+        expect(arrivals).toHaveLength(accepted ? 2 : 1);
+        expect(result.status).toBe(mode === 'stop' ? 'aborted' : accepted ? 'completed' : 'cannot-meet');
         const first = arrivals[0]!;
         const last = arrivals.at(-1)!;
-        if (mode !== 'accept') {
+        if (!accepted) {
           expect(last).toBe(first);
           if (mode !== 'stop') {
             expect(result).toMatchObject({
@@ -922,8 +1003,7 @@ describe('detector-scoped image service fallback', () => {
         }
         const attempt = result.program?.attempts.at(-1);
         expect(attempt).toMatchObject({ rung: surgeryModule.PAID_SURGICAL_REPAIR_RUNG, outcome: 'applied' });
-        expect(rank.mock.calls.every(([request]) => request.amplifiedDifference?.data.some((value, i) => i % 4 !== 3 && value > 0)))
-          .toBe(true);
+        expect(attempt?.reason).toBeUndefined();
         const paid = last.retainedPatches.at(-1)!.nativeRoi!;
         const proof = detector.mock.results[0]?.value.paidRepair as surgeryModule.PaidSurgicalRepairEvidence;
         expect(proof.finding.kind).toBe('broken-rail-or-silhouette');
@@ -1066,7 +1146,7 @@ describe('detector-scoped image service fallback', () => {
     });
     expect(railFlow.status).toBe('completed');
     expect(service).toHaveBeenCalledTimes(1);
-    expect(rank).toHaveBeenCalledTimes(2);
+    expect(rank, 'no ranker call: the paid repair is accepted on its witnesses').not.toHaveBeenCalled();
     if (railFlow.status === 'completed') {
       expect(railFlow.execution.raster.data[pixel(32, 22) * 4]).toBe(28);
       expect(railFlow.execution.raster.data[protectedPixel * 4]).toBe(150);
@@ -1205,6 +1285,26 @@ describe('detector-scoped image service fallback', () => {
   });
 });
 
+describe('removal repair sweep covers every removal layer', () => {
+  it('repairs a removal that is followed by a tone adjustment', async () => {
+    const fixture = removalDraft();
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const withTone: LayerProgram = { ...fixture.program,
+      pre: [...fixture.program.pre, { id: 'tone', kind: 'adjust', where: { pick: 1 },
+        node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } }] };
+    const result = await repairLayerProgramDraft(withTone, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }]);
+    expect(result?.layerId).toBe('mark');
+    expect(result?.execution.retainedPatches.length).toBe(execution.retainedPatches.length + 1);
+  });
+
+  it('leaves a program whose reframe moved the grid untouched', async () => {
+    const fixture = removalDraft();
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const reframed: LayerProgram = { ...fixture.program, reframe: baseProgram.reframe };
+    await expect(repairLayerProgramDraft(reframed, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }])).resolves.toBeNull();
+  });
+});
+
 describe('measured mark residue after a removal', () => {
   function residueDraft(leftover: boolean) {
     const fixture = removalDraft();
@@ -1246,5 +1346,146 @@ describe('measured mark residue after a removal', () => {
     const { execution, atlas } = await retainedRemovalDraft(fixture, false);
     const result = await repairLayerProgramDraft(fixture.program, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }]);
     expect(result?.markResidue).toBeUndefined();
+  });
+});
+
+describe('flat touch-up over a removal (watch)', () => {
+  it('allows a match-ring touch-up only when its share of the written alpha is known and small', () => {
+    const layer = { id: 'l-cable', kind: 'patch', where: { part: 'cable' }, source: { inpaint: 'lama' }, detail: 'none' } as const;
+    const program = { intent: [{ id: 'i', layerId: 'l-cable', say: 'Remove the cable.' }], queries: [], reframe: null, attempts: [], steerEpoch: 0,
+      pre: [layer], post: [] } as unknown as LayerProgram;
+    const box = { left: 4000, top: 4000, right: 6000, bottom: 6000 };
+    const doubt: Doubt = { layerId: 'l-cable', primitive: 'seam', about: 'what', box, from: 'review', gating: true, note: 'Flat seam.' };
+    const unavailableSources = new Set(['source:inpaint:donor', 'source:inpaint:lama']);
+    expect(nextRepairWithContext(program, doubt, { unavailableSources })).toMatchObject({ rung: 'host:touch-up-over', patch: { source: { fill: 'match-ring' } } });
+    expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => 0.2 })).toMatchObject({ action: 'touch-up-over' });
+    expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => 0.8 })).not.toMatchObject({ action: 'touch-up-over' });
+    // Unknown coverage (no retained patch) fails closed.
+    expect(nextRepairWithContext(program, doubt, { unavailableSources, removalCoverage: () => null })).not.toMatchObject({ action: 'touch-up-over' });
+  });
+});
+
+describe('removal residue is not painted flat (watch, editor)', () => {
+  const layer = { id: 'l-cable', kind: 'patch', where: { part: 'cable' }, source: { inpaint: 'lama' }, detail: 'none' } as const;
+  const program = { intent: [{ id: 'i', layerId: 'l-cable', say: 'Remove the cable.' }], queries: [], reframe: null, attempts: [], steerEpoch: 0,
+    pre: [layer], post: [] } as unknown as LayerProgram;
+  const box = { left: 4000, top: 4000, right: 6000, bottom: 6000 };
+  const unavailableSources = new Set(['source:inpaint:donor', 'source:inpaint:lama']);
+
+  it('escalates an unremoved fragment (edit-effect) instead of stamping a match-ring square, while a small seam still gets one', () => {
+    const plug: Doubt = { layerId: 'l-cable', primitive: 'edit-effect', about: 'what', box, from: 'review', gating: true, repairable: true,
+      note: 'The USB-A plug was not removed.' };
+    const step = nextRepairWithContext(program, plug, { unavailableSources, removalCoverage: () => 0.2 });
+    expect(step).not.toMatchObject({ action: 'touch-up-over' });
+    expect(JSON.stringify(step)).not.toContain('match-ring');
+    const seam: Doubt = { ...plug, primitive: 'seam', note: 'Flat seam.' };
+    expect(nextRepairWithContext(program, seam, { unavailableSources, removalCoverage: () => 0.2 }))
+      .toMatchObject({ action: 'touch-up-over', patch: { source: { fill: 'match-ring' } } });
+  });
+
+  it('drops the replaced layer\'s over touch-ups when a generative source replaces it, and keeps them for a local replacement', () => {
+    const touchUp = { id: 'l-cable_over_1', kind: 'patch', where: { part: 'l-cable_touchup_1' }, over: 'l-cable', source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const nested = { ...touchUp, id: 'l-cable_over_1_over_2', over: 'l-cable_over_1' } as const;
+    const sibling = { id: 'l-tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } } as const;
+    const withTouchUp = { ...program, pre: [layer, touchUp, nested, sibling], intent: [...program.intent,
+      { id: 'intent-l-cable_over_1', layerId: 'l-cable_over_1', say: 'Plug remains.' },
+      { id: 'intent-nested', layerId: 'l-cable_over_1_over_2', say: 'Edge remains.' },
+      { id: 'i-tone', layerId: 'l-tone', say: 'Brighten.' }] } as unknown as LayerProgram;
+    const attempt = { attemptId: 'paid', layerId: 'l-cable', rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied' } as const;
+    const paid = spliceLayerProgramRepair(withTouchUp, 'l-cable',
+      [{ ...layer, source: { generative: { kind: 'remove', prompt: 'Remove the plug.', refs: [] } } }], [], null, attempt);
+    expect(paid.pre.map(item => item.id)).toEqual(['l-cable', 'l-tone']);
+    expect(paid.intent.map(item => item.layerId)).toEqual(['l-cable', 'l-tone']);
+    const local = spliceLayerProgramRepair(withTouchUp, 'l-cable', [{ ...layer, source: { inpaint: 'donor' } }], [], null,
+      { ...attempt, rung: 'model:repair-layer', sourceKind: 'source:inpaint:donor' });
+    expect(local.pre.map(item => item.id)).toEqual(['l-cable', 'l-cable_over_1', 'l-cable_over_1_over_2', 'l-tone']);
+  });
+});
+
+describe('whole-target finding after the first-pass competition (sneaker)', () => {
+  const layer = { id: 'l-sticker', kind: 'patch', where: { part: 'sticker' }, source: { inpaint: 'donor' }, detail: 'none' } as const;
+  const program = { intent: [{ id: 'i', layerId: 'l-sticker', say: 'Remove the sticker.' }], queries: [], reframe: null, attempts: [],
+    steerEpoch: 0, pre: [layer], post: [] } as unknown as LayerProgram;
+  const box = { left: 2000, top: 2000, right: 8000, bottom: 8000 };
+  const ghost: Doubt = { layerId: 'l-sticker', primitive: 'edit-effect', about: 'what', box, from: 'review', gating: true,
+    repairable: true, note: 'A faint ring of the sticker remains.' };
+  const runnerUp = (sourceKind: 'inpaint:lama' | 'op:remove-mark') => ({
+    candidateId: `l-sticker:${sourceKind}`, label: 'B' as const, detail: 'none' as const, sourceKind, rationale: 'runner-up',
+    measuredScore: 0.8, source: sourceKind === 'inpaint:lama' ? { inpaint: 'lama' as const }
+      : { op: 'remove-mark' as const, params: {} },
+  });
+  const competed = { 'l-sticker': [runnerUp('op:remove-mark'), runnerUp('inpaint:lama')] };
+  const whole: NextRepairContext = { competitionAlternatives: competed, removalCoverage: () => 0.7 };
+
+  it('goes to the one regional call instead of a donor touch-up over the donor draft', () => {
+    expect(nextRepairWithContext(program, ghost, whole)).toMatchObject({ kind: 'model-prompt', mode: 'generative-source' });
+  });
+
+  it.each<[string, NextRepairContext, Doubt]>([
+    ['a corner finding', { ...whole, removalCoverage: () => 0.15 }, ghost],
+    ['unknown coverage', { ...whole, removalCoverage: () => null }, ghost],
+    ['no image services', { ...whole, imageServicesAllowed: false }, ghost],
+    ['no first-pass competition', { removalCoverage: () => 0.7 }, ghost],
+    ['LaMa never competed', { ...whole, competitionAlternatives: { 'l-sticker': [runnerUp('op:remove-mark')] } }, ghost],
+  ])('keeps the local touch-up for %s', (_name, context, doubt) => {
+    expect(nextRepairWithContext(program, doubt, context))
+      .toMatchObject({ action: 'touch-up-over', rung: 'host:touch-up-over', patch: { source: { inpaint: 'donor' } } });
+  });
+
+  it('counts a refused LaMa as competed and keeps the paid step closed for protected detail, measured and unrepairable findings', () => {
+    const refused: NextRepairContext = { ...whole, competitionAlternatives: { 'l-sticker': [runnerUp('op:remove-mark')] },
+      unavailableSources: new Set(['source:inpaint:lama']) };
+    expect(nextRepairWithContext(program, ghost, refused)).toMatchObject({ mode: 'generative-source' });
+    expect(nextRepairWithContext(program, { ...ghost, primitive: 'protected-detail' }, whole)).not.toMatchObject({ mode: 'generative-source' });
+    expect(nextRepairWithContext(program, { ...ghost, from: 'measured' }, whole)).not.toMatchObject({ mode: 'generative-source' });
+    const { repairable: _repairable, ...unrepairable } = ghost;
+    expect(nextRepairWithContext(program, unrepairable, whole)).not.toMatchObject({ mode: 'generative-source' });
+  });
+
+  it('leaves a recolour layer on its own ladder', () => {
+    const recolor = { ...layer, source: { op: 'recolor-surface', params: { color: '#203040' } } } as const;
+    const recolorProgram = { ...program, pre: [recolor] } as unknown as LayerProgram;
+    expect(nextRepairWithContext(recolorProgram, ghost, whole)).not.toMatchObject({ mode: 'generative-source' });
+  });
+});
+
+describe('flat match-ring competition alternative over a textured surround (w14-mug)', () => {
+  const removalProgram: LayerProgram = {
+    programId: 'prog-flat-alt', sourceSha256: 'd'.repeat(64), steerEpoch: 0,
+    intent: [{ id: 'i-crumb', say: 'Remove the crumb from the table.', layerId: 'crumb' }],
+    queries: [], reframe: null, post: [], attempts: [],
+    pre: [{ id: 'crumb', kind: 'patch', where: { part: 'crumb' }, source: { inpaint: 'donor' }, detail: 'none' }],
+  };
+  const flat: CompetitionAlternative = { candidateId: 'crumb:flat', label: 'B', source: { fill: 'match-ring' }, detail: 'none',
+    sourceKind: 'fill:match-ring', rationale: 'Flat ring colour.', measuredScore: 0.8 };
+  const lama: CompetitionAlternative = { candidateId: 'crumb:lama', label: 'C', source: { inpaint: 'lama' }, detail: 'none',
+    sourceKind: 'inpaint:lama', rationale: 'LaMa.', measuredScore: 0.7 };
+  // A whole-layer surface finding: no localized touch-up, so the competition runner-up is the next free rung.
+  const doubt: Doubt = { layerId: 'crumb', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true,
+    note: 'The table grain looks smeared where the crumb was.' };
+  const step = (surroundTexture: NextRepairContext['surroundTexture'], alternatives = [flat, lama]) => {
+    const calls: string[] = [];
+    const next = nextRepairWithContext(removalProgram, doubt, {
+      competitionAlternatives: { crumb: alternatives }, imageServicesAllowed: false,
+      ...(surroundTexture ? { surroundTexture: layerId => { calls.push(layerId); return surroundTexture(layerId); } } : {}),
+    });
+    return { next, calls };
+  };
+
+  it('skips the flat runner-up over wood grain and takes the next textured one', () => {
+    const { next, calls } = step(() => 4.4);
+    expect(calls).toEqual(['crumb']);
+    expect(next).toMatchObject({ kind: 'host-step', rung: `${COMPETITION_ALT_RUNG_PREFIX}crumb:lama` });
+  });
+
+  it('offers no flat alternative at all over wood grain when it is the only runner-up', () => {
+    const { next } = step(() => 4.4, [flat]);
+    expect(next.kind === 'host-step' && next.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)).toBe(false);
+  });
+
+  it('keeps the flat runner-up on a plain backdrop, when unmeasured, and when no measure is wired (output as before)', () => {
+    for (const texture of [() => 0.9, () => null, undefined]) {
+      expect(step(texture).next).toMatchObject({ kind: 'host-step', rung: `${COMPETITION_ALT_RUNG_PREFIX}crumb:flat` });
+    }
   });
 });

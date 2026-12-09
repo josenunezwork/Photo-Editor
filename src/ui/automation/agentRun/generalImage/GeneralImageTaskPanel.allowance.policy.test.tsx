@@ -17,9 +17,6 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { ENGINE_IMAGE_RECEIPT_STORAGE_KEY, recordImageServiceReceipts } from './generalImageEstimate';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
-vi.mock('./generalImageOriginalReferenceIntake', () => ({
-  generalImageOriginalReferenceIntake: vi.fn(async () => null),
-}));
 
 const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
 const sourceAsset: GeneralImageAsset = { id: 'source', name: 'lockers.webp', role: 'source', ...sourcePixels };
@@ -252,6 +249,9 @@ describe('image-service allowance and hold policy', () => {
   it('uses the $0.15 regional hold and $0.50 quick-Ask cap for marked areas while keeping whole-photo confirmation at $1.50', async () => {
     expect(regionalImageHoldMicros(geminiService)).toBe(REGIONAL_CROP_1K_HOLD_MICROS);
     expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-2k-v4' })).toBe(200_000);
+    // An automatic-size recipient steps a long crop up to 2K and reserves $0.20, so that is what its control shows.
+    expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4' })).toBe(200_000);
+    expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1' })).toBe(200_000);
     window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
     act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
     const doc = createBlankDocument(4, 4, 'Photo');
@@ -280,7 +280,7 @@ describe('image-service allowance and hold policy', () => {
       await waitFor(() => expect(limitInput.value).toBe('$0.50'));
       expect(document.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(SEND_COPY.cropFirstPill);
       expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(SEND_COPY.imageServiceCropRecipient('Gemini'));
-      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 held of $0.50');
+      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 reserved, you pay only what is used · $0.50 left');
       const sendButton = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
       await waitFor(() => expect(sendButton.disabled).toBe(false));
       counters.regionalCapApplied += 1;

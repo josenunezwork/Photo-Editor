@@ -9,7 +9,7 @@ const store = vi.hoisted(() => ({ getState: vi.fn(), subscribe: vi.fn(() => () =
 vi.mock('@/state/editorStore', () => ({ useEditorStore: store }));
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
-function setup(reduced = true, manual = false, withDraft = true) {
+function setup(reduced = true, manual = false, withDraft = true, page = { width: 800, height: 1200 }) {
   vi.useFakeTimers();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
@@ -21,9 +21,9 @@ function setup(reduced = true, manual = false, withDraft = true) {
     (host.closest('[hidden]') ? [] : [rect]) as unknown as DOMRectList);
   const draft = document.createElement('section'); draft.dataset.askDraftBar = 'true';
   if (withDraft) host.append(draft);
-  vi.spyOn(draft, 'getBoundingClientRect').mockReturnValue({ height: 58 } as DOMRect);
+  vi.spyOn(draft, 'getBoundingClientRect').mockReturnValue({ height: 40 } as DOMRect);
   const state: ViewportSliceState & { setCanvasSize: (size: InsetCanvasSize) => void } = {
-    document: { width: 800, height: 1200 } as ViewportSliceState['document'],
+    document: page as ViewportSliceState['document'],
     canvasSize: { width: 800, height: 800, dpr: 1 }, viewport: { zoom: 1, panX: 0, panY: 100 },
     viewportFollowsCanvas: !manual, pendingInitialFit: false, measuredCanvasSize: null,
     setCanvasSize: vi.fn(size => { state.canvasSize = size; if (state.viewportFollowsCanvas) state.viewport = fitViewport(state.document, size); }),
@@ -33,53 +33,103 @@ function setup(reduced = true, manual = false, withDraft = true) {
   return { host, draft, state };
 }
 
-it('reserves the measured draft bar immediately and ignores notices in editor chrome', async () => {
+const seat = (host: HTMLElement) => ['--canvas-draft-bottom', '--canvas-draft-x', '--canvas-draft-width'].map(name => host.style.getPropertyValue(name));
+
+it('floats the bar in the bottom-centre seat and grows only the bottom inset when it would cover the fitted photo', async () => {
   const { host, draft, state } = setup();
-  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
+  // A tall photo fitted to 56..744 reaches the bar's row (748..788): the bottom inset takes the bar and its gap.
+  expect(seat(host)).toEqual(['12px', '400px', '640px']);
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  expect(state.viewport.panY).toBe(56);
   const toast = document.createElement('div'); toast.dataset.canvasToastStack = 'true';
   await act(async () => { host.before(toast); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
   await act(async () => { draft.remove(); });
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
 });
 
-it('eases a fitted view and reaches its exact final inset', () => {
+function askPanel() {
+  const panel = document.createElement('div'); panel.dataset.creativePartnerHost = 'true';
+  vi.spyOn(panel, 'getClientRects').mockImplementation(() => (panel.hidden ? [] : [new DOMRect(800, 0, 360, 800)]) as unknown as DOMRectList);
+  return panel;
+}
+
+it('keeps the bar\'s room for as long as Ask is open on the photo, so the photo holds still between drafts', async () => {
+  const { host, draft, state } = setup();
+  const panel = askPanel();
+  await act(async () => { document.body.append(panel); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  // Keep or Discard takes the bar away; Ask is still open, so the photo does not move.
+  await act(async () => { draft.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  expect(state.viewport.panY).toBe(56);
+  // The next draft's bar takes the room already held.
+  await act(async () => { host.append(draft); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
+  await act(async () => { draft.remove(); panel.remove(); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 0 });
+});
+
+it('reserves a one-row bar\'s room when Ask opens, before any draft, and only for a photo the bar would cover', async () => {
+  const { state } = setup(true, false, false);
+  expect(state.canvasSize.fitInsets).toBeUndefined();
+  const panel = askPanel();
+  await act(async () => { document.body.append(panel); });
+  act(() => { vi.advanceTimersByTime(20); });
+  // 12 px edge + the 42 px one-row bar + the 8 px gap.
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 62 });
+  cleanup(); document.body.replaceChildren(); vi.useRealTimers();
+  const wide = setup(true, false, false, { width: 1600, height: 400 });
+  await act(async () => { document.body.append(askPanel()); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(wide.state.canvasSize.fitInsets).toBeUndefined();
+});
+
+it('leaves a fitted photo the bar does not cover exactly where it was', () => {
+  const page = { width: 1600, height: 400 };
+  const before = fitViewport(page as ViewportSliceState['document'], { width: 800, height: 800, dpr: 1 });
+  const { host, state } = setup(true, false, true, page);
+  expect(seat(host)).toEqual(['12px', '400px', '640px']);
+  expect(state.canvasSize.fitInsets).toBeUndefined();
+  expect(state.viewport).toEqual({ zoom: 1, panX: 0, panY: 100 });
+  expect(fitViewport(state.document, state.canvasSize)).toEqual(before);
+});
+
+it('eases a fitted view to its exact final bottom inset over 200 ms', () => {
   const { state } = setup(false);
   expect(state.canvasSize.fitInsets).toBeUndefined();
-  act(() => { vi.advanceTimersByTime(80); });
-  expect(state.canvasSize.fitInsets!.top).toBeGreaterThan(0);
-  expect(state.canvasSize.fitInsets!.top).toBeLessThan(114);
   act(() => { vi.advanceTimersByTime(100); });
-  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 0 });
+  expect(state.canvasSize.fitInsets!.top).toBe(0);
+  expect(state.canvasSize.fitInsets!.bottom).toBeGreaterThan(0);
+  expect(state.canvasSize.fitInsets!.bottom).toBeLessThan(60);
+  act(() => { vi.advanceTimersByTime(120); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
 });
 
-it('uses the existing manual gutter without moving the view', () => {
+it('keeps a manual view and centres the bar clear of a visible ruler', async () => {
   const { host, state } = setup(false, true);
-  expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('8px');
   expect(state.viewport).toEqual({ zoom: 1, panX: 0, panY: 100 });
-  expect(state.canvasSize.fitInsets).toEqual({ top: 74, bottom: 0 });
-});
-
-it('places the manual draft bar below a visible ruler and reclaims the gutter when it closes', async () => {
-  const { host, state } = setup(false, true);
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
   const ruler = document.createElement('div');
   ruler.dataset.canvasHorizontalRuler = 'true';
-  vi.spyOn(ruler, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 24, height: 24 } as DOMRect);
   await act(async () => { host.append(ruler); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('32px');
-  expect(state.canvasSize.fitInsets).toEqual({ top: 98, bottom: 0 });
+  expect(seat(host)).toEqual(['12px', '414px', '640px']);
   expect(state.viewport).toEqual({ zoom: 1, panX: 0, panY: 100 });
   await act(async () => { ruler.remove(); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(host.style.getPropertyValue('--canvas-draft-top')).toBe('8px');
+  expect(seat(host)[1]).toBe('400px');
 });
 
-function addSeat(name: string, top: number, parent = document.body) {
+function addSeat(name: string, top: number, parent = document.body, left = 20, right = 700) {
   const element = document.createElement('section'); element.setAttribute(name, 'true');
-  const rect = { left: 20, right: 700, top, bottom: top + 40 } as DOMRect;
+  const rect = { left, right, top, bottom: top + 40 } as DOMRect;
   vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect);
   vi.spyOn(element, 'getClientRects').mockImplementation(() =>
     (element.closest('[hidden]') ? [] : [rect]) as unknown as DOMRectList);
@@ -105,7 +155,10 @@ it('fits above visible portal and canvas seats before, during and after a draft'
   expect(state.canvasSize.transientFitBottom).toBe(0);
   await act(async () => { host.append(draft); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(state.canvasSize.fitInsets).toEqual({ top: 114, bottom: 108 });
+  // The view bar fills the bottom row, so the bar is lifted above it; the photo fitted above the strip ends at 692,
+  // clear of the bar at 702, so the bar adds nothing.
+  expect(host.style.getPropertyValue('--canvas-draft-bottom')).toBe('58px');
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
   await act(async () => { draft.remove(); });
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
@@ -115,6 +168,21 @@ it('fits above visible portal and canvas seats before, during and after a draft'
   await act(async () => { portal.hidden = false; });
   act(() => { vi.advanceTimersByTime(20); });
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
+});
+
+it('lifts the bar above a centred view bar and reserves it when it then covers the photo', async () => {
+  const { host, draft, state } = setup(true, false, false);
+  await act(async () => { addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 58 });
+  await act(async () => { host.append(draft); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)).toEqual(['58px', '400px', '640px']);
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 106 });
+  // A bell beside the view bar is a row seat too, but it reserves no fit space of its own.
+  await act(async () => { draft.remove(); addSeat('data-canvas-notification-seat', 750, host, 600, 640); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 58 });
 });
 
 it('keeps the manual camera when tool chrome appears or disappears', async () => {
@@ -182,4 +250,27 @@ it('skips layout reads on viewport and cursor store updates when no draft bar is
     vi.advanceTimersByTime(20);
   });
   expect(rectSpy).not.toHaveBeenCalled();
+});
+
+it('seats the draft bar clear of the editor\'s selection bar instead of under it', async () => {
+  const { host } = setup(true, false, true);
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)[0]).toBe('12px');
+  // The selection bar sits at the bottom left of the canvas, in the draft bar's row.
+  await act(async () => { addSeat('data-selection-hud', 750, host, 12, 400); });
+  act(() => { vi.advanceTimersByTime(20); });
+  const [bottom, centerX, width] = seat(host).map(value => Number.parseFloat(value));
+  const left = centerX! - width! / 2;
+  // Either beside it in the row, or lifted above it.
+  expect(left >= 400 || bottom! >= 800 - 750).toBe(true);
+});
+
+it('lifts the draft bar again over a selection bar that sits one row up, above the view bar', async () => {
+  const { host } = setup(true, false, true);
+  await act(async () => { addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)[0]).toBe('58px');
+  await act(async () => { addSeat('data-selection-hud', 702, host, 12, 400); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(Number.parseFloat(seat(host)[0]!)).toBeGreaterThanOrEqual(800 - 702);
 });

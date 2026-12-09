@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { clahe, clipHistogram, lumaBin, mappingFromHistogram, type ClaheImage } from './clahe';
+import { clahe, clipHistogram, lumaBin, mappingFromHistogram } from './clahe';
+import type { RgbaImage } from './rgbaImage';
 
-function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): ClaheImage {
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -17,7 +18,7 @@ function makeImage(width: number, height: number, fill: (x: number, y: number) =
   return { width, height, data };
 }
 
-function lumaRange(img: ClaheImage): { min: number; max: number } {
+function lumaRange(img: RgbaImage): { min: number; max: number } {
   let min = 255;
   let max = 0;
   for (let i = 0; i < img.width * img.height; i += 1) {
@@ -130,6 +131,27 @@ describe('clahe', () => {
     for (let i = 0; i < out.data.length; i += 1) {
       expect(out.data[i]).toBeGreaterThanOrEqual(0);
       expect(out.data[i]).toBeLessThanOrEqual(255);
+    }
+  });
+});
+
+describe('clahe hidden RGB under alpha 0', () => {
+  // Left half: opaque ramp. Right half: alpha 0 carrying arbitrary hidden RGB.
+  const build = (hidden: number): RgbaImage =>
+    makeImage(32, 16, (x, y) => (x < 16 ? [40 + x * 8 + y, 60 + x * 6, 90 + y * 4, 255] : [hidden, hidden, hidden, 0]));
+
+  it('does not let the hidden colour change visible pixels, and leaves it untouched', () => {
+    const run = (i: RgbaImage) => clahe(i, { tilesX: 2, tilesY: 2 });
+    const a = run(build(255));
+    const b = run(build(0));
+    for (let p = 0; p < 32 * 16; p += 1) {
+      const i = p * 4;
+      if (a.data[i + 3] === 0) {
+        expect([a.data[i], a.data[i + 1], a.data[i + 2]]).toEqual([255, 255, 255]);
+        expect([b.data[i], b.data[i + 1], b.data[i + 2]]).toEqual([0, 0, 0]);
+      } else {
+        expect(Array.from(a.data.slice(i, i + 4))).toEqual(Array.from(b.data.slice(i, i + 4)));
+      }
     }
   });
 });

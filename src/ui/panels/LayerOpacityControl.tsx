@@ -67,7 +67,7 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
     }
   };
   return <div data-layer-opacity-control="true" aria-disabled={!layerId}
-    className={clsx('flex items-center gap-2 rounded border border-border bg-input px-2 transition-opacity duration-150 ease-pro',
+    className={clsx('flex h-8 items-center gap-2 rounded px-1 transition-opacity duration-150 ease-pro',
       !layerId && 'cursor-not-allowed opacity-60')}
     onPointerDownCapture={event => {
       if (event.button === 0 && !gesture.current.scrub && event.target instanceof Element

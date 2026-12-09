@@ -43,7 +43,10 @@ import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
+import { HubDropOverlay } from './HubDropOverlay';
+import { noteLibraryHydrated } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
   HUB_SECTION_METAS,
   type HubSection,
@@ -52,6 +55,7 @@ import {
   showHubQuickActions,
   showHubSearch,
 } from './hubModel';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -103,7 +107,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject'>,
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject'>,
     Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
@@ -178,7 +182,6 @@ export function useRecoveryCheckpointsWaiting(enabled: boolean, tabs: readonly D
   return enabled && waiting;
 }
 
-const NOTICE_BUTTON = 'focus-ring min-h-7 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /**
  * The startup recovery notice. The status line is always mounted (empty when there is nothing to
@@ -192,9 +195,9 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
       <p aria-live="polite" className={notice ? 'min-w-0 flex-1 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{notice?.message ?? ''}</p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
-          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' border border-control bg-input text-primary hover:bg-hover'}
+          <button aria-disabled={notice.busy} className={SECONDARY}
             onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
-          <button aria-disabled={notice.busy} className={NOTICE_BUTTON + ' text-secondary hover:bg-hover hover:text-primary'}
+          <button aria-disabled={notice.busy} className={GHOST}
             onClick={() => { if (!notice.busy) notice.onDismiss(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.dismiss}</button>
         </span>
       ) : null}
@@ -231,6 +234,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
   const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
+  // Arms the one first-run hint on a device that starts with no projects at all.
+  useEffect(() => { if (hydrated && hydrationStatus !== 'error') noteLibraryHydrated(allProjects.length); }, [allProjects.length, hydrated, hydrationStatus]);
   const hubSection = useLibraryStore((state) => state.hubSection);
   useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -397,16 +402,19 @@ export function ProjectHub(props: ProjectHubProps) {
       searchInputRef.current?.blur();
       return;
     }
-    setHubSection('projects');
-    selectHubProject(result.projectId);
-    if (result.kind === 'document' && result.refId) {
-      setHubSearchHit(result.refId);
-      window.clearTimeout(searchHitTimerRef.current ?? undefined);
-      searchHitTimerRef.current = window.setTimeout(() => {
-        useLibraryStore.getState().setHubSearchHit(null);
-        searchHitTimerRef.current = null;
-      }, 1_600);
-    }
+    guardExportDeparture(() => {
+      setHubSection('projects');
+      selectHubProject(result.projectId);
+      // The highlight belongs to the open the person confirmed, never to a question still pending.
+      if (result.kind === 'document' && result.refId) {
+        setHubSearchHit(result.refId);
+        window.clearTimeout(searchHitTimerRef.current ?? undefined);
+        searchHitTimerRef.current = window.setTimeout(() => {
+          useLibraryStore.getState().setHubSearchHit(null);
+          searchHitTimerRef.current = null;
+        }, 1_600);
+      }
+    });
     setQuery('');
     setMobileSearchOpen(false);
     searchInputRef.current?.blur();
@@ -580,8 +588,10 @@ export function ProjectHub(props: ProjectHubProps) {
           return;
         }
         event.preventDefault();
-        useAgentWorkspaceStore.getState().retireHubProjectAsk();
-        selectHubProject(null);
+        guardExportDeparture(() => {
+          useAgentWorkspaceStore.getState().retireHubProjectAsk();
+          selectHubProject(null);
+        });
         return;
       }
       if (hasLiveDocument) {
@@ -614,7 +624,20 @@ export function ProjectHub(props: ProjectHubProps) {
   }, []);
 
   const navigate = (section: HubSection) => {
-    setHubSection(section);
+    guardExportDeparture(() => setHubSection(section));
+  };
+
+  // Choosing Projects again from a project page goes up to all projects, as Back and Escape do;
+  // setHubSection alone keeps hubProjectId, so the click would otherwise do nothing.
+  const chooseRailSection = (section: HubSection) => {
+    if (section === 'projects' && hubSection === 'projects' && hubProjectId !== null) {
+      guardExportDeparture(() => {
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
+        selectHubProject(null);
+      });
+      return;
+    }
+    navigate(section);
   };
 
   const importFolderAsProject = () => {
@@ -666,7 +689,7 @@ export function ProjectHub(props: ProjectHubProps) {
           data-hub-nav={compact ? undefined : meta.section}
           data-hub-section-focus={meta.section}
           key={meta.section}
-          onClick={() => navigate(meta.section)}
+          onClick={() => chooseRailSection(meta.section)}
           ref={(node) => {
             refs.current.set(meta.section, node);
           }}
@@ -732,13 +755,16 @@ export function ProjectHub(props: ProjectHubProps) {
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy} />
       {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
         {/* The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
-        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
+        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
+            heading is kept for assistive tech only: one visible "Projects", not two. */}
+        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
 
@@ -900,7 +926,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     <>
                       {projectResults.length ? (
                         <div aria-label="Projects" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Projects
                           </div>
                           {projectResults.map(renderSearchRow)}
@@ -908,7 +934,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {documentResults.length ? (
                         <div aria-label="Documents" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Documents
                           </div>
                           {documentResults.map(renderSearchRow)}
@@ -916,7 +942,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {recentResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             {PROJECT_HUB_SEARCH_COPY.recentsGroup}
                           </div>
                           {recentResults.map(renderSearchRow)}
@@ -1069,6 +1095,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
                 onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
+                onSampleProject={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
                 openMeta={props.openMeta}

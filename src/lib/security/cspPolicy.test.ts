@@ -6,6 +6,7 @@ import {
   CAPABILITY_IFRAME_BRIDGE_SCRIPT,
   CAPABILITY_IFRAME_BRIDGE_SHA256,
 } from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
+import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import {
   AGENTIC_CONNECT_SOURCES,
@@ -28,13 +29,35 @@ function headerValue(name: string): string | undefined {
 
 const MODEL_CONNECT_SOURCES = [
   'https://huggingface.co/litert-community/DIS-ISNet-LiteRT/resolve/1b966dbe2f33bd5ca1299cf94fbab59265210b6b/dis.tflite',
+  'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Image-Encoder/resolve/d701df10082ef6bc9d5c47484070813578539df1/sam2_tiny_image_encoder_v2_fp16.tflite',
+  'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/sam2_tiny_mask_decoder_v2_fp16.tflite',
+  'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/prompt_encode_const.bin',
   'https://us.aws.cdn.hf.co',
 ];
+
+/**
+ * CSP Level 3 connect-src matching, reduced to what this policy uses: 'self', exact-path https sources and bare
+ * https origins. A source with a path matches that exact path (or a prefix when it ends in '/'); after a redirect
+ * the browser matches the new URL's origin only (CSP3 §6.7.2.8), which is why the CDN is an origin source.
+ */
+function connectAllows(sources: readonly string[], url: string, redirected = false): boolean {
+  const target = new URL(url);
+  return sources.some((source) => {
+    if (source === "'self'" || !source.startsWith('https://')) return false;
+    const allowed = new URL(source);
+    if (allowed.origin !== target.origin) return false;
+    if (redirected || allowed.pathname === '/') return true;
+    return allowed.pathname.endsWith('/') ? target.pathname.startsWith(allowed.pathname) : target.pathname === allowed.pathname;
+  });
+}
 
 describe('CSP build modes', () => {
   it('restricts standalone connections to the app and pinned model download', () => {
     expect(headerValue('Content-Security-Policy')).toBe(buildCspHeaderValue('standalone'));
     expect(MODEL_CONNECT_SOURCES[0]).toBe(SALIENT_OBJECT_MODEL.url);
+    expect(MODEL_CONNECT_SOURCES.slice(1, 4)).toEqual([
+      PROMPT_OBJECT_MODEL.files.encoder.url, PROMPT_OBJECT_MODEL.files.decoder.url, PROMPT_OBJECT_MODEL.files.promptConst.url,
+    ]);
     expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'", ...MODEL_CONNECT_SOURCES]);
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
@@ -75,7 +98,7 @@ describe('CSP build modes', () => {
     // stay an enumeration of exact origins.
     const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
     expect(connect?.values).not.toContain('https:');
-    expect(connect?.values).toHaveLength(6);
+    expect(connect?.values).toHaveLength(9);
   });
 
   it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {
@@ -117,6 +140,40 @@ describe('CSP build modes', () => {
       if (mode !== 'agentic') expect(meta).not.toContain('openai');
       expect(meta.split('; ')).toHaveLength(cspDirectives(mode).length - 1);
       for (const directive of meta.split('; ')) expect(header).toContain(directive);
+    }
+  });
+});
+
+describe('first-use model download boundary', () => {
+  const pinned = Object.values(PROMPT_OBJECT_MODEL.files).map((file) => file.url);
+
+  it('lets the browser fetch exactly the pinned object-selector files and follow their CDN redirect', () => {
+    for (const url of pinned) expect(connectAllows(STANDALONE_CONNECT_SOURCES, url), url).toBe(true);
+    // Each file answers 302 to this CDN origin (measured 2026-12-08); the path is signed and changes, so only the origin is pinnable.
+    expect(connectAllows(STANDALONE_CONNECT_SOURCES, 'https://us.aws.cdn.hf.co/xet-bridge-us/abc/def?Expires=1', true)).toBe(true);
+  });
+
+  it('refuses everything next to the pins: moving revisions, sibling files, other repos, other CDNs', () => {
+    const encoder = PROMPT_OBJECT_MODEL.files.encoder.url;
+    for (const url of [
+      encoder.replace(/resolve\/[0-9a-f]{40}/, 'resolve/main'),
+      encoder.replace('sam2_tiny_image_encoder_v2_fp16', 'sam2_tiny_image_encoder_fp16'),
+      PROMPT_OBJECT_MODEL.files.decoder.url.replace('sam2_tiny_mask_decoder_v2_fp16.tflite', 'convert_sam2_decoder.py'),
+      'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Image-Encoder/resolve/d701df10082ef6bc9d5c47484070813578539df1/',
+      'https://huggingface.co/api/models/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder',
+      'https://huggingface.co/',
+      'https://cdn-lfs.hf.co/repos/x',
+    ]) expect(connectAllows(STANDALONE_CONNECT_SOURCES, url), url).toBe(false);
+    expect(connectAllows(STANDALONE_CONNECT_SOURCES, 'https://cas-bridge.xethub.hf.co/xet-bridge-us/abc', true)).toBe(false);
+    expect(buildCspHeaderValue('standalone')).not.toMatch(/https:\/\/\*|huggingface\.co(?=[ ;])|\shttps:(?=[ ;])/);
+  });
+
+  it('break and restore: without its pin a file is blocked, with it the file loads', () => {
+    for (const url of pinned) {
+      const broken = STANDALONE_CONNECT_SOURCES.filter((source) => source !== url);
+      expect(broken).toHaveLength(STANDALONE_CONNECT_SOURCES.length - 1);
+      expect(connectAllows(broken, url), url).toBe(false);
+      expect(connectAllows([...broken, url], url), url).toBe(true);
     }
   });
 });

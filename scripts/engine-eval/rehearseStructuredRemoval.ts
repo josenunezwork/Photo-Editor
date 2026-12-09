@@ -70,6 +70,7 @@ while True:
     result = None
     gc.collect()
 `;
+import { isEntryModule } from '../lib/isEntryModule';
 
 interface OfflineObservation {
   readonly driver?: string;
@@ -813,4 +814,4 @@ async function main() {
   await scoreRehearsal(out, physicsV2);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isEntryModule(import.meta.url)) await main();

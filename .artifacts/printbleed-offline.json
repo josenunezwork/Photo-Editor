@@ -2027,7 +2027,7 @@
     "deliveryFailure": "person-identity",
     "detailReceipt": ".artifacts/printbleedr-live-status.json"
   },
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/",
+  "archive": "~/.gimpshop-tools/paid-receipts/printbleedr/",
   "logs": {
     "focused.log": "6e0202a83a0e65791c63a1976811e86e01320bc086fa9bb65df000461d714276",
     "runtime-worker.log": "65458adfe49d79dbea23b56d76caca76f0fa95e7dc47d20ac7c4d52a079c77ad",

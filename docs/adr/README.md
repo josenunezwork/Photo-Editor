@@ -210,3 +210,42 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0201 | [Saved-Look digest changes are declared, not hashed, and the list covers output code only](0201-saved-look-digest-changes-are-declared-not-hashed-and-the.md) |
 | 0202 | [A Look run's storage pause is recorded on the job record](0202-a-look-run-s-storage-pause-is-recorded-on-the-job-record.md) |
 | 0203 | [Draft ADR: a Look run whose tab closed continues in the next tab](0203-draft-adr-a-look-run-whose-tab-closed-continues-in-the-next.md) |
+| 0204 | [A person's fix is a recorded resolution that every later screen reads](0204-a-person-s-fix-is-a-recorded-resolution-that-every-later.md) |
+| 0205 | [Local receipts of project exports in Recents](0205-local-receipts-of-project-exports-in-recents.md) |
+| 0206 | [Draft ADR: eslint-disable directives are mechanically protected](0206-draft-adr-eslint-disable-directives-are-mechanically.md) |
+| 0207 | [A wall-clock speed bench drives the real app headlessly, outside every gate](0207-a-wall-clock-speed-bench-drives-the-real-app-headlessly.md) |
+| 0208 | [Draft ADR: file compatibility corpus and bench](0208-draft-adr-file-compatibility-corpus-and-bench.md) |
+| 0209 | [Draft: lint and contract enforcement of four layering rules](0209-draft-lint-and-contract-enforcement-of-four-layering-rules.md) |
+| 0210 | [One real-GPU compile check for every shader, and destructive git denied for Claude agents](0210-one-real-gpu-compile-check-for-every-shader-and-destructive.md) |
+| 0211 | [Draft: instruction-doc enforcement in docs:check](0211-draft-instruction-doc-enforcement-in-docs-check.md) |
+| 0212 | [Device-local brand kits that start a project from a saved look](0212-device-local-brand-kits-that-start-a-project-from-a-saved.md) |
+| 0213 | [Draft ADR: PSB admitted, CMYK PSD imported composite-only](0213-draft-adr-psb-admitted-cmyk-psd-imported-composite-only.md) |
+| 0214 | [Local record of which photo heads each project delivered](0214-local-record-of-which-photo-heads-each-project-delivered.md) |
+| 0215 | [Buttons on panels lift; fields stay inset](0215-buttons-on-panels-lift-fields-stay-inset.md) |
+| 0216 | [Draft ADR: post-encode qualification runs in a child per parallel Prepare slot](0216-draft-adr-post-encode-qualification-runs-in-a-child-per.md) |
+| 0217 | [Draft ADR: compatibility corpus round 2, refusals as an outcome](0217-draft-adr-compatibility-corpus-round-2-refusals-as-an.md) |
+| 0218 | [Draft ADR: one single-image file list, and an in-repo TIFF decoder](0218-draft-adr-one-single-image-file-list-and-an-in-repo-tiff.md) |
+| 0219 | [Draft ADR: land first, verify on main](0219-draft-adr-land-first-verify-on-main.md) |
+| 0220 | [Draft ADR: two-phase process controllers in the landing gate](0220-draft-adr-two-phase-process-controllers-in-the-landing-gate.md) |
+| 0221 | [`--ask-glow` and the Ask composer surface](0221-ask-glow-and-the-ask-composer-surface.md) |
+| 0222 | [Draft: prune the agent instructions to what no check can hold](0222-draft-prune-the-agent-instructions-to-what-no-check-can-hold.md) |
+| 0223 | [Draft: npm run engine prefers the newest installed LaMa toolkit image](0223-draft-npm-run-engine-prefers-the-newest-installed-lama.md) |
+| 0224 | [Draft ADR: a folder export removes the empty file it created when its write does not finish](0224-draft-adr-a-folder-export-removes-the-empty-file-it-created.md) |
+| 0225 | [Draft: one next step per engine state (lane enginepanel)](0225-draft-one-next-step-per-engine-state-lane-enginepanel.md) |
+| 0226 | [Draft ADR (perf-edit): a whole-layer filter transfers its readback; rollback is proven on the GPU](0226-draft-adr-perf-edit-a-whole-layer-filter-transfers-its.md) |
+| 0227 | [A broken dialog fails inside its own frame, not as the whole editor](0227-a-broken-dialog-fails-inside-its-own-frame-not-as-the-whole.md) |
+| 0228 | [Draft ADR (w3-flow2): a paid removal zone may cross a box hint, never a containment fence](0228-draft-adr-w3-flow2-a-paid-removal-zone-may-cross-a-box-hint.md) |
+| 0229 | [Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim](0229-draft-adr-w6-edgeblend-a-ground-composite-product-locks-its.md) |
+| 0230 | [ADR draft (areaops): Ask may pixelate a marked area on the device](0230-adr-draft-areaops-ask-may-pixelate-a-marked-area-on-the.md) |
+| 0231 | [ADR draft (arealayer): Ask may put a marked area on its own layer](0231-adr-draft-arealayer-ask-may-put-a-marked-area-on-its-own.md) |
+| 0232 | [Draft ADR (markseg-core): on-device promptable object selection for Ask marks](0232-draft-adr-markseg-core-on-device-promptable-object-selection.md) |
+| 0233 | [Draft: catalogue release holds detached islands and reports what it did not read](0233-draft-catalogue-release-holds-detached-islands-and-reports.md) |
+| 0234 | [Draft: Method sets corner marks aside before counting products; Prepare's logo check resumes from its answers](0234-draft-method-sets-corner-marks-aside-before-counting.md) |
+| 0235 | [Draft ADR — Energy: light only where Ask is working, in the photo's own colours](0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md) |
+| 0236 | [Draft ADR — Energy, second pass: explicit state, a quieter frame, and where Keep goes](0236-draft-adr-energy-second-pass-explicit-state-a-quieter-frame.md) |
+| 0237 | [ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes](0237-adr-draft-a-placed-graphic-may-be-sent-with-its-crop-for-one.md) |
+| 0238 | [Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)](0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md) |
+| 0239 | [ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum](0239-adr-draft-a-turn-may-make-more-than-one-paid-image-call-the.md) |
+| 0240 | [ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum](0240-adr-draft-paid-call-slots-each-extra-call-in-a-turn-has-its.md) |
+| 0241 | [catalogue release: a last on-device outline, and an opt-in paid outline](0241-catalogue-release-a-last-on-device-outline-and-an-opt-in.md) |
+| 0242 | [ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown](0242-adr-draft-a-paid-turn-is-shown-as-one-image-and-its-tries.md) |

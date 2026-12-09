@@ -1,12 +1,12 @@
 import { lstat, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import { digest } from './calibrationData';
 import { parseCalibrationChecks, type CalibrationCheck, type CheckLabel } from './calibrationJudge';
 import { assertExternalKey, LABEL_ITEM_ID, LABELS_DIR, type LabelKeyItem, type LabelPackKey } from './labelInterchange';
 import { unanimousReference, wilson95 } from './labelPack';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const FAMILIES = ['Sol', 'Gemini', 'Claude'] as const;
 const HEADING = '### model consensus, not human ground truth';
@@ -247,7 +247,7 @@ async function main() {
   console.log(`Imported ${checks} checks from ${items} blind items into ${ledger}.`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

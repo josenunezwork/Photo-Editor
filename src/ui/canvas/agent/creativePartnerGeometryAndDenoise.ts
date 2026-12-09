@@ -1,10 +1,9 @@
-import { resampleBilinearUncached } from '@/lib/bilinearResample';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
-import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
+import type { Compositor } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { describeCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import {
@@ -13,29 +12,18 @@ import {
   type DenoiseOperationValueV1,
   type StraightenOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, createId, createRasterLayer } from '@/model/Layer';
-import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import type { Command, HistoryState } from '@/state/history';
+import { createAdjustmentLayer, createId } from '@/model/Layer';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
-import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
-import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
-import {
-  commitWholeLayerPixelOpTransaction,
-  WholeLayerPixelOpIntegrityError,
-  wholeLayerPixelOpPublicationIsExact,
-} from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 
 /** Draft preview edge for destructive denoise, matching desktop viewport width inside NLM's 1024 cap. */
 export const CREATIVE_PARTNER_DENOISE_DRAFT_EDGE_V1 = 896;
-const NLM_FULL_RES_WORKING_EDGE = 1024;
 
 export type DenoiseKernelRunnerV1 = (
   pixels: Uint8Array,
@@ -61,6 +49,8 @@ export interface SplitCreativeAssignmentGraphV1 {
   readonly frameSubject: FrameSubjectOperationValueV1 | null;
   readonly floorShadow: FloorShadowOperationValueV1 | null;
   readonly markRemoval: Extract<CreativeAssignmentGraphV1['operations'][number], { kind: 'mark-removal' }> | null;
+  /** “Lift this” / “duplicate this”: the marked region's pixels onto a new layer at Keep; the draft changes nothing. */
+  readonly layerFromArea: Readonly<{ cut: boolean; regionId: string }> | null;
   readonly backdropRgb: readonly [number, number, number] | null;
   readonly changesDocumentPixelsOrGeometry: boolean;
 }
@@ -74,6 +64,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let frameSubject: FrameSubjectOperationValueV1 | null = null;
   let floorShadow: FloorShadowOperationValueV1 | null = null;
   let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
+  let layerFromArea: SplitCreativeAssignmentGraphV1['layerFromArea'] = null;
   const backdrop = operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
     ? findSolidSubjectBackdropV1(graph) : null;
   const mappedOperations = operations.filter(op => {
@@ -112,9 +103,15 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
       if (op.retouchPermille > 0) markRemoval = op;
       return false;
     }
+    if (op.kind === 'layer-from-area') {
+      if (op.scope.kind === 'region') layerFromArea = { cut: op.cut === 1, regionId: op.scope.regionId };
+      return false;
+    }
     return op.instanceId !== backdrop?.instanceId && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(op.kind);
   });
-  const mappedRegions = backdrop ? graph.regions.filter(region => region.regionId !== backdrop.scope.regionId
+  // A region only the backdrop fill or a new layer used compiles to nothing; its mask stays with the candidate.
+  const splitRegionIds = new Set([backdrop?.scope.regionId, (layerFromArea as SplitCreativeAssignmentGraphV1['layerFromArea'])?.regionId].filter(id => id !== undefined));
+  const mappedRegions = splitRegionIds.size > 0 ? graph.regions.filter(region => !splitRegionIds.has(region.regionId)
     || mappedOperations.some(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
     || graph.protection?.regionId === region.regionId) : graph.regions;
   let mappedGraph = graph;
@@ -135,8 +132,9 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     frameSubject,
     floorShadow,
     markRemoval,
+    layerFromArea,
     backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
-    changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null,
+    changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null || layerFromArea !== null,
   };
 }
 
@@ -291,61 +289,6 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
   return { document: previewDocument, previewLayerId };
 }
 
-/**
- * Full-size denoise for Keep: exact NLM at <= 1024 px, and Laplacian-band NLM + high-frequency
- * grain soft-thresholding above 1024 px so 12-50 MP photographs keep full-resolution sharp edges.
- */
-export async function computeFullSizeDenoiseV1(
-  source: ReadbackPixels,
-  denoisePermille: number,
-  signal: AbortSignal,
-  runDenoise: DenoiseKernelRunnerV1,
-): Promise<Uint8Array | null> {
-  const { width, height, data } = source;
-  const h = denoiseFilterStrengthHV1(denoisePermille);
-  const longEdge = Math.max(width, height);
-  if (longEdge <= NLM_FULL_RES_WORKING_EDGE) {
-    return runDenoise(data, width, height, h, signal);
-  }
-  const scale = NLM_FULL_RES_WORKING_EDGE / longEdge;
-  const workW = Math.max(1, Math.round(width * scale));
-  const workH = Math.max(1, Math.round(height * scale));
-  const downsampled = resampleBilinearUncached(
-    { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) },
-    workW,
-    workH,
-  );
-  if (signal.aborted) return null;
-  const denoisedLow = await runDenoise(
-    new Uint8Array(downsampled.data.buffer, downsampled.data.byteOffset, downsampled.data.byteLength),
-    workW,
-    workH,
-    h,
-    signal,
-  );
-  if (!denoisedLow || signal.aborted) return null;
-  const upsampledOrig = resampleBilinearUncached(downsampled, width, height);
-  const upsampledLow = resampleBilinearUncached(
-    { width: workW, height: workH, data: new Uint8ClampedArray(denoisedLow.buffer, denoisedLow.byteOffset, denoisedLow.byteLength) },
-    width,
-    height,
-  );
-  const out = new Uint8Array(data.length);
-  const threshold = Math.max(1, Math.round(h * 0.55));
-  const origBytes = upsampledOrig.data;
-  const lowBytes = upsampledLow.data;
-  for (let i = 0; i < data.length; i += 4) {
-    for (let c = 0; c < 3; c += 1) {
-      const detail = data[i + c]! - origBytes[i + c]!;
-      const shrunk = detail > threshold ? detail - threshold : detail < -threshold ? detail + threshold : 0;
-      const sum = lowBytes[i + c]! + shrunk;
-      out[i + c] = sum <= 0 ? 0 : sum >= 255 ? 255 : sum;
-    }
-    out[i + 3] = data[i + 3]!;
-  }
-  return out;
-}
-
 export function buildGeometryKeepOperationV1(
   size: Readonly<{ width: number; height: number }>,
   crop: CropOperationValueV1 | null,
@@ -400,125 +343,9 @@ export function installOrderedFrameEffectsV1(
   return { ...after, layers };
 }
 
-export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
-  beforeDocument: Document;
-  afterModelDocument: Document;
-  initialHistory: HistoryState;
-  renderer: Compositor;
-  bridge: LayerResourceBridge;
-  denoisePermille: number;
-  hasModelAdjustments: boolean;
-  signal: AbortSignal;
-  runDenoise: DenoiseKernelRunnerV1;
-}>): Promise<
-  | Readonly<{ code: 'committed'; historyCommand: Command }>
-  | Readonly<{ code: 'refused'; reason: 'cancelled' | 'stale-source' | 'publication-refused' }>
-  | Readonly<{ code: 'uncertain' }>
-> {
-  const {
-    beforeDocument, afterModelDocument, initialHistory, renderer, bridge,
-    denoisePermille, hasModelAdjustments, signal, runDenoise,
-  } = input;
-  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  const initial = useEditorStore.getState();
-  const baseLayer = beforeDocument.layers[0];
-  const copyLayerChecked = bridge.copyLayerChecked;
-  const restoreLayerChecked = bridge.restoreLayerChecked;
-  if (
-    initial.document !== beforeDocument
-    || initial.history !== initialHistory
-    || initial.resourceBridge !== bridge
-    || renderer.isContextLost()
-    || !baseLayer
-    || baseLayer.type !== 'raster'
-    || !copyLayerChecked
-    || !restoreLayerChecked
-  ) {
-    return { code: 'refused', reason: 'stale-source' };
-  }
+export const SUBJECT_FRAME_PREVIEW_MAX_EDGE = 1000;
 
-  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
-  if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
-
-  const output = await computeFullSizeDenoiseV1(sourcePixels, denoisePermille, signal, runDenoise);
-  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  if (!output || output.byteLength !== sourcePixels.data.byteLength) {
-    return { code: 'refused', reason: 'publication-refused' };
-  }
-
-  const state = useEditorStore.getState();
-  if (
-    state.document !== beforeDocument
-    || state.history !== initialHistory
-    || state.resourceBridge !== bridge
-    || renderer.isContextLost()
-  ) {
-    return { code: 'refused', reason: 'stale-source' };
-  }
-
-  const label = WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
-  const backupId = createId('op-backup');
-  const finalId = createId('op-final');
-  const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
-
-  let witness;
-  try {
-    witness = commitWholeLayerPixelOpTransaction({
-      backupId,
-      finalId,
-      layerId: baseLayer.id,
-      expectedDocumentId: beforeDocument.id,
-      expectedRevision: beforeDocument.revision + 1,
-      original: sourcePixels,
-      expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-      copyLayer: copyLayerChecked,
-      upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
-      readback: () => renderer.readLayerPixelsSrgb(baseLayer),
-      restoreLayer: restoreLayerChecked,
-      disposeBackup: bridge.disposeBackup,
-      commit: () => (
-        hasModelAdjustments
-          ? state.commitCompletedDocumentResourceCommand(
-              label,
-              beforeDocument,
-              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
-              [finalId, backupId],
-              historyBytes,
-            )
-          : state.commitCompletedResourceCommand(
-              label,
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
-              [finalId, backupId],
-              historyBytes,
-            )
-      ),
-    });
-  } catch (error) {
-    if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
-    return { code: 'refused', reason: 'publication-refused' };
-  }
-
-  const publishedState = useEditorStore.getState();
-  const published = publishedState.document;
-  const publishedCommand = commandPublishedForDocument(published);
-  const publication = {
-    witness,
-    published,
-    publishedCommand,
-    topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-  };
-  if (!wholeLayerPixelOpPublicationIsExact(publication) || commandPublishedForWitness(witness) !== publication.publishedCommand) {
-    return { code: 'uncertain' };
-  }
-  return { code: 'committed', historyCommand: publication.publishedCommand };
-}
-
-const SUBJECT_FRAME_PREVIEW_MAX_EDGE = 1000;
-
-function resolveBackdropRgbForSubjectFrame(
+export function resolveBackdropRgbForSubjectFrame(
   rgba: Uint8Array,
   width: number,
   height: number,
@@ -543,7 +370,7 @@ function resolveBackdropRgbForSubjectFrame(
   return null;
 }
 
-function renderSubjectFrameOrShadowPixels(input: Readonly<{
+export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   width: number;
   height: number;
   rgba: Uint8Array;
@@ -711,244 +538,3 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   return { document: previewDocument, previewLayerId };
 }
 
-export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
-  beforeDocument: Document;
-  afterModelDocument: Document;
-  graph: CreativeAssignmentGraphV1;
-  initialHistory: HistoryState;
-  renderer: Compositor;
-  bridge: LayerResourceBridge;
-  frameSubject: FrameSubjectOperationValueV1 | null;
-  floorShadow: FloorShadowOperationValueV1 | null;
-  backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
-  context: SubjectFrameRenderContextV1;
-  hasModelAdjustments: boolean;
-  signal: AbortSignal;
-}>): Promise<
-  | Readonly<{ code: 'committed'; historyCommand: Command }>
-  | Readonly<{ code: 'refused'; reason: 'cancelled' | 'stale-source' | 'publication-refused' }>
-  | Readonly<{ code: 'uncertain' }>
-> {
-  const {
-    beforeDocument, afterModelDocument, graph, initialHistory, renderer, bridge,
-    frameSubject, floorShadow, backdropRgb, context, hasModelAdjustments, signal,
-  } = input;
-  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  const initial = useEditorStore.getState();
-  const baseLayer = beforeDocument.layers[0];
-  if (
-    initial.document !== beforeDocument
-    || initial.history !== initialHistory
-    || initial.resourceBridge !== bridge
-    || renderer.isContextLost()
-    || !baseLayer
-    || baseLayer.type !== 'raster'
-  ) {
-    return { code: 'refused', reason: 'stale-source' };
-  }
-
-  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
-  if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
-
-  const working = await context.getWorking(signal);
-  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-  if (!working) return { code: 'refused', reason: 'publication-refused' };
-  const sourceAlphaCutout = working.sourceAlphaCutout === true;
-
-  let fullAlpha: Uint8Array | null = null;
-  if (sourceAlphaCutout) {
-    fullAlpha = Uint8Array.from({ length: sourcePixels.width * sourcePixels.height }, (_, i) => sourcePixels.data[i * 4 + 3]!);
-  } else {
-    fullAlpha = await context.getFullAlpha(signal);
-    if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-    if (!fullAlpha || fullAlpha.length !== sourcePixels.width * sourcePixels.height) {
-      fullAlpha = upsampleAlpha8Bilinear(working.alpha, working.width, working.height, sourcePixels.width, sourcePixels.height);
-    }
-  }
-
-  let sweep: ReturnType<typeof estimateStudioSweepField> | null = null;
-  if (!sourceAlphaCutout) {
-    if (sourcePixels.width * sourcePixels.height > 1_000_000) {
-      const plainBase: Document = {
-        ...beforeDocument,
-        selection: null,
-        layers: [{ ...baseLayer, effects: [] }],
-      };
-      const workingSample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
-      if (workingSample.width > 0 && workingSample.height > 0 && workingSample.data.length === workingSample.width * workingSample.height * 4) {
-        sweep = estimateStudioSweepField({ width: workingSample.width, height: workingSample.height, data: workingSample.data });
-      }
-    } else {
-      sweep = estimateStudioSweepField({ width: sourcePixels.width, height: sourcePixels.height, data: sourcePixels.data });
-    }
-  }
-
-  const background = resolveBackdropRgbForSubjectFrame(
-    sourcePixels.data,
-    sourcePixels.width,
-    sourcePixels.height,
-    sourceAlphaCutout,
-    backdropRgb,
-    sweep,
-  );
-  if (!background) return { code: 'refused', reason: 'publication-refused' };
-
-  const squareSide = Math.max(beforeDocument.width, beforeDocument.height);
-  const targetWidth = frameSubject?.square === 1 ? squareSide : beforeDocument.width;
-  const targetHeight = frameSubject?.square === 1 ? squareSide : beforeDocument.height;
-
-  const rendered = renderSubjectFrameOrShadowPixels({
-    width: sourcePixels.width,
-    height: sourcePixels.height,
-    rgba: sourcePixels.data,
-    subjectAlpha: fullAlpha,
-    background,
-    sourceAlphaCutout,
-    replaceBackdrop: backdropRgb !== null,
-    frameSubject,
-    floorShadow,
-    targetWidth,
-    targetHeight,
-    sweep,
-  });
-  if (!rendered || signal.aborted) return { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
-
-  const state = useEditorStore.getState();
-  if (
-    state.document !== beforeDocument
-    || state.history !== initialHistory
-    || state.resourceBridge !== bridge
-    || renderer.isContextLost()
-  ) {
-    return { code: 'refused', reason: 'stale-source' };
-  }
-
-  const label = creativeAssignmentHistoryLabelV1(graph);
-
-  // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
-  // and commit as one History command so Undo restores original dimensions and untouched source pixels.
-  if (targetWidth !== beforeDocument.width || targetHeight !== beforeDocument.height) {
-    const nextLayer = {
-      ...createRasterLayer({
-        name: baseLayer.name,
-        width: targetWidth,
-        height: targetHeight,
-        sourceSize: { w: rendered.width, h: rendered.height },
-      }),
-      effects: hasModelAdjustments ? structuredClone(afterModelDocument.layers[0]?.effects ?? []) : [],
-    };
-    const extraLayers = hasModelAdjustments
-      ? afterModelDocument.layers.slice(beforeDocument.layers.length).map(layer => ({
-          ...structuredClone(layer),
-          size: { w: targetWidth, h: targetHeight },
-        }))
-      : [];
-    const afterDoc: Document = {
-      ...beforeDocument,
-      width: targetWidth,
-      height: targetHeight,
-      activeLayerId: nextLayer.id,
-      layers: [nextLayer, ...extraLayers],
-      revision: beforeDocument.revision,
-    };
-    const install = () => {
-      if (!renderer.installLayerPixelsChecked(nextLayer, rendered.width, rendered.height, rendered.rgba)) {
-        throw new Error('The framed photo could not be installed.');
-      }
-      renderer.invalidate();
-    };
-    const remove = () => {
-      useEditorStore.getState().resourceBridge?.disposeLayer(nextLayer.id);
-      renderer.invalidate();
-    };
-    try {
-      install();
-    } catch {
-      remove();
-      return { code: 'refused', reason: 'publication-refused' };
-    }
-    const witness = state.commitCompletedDocumentResourceCommand(
-      label,
-      beforeDocument,
-      afterDoc,
-      install,
-      remove,
-      [],
-      rendered.rgba.byteLength,
-    );
-    if (!witness) {
-      remove();
-      return { code: 'refused', reason: 'publication-refused' };
-    }
-    const publishedState = useEditorStore.getState();
-    const published = publishedState.document;
-    const publishedCommand = commandPublishedForDocument(published);
-    if (!published || !publishedCommand || commandPublishedForWitness(witness) !== publishedCommand
-      || publishedState.history.undoStack.at(-1) !== publishedCommand) {
-      return { code: 'uncertain' };
-    }
-    return { code: 'committed', historyCommand: publishedCommand };
-  }
-
-  // Same-size Keep: commit atomically through the verified whole-layer pixel transaction.
-  const copyLayerChecked = bridge.copyLayerChecked;
-  const restoreLayerChecked = bridge.restoreLayerChecked;
-  if (!copyLayerChecked || !restoreLayerChecked) {
-    return { code: 'refused', reason: 'stale-source' };
-  }
-  const backupId = createId('op-backup');
-  const finalId = createId('op-final');
-  const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
-  let witness;
-  try {
-    witness = commitWholeLayerPixelOpTransaction({
-      backupId,
-      finalId,
-      layerId: baseLayer.id,
-      expectedDocumentId: beforeDocument.id,
-      expectedRevision: beforeDocument.revision + 1,
-      original: sourcePixels,
-      expected: { width: rendered.width, height: rendered.height, data: rendered.rgba },
-      copyLayer: copyLayerChecked,
-      upload: () => renderer.uploadPixelsToLayer(baseLayer.id, rendered.width, rendered.height, rendered.rgba),
-      readback: () => renderer.readLayerPixelsSrgb(baseLayer),
-      restoreLayer: restoreLayerChecked,
-      disposeBackup: bridge.disposeBackup,
-      commit: () => (
-        hasModelAdjustments
-          ? state.commitCompletedDocumentResourceCommand(
-              label,
-              beforeDocument,
-              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
-              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
-              [finalId, backupId],
-              historyBytes,
-            )
-          : state.commitCompletedResourceCommand(
-              label,
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id),
-              [finalId, backupId],
-              historyBytes,
-            )
-      ),
-    });
-  } catch (error) {
-    if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
-    return { code: 'refused', reason: 'publication-refused' };
-  }
-  const publishedState = useEditorStore.getState();
-  const published = publishedState.document;
-  const publishedCommand = commandPublishedForDocument(published);
-  const publication = {
-    witness,
-    published,
-    publishedCommand,
-    topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-  };
-  if (!wholeLayerPixelOpPublicationIsExact(publication) || commandPublishedForWitness(witness) !== publication.publishedCommand) {
-    return { code: 'uncertain' };
-  }
-  return { code: 'committed', historyCommand: publication.publishedCommand };
-}

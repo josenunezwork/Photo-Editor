@@ -32,7 +32,7 @@ describe('Gemini-first automation CLIs', () => {
     const output = result.stderr + result.stdout;
 
     expect(result.status).toBe(0);
-    expect(output).toContain('~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-edit');
+    expect(output).toContain('<your own key wrapper> run --profile photo-editor --aliases gemini -- npm run automation:ai-edit');
     expect(output).not.toMatch(/run\.zsh|load\.zsh/);
   });
 

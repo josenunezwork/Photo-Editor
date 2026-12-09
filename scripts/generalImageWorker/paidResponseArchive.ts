@@ -1,11 +1,13 @@
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
-import type { GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImagePixels, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import type { GeneralImageImageService } from './mixedBackend';
 
@@ -140,6 +142,80 @@ export async function archivePaidProviderResponse(payload: unknown): Promise<voi
   await receipt(archive, 'pending');
 }
 
+/**
+ * Development-only diagnostics for the call archived in this async context: the planes the paid composition checked
+ * (copied at once, because the composition zeroes its frame) and every check's measurement, filed beside the raw
+ * response so a rejection can be replayed at $0. Null outside an archive, so ordinary services do no work and no I/O.
+ * Take it before entering a compute-pool slot: the slot may run the operation in another async context.
+ */
+export interface PaidCarrierDiagnostics {
+  plane(name: string, width: number, height: number, rgba: Uint8Array): void;
+  checks(record: Readonly<Record<string, unknown>>): void;
+  /** Waits for queued writes; a disk error is reported once and never replaces the call's own outcome. */
+  flush(): Promise<void>;
+}
+export function paidCarrierDiagnostics(): PaidCarrierDiagnostics | null {
+  const archive = context.getStore();
+  if (!archive) return null;
+  const writes: Promise<void>[] = [];
+  let checkFiles = 0;
+  const safeName = (name: string) => name.replace(/[^a-z0-9-]/gi, '-').slice(0, 48);
+  return {
+    plane(name, width, height, rgba) {
+      if (rgba.length !== width * height * 4) return;
+      const bytes = encodeRgba8PngFastBytes({ width, height, data: new Uint8Array(rgba) });
+      writes.push(writeFile(join(archive.directory, `plane-${safeName(name)}.png`), bytes, { mode: 0o600 }));
+    },
+    checks(record) {
+      writes.push(writeFile(join(archive.directory, `checks-${checkFiles++}.json`), JSON.stringify(record, null, 2) + '\n', { mode: 0o600 }));
+    },
+    async flush() {
+      const settled = await Promise.allSettled(writes.splice(0));
+      if (settled.some(entry => entry.status === 'rejected')) console.warn('[eval] Paid carrier diagnostics write failed.');
+    },
+  };
+}
+
+/**
+ * The request side of a replay cassette: the native photo, mask and soft zone the composition read, plus the fields
+ * that steer it (prompt, patch kind, crop scope, cited boxes). The prompt is the engine's own instruction and is needed
+ * to replay detail restoration; it is filed here only, never in receipt.json, and credentials or provider text never
+ * reach this file. A write failure is reported once and never blocks the paid call.
+ */
+export const PAID_REPLAY_REQUEST_FILE = 'replay-request.json';
+async function writePlane(directory: string, file: string, pixels: GeneralImagePixels | null | undefined): Promise<string | null> {
+  if (!pixels) return null;
+  const rgba = decodeGeneralImagePixels(pixels);
+  if (!rgba) return null;
+  await writeFile(join(directory, file), encodeRgba8PngFastBytes({ width: pixels.width, height: pixels.height, data: rgba }), { mode: 0o600 });
+  rgba.fill(0);
+  return file;
+}
+async function archiveReplayRequest(directory: string, request: GeneralImageServiceRequest): Promise<void> {
+  try {
+    const record = {
+      schema: 1,
+      width: request.source.width, height: request.source.height,
+      source: await writePlane(directory, 'replay-source.png', request.source),
+      mask: await writePlane(directory, 'replay-mask.png', request.mask),
+      softZone: await writePlane(directory, 'replay-soft-zone.png', request.softZone),
+      prompt: request.prompt, patchKind: request.patchKind ?? null, cropOnly: request.cropOnly === true,
+      targetRects: request.targetRects ?? null,
+    };
+    await writeFile(join(directory, PAID_REPLAY_REQUEST_FILE), JSON.stringify(record, null, 2) + '\n', { mode: 0o600 });
+  } catch { console.warn('[eval] Paid replay request write failed.'); }
+}
+/** The settled output and its wire measurements, so a replay can diff pixels against what the call returned. */
+async function archiveReplayResults(directory: string, results: readonly GeneralImageServiceResult[]): Promise<void> {
+  try {
+    const rows = [];
+    for (const [index, result] of results.entries()) {
+      rows.push({ pixels: await writePlane(directory, `replay-result-${String(index)}.png`, result.pixels), measurements: result.measurements });
+    }
+    await writeFile(join(directory, 'replay-result.json'), JSON.stringify({ schema: 1, results: rows }, null, 2) + '\n', { mode: 0o600 });
+  } catch { console.warn('[eval] Paid replay result write failed.'); }
+}
+
 /** Only evaluator-launched development workers opt in; ordinary services perform no archive I/O. */
 export function withPaidResponseArchive(service: GeneralImageImageService, root: string | undefined, provider: string): GeneralImageImageService {
   if (!root) return service;
@@ -149,9 +225,11 @@ export function withPaidResponseArchive(service: GeneralImageImageService, root:
     const directory = await mkdtemp(join(developmentPath(await realpath(root)), 'call-'));
     const archive: Archive = { directory, provider, taskSha256: sha256(request.taskId), images: [], inputs: [], responses: 0, invalidImages: 0 };
     await receipt(archive, 'pending');
+    await archiveReplayRequest(directory, request);
     return context.run(archive, async () => {
       try {
         const result = await dispatch();
+        await archiveReplayResults(directory, (Array.isArray(result) ? result : [result]) as readonly GeneralImageServiceResult[]);
         // The images and pending receipt are durable before decoding. A final status write cannot erase billing evidence.
         await receipt(archive, 'success').catch(() => { console.warn('[eval] Paid image archive final status write failed.'); });
         return result;

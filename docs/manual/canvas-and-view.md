@@ -354,7 +354,7 @@ This is a way to judge live, non-destructive work against the same document with
 | Route | Notes |
 | --- | --- |
 | **Y** | Toggles the split comparison |
-| **View ▸ Show Before/After Effects** (reads **Hide Before/After Effects** when active) | Menu route. In the command palette, search `compare effects`. |
+| **View ▸ Show Before and After** (reads **Hide Before and After** when active) | Menu route. In the command palette, search `compare effects`. |
 | The split-view button in the canvas zoom bar | Same toggle |
 | Hold **\\** | Momentary full-canvas *Before effects* peek; releasing restores the exact prior view |
 | **Escape** | Leaves the comparison |
@@ -489,7 +489,7 @@ state over the canvas as a preview image, announced as *Previewing history state
 or move focus away to restore the current canvas.* Nothing is committed; moving away restores the
 live canvas. Clicking the row is what actually jumps. See the History chapter.
 
-**Pixel provenance.** **View ▸ Inspect Pixel Provenance…** arms a one-shot click (*Click the image to
+**Pixel provenance.** **View ▸ Inspect Pixel Provenance** arms a one-shot click (*Click the image to
 inspect its pixel provenance.*) and opens a read-only dialog explaining every stage that produced
 that pixel. **Escape** cancels the armed click. It has its own chapter; like annotations, it is an
 operator-only command.
@@ -528,7 +528,7 @@ as `focused panel handoff` or `reset drift handoff` reach it.
 off the Before/After effects comparison. The current document, layers, and history stay unchanged.*
 It does not change the Essentials/Pro choice, and it does not touch your guides or annotations.
 
-**Edit ▸ Handoff & Status ▸ Copy Document Status** (search `doc stats handoff`) includes a `Zoom:`
+**Edit ▸ Share Details ▸ Copy Document Status** (search `doc stats handoff`) includes a `Zoom:`
 line with the current percentage.
 
 ---

@@ -7,23 +7,25 @@ import {
   toggleAskAreaToolMode,
   useActiveAskArea,
 } from './askAreaState';
+import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
   readonly includeTools?: boolean;
 }
 
+/** Ghost tools inside the composer surface; the one that is on takes the accent wash, never coral. */
 function toggleButtonClass(active: boolean): string {
-  return `focus-ring ask-focus-ring inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
-      ? 'border-ask bg-ask-muted font-medium text-primary'
-      : 'border-border bg-panel text-secondary hover:border-ask hover:text-primary'
+      ? 'bg-accent-surface text-primary'
+      : 'text-secondary hover:bg-hover hover:text-primary'
   }`;
 }
 
 /**
- * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's existing
- * `h-8` footer row so marking an area is one click away without adding idle vertical height.
+ * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's surface
+ * tools row so marking an area is one click away without adding idle vertical height.
  */
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
   const openDocument = useEditorStore((s) => s.document);
@@ -35,36 +37,41 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       role="group"
       aria-label={ASK_AREA_COPY.areaControlsGroup}
       data-ask-area-tools="true"
-      className="inline-flex shrink-0 items-center gap-1"
+      className="inline-flex shrink-0 items-center gap-0.5"
     >
       <button
         type="button"
         data-ask-area-tool="point"
-        aria-label={ASK_AREA_COPY.pointTool}
+        aria-label={ASK_AREA_COPY.pointToolLabel}
         aria-pressed={area.toolMode === 'point'}
         title={ASK_AREA_COPY.pointToolTooltip}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'point')}
-        onClick={() => toggleAskAreaToolMode('point')}
+        onClick={(event) => { toggleAskAreaToolMode('point'); if (event.detail === 0) focusAskAreaSurface(); }}
       >
-        <MousePointerClick size={12} aria-hidden="true" />
+        <MousePointerClick size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.pointToolShort}</span>
       </button>
       <button
         type="button"
         data-ask-area-tool="brush"
-        aria-label={ASK_AREA_COPY.brushTool}
+        aria-label={ASK_AREA_COPY.brushToolLabel}
         aria-pressed={area.toolMode === 'brush'}
         title={ASK_AREA_COPY.brushToolTooltip}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'brush')}
-        onClick={() => toggleAskAreaToolMode('brush')}
+        onClick={(event) => { toggleAskAreaToolMode('brush'); if (event.detail === 0) focusAskAreaSurface(); }}
       >
-        <Brush size={12} aria-hidden="true" />
+        <Brush size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.brushToolShort}</span>
       </button>
     </div>
   );
+}
+
+/** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */
+function focusAskAreaSurface(): void {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-ask-area-surface]')?.focus({ preventScroll: true }));
 }
 
 /**
@@ -77,16 +84,19 @@ export function AskAreaComposerBar({
 }: AskAreaComposerBarProps) {
   const openDocument = useEditorStore((s) => s.document);
   const area = useActiveAskArea(openDocument);
+  const download = useAskAreaSelectorDownload();
   if (!openDocument) return null;
 
-  const toolHint = area.finding
+  const toolHint = download
+    ? ASK_AREA_COPY.selectorDownload(Math.floor((100 * download.loaded) / Math.max(1, download.total)))
+    : area.finding
     ? ASK_AREA_COPY.findingObject
     : area.pendingRequest !== null && area.toolMode !== 'idle'
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
       : area.toolMode === 'point'
         ? ASK_AREA_COPY.pointHint
         : area.toolMode === 'brush'
-          ? ASK_AREA_COPY.brushHint
+          ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
           : null;
 
   if (!includeTools && !area.hasArea && toolHint === null) {
@@ -125,7 +135,30 @@ export function AskAreaComposerBar({
           <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
             {toolHint}
           </p>
-          {area.pendingRequest !== null && area.toolMode !== 'idle' ? (
+          {download ? (
+            <span
+              role="progressbar"
+              data-ask-area-selector-progress="true"
+              aria-label={ASK_AREA_COPY.selectorDownloadLabel}
+              aria-valuemin={0}
+              aria-valuemax={download.total}
+              aria-valuenow={download.loaded}
+              className="h-1 w-24 overflow-hidden rounded-full bg-hover"
+            >
+              <span className="block h-full rounded-full bg-ask transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${(100 * download.loaded) / Math.max(1, download.total)}%` }} />
+            </span>
+          ) : null}
+          {download ? (
+            <button
+              type="button"
+              data-ask-area-selector-cancel="true"
+              title={ASK_AREA_COPY.selectorCancelTooltip}
+              className="focus-ring ask-focus-ring inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:bg-hover hover:text-primary"
+              onClick={() => download.cancel()}
+            >
+              {ASK_AREA_COPY.cancelPendingDrag}
+            </button>
+          ) : area.pendingRequest !== null && area.toolMode !== 'idle' ? (
             <button
               type="button"
               data-ask-area-cancel="true"
@@ -139,4 +172,14 @@ export function AskAreaComposerBar({
       ) : null}
     </div>
   );
+}
+
+/**
+ * The composer's question while an area is active, so the box itself says the request is about that area;
+ * null when there is none and the composer keeps its ordinary question.
+ */
+export function useAskAreaComposerQuestion(enabled: boolean): string | null {
+  const openDocument = useEditorStore((s) => s.document);
+  const area = useActiveAskArea(enabled ? openDocument : null);
+  return area.hasArea ? ASK_AREA_COPY.composerQuestion : null;
 }

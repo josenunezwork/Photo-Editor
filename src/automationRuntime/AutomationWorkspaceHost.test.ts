@@ -1,3 +1,4 @@
+import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -97,8 +98,13 @@ describe('openJobProjectDestination', () => {
     // button's own seat from 6.5rem to 8.25rem. Without it the launcher is
     // painted on the bell it is supposed to stack above.
     expect(automationJobsLauncherPositionClass(false)).toBe(
-      'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)] [@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]',
+      'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))] right-[calc(var(--editor-right-gutter,0px)+0.75rem)] [@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))] ' + AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS,
     );
+    // Fine pointers: a 36 px capsule that joins the bottom row left of the bell; coarse keeps 44 px.
+    expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('[@media(pointer:fine)]:h-9');
+    expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('min-h-11');
+    expect(AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS).toContain('sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+');
+    expect(AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS).toContain('var(--canvas-view-bar-w,0px)+0.375rem+2.25rem+0.375rem)');
     expect(automationJobsLauncherPositionClass(true)).toBe(
       'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]',
     );
@@ -225,7 +231,7 @@ describe('Hub Activity', () => {
     const look = job('running');
     look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
     look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
-    expect(hubActivityLine([look])).toBe('Applying White Catalogue · 4 of 10');
+    expect(hubActivityLine([look])).toBe('Preparing 4 of 10 · White Catalogue');
   });
 
   it('uses Review’s paused label for a Look and keeps any saved progress count', () => {
@@ -235,7 +241,7 @@ describe('Hub Activity', () => {
     expect(hubActivityLine([look])).toBe(PROJECT_METHOD_RUN_CONTROL_COPY.paused);
 
     look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
-    expect(hubActivityLine([look])).toBe(`${PROJECT_METHOD_RUN_CONTROL_COPY.paused} · 4 of 10`);
+    expect(hubActivityLine([look])).toBe(`${PROJECT_METHOD_RUN_CONTROL_COPY.paused} · 4 of 10 · White Catalogue`);
   });
 
   it.each([

@@ -48,6 +48,7 @@ import { buildTier0SceneModel } from './sceneModelBuilder';
 import {
   compileRoleProgramToLayerProgram,
   digestRoleProgram,
+  partToSymbolicRole,
 } from './roleProgram';
 import {
   detectCatalogueOutliers,
@@ -63,11 +64,33 @@ import type {
   CataloguePhotoRunResult,
   CatalogueSetSummary,
   LayerProgramCataloguePorts,
+  RoleMatteExpr,
   RoleProgram,
   RoleProgramParameters,
   RoleProgramReplacementAsset,
   RoleProgramRuntimeTier,
 } from './roleProgramTypes';
+
+/** What one catalogue render produced at each stage boundary of `pre` -> `reframe` -> `post`. */
+export interface CatalogueRenderStages {
+  readonly raster: Raster;
+  /** Source-grid raster after `pre`, before the reframe (null without a reframe). */
+  readonly preReframe: Raster | null;
+  /** Output-grid raster after the reframe, before `post` (null without a reframe). */
+  readonly postReframe: Raster | null;
+  /** The output-grid atlas the `post` layers were resolved on (null without `post` layers). */
+  readonly postAtlas: PartAtlas | null;
+}
+
+/** Catalogue ports that can also report stage snapshots, so compound project methods can be checked per stage. */
+export type StagedCataloguePorts = LayerProgramCataloguePorts & {
+  readonly renderStages?: (...args: Parameters<LayerProgramCataloguePorts['render']>) => Promise<CatalogueRenderStages>;
+};
+
+/** A run result; `outsideMatteStageDeltas` is present only for strict compound project methods. */
+export type RoleProgramPhotoRunResult = CataloguePhotoRunResult & {
+  readonly outsideMatteStageDeltas?: Readonly<{ pre: number; post: number }>;
+};
 
 /** Re-export L2's `LayerRenderCache` factory with an ergonomic class wrapper for existing callers. */
 export class InMemoryLayerRenderCache implements LayerRenderCache {
@@ -543,7 +566,7 @@ export function createFallbackCataloguePorts(
   options?: Readonly<{
     readonly resolveAsset?: (assetId: string) => Promise<RgbaImage | null> | RgbaImage | null;
   }>,
-): LayerProgramCataloguePorts {
+): StagedCataloguePorts {
   const resolveMatte = resolveCatalogueMatte;
   const decodedCache = new Map<string, Promise<RgbaImage | null>>();
   const resolveAssetForAtlas = (replacementAsset?: RoleProgramReplacementAsset) => async (assetId: string): Promise<RgbaImage | null> => {
@@ -565,7 +588,7 @@ export function createFallbackCataloguePorts(
   const runSource = (source: Source, rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
     runCatalogueSource(source, rgbCrop, alpha, ring, options?.resolveAsset);
 
-  const render: LayerProgramCataloguePorts['render'] = async (program, atlas, cache, target, onMarkPlacement) => {
+  const renderStages: NonNullable<StagedCataloguePorts['renderStages']> = async (program, atlas, cache, target, onMarkPlacement) => {
     const bound = atlas as CatalogueAtlas;
     const sourceRaster = bound.__sourceRaster;
     if (!sourceRaster) {
@@ -575,6 +598,7 @@ export function createFallbackCataloguePorts(
     const boundResolveAsset = resolveAssetForAtlas(replacementAsset);
     const preparedBrandMark = bound.__preparedBrandMark;
     const detectedBrandMark = bound.__detectedBrandMark;
+    let postAtlas = null as PartAtlas | null;
     const result = await executeLayerProgram({
       program, atlas, cache, target,
       ...(onMarkPlacement && replacementAsset ? { observeAssetPlacement: {
@@ -604,13 +628,15 @@ export function createFallbackCataloguePorts(
         if (!mark) throw new SourceUnavailableError('asset', 'The original mark could not be replaced.');
         return runCatalogueSource(source, rgbCrop, alpha, ring, id => id === source.asset ? mark : null, true, undefined, fullPhoto);
       },
-      postAtlas: reframed => buildCataloguePartAtlas(reframed, program.sourceSha256, {
+      postAtlas: reframed => postAtlas = buildCataloguePartAtlas(reframed, program.sourceSha256, {
         replacementAsset, preparedBrandMark, originalBrandMark: detectedBrandMark ?? null,
       }),
     });
     if (result.aborted) throw new Error('LayerProgram render was superseded or aborted.');
-    return result.raster;
+    return { raster: result.raster, preReframe: result.preReframeRaster ?? null,
+      postReframe: result.postReframeRaster ?? null, postAtlas };
   };
+  const render: LayerProgramCataloguePorts['render'] = async (...args) => (await renderStages(...args)).raster;
 
   return {
     tier,
@@ -628,6 +654,7 @@ export function createFallbackCataloguePorts(
     resolveMatte,
     runSource,
     render,
+    renderStages,
     deriveChecks,
     rankCrops,
   };
@@ -648,10 +675,21 @@ export function measureOutsideMatteDelta(
   if (before.width !== after.width || before.height !== after.height || program.reframe !== null) {
     return 0;
   }
+  return measureStageOutsideMatteDelta(before, after, program.pre, atlas, resolveMatte);
+}
+
+/** Largest channel change between two same-grid rasters outside the union of the given layers' mattes. */
+function measureStageOutsideMatteDelta(
+  before: Raster,
+  after: Raster,
+  layers: LayerProgram['pre'],
+  atlas: PartAtlas,
+  resolveMatte: LayerProgramCataloguePorts['resolveMatte'],
+): number {
   const { width, height } = before;
   const n = width * height;
   const editable = new Uint8Array(n);
-  for (const layer of program.pre) {
+  for (const layer of layers) {
     const raw = resolveMatte(layer.where, layer.protect, atlas, 'working');
     const m = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, raw) : raw;
     for (let y = m.roi.y; y < m.roi.y + m.roi.height; y++) {
@@ -723,8 +761,8 @@ export interface RunRoleProgramPhotoInput {
  * Runs a single photo through a role-bound `RoleProgram` at 0 LLM tokens,
  * using the frozen `LayerProgramCataloguePorts` contracts.
  */
-export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Promise<CataloguePhotoRunResult> {
-  const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
+export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Promise<RoleProgramPhotoRunResult> {
+  const ports: StagedCataloguePorts = input.ports ?? createFallbackCataloguePorts('browser-only');
   const cache = input.cache ?? new InMemoryLayerRenderCache();
   const target = input.target ?? 'native-keep';
   const sourceSha256 = input.sourceSha256 ?? await sha256Bytes(input.source.data);
@@ -804,8 +842,19 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     });
   }
   if (input.strictProjectMethod) {
+    // An optional layer whose roles are simply absent is a clean no-op, unless a mark was detected on this photo
+    // and still did not bind to the layer that names it.
+    // A mark counts as detected for any mark part the role binder or the mark renderer recognises, or when a learned
+    // brand mark was found but not rasterised into the atlas (`logos: 'remove'` methods pass no mask).
+    const markDetected = Boolean(input.learnedBrandMark) || atlas.listParts().some(id => {
+      const role = partToSymbolicRole(id, atlas.getPartMeta?.({ part: id })?.kind);
+      return role === 'corner-marks' || role === 'learned-brand-marks' || isCatalogueMarkPart(id, atlas);
+    });
+    const absent = new Set(compiled.absentOptionalLayerIds ?? []);
+    const cleanlySkipped = (layerId: string) => absent.has(layerId) && !(markDetected
+      && [...input.template.pre, ...input.template.post].some(layer => layer.id === layerId && roleWhereNamesMark(layer.where)));
     const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
-      ...compiled.skippedOptionalLayerIds];
+      ...compiled.skippedOptionalLayerIds.filter(layerId => !cleanlySkipped(layerId))];
     for (const layer of personDetected ? [] : [...compiled.program.pre, ...compiled.program.post]) {
       const matte = ports.resolveMatte(layer.where, layer.protect, atlas, 'native-roi');
       if (!matte.reliable || !matte.alpha.some(value => value > 0)) unavailable.push(layer.id);
@@ -833,6 +882,13 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     ports.deriveChecks(layer);
   }
 
+  // A strict compound method is checked per stage: `pre` on the source grid, `post` on the output grid.
+  // Decided from the saved template, not the compiled program, so cleanly skipped optional layers do not turn a
+  // compound method into a single-stage one on clean photos.
+  const compound = input.strictProjectMethod === true && compiled.program.reframe !== null
+    && input.template.pre.length + input.template.post.length > 0;
+  let stageDeltas = compound ? { pre: 0, post: 0 } : null;
+
   // Fail-closed person protection: hold before mutating pixels when a person is detected.
   let rendered: Raster;
   let placement = null as CataloguePlacedMarkMeasurement | null;
@@ -857,11 +913,17 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     });
   } else if (input.strictProjectMethod && (doubts.some(doubt => doubt.gating) || compiled.degradations.length > 0)) {
     rendered = input.source;
+  } else if (compound) {
+    const onPlacement = (evidence: CataloguePlacedMarkMeasurement) => { placement = evidence; };
+    const staged = ports.renderStages ? await ports.renderStages(compiled.program, atlas, cache, target, onPlacement) : null;
+    rendered = staged?.raster ?? await ports.render(compiled.program, atlas, cache, target, onPlacement);
+    stageDeltas = measureCompoundStageDeltas(input.source, compiled.program, atlas, ports.resolveMatte, staged);
   } else {
     rendered = await ports.render(compiled.program, atlas, cache, target, evidence => { placement = evidence; });
   }
 
-  const outsideMatteMaxDelta = measureOutsideMatteDelta(input.source, rendered, compiled.program, atlas, ports.resolveMatte);
+  const outsideMatteMaxDelta = stageDeltas ? Math.max(stageDeltas.pre, stageDeltas.post)
+    : measureOutsideMatteDelta(input.source, rendered, compiled.program, atlas, ports.resolveMatte);
   const expectedBg: Rgb = input.template.reframe?.kind === 'frame' && typeof input.template.reframe.padding !== 'string'
     ? input.template.reframe.padding
     : [255, 255, 255];
@@ -899,7 +961,46 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     outlier: null,
     tokensUsed: 0,
     providerCalls: 0,
+    ...(stageDeltas ? { outsideMatteStageDeltas: Object.freeze(stageDeltas) } : {}),
   };
+}
+
+function roleWhereNamesMark(where: RoleMatteExpr): boolean {
+  if ('role' in where) return where.role === 'corner-marks' || where.role === 'learned-brand-marks';
+  if ('part' in where) return false;
+  if ('union' in where) return where.union.some(roleWhereNamesMark);
+  if ('intersect' in where) return where.intersect.some(roleWhereNamesMark);
+  if ('minus' in where) return roleWhereNamesMark(where.minus[0]);
+  if ('ring' in where) return roleWhereNamesMark(where.ring);
+  if ('holesOf' in where) return roleWhereNamesMark(where.holesOf);
+  return roleWhereNamesMark(where.not);
+}
+
+/** Channel delta reported when a stage cannot be measured; any value above 0 holds the photo. */
+const UNMEASURED_STAGE_DELTA = 255;
+
+/**
+ * Measures `pre` writes outside their mattes on the source grid (source -> before the reframe) and `post` writes
+ * outside theirs on the output grid (after the reframe -> output). A missing snapshot counts as a full delta.
+ */
+function measureCompoundStageDeltas(
+  source: Raster,
+  program: LayerProgram,
+  atlas: PartAtlas,
+  resolveMatte: LayerProgramCataloguePorts['resolveMatte'],
+  staged: CatalogueRenderStages | null,
+): { pre: number; post: number } {
+  const sameGrid = (a: Raster | null | undefined, b: Raster | null | undefined): a is Raster =>
+    Boolean(a && b && a.width === b.width && a.height === b.height);
+  const preReframe = staged?.preReframe;
+  const pre = sameGrid(preReframe, source)
+    ? measureStageOutsideMatteDelta(source, preReframe, program.pre, atlas, resolveMatte) : UNMEASURED_STAGE_DELTA;
+  const postReframe = staged?.postReframe;
+  const postAtlas = program.post.length ? staged?.postAtlas : atlas;
+  const post = staged && postAtlas && sameGrid(postReframe, staged.raster)
+    && (!program.post.length || (postAtlas.workingSize.width === staged.raster.width && postAtlas.workingSize.height === staged.raster.height))
+    ? measureStageOutsideMatteDelta(postReframe, staged.raster, program.post, postAtlas, resolveMatte) : UNMEASURED_STAGE_DELTA;
+  return { pre, post };
 }
 
 export interface CataloguePhotoInput {

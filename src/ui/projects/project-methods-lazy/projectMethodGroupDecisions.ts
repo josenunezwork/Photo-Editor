@@ -191,6 +191,21 @@ export function createProjectMethodGroupDecisions(
 
 export type GroupDecisionStore = ReturnType<typeof createProjectMethodGroupDecisions>;
 
+/**
+ * The one-photo delivery decision that Use the original and Leave it out stand for. Review's card menu and the
+ * project page's check strip both record it here, so a photo decided in one place reads as decided in the other
+ * and is undone the same way.
+ */
+export function decideOnePhoto(
+  store: Pick<GroupDecisionStore, 'setGroupDecision'>,
+  jobId: string,
+  row: GroupDecisionRow,
+  kind: 'original' | 'left-out',
+) {
+  return store.setGroupDecision(captureGroupDecision(jobId, 'fix-this-photo', kind === 'original' ? 'original' : 'omit',
+    [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }]));
+}
+
 export function useProjectMethodGroupDecisions(project: Pick<LibraryProject, 'id' | 'createdAt'>, jobId: string) {
   const { id, createdAt } = project;
   const store = useMemo(() => createProjectMethodGroupDecisions({ id, createdAt }), [id, createdAt]);

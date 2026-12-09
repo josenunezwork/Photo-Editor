@@ -34,11 +34,11 @@ export const SELECTION_REFINEMENT_COPY = {
   clearArea: 'Refine Entire Edge',
   areaInstructions: 'Drag a box around the edge to refine. Use arrow keys to move the box, Shift with arrow keys to resize it, and Enter to use it.',
   operation: 'Adjustment',
-  apply: 'Apply',
+  apply: 'Apply to Selection',
   previewAgain: 'Preview Again',
   save: 'Save Selection…',
   done: 'Done',
-  retained: 'Each Apply is its own Undo step, and Done keeps them.',
+  retained: 'Each change is its own Undo step, and Done keeps them.',
   operations: { feather: 'Feather', grow: 'Grow', shrink: 'Shrink', border: 'Border', smooth: 'Smooth', edge: 'Refine Edge' },
 } as const;
 

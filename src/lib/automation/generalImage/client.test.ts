@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
+import { GeneralImageLayerSourceTransportError } from './layerSourceProtocol';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
@@ -51,6 +52,91 @@ describe('paired image worker transport', () => {
     }, signal)).resolves.toEqual({ kind: 'refused', sourceKind: 'lama', reason: 'No visible context.' });
     expect(attempts).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), attempts[0]]);
     expect(onFailure).not.toHaveBeenCalled();
+  });
+  describe('layer-source failures a competition can set aside', () => {
+    const status = {
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+      model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+      localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+      modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+    };
+    const lama = {
+      version: GENERAL_IMAGE_PROTOCOL, kind: 'lama' as const, taskId: 'local-fill',
+      crop: { width: 1, height: 1, rgbaBase64: 'AQID/w==' }, alpha8Base64: '/w==',
+    };
+    /** Pairs a client whose status carries request receipts or not, then answers every other path with `answer`. */
+    async function paired(receipts: boolean, answer: (url: string) => Response | Promise<Response>) {
+      vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+      const calls: string[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (!/\/v1\/(layer-source|image-edit)/.test(url)) return Response.json(status, { headers: receipts ? { 'X-Gimpshop-Request-Id': 'supported' } : {} });
+        calls.push(url.replace('http://127.0.0.1:48732/v1/', ''));
+        return answer(url);
+      }));
+      const onFailure = vi.fn();
+      const client = createGeneralImageWorkerClient(uri, onFailure);
+      await client.status(new AbortController().signal);
+      return { client, calls, onFailure };
+    }
+    const settle = (promise: Promise<unknown>) => promise.then(() => { throw new Error('resolved'); }, (error: unknown) => error);
+
+    it.each([true, false])('reads a 5xx layer-source answer as the transport class without resending it (receipts %s)', async receipts => {
+      const { client, calls, onFailure } = await paired(receipts, () => Response.json({ code: 'worker-failed' }, { status: 502 }));
+      const error = await settle(client.runLayerSource!(lama, new AbortController().signal));
+      expect(error).toBeInstanceOf(GeneralImageLayerSourceTransportError);
+      expect((error as Error).message).toBe('The local fill worker failed (502 worker-failed).');
+      expect((error as Error).cause).toEqual({ status: 502, code: 'worker-failed' });
+      expect(calls).toEqual(['layer-source']);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+
+    it('still resends a dropped receipted connection once, then rejects with the transport class', async () => {
+      const { client, calls, onFailure } = await paired(true, () => { throw new TypeError('The connection closed.'); });
+      const error = await settle(client.runLayerSource!(lama, new AbortController().signal));
+      expect(error).toBeInstanceOf(GeneralImageLayerSourceTransportError);
+      expect((error as Error).message).toBe('The local fill connection was interrupted.');
+      expect(calls).toEqual(['layer-source', 'layer-source']);
+      expect(onFailure).not.toHaveBeenCalled();
+    });
+
+    it.each(['fetch', 'body'] as const)('types a dropped %s on a worker without receipts, without resending and still reporting the worker', async boundary => {
+      const fault = new TypeError('The connection closed.');
+      const { client, calls, onFailure } = await paired(false, () => {
+        if (boundary === 'fetch') throw fault;
+        return new Response(new ReadableStream({ start: controller => controller.error(fault) }));
+      });
+      const error = await settle(client.runLayerSource!(lama, new AbortController().signal));
+      expect(error).toBeInstanceOf(GeneralImageLayerSourceTransportError);
+      expect((error as Error).message).toBe('The local fill connection was interrupted.');
+      expect((error as Error).cause).toBe(fault);
+      expect(calls).toEqual(['layer-source']);
+      expect(onFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a 4xx layer-source refusal and a 5xx image-edit refusal exactly as before', async () => {
+      const { client, calls } = await paired(true, url => url.includes('/v1/layer-source')
+        ? Response.json({ code: 'bad-request' }, { status: 400 })
+        : Response.json({ code: 'worker-failed' }, { status: 502 }));
+      const refused = await settle(client.runLayerSource!(lama, new AbortController().signal));
+      expect(refused).not.toBeInstanceOf(GeneralImageLayerSourceTransportError);
+      expect([(refused as Error).name, (refused as Error).message]).toEqual(['Error', 'The local image worker refused the request (400 bad-request).']);
+      const edit = await settle(client.imageEdit!({ version: GENERAL_IMAGE_PROTOCOL } as never, new AbortController().signal));
+      expect(edit).not.toBeInstanceOf(GeneralImageLayerSourceTransportError);
+      expect([(edit as Error).name, (edit as Error).message]).toEqual(['Error', 'The local image worker refused the request (502 worker-failed).']);
+      expect(calls).toEqual(['layer-source', expect.stringMatching(/^image-edit\?features=/)]);
+    });
+
+    it.each([true, false])('rejects a caller abort with the abort, not the transport class (receipts %s)', async receipts => {
+      const caller = new AbortController();
+      const { client, calls } = await paired(receipts, () => {
+        caller.abort(new DOMException('Stopped by the person.', 'AbortError'));
+        throw caller.signal.reason;
+      });
+      const error = await settle(client.runLayerSource!(lama, caller.signal));
+      expect(error).not.toBeInstanceOf(GeneralImageLayerSourceTransportError);
+      expect((error as Error).message).toBe('Stopped by the person.');
+      expect(calls).toEqual(['layer-source']);
+    });
   });
   it('requires an update from the previous V12 peer', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

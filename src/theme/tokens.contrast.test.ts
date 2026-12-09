@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -343,4 +344,75 @@ describe('complete light appearance', () => {
       }
     });
   }
+});
+
+
+describe('buttons on panels lift rather than sink', () => {
+  // A button on a dark panel used to share the inset field fill, so a dialog's
+  // secondary actions read as rows of holes and matched the text fields. The
+  // lifted pair is judged on the ADR 0112 fill floor against the panel, and its
+  // labels on the prose floor. Fields keep the inset; see docs/adr/0215-buttons-on-panels-lift-fields-stay-inset.md.
+  const CONTROL_FILL_FLOOR = 1.3;
+  const fill = () => tokenValue(':root', 'control-button-fill-on-panel');
+  const hover = () => tokenValue(':root', 'control-button-hover-on-panel');
+
+  it('separates the lifted fill and its hover from the panel at the fill floor', () => {
+    const panel = tokenValue(':root', 'bg-panel');
+    expect(contrastRatio(fill(), panel)).toBeGreaterThanOrEqual(CONTROL_FILL_FLOOR);
+    expect(contrastRatio(hover(), panel)).toBeGreaterThanOrEqual(CONTROL_FILL_FLOOR);
+    expect(hover()).not.toBe(fill());
+  });
+
+  it('lifts above the panel while fields stay below it', async () => {
+    const { relativeLuminance } = await import('@/lib/platform/appearance');
+    const panel = relativeLuminance(tokenValue(':root', 'bg-panel'));
+    expect(relativeLuminance(fill())).toBeGreaterThan(panel);
+    expect(relativeLuminance(hover())).toBeGreaterThan(relativeLuminance(fill()));
+    expect(relativeLuminance(tokenValue(':root', 'bg-input'))).toBeLessThan(panel);
+  });
+
+  it('keeps button labels at AA on the lifted fill', () => {
+    for (const text of ['text-primary', 'text-secondary', 'text-muted']) {
+      expect(contrastRatio(tokenValue(':root', text), fill()), text + ' at rest').toBeGreaterThanOrEqual(
+        TEXT_CONTRAST_FLOOR,
+      );
+    }
+    // Hover lifts quiet labels to primary (index.css), so only primary is judged on the hover fill.
+    expect(contrastRatio(tokenValue(':root', 'text-primary'), hover())).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+  });
+
+  it('gives the lift to panel buttons only, never to fields or nested scopes', () => {
+    const styles = postcss.parse(readFileSync(resolve(import.meta.dirname, '../index.css'), 'utf8'));
+    const scopes = new Map<string, string>();
+    styles.walkDecls('--control-button-fill', (declaration) => {
+      if (declaration.parent?.type === 'rule') scopes.set((declaration.parent as postcss.Rule).selector, declaration.value);
+    });
+    const lifted = [...scopes].filter(([, value]) => value === 'var(--control-button-fill-on-panel)');
+    expect(lifted).toHaveLength(1);
+    expect(lifted[0][0]).toContain('.bg-panel');
+    expect(lifted[0][0]).not.toContain('.bg-panel-raised');
+    // Every other scope that retunes --control-fill drops the lift for its descendants.
+    for (const scope of ['.bg-panel-raised', '.bg-input:not', '.graphite-top.graphite-top', '.control-track {']) {
+      expect([...scopes].some(([selector, value]) => (selector + ' {').includes(scope) && value === 'initial'), scope)
+        .toBe(true);
+    }
+    // Only buttons read the lifted fill; fields and comboboxes keep the inset.
+    const readers: string[] = [];
+    styles.walkDecls('--control-surface', (declaration) => {
+      if (declaration.parent?.type === 'rule') readers.push((declaration.parent as postcss.Rule).selector);
+    });
+    expect(readers).toHaveLength(1);
+    expect(readers[0]).toMatch(/ button:not\(/);
+    expect(readers[0]).toContain("[role='combobox']");
+  });
+});
+
+describe('--ask-glow', () => {
+  it('is the Ask coral at 22% alpha in both appearances', () => {
+    for (const theme of THEMES) {
+      const value = /--ask-glow:\s*([^;]+);/.exec(tokenBlock(SELECTOR[theme]))?.[1]?.trim();
+      expect(value, theme).toBe('rgba(255, 122, 80, 0.22)');
+      expect(tokenValue(SELECTOR[theme], 'ask-action'), theme).toBe('#ff7a50');
+    }
+  });
 });

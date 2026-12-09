@@ -24,6 +24,21 @@
   --ask-action: #ff7a50;
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
+  /* The Ask composer's focus halo and working state only (docs/adr/0221-ask-glow-and-the-ask-composer-surface.md). */
+  --ask-glow: rgba(255, 122, 80, 0.22);
+  /* Energy: light shown only while Ask works (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md). A photo's own tones replace a and b inline. */
+  --energy-a: #ff9674;
+  --energy-b: #ffc27a;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
+  --energy-width: 3px;
+  --energy-bloom: 12px;
+  --energy-drain: 560ms;
+  --energy-reach: 22px;
+  --energy-turn: 3200ms;
+  --energy-settle: 240ms;
+  --energy-reveal: 520ms;
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
   --action: #0071e3;
   --action-hover: #0072e4;
@@ -53,6 +68,9 @@
   --control-fill: var(--bg-panel-raised);
   --control-track-fill: #323234;
   --control-hover: #404043;
+  /* Buttons on a panel lift above it; fields stay inset (docs/adr/0215-buttons-on-panels-lift-fields-stay-inset.md). */
+  --control-button-fill-on-panel: #404043;
+  --control-button-hover-on-panel: #48484a;
   --control-hairline: rgba(255, 255, 255, 0.06);
   --ruler-ink: #8b8b90;
   --radius: 8px;
@@ -68,6 +86,16 @@
   --topbar-h: 40px;
   --optionsbar-h: 40px;
   --statusbar-h: 26px;
+  /* Motion: one set of durations, two easings, one travel distance. Exits use --motion-fast. */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  /* A selection mark gliding between neighbouring controls (the tool rail's active tool). */
+  --motion-glide: 140ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-distance: 6px;
+  --motion-scale: 0.96;
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
 }
@@ -98,6 +126,13 @@
   --ask-action: #ff7a50;
   --ask-action-hover: #ff9674;
   --on-ask-action: #2a160e;
+  --ask-glow: rgba(255, 122, 80, 0.22);
+  /* Chrome tones darken for light panels; the three below sit on the canvas surround, dark in both appearances. */
+  --energy-a: #a63811;
+  --energy-b: #b45309;
+  --energy-key: rgba(255, 255, 255, 0.85);
+  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-veil: rgba(0, 0, 0, 0.6);
   --action: #316ccc;
   --action-hover: #295bab;
   --action-border: #1d4ed8;
@@ -123,6 +158,8 @@
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;
+  --control-button-fill-on-panel: #ffffff;
+  --control-button-hover-on-panel: #e4e4e4;
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
@@ -130,4 +167,19 @@
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
+}
+
+/* Reduced motion: no travel or scale, near-instant fades. Keyframes read these tokens, so every shared surface follows. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 1ms;
+    --motion-base: 1ms;
+    --motion-slow: 1ms;
+    --motion-glide: 0ms;
+    --energy-settle: 1ms;
+    --energy-reveal: 1ms;
+    --energy-drain: 500ms;
+    --motion-distance: 0px;
+    --motion-scale: 1;
+  }
 }

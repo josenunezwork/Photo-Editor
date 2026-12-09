@@ -11,6 +11,7 @@
 
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { guardExportDeparture } from './exportDepartureGuard';
 
 /** Options for {@link openProjectHub}; omitted fields leave that store slice untouched. */
 export interface OpenProjectHubOptions {
@@ -30,6 +31,22 @@ export interface OpenProjectHubOptions {
  * applied when explicitly provided.
  */
 export function openProjectHub(options?: OpenProjectHubOptions): void {
+  const { section, projectId } = options ?? {};
+  // A call that would move an open hub off the page showing a running export asks once first.
+  // Anything that changes nothing (the hub is closed, or already on the target) never asks.
+  const editor = useEditorStore.getState();
+  const library = useLibraryStore.getState();
+  const leavesCurrent = editor.hubOpen
+    && ((section !== undefined && section !== library.hubSection)
+      || (projectId !== undefined && projectId !== library.hubProjectId));
+  if (leavesCurrent) {
+    guardExportDeparture(() => applyOpenProjectHub(options));
+    return;
+  }
+  applyOpenProjectHub(options);
+}
+
+function applyOpenProjectHub(options?: OpenProjectHubOptions): void {
   const { section, projectId } = options ?? {};
   useEditorStore.getState().setHubOpen(true);
   const library = useLibraryStore.getState();

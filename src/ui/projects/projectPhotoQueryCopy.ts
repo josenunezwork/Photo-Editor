@@ -1,5 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import {
   PROJECT_SOURCE_DISCOVERY_COPY, PROJECT_SAVED_SOURCE_LABELS, PROJECT_SNAPSHOT_STRUCTURE_LABELS,
   PROJECT_RECORDED_VERSION_LABELS,
@@ -13,7 +13,7 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   picks: 'Picks', rejects: 'Rejects', fourStars: '4★ & Up',
   size: 'Size', anySize: 'Any size', under500: 'Smaller than 500 px', under1000: 'Smaller than 1000 px', atLeast1000: '1000 px or larger',
   shape: 'Shape', anyShape: 'Any shape', square: 'Square', wide: 'Wide', tall: 'Tall',
-  lookState: 'Look', anyLookState: 'Any look state', keptLook: 'Has a kept look', readyLook: 'Ready to keep', needsCheckLook: 'Needs a check', noLookYet: 'No look yet',
+  lookState: 'Look', anyLookState: 'Any look state', keptLook: 'Has a kept look', readyLook: 'Ready to keep', needsCheckLook: 'Needs a check', fixedLook: 'Fixed by you', noLookYet: 'No look yet',
   flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',
@@ -28,6 +28,14 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   removeRejectsHelp: 'For removal limited to the shown set, enter selection mode, Clear Selection, Select Shown, then Remove Selected.',
   exportShown: 'Export shown', exportPicks: 'Export picks',
 } as const;
+
+/** A title search alone names what found nothing; any other filter keeps the general sentence. */
+export function projectPhotoQueryEmptyMessage(query: ProjectPhotoQuery, photosOnly: boolean): string {
+  const noun = photosOnly ? 'photos' : 'documents';
+  const title = query.title.trim();
+  const titleOnly = title !== '' && !projectPhotoQueryActive({ ...query, title: '' });
+  return titleOnly ? `No ${noun} match “${title}”.` : `No ${noun} match these filters.`;
+}
 
 export function projectPhotoShownCount(shown: number, total: number): string {
   return shown < total ? `${shown.toString()} of ${total.toString()} shown` : '';
@@ -49,7 +57,7 @@ export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   }
   if (query.lookState !== 'any') {
     const label = query.lookState === 'kept' ? copy.keptLook : query.lookState === 'ready' ? copy.readyLook
-      : query.lookState === 'needs-check' ? copy.needsCheckLook : copy.noLookYet;
+      : query.lookState === 'needs-check' ? copy.needsCheckLook : query.lookState === 'fixed' ? copy.fixedLook : copy.noLookYet;
     parts.push(`${copy.lookState}: ${label}`);
   }
   if (query.flag !== 'any') parts.push(query.flag === 'pick' ? copy.pick : query.flag === 'reject' ? copy.reject : copy.unflagged);

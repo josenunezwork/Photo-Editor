@@ -6,6 +6,7 @@ import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -19,7 +20,7 @@ import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
-import { ProjectWaitingReviewMenu } from './ProjectWaitingNotice';
+import { projectWaitingDotClass, ProjectWaitingReviewMenu } from './ProjectWaitingNotice';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 
 // Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
@@ -60,7 +61,7 @@ function ProjectCardMosaic({ cover, projectId, showWholePhoto }: {
 }) {
   const { host, near } = useLibraryThumbnailVisibility<HTMLDivElement>();
   return (
-    <div className={`absolute inset-0 grid gap-px ${near && !showWholePhoto ? 'bg-border' : 'bg-inset'} ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length} ref={host}>
+    <div className={`absolute inset-0 grid gap-0.5 ${near && !showWholePhoto ? 'bg-app' : 'bg-inset'} ${COVER_LAYOUTS[cover.length]}`} data-project-card-mosaic={cover.length} ref={host}>
       {near ? cover.map((document, index) => (
         <div className={`min-h-0 min-w-0 overflow-hidden bg-inset ${cover.length === 3 && index === 0 ? 'row-span-2' : ''}`} key={document.id}>
           <ProjectCardCoverImage coverProjectId={index === 0 ? projectId : undefined} document={document} showWholePhoto={showWholePhoto} />
@@ -76,6 +77,11 @@ interface ProjectCardProps {
   onOpen: (id: string, destination?: ProjectWaitingDestination) => void;
   onOpenIntent?: () => void;
   waitingInputs?: ProjectWaitingInputs;
+  /**
+   * The hub's `ProjectStatusProbes` computes this project's status; the card reads it from there
+   * and never runs the waiting hook itself. Without it the card runs the hook as before.
+   */
+  hubStatus?: boolean;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
   duplicateBusy?: boolean;
@@ -101,12 +107,11 @@ interface ProjectCardProps {
 function CardWaitingButton({ projectId, status, onOpen, compact = false }: {
   projectId: string; status: ProjectWaiting; onOpen: ProjectCardProps['onOpen']; compact?: boolean;
 }) {
-  const review = status.destination.kind === 'review' ? status.destination.section : null;
-  const tone = status.destination.kind === 'stale-look' || review === 'checks' || review === 'stopped' ? 'bg-warn' : review ? 'bg-ask' : 'bg-muted';
+  const tone = projectWaitingDotClass(status.destination);
   const button = <button className="focus-ring flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
     data-project-card-status={projectId}
     onClick={status.reviewBatches ? undefined : () => onOpen(projectId, status.destination)} type="button">
-    <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />
+    <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} data-project-card-status-dot />
     <span className="truncate" title={status.label}>{(compact ? status.compactLabel : undefined) ?? status.label}</span>
   </button>;
   return status.reviewBatches
@@ -118,12 +123,25 @@ function CardLookWaiting({ project, inputs, cull, onOpen }: {
   project: LibraryProject; inputs: ProjectWaitingInputs; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
 }) {
   const { waiting, secondaryWaiting } = useProjectWaiting(project, inputs);
-  const status = waiting ?? cull;
+  return <CardWaitingStrip projectId={project.id} status={waiting ?? cull} secondaryWaiting={secondaryWaiting} onOpen={onOpen} />;
+}
+
+/** The hub already computed this project's status; until it reports, the card shows its cull prompt. */
+function CardHubWaiting({ project, cull, onOpen }: {
+  project: LibraryProject; cull: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+}) {
+  const status = useHubProjectStatus(project);
+  return <CardWaitingStrip projectId={project.id} status={status ? status.waiting : cull} secondaryWaiting={status?.secondaryWaiting ?? null} onOpen={onOpen} />;
+}
+
+function CardWaitingStrip({ projectId, status, secondaryWaiting, onOpen }: {
+  projectId: string; status: ProjectWaiting | null; secondaryWaiting: ProjectWaiting | null; onOpen: ProjectCardProps['onOpen'];
+}) {
   if (!status) return null;
-  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={project.id} status={status} onOpen={onOpen} />;
+  const primary = <CardWaitingButton compact={Boolean(secondaryWaiting)} projectId={projectId} status={status} onOpen={onOpen} />;
   return secondaryWaiting ? <div className="flex flex-wrap items-center gap-x-1">
     {primary}
-    <CardWaitingButton projectId={project.id} status={secondaryWaiting} onOpen={onOpen} />
+    <CardWaitingButton projectId={projectId} status={secondaryWaiting} onOpen={onOpen} />
   </div> : primary;
 }
 
@@ -161,6 +179,7 @@ export function ProjectCard({
   onOpen,
   onOpenIntent,
   waitingInputs,
+  hubStatus = false,
   onDuplicate,
   duplicateBusy = false,
   dropActive = false,
@@ -243,7 +262,7 @@ export function ProjectCard({
       onDrop={onCardDrop}
     >
       <button
-        className="focus-ring flex w-full flex-col overflow-hidden rounded text-left transition-colors duration-150 ease-pro hover:bg-hover"
+        className="focus-ring flex w-full flex-col rounded-floating text-left"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         onFocus={onOpenIntent}
@@ -251,16 +270,17 @@ export function ProjectCard({
         onPointerEnter={onOpenIntent}
         type="button"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-inset">
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]" data-project-card-cover-frame>
           {cover.length > 0 ? (
             <ProjectCardMosaic cover={cover} projectId={project.id} showWholePhoto={documentCount === 1 && summary.allPhotos} />
           ) : (
-            <div className="grid h-full w-full place-items-center text-muted">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />
+              {documentCount === 0 ? <span className="text-[12px] text-secondary" data-project-card-empty-drop>{PROJECT_CARD_COPY.dropHere}</span> : null}
             </div>
           )}
         </div>
-        <div className="flex w-full min-w-0 flex-col gap-1 px-0.5 py-3">
+        <div className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
@@ -281,19 +301,20 @@ export function ProjectCard({
             {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
             <ProjectCardSyncBadge project={project} />
           </div>
-          <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-            <span>{PROJECT_CARD_COPY.itemCount(documentCount, summary.allPhotos)}</span>
-            <span>{PROJECT_CARD_COPY.edited(formatRecentRelativeTime(project.updatedAt))}</span>
-          </div>
+          <p className="numeric truncate text-[11px] text-secondary" data-project-card-meta={project.id}>
+            {PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt))}
+          </p>
         </div>
       </button>
 
       {!shownIngestPhase ? (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
-        ? <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
+        ? hubStatus
+          ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} />
+          : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} />
         : cull ? <CardWaitingButton projectId={project.id} status={cull} onOpen={onOpen} /> : null
         : null}
 
-      <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity hover:bg-hover focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} onFocus={onOpenIntent} onPointerDown={onOpenIntent} type="button">
+      <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity duration-150 ease-pro hover:bg-hover focus-visible:opacity-100 group-has-[:focus-visible]:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} onFocus={onOpenIntent} onPointerDown={onOpenIntent} type="button">
         <Pencil aria-hidden="true" className="h-3.5 w-3.5" />{PROJECT_CARD_COPY.openAction}
       </button>
 
@@ -319,7 +340,7 @@ export function ProjectCard({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="end"
-            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden floating-material rounded-floating border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
             sideOffset={4}
             onCloseAutoFocus={event => {
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
@@ -354,12 +375,15 @@ export function ProjectCard({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      {/* Dashed-accent drop affordance while a file drag hovers the card. */}
+      {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent-veil"
-        />
+          className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded border-2 border-dashed border-accent bg-accent-veil p-2"
+          data-project-card-drop-ring
+        >
+          <span className="max-w-full truncate rounded bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary shadow-lg">{PROJECT_CARD_COPY.dropToAdd(project.name)}</span>
+        </div>
       ) : null}
 
       {/* Before the total is known, preparation is a status. Once adding starts,
@@ -384,12 +408,12 @@ export function ProjectCard({
                   />
                 </div>
               </div>
-              <p className="numeric mt-1 text-[10px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
+              <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
                 {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : `${progressCopy?.text}…`}
               </p>
             </div>
           ) : (
-            <p className="min-w-0 flex-1 text-[10px] text-secondary" role="status">
+            <p className="min-w-0 flex-1 text-[11px] text-secondary" role="status">
               {shownIngestPhase === 'stopping'
                 ? PROJECT_CARD_COPY.importStopping
                 : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing}

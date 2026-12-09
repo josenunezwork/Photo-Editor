@@ -18,7 +18,7 @@
   "runtime": {
     "node24": {
       "version": "v24.20.0",
-      "execPath": "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node"
+      "execPath": "~/.npm/_npx/387698761821791d/node_modules/node/bin/node"
     },
     "node26": {
       "version": "v26.12.1",

@@ -144,7 +144,6 @@ interface PlannedStage {
   readonly label: string;
   readonly parameters: readonly string[];
   readonly node: AdjustmentNode | null;
-  readonly styles: LayerStyle[];
   readonly effects: AdjustmentNode[];
   readonly includeBackdrop: boolean;
   readonly stageLayer: (layer: Layer) => Layer;
@@ -182,15 +181,15 @@ function isDescendantOf(layers: readonly Layer[], layer: Layer, ancestorId: stri
   return false;
 }
 
+function isAncestorOf(layers: readonly Layer[], ancestor: Layer, child: Layer): boolean {
+  return isDescendantOf(layers, child, ancestor.id);
+}
+
 /**
  * Builds a render-only prefix document.  It does not alter the editor's
  * document object, history, revision, or GPU resources; the compositor still
  * executes the normal layer/effect/style shaders for every checkpoint.
  */
-function isAncestorOf(layers: readonly Layer[], ancestor: Layer, child: Layer): boolean {
-  return isDescendantOf(layers, child, ancestor.id);
-}
-
 function documentAtStage(
   document: Document,
   targetIndex: number,
@@ -279,7 +278,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
   const adjustmentUsesBackdrop = layer.type === 'adjustment';
   const stages: PlannedStage[] = [{
     kind: 'source', label: layer.type === 'adjustment' ? 'Backdrop sample' : 'Source sample',
-    parameters: [], node: null, effects: [], styles: [], includeBackdrop: adjustmentUsesBackdrop, enabled: true,
+    parameters: [], node: null, effects: [], includeBackdrop: adjustmentUsesBackdrop, enabled: true,
     stageLayer: (candidate) => canonicalStageLayer(candidate, [], []),
   }];
 
@@ -289,7 +288,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
     const effects = layer.effects.slice(0, index + 1);
     stages.push({
       kind: 'adjustment', label: adjustmentLabel(node) + (node.enabled ? '' : ' (Disabled)'),
-      parameters: adjustmentParameters(node), node, effects, styles: [], includeBackdrop: adjustmentUsesBackdrop,
+      parameters: adjustmentParameters(node), node, effects, includeBackdrop: adjustmentUsesBackdrop,
       enabled: node.enabled,
       stageLayer: (candidate) => canonicalStageLayer(candidate, effects, []),
     });
@@ -302,7 +301,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
       const style = below[index]!;
       stages.push({
         kind: 'style', label: styleLabel(style), parameters: styleParameters(style), node: null,
-        effects: layer.effects, styles: below.slice(0, index + 1), includeBackdrop: false, enabled: true,
+        effects: layer.effects, includeBackdrop: false, enabled: true,
         stageLayer: (candidate) => canonicalStageLayer(candidate, candidate.effects, below.slice(0, index + 1)),
       });
     }
@@ -310,7 +309,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
       const style = above[index]!;
       stages.push({
         kind: 'style', label: styleLabel(style), parameters: styleParameters(style), node: null,
-        effects: layer.effects, styles: [...below, ...above.slice(0, index + 1)], includeBackdrop: false, enabled: true,
+        effects: layer.effects, includeBackdrop: false, enabled: true,
         stageLayer: (candidate) => canonicalStageLayer(candidate, candidate.effects, [...below, ...above.slice(0, index + 1)]),
       });
     }
@@ -318,7 +317,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
 
   if (layer.type === 'raster' && layer.hasMask && layer.maskEnabled) {
     stages.push({
-      kind: 'mask', label: 'Layer Mask', parameters: [], node: null, effects: layer.effects, styles: layer.styles,
+      kind: 'mask', label: 'Layer Mask', parameters: [], node: null, effects: layer.effects,
       includeBackdrop: false, enabled: true,
       stageLayer: (candidate) => canonicalStageLayer(candidate, candidate.effects, candidate.styles, { applyMask: true }),
     });
@@ -327,7 +326,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
   if (layer.type !== 'adjustment' && layer.opacity !== 1) {
     stages.push({
       kind: 'opacity', label: 'Opacity', parameters: [`opacity: ${Math.round(layer.opacity * 100)}%`], node: null,
-      effects: layer.effects, styles: layer.styles, includeBackdrop: false, enabled: true,
+      effects: layer.effects, includeBackdrop: false, enabled: true,
       stageLayer: (candidate) => canonicalStageLayer(candidate, candidate.effects, candidate.styles, {
         applyMask: candidate.hasMask && candidate.maskEnabled,
         opacity: candidate.opacity,
@@ -340,7 +339,7 @@ function plannedStages(layer: Layer): readonly PlannedStage[] {
     parameters: layer.type === 'adjustment'
       ? [`opacity: ${Math.round(layer.opacity * 100)}%`]
       : [`blend mode: ${layer.blendMode}`, `opacity: ${Math.round(layer.opacity * 100)}%`],
-    node: null, effects: layer.effects, styles: layer.styles, includeBackdrop: true, enabled: true,
+    node: null, effects: layer.effects, includeBackdrop: true, enabled: true,
     stageLayer: (candidate) => candidate,
   });
   return stages;
@@ -470,7 +469,10 @@ export function inspectPixelProvenance(
     return { status: 'outside-document', message: 'Choose a pixel inside the document canvas.' };
   }
   if (!compositor.isRendererAvailable()) return { status: 'renderer-unavailable', message: 'The renderer is unavailable, so this pixel cannot be inspected.' };
-  const safeCap = Math.max(1, Math.min(PIXEL_PROVENANCE_STAGE_CAP, Math.floor(stageCap)));
+  // NaN fails every comparison, so without the fallback `evaluated >= NaN` never stops.
+  const safeCap = Number.isNaN(stageCap)
+    ? PIXEL_PROVENANCE_STAGE_CAP
+    : Math.max(1, Math.min(PIXEL_PROVENANCE_STAGE_CAP, Math.floor(stageCap)));
 
   try {
     const layers: PixelProvenanceLayer[] = [];

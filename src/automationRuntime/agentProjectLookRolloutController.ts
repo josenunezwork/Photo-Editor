@@ -108,8 +108,8 @@ export function createProjectLookRolloutGateV1(
     prepareSeriesTarget: async (jobId, plan, project, items, refId, port) => {
       // R113 -- the development-only bridge hold, read before this target is
       // admitted and so before any of its work begins. Dead branch in every
-      // production build; see docs/agents/e2e-discipline.md and
-      // src/lib/automation/recipe/bridge.ts for the standing absence proof.
+      // production build; see src/lib/automation/recipe/bridge.ts for the
+      // standing absence proof.
       if (import.meta.env.DEV) await awaitSeriesRunnerHold();
       const execution = creativeSeriesExecutions.get(jobId);
       const prepared = await execution?.prepareTarget(plan, project, items, refId, port);

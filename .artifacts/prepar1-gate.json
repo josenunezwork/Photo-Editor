@@ -1,7 +1,7 @@
 {
   "verdict": "READY",
   "sourceRevision": "257820befea88d9752797fb231bc7a5089653911",
-  "inputReceipt": "/Users/josenunez/.gimpshop-worktrees/cx-batchcensus2/.artifacts/batchcensus2/run.json",
+  "inputReceipt": "~/.gimpshop-worktrees/cx-batchcensus2/.artifacts/batchcensus2/run.json",
   "inputReceiptSha256": "388fa4979dcfbc90167586873c15816616e5cfc64e0aaee2604cc8ed4f5222ee",
   "photoReceiptSha256": "ab0f5e5eaa3f328714ad67d708b98effadb63a0887cecd869eba812b55bb9809",
   "comparisonRevision": "283cf55938a3a36d37dbc40e7f6b4894d22c9acc",
@@ -50,17 +50,17 @@
         "brand": "mailboxes",
         "mode": "default",
         "command": [
-          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "~/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "~/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "~/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
           "--listings",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/listings.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/listings.json",
           "--assets",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/assets",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/assets",
           "--spec",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/spec.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/spec.json",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/default",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/default",
           "--local-only",
           "--on-error",
           "report-and-continue"
@@ -99,10 +99,10 @@
         "policy": {
           "network": "loopback outbound only",
           "writeRoots": [
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/default",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/default",
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
           ],
           "enforcedBy": "sandbox-exec"
         },
@@ -471,17 +471,17 @@
         "brand": "mailboxes",
         "mode": "2",
         "command": [
-          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "~/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "~/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "~/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
           "--listings",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/listings.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/listings.json",
           "--assets",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/assets",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/assets",
           "--spec",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/spec.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/spec.json",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/2",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/2",
           "--local-only",
           "--on-error",
           "report-and-continue",
@@ -530,10 +530,10 @@
         "policy": {
           "network": "loopback outbound only",
           "writeRoots": [
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/2",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/2",
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
           ],
           "enforcedBy": "sandbox-exec"
         },
@@ -559,17 +559,17 @@
         "brand": "lockers",
         "mode": "default",
         "command": [
-          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "~/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "~/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "~/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
           "--listings",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/listings.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/listings.json",
           "--assets",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/assets",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/assets",
           "--spec",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/spec.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/spec.json",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/default",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/default",
           "--local-only",
           "--on-error",
           "report-and-continue"
@@ -608,10 +608,10 @@
         "policy": {
           "network": "loopback outbound only",
           "writeRoots": [
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/default",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/default",
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
           ],
           "enforcedBy": "sandbox-exec"
         },
@@ -1428,17 +1428,17 @@
         "brand": "lockers",
         "mode": "2",
         "command": [
-          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "~/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "~/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "~/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
           "--listings",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/listings.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/listings.json",
           "--assets",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/assets",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/assets",
           "--spec",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/spec.json",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/spec.json",
           "--out",
-          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/2",
+          "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/2",
           "--local-only",
           "--on-error",
           "report-and-continue",
@@ -1487,10 +1487,10 @@
         "policy": {
           "network": "loopback outbound only",
           "writeRoots": [
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/2",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
-            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/2",
+            "~/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "~/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
           ],
           "enforcedBy": "sandbox-exec"
         },

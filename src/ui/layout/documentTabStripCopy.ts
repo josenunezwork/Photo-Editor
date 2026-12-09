@@ -6,6 +6,8 @@ export const DOCUMENT_TAB_STRIP_COPY = {
     const source = origin.kind === 'recovered' ? 'Recovered' : origin.kind === 'project' ? 'Opened project' : 'Opened file';
     return source + (origin.name ? ': ' + origin.name : '');
   },
+  /** Longest name a tab prints whole; a longer one keeps both ends (shortenName). The title attribute holds the full name. */
+  nameMax: 24,
   projects: 'Projects',
   backToProjects: 'Back to Projects',
   backToProject: (projectName: string) => `Back to ${projectName}`,

@@ -95,6 +95,8 @@ export interface StartSectionProps {
   onOpenSampleTour: (item: EmptyCanvasSampleTourItem) => void;
   /** Jump to the Projects section (its empty state carries the create flow). */
   onOpenProjects: () => void;
+  /** Show Projects just before the drawn sample project is requested there. */
+  onSampleProject?: () => void;
 }
 
 const ROW_BUTTON = 'focus-ring flex min-h-7 min-w-0 items-center gap-2 rounded bg-[var(--control-fill)] px-2.5 py-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
@@ -115,6 +117,7 @@ export function StartSection({
   onCreateNewDocument,
   onOpenSampleTour,
   onOpenProjects,
+  onSampleProject,
 }: StartSectionProps) {
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
@@ -131,13 +134,7 @@ export function StartSection({
       <div className="mx-auto w-full max-w-[960px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
-        <HubPhotoEntry onNewProject={onOpenProjects} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
-        {canPickDirectory && (
-          <button className={`${ROW_BUTTON} mt-4`} onClick={onImportFolderAsProject} type="button">
-            <FolderInput aria-hidden="true" className={ROW_ICON} />
-            <span>{START_SECTION_COPY.importFolderAsProject}</span>
-          </button>
-        )}
+        <HubPhotoEntry onImportFolderAsProject={canPickDirectory ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
         <HubSamplePhotos />
         <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button">
           <Sparkles aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
@@ -169,7 +166,7 @@ export function StartSection({
             >
               <FilePlus2 aria-hidden="true" className={ROW_ICON} />
               <span className="leading-tight">{START_SECTION_COPY.quickCanvas}</span>
-              <span className="numeric ml-auto text-[10px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
+              <span className="numeric ml-auto text-[11px] text-muted">{START_SECTION_COPY.quickCanvasSummary}</span>
             </button>
             <button className={ROW_BUTTON} onClick={() => setMarketplaceOpen(true)} type="button">
               <span>{START_SECTION_COPY.marketplace}</span>
@@ -181,7 +178,7 @@ export function StartSection({
           <div className="mt-5 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Sample tour</div>
-              <div className="text-[10px] text-secondary">Opens editable</div>
+              <div className="text-[11px] text-secondary">Opens editable</div>
             </div>
             <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
               {sampleTourItems.map((item) => {
@@ -200,7 +197,7 @@ export function StartSection({
                           <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-panel-raised text-secondary">
                             <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
                           </span>
-                          <span className="truncate text-[10px] text-muted">
+                          <span className="truncate text-[11px] text-muted">
                             {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
                           </span>
                         </span>
@@ -216,7 +213,7 @@ export function StartSection({
           <div className="mt-5 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-secondary">Canvas presets</div>
-              <div className="text-[10px] text-secondary">Transparent background</div>
+              <div className="text-[11px] text-secondary">Transparent background</div>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {DOCUMENT_SIZE_PRESETS.map((preset: DocumentSizePreset) => {
@@ -241,7 +238,7 @@ export function StartSection({
                       type="button"
                     >
                       <span className="block text-[12px] font-medium text-primary">{label}</span>
-                      <span className="numeric mt-0.5 block text-[10px] text-muted">{summary}</span>
+                      <span className="numeric mt-0.5 block text-[11px] text-muted">{summary}</span>
                     </button>
                   </Tooltip>
                 );

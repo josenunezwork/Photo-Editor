@@ -9,6 +9,7 @@ import {
   type GuardCounterTriple,
 } from './guardCensusCoreFlow';
 import { developmentPath } from './removalPhysicsBank';
+import { isEntryModule } from '../lib/isEntryModule';
 
 export const CENSUS_EXECUTION_TARGETS = [
   'overlayStrokeFootprint',
@@ -206,7 +207,7 @@ export function ratchetIssues(counts: GuardCounts, baseline: GuardCeilings, floo
   return issues;
 }
 
-if (process.argv[1]?.endsWith('/guardRatchet.ts')) {
+if (isEntryModule(import.meta.url)) {
   const { values } = parseArgs({ args: process.argv.slice(2), options: {
     neighbours: { type: 'string' }, worker: { type: 'string' }, census: { type: 'string' }, out: { type: 'string' },
   } });

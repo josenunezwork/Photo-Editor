@@ -130,8 +130,25 @@ describe('crop handles', () => {
   });
 
   it('scales its hit radius with zoom so handles retain their screen size', () => {
-    expect(hitCropTarget(rect, { x: 108, y: 80 }, 1)).toBe('nw');
-    expect(hitCropTarget(rect, { x: 108, y: 80 }, 4)).toBe('move');
+    expect(hitCropTarget(rect, { x: 108, y: 88 }, 1)).toBe('nw');
+    expect(hitCropTarget(rect, { x: 108, y: 88 }, 4)).toBe('move');
+  });
+
+  it('grabs a corner from 10 screen px away at every zoom', () => {
+    for (const zoom of [0.5, 1, 8]) {
+      expect(hitCropTarget(rect, { x: 200 + 10 / zoom, y: 140 + 10 / zoom }, zoom)).toBe('se');
+    }
+  });
+
+  it('resizes from anywhere along a side, inside or just outside the box', () => {
+    // 120 is 30 px from the top midpoint and 20 px from the corner.
+    expect(hitCropTarget(rect, { x: 120, y: 76 }, 1)).toBe('n');
+    expect(hitCropTarget(rect, { x: 120, y: 84 }, 1)).toBe('n');
+    expect(hitCropTarget(rect, { x: 180, y: 144 }, 1)).toBe('s');
+    expect(hitCropTarget(rect, { x: 96, y: 95 }, 1)).toBe('w');
+    expect(hitCropTarget(rect, { x: 204, y: 125 }, 1)).toBe('e');
+    expect(hitCropTarget(rect, { x: 120, y: 90 }, 1)).toBe('move');
+    expect(hitCropTarget(rect, { x: 120, y: 70 }, 1)).toBeNull();
   });
 
   it('classifies only the eight edge and corner targets as resize handles', () => {

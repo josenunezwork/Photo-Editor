@@ -37,6 +37,7 @@ describe('hub drop routing', () => {
   it('reads photos by extension regardless of case', () => {
     expect(isDropProjectPhotoName('IMG_0001.JPG')).toBe(true);
     expect(isDropProjectPhotoName('scan.Webp')).toBe(true);
+    expect(isDropProjectPhotoName('IMG_0002.HEIC')).toBe(true);
     expect(isDropProjectPhotoName('notes.txt')).toBe(false);
     expect(isDropProjectPhotoName('jpg')).toBe(false);
   });
@@ -95,5 +96,40 @@ describe('drop project request hand-off', () => {
     requestDropProject(request('third.jpg'));
     expect(listener).toHaveBeenCalledTimes(4);
     expect(takeDropProjectRequest()?.files[0]?.name).toBe('third.jpg');
+  });
+});
+
+describe('drop requests that match an existing project', () => {
+  const photo = (name: string, key = name) => ({
+    kind: 'file', name, key, isSameEntry: async (o: { key?: string }) => o.key === key,
+  }) as unknown as FileSystemFileHandle;
+  const request = (handles: FileSystemFileHandle[], onAlreadyInProject?: DropProjectRequest['onAlreadyInProject']): DropProjectRequest => ({
+    files: handles.map((h) => new File(['x'], h.name)), handles, folderName: 'f', openInTabs: vi.fn(), onAlreadyInProject,
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('creates no pending request for a matched drop, queues unmatched ones in arrival order', async () => {
+    const { useLibraryStore } = await import('@/state/libraryStore');
+    const stored = [photo('a.jpg'), photo('b.jpg')];
+    useLibraryStore.setState({
+      projects: [{
+        id: 'p1', name: 'Shop', createdAt: 1, updatedAt: 1,
+        documents: stored.map((h, i) => ({ id: String(i), title: h.name, width: 1, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'handle', handle: h } })),
+      }] as never,
+    });
+    while (takeDropProjectRequest()) { /* drain */ }
+    const matched = vi.fn();
+    const first = request([photo('x.jpg'), photo('y.jpg')], vi.fn());
+    const second = request([photo('a.jpg'), photo('b.jpg')], matched);
+    const third = request([photo('q.jpg'), photo('r.jpg')], vi.fn());
+    requestDropProject(first);
+    requestDropProject(second);
+    requestDropProject(third);
+    await settle();
+    expect(matched).toHaveBeenCalledWith({ projectId: 'p1', name: 'Shop' });
+    expect(takeDropProjectRequest()).toBe(first);
+    expect(takeDropProjectRequest()).toBe(third);
+    expect(takeDropProjectRequest()).toBeNull();
+    useLibraryStore.setState({ projects: [] });
   });
 });

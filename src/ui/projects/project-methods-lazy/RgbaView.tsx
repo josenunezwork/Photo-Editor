@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 
 export interface RgbaPixels { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 export interface RgbaCrop { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -14,8 +14,12 @@ export function cropRgba(pixels: RgbaPixels, area: RgbaCrop): RgbaPixels {
   return { width, height, rgba };
 }
 
-/** Displays exact result pixels for inspection, with one image pixel per CSS pixel at 100%. */
-export function RgbaView({ pixels, actual, label, className }: { readonly pixels: RgbaPixels; readonly actual?: boolean; readonly label: string; readonly className?: string }) {
+/**
+ * Displays exact result pixels for inspection, with one image pixel per CSS pixel at 100%.
+ * `fit` scales the image to its parent's longer side at the image's own aspect, so the canvas box
+ * (and any background it carries) covers the picture and never the letterbox around it.
+ */
+export function RgbaView({ pixels, actual, fit, label, className }: { readonly pixels: RgbaPixels; readonly actual?: boolean; readonly fit?: boolean; readonly label: string; readonly className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -25,7 +29,12 @@ export function RgbaView({ pixels, actual, label, className }: { readonly pixels
     canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
   }, [pixels]);
   return <canvas aria-label={label} className={className} ref={ref} role="img"
-    style={actual ? { width: pixels.width, height: pixels.height, imageRendering: 'pixelated' } : undefined} />;
+    style={actual ? { width: pixels.width, height: pixels.height, imageRendering: 'pixelated' } : fit ? fitStyle(pixels) : undefined} />;
+}
+
+function fitStyle({ width, height }: RgbaPixels): CSSProperties {
+  const wide = width >= height;
+  return { aspectRatio: `${width} / ${height}`, width: wide ? '100%' : 'auto', height: wide ? 'auto' : '100%' };
 }
 
 /** A small display copy, so a review grid never retains full-size candidate pixels. */

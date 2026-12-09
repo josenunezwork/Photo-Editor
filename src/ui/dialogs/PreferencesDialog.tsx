@@ -77,8 +77,8 @@ export function PreferencesDialog({
   return (
     <Dialog initialFocusRef={experienceSectionRef} open={open} onOpenChange={onOpenChange} title="Preferences" surfaceWidthClass="w-[min(680px,calc(100vw-32px))]">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <section aria-labelledby="preferences-experience-heading" className="space-y-2" ref={experienceSectionRef} tabIndex={-1}>
-          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-experience-heading">Workspace experience</div>
+        <section aria-labelledby="preferences-experience-heading" className="space-y-2 outline-none" ref={experienceSectionRef} tabIndex={-1}>
+          <div className="text-[11px] text-secondary" id="preferences-experience-heading">Workspace experience</div>
           <div className="grid grid-cols-2 gap-2">
             {EXPERIENCE_MODE_OPTIONS.map((option) => {
               const active = experienceMode === option.value;
@@ -90,7 +90,7 @@ export function PreferencesDialog({
                   aria-label={'Use ' + option.label + ' workspace'}
                   aria-pressed={active}
                   className={clsx(
-                    'focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
+                    'group focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
                     active
                       ? 'border-accent bg-accent-surface text-primary'
                       : 'border-border bg-input text-secondary',
@@ -104,7 +104,7 @@ export function PreferencesDialog({
                     {option.label}
                     {active ? <Check aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-accent-hover" /> : null}
                   </span>
-                  <span className="mt-1.5 block text-[10px] leading-4 text-muted">{option.description}</span>
+                  <span className="mt-1.5 block text-[11px] leading-4 text-muted group-hover:text-primary">{option.description}</span>
                 </button>
               );
             })}
@@ -114,7 +114,7 @@ export function PreferencesDialog({
           <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2">
-          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-appearance-heading">Appearance</div>
+          <div className="text-[11px] text-secondary" id="preferences-appearance-heading">Appearance</div>
           <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
             <span id="preferences-theme-label">Theme</span>
             <div aria-labelledby="preferences-theme-label" className="inline-flex overflow-hidden rounded border border-border bg-input" role="group">
@@ -168,13 +168,13 @@ export function PreferencesDialog({
                   type="color"
                   value={appearance.accent}
                 />
-                <span className="min-w-0 truncate font-mono text-[10px] uppercase text-muted">{appearance.accent}</span>
+                <span className="min-w-0 truncate font-mono text-[11px] text-muted">{appearance.accent}</span>
               </label>
             </div>
           </div>
         </section>
         <section aria-labelledby="preferences-workspace-heading" className="space-y-2 border-t border-border pt-3">
-          <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-workspace-heading">Workspace</div>
+          <div className="text-[11px] text-secondary" id="preferences-workspace-heading">Workspace</div>
           <PreferenceCheck checked={showRulers} label="Show rulers" onChange={onToggleRulers} />
           <PreferenceCheck
             checked={showPixelGrid}
@@ -210,7 +210,7 @@ export function PreferencesDialog({
               footer has one obvious button and the dialog does not grow. */}
           <div className="flex items-center justify-between gap-2">
             <div>
-              <div className="text-[10px] uppercase tracking-normal text-muted" id="preferences-colors-heading">Colors</div>
+              <div className="text-[11px] text-secondary" id="preferences-colors-heading">Colors</div>
               <p className="text-[11px] text-muted" id="preferences-colors-storage">{PREFERENCES_COLORS_STORAGE_NOTE}</p>
             </div>
             <button
@@ -247,11 +247,11 @@ function PreferenceCheck({
 }) {
   const descriptionId = useId();
   return (
-    <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary focus-within:border-accent [@media(pointer:coarse)]:min-h-11">
-      <input aria-label={label} aria-describedby={description ? descriptionId : undefined} checked={checked} className="h-3.5 w-3.5 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
+    <label className="flex min-h-8 cursor-pointer items-start gap-2 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11">
+      <input aria-label={label} aria-describedby={description ? descriptionId : undefined} checked={checked} className="focus-ring mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
       <span className="min-w-0">
         <span className="block leading-4">{label}</span>
-        {description ? <span id={descriptionId} className="block text-[10px] leading-3 text-muted">{description}</span> : null}
+        {description ? <span id={descriptionId} className="block text-[11px] leading-4 text-muted">{description}</span> : null}
       </span>
     </label>
   );

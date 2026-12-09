@@ -3,13 +3,13 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, expect, it } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 
 const exec = promisify(execFile);
 const roots: string[] = [];
-afterEach(async () => {
+afterAll(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
@@ -46,7 +46,7 @@ async function cli(args: string[], settings?: string) {
   }
 }
 
-it('documents machine output, dry-run, and verification on resume in run help', async () => {
+it.concurrent('documents machine output, dry-run, and verification on resume in run help', async () => {
   const result = await cli(['run', '-h']);
   expect(result.code).toBe(0);
   expect(result.stderr).toBe('');
@@ -57,15 +57,15 @@ it('documents machine output, dry-run, and verification on resume in run help', 
   expect(result.stdout).toContain('--catalogue-release');
 });
 
-it('rejects catalogue release with layer-program before reading a Look', async () => {
+it.concurrent('rejects catalogue release with layer-program before reading a Look', async () => {
   const result = await cli(['run', '--catalogue-release', '--layer-program']);
   expect(result.code).not.toBe(0);
   expect(result.stderr).toContain('--catalogue-release cannot be combined with --layer-program');
 });
 
-it('reports a recursive dry-run without decoding photos, starting work, or creating the output directory', async () => {
+it.concurrent('reports a recursive dry-run without decoding photos, starting work, or creating the output directory', async () => {
   const { out, run } = await setup();
-  const result = await run('--dry-run');
+  const [result, invalid] = await Promise.all([run('--dry-run'), run('--dry-run', '--parameters', '{"margin":5}')]);
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({
     type: 'dry-run', count: 2, planned: 2, written: 0, needsCheck: 0, providerRequests: 0, providerSpend: 0,
@@ -75,13 +75,12 @@ it('reports a recursive dry-run without decoding photos, starting work, or creat
     ],
   });
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
-  const invalid = await run('--dry-run', '--parameters', '{"margin":5}');
   expect(invalid).toMatchObject({ code: 1, stdout: '' });
   expect(invalid.stderr).toContain('parameter-out-of-range');
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('writes a single JSON summary with verified output paths on partial failure', async () => {
+it.concurrent('writes a single JSON summary with verified output paths on partial failure', async () => {
   const { out, run } = await setup();
   const result = await run('--json', '--jobs', '1');
   expect(result.code, result.stderr).toBe(2);
@@ -97,22 +96,24 @@ it('writes a single JSON summary with verified output paths on partial failure',
   await expect(access(join(out, summary.photos[1].outputPath))).resolves.toBeUndefined();
 });
 
-it('runs only the two named photos and reads a JSON source list for dry runs', async () => {
+it.concurrent('runs only the two named photos and reads a JSON source list for dry runs', async () => {
   const { input, run } = await setup();
   const second = 'product/other.png';
   await writeFile(join(input, second), await readFile(join(input, 'product/good.png')));
   const list = join(input, 'sources.json');
   const sources = [second, 'product/good.png'];
   await writeFile(list, JSON.stringify(sources));
-  const plan = await run('--dry-run', '--sources', '@' + list);
+  const [plan, result] = await Promise.all([
+    run('--dry-run', '--sources', '@' + list),
+    run('--json', '--jobs', '1', '--sources', sources.join(',')),
+  ]);
   expect(plan.code, plan.stderr).toBe(0);
   expect(JSON.parse(plan.stdout).photos.map((photo: { source: string }) => photo.source)).toEqual(sources);
-  const result = await run('--json', '--jobs', '1', '--sources', sources.join(','));
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ count: 2, written: 2, photos: sources.map(source => ({ source })) });
 });
 
-it.each([
+it.concurrent.each([
   [['--sources', '../outside.png'], /Invalid method source path/],
   [['--sources', 'broken.png,broken.png'], /Invalid method source set/],
   [['--sources', 'broken.png', '--layer-program'], /--sources cannot be combined with --layer-program/],
@@ -124,11 +125,25 @@ it.each([
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('rejects a source JSON file above 1 MB before parsing it', async () => {
+it.concurrent('rejects a source JSON file above 1 MB before parsing it', async () => {
   const { input, run } = await setup();
   const list = join(input, 'sources.json');
   await writeFile(list, JSON.stringify(['broken.png']) + ' '.repeat(1024 * 1024));
   const result = await run('--dry-run', '--sources', '@' + list);
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/--sources.*1 MB/);
+});
+
+it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit runs', async () => {
+  const help = await cli(['audit-set', '--help']);
+  expect(help.code).toBe(0);
+  expect(help.stdout).toContain('audit-set --in DIR');
+  const root = await mkdtemp(join(tmpdir(), 'method-audit-'));
+  roots.push(root);
+  const photo = localMethodPixels();
+  const png = encodeRgba8Png({ ...photo, data: photo.rgba });
+  for (const name of ['a.png', 'b.png', 'c.png']) await writeFile(join(root, name), png);
+  const result = await cli(['audit-set', '--in', root]);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ schema: 'catalogue-set-audit-v1', count: 3 });
 });

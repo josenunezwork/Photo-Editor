@@ -37,6 +37,22 @@ describe('Smudge paint', () => {
     expect(stroke.pixels.slice(4, 8)).toEqual(pixels.slice(4, 8));
   });
 
+  it('clips a perspective-quad layer by the selection where its pixels land, not where its offset says', () => {
+    const pixels = new Uint8Array([255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 255, 255]);
+    // The quad lands the 3x1 layer at document x 10..13; the selection covers exactly that.
+    const quadGeometry = {
+      ...geometry,
+      quad: { corners: [{ x: 10, y: 0 }, { x: 13, y: 0 }, { x: 13, y: 1 }, { x: 10, y: 1 }] as const },
+    };
+    const mask = new Float32Array(20);
+    mask.fill(1, 10, 13);
+    const selection = { id: 'selection', width: 20, height: 1, data: mask, bounds: { x: 10, y: 0, w: 3, h: 1 }, feather: 0 };
+    const options = { size: 1, hardness: 100, spacing: 100, rate: 100 };
+    const stroke = beginSmudgeStroke(pixels, 3, 1, quadGeometry, { x: 0.5, y: 0.5, pressure: 1 }, options, selection);
+    applySmudgeDab(stroke, { x: 1.5, y: 0.5, pressure: 1 }, options);
+    expect(stroke.pixels.slice(4, 8)).toEqual(new Uint8Array([255, 0, 0, 255]));
+  });
+
   it('produces bit-identical pixels across multi-tile strokes with demand-paged readRegion and incremental pending regions', () => {
     const width = 600;
     const height = 400;

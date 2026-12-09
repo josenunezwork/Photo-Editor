@@ -53,7 +53,7 @@
     ],
     "budgetMicros": 1000000,
     "perEditCeilingMicros": 500000,
-    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1",
+    "archive": "~/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1",
     "submitted": true,
     "schedulerJob": "803f01f8de574ecf957731871d0dd3e7",
     "exitCode": 0,

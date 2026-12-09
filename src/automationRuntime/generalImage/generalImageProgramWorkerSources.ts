@@ -1,4 +1,5 @@
 import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
+import { deterministicWorkerRefusal, TileSourceRefusedError } from '@/lib/automation/generalImage/layerProgramRunner';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -18,6 +19,7 @@ import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensio
   generalImageUpscaleRefusal } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 
+import { WORKER_SANDBOX_MEMORY_REFUSAL } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   assessCompositeGroundingDeficit,
@@ -28,12 +30,15 @@ import {
 } from '@/lib/automation/generalImage/compositeGenerativeGrounding';
 import { renderFeatheredSourceTiles, sliceLayerSourceMask } from '@/lib/automation/generalImage/layerSourceTiling';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { compressionRepairNativeRoi, compressionRepairNativeWindow } from '@/lib/automation/generalImage/compressionRepair';
 import { NATIVE_ROI_MAX_CONTEXT_PAD_PX, padPixelRect, WORKER_SOURCE_CONTEXT_PAD_PX } from '@/lib/automation/generalImage/nativeRoiExecution';
 
 interface ProgramWorkerSources {
   readonly source: GeneralImageAsset;
   readonly workingBytes: Uint8Array;
   readonly nativeSize: Size;
+  /** Native-photo reader for device ops that must measure the native grid (`op:repair-compression`). */
+  readonly readNativeRoi?: (roi: PixelRect) => Promise<Uint8Array | null>;
   readonly assets: readonly GeneralImageAsset[];
   readonly layerSources: readonly GeneralImageWorkerLayerSourceKind[];
   readonly sceneModel: SceneModel | null;
@@ -44,6 +49,14 @@ interface ProgramWorkerSources {
   readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
   readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
   readonly onMarkReplaceDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
+  /** Receives the sentence that says whether a paid graphic print was shown (see graphicPrintSource.ts). */
+  readonly onGraphicPrintNote?: (note: string) => void;
+  /** The task switched the paid graphic print on. */
+  readonly allowGraphicPrint?: boolean;
+  /** Reports each worker layer-source result, including the removal method the solver chose (3 LaMa, 4 patch synthesis). */
+  readonly onWorkerSourceOutcome?: (outcome: Readonly<{
+    kind: string; refused: boolean; removalMethod?: number; textureTiles?: number; summary: string;
+  }>) => void;
   readonly dispatchGenerativeSource: (
     request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
     frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
@@ -52,6 +65,14 @@ interface ProgramWorkerSources {
 }
 
 type WorkerDispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
+
+/** Re-exported from the worker refusal module, the one home of the string `dockerRunner.ts` also sends. */
+export { WORKER_SANDBOX_MEMORY_REFUSAL };
+
+/** Whether a refusal says the worker ran out of memory: a property of the request's size, so a larger crop fails too. */
+function refusedForMemory(result: GeneralImageLayerSourceResult): boolean {
+  return result.kind === 'refused' && result.reason === WORKER_SANDBOX_MEMORY_REFUSAL;
+}
 
 async function workerRequestKey(request: GeneralImageLayerSourceRequest): Promise<string> {
   const { kind, version, taskId, ...fields } = request;
@@ -76,6 +97,9 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
     readonly pending: Map<string, Promise<GeneralImageLayerSourceResult>>;
     readonly completed: Map<string, Extract<GeneralImageLayerSourceResult, { kind: 'pixels' }>>;
     retained: number;
+    /** Refusals seen per request key; a second one proves the refusal is deterministic. */
+    readonly refusals: Map<string, number>;
+    readonly confirmed: Map<string, Extract<GeneralImageLayerSourceResult, { kind: 'refused' }>>;
   }>();
   return async (request, signal) => {
     signal.throwIfAborted();
@@ -84,7 +108,7 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
     signal.throwIfAborted();
     let calls = bySignal.get(signal);
     if (!calls) {
-      calls = { pending: new Map(), completed: new Map(), retained: 0 };
+      calls = { pending: new Map(), completed: new Map(), retained: 0, refusals: new Map(), confirmed: new Map() };
       bySignal.set(signal, calls);
       signal.addEventListener('abort', () => bySignal.delete(signal), { once: true });
     }
@@ -97,6 +121,8 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
         active.completed.set(key, completed);
         return completed;
       }
+      const confirmed = active.confirmed.get(key);
+      if (confirmed) return confirmed;
       const existing = active.pending.get(key);
       if (existing) {
         const result = await existing;
@@ -126,6 +152,15 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
           }
           return saved;
         }
+        if (result.kind === 'refused') {
+          // One refusal may be transient (the in-flight retry above); the same refusal twice is answered from memory.
+          // A refusal from the closed deterministic table, or for memory, is a property of the request: trusted at once.
+          const seen = (active.refusals.get(key) ?? 0) + 1;
+          active.refusals.set(key, seen);
+          if (seen >= 2 || deterministicWorkerRefusal(result.sourceKind, result.reason) || refusedForMemory(result)) {
+            active.confirmed.set(key, result);
+          }
+        } else active.refusals.delete(key);
         return result;
       } finally {
         active.pending.delete(key);
@@ -171,6 +206,28 @@ function namesPositiveMattePart(where: MatteExpr, name: string, pick: number | n
   if ('intersect' in where) return where.intersect.some(child => namesPositiveMattePart(child, name, pick));
   if ('minus' in where) return namesPositiveMattePart(where.minus[0], name, pick);
   return false;
+}
+
+/**
+ * Whether the stage still holds the source's own working pixels under everything the native compression repair reads
+ * for `roi` (its native window, mapped back to the working grid). The native reader returns the source photo, so after
+ * an earlier layer wrote there the preview would measure pixels Keep no longer has.
+ */
+export function stageUneditedUnderNativeRepair(
+  photo: Raster, original: Uint8Array, roi: PixelRect, native: Size | undefined,
+): boolean {
+  if (photo.data === original || !native) return true;
+  if (photo.data.length !== original.length) return false;
+  const window = compressionRepairNativeWindow(compressionRepairNativeRoi(roi, photo, native), native);
+  const x0 = Math.max(0, Math.floor((window.x * photo.width) / native.width));
+  const y0 = Math.max(0, Math.floor((window.y * photo.height) / native.height));
+  const x1 = Math.min(photo.width, Math.ceil(((window.x + window.width) * photo.width) / native.width));
+  const y1 = Math.min(photo.height, Math.ceil(((window.y + window.height) * photo.height) / native.height));
+  for (let y = y0; y < y1; y += 1) {
+    const from = (y * photo.width + x0) * 4, to = (y * photo.width + x1) * 4;
+    for (let i = from; i < to; i += 1) if (photo.data[i] !== original[i]) return false;
+  }
+  return true;
 }
 
 const DONOR_COMPETING_MARK_KINDS = ['text', 'mark', 'label', 'logo'] as const;
@@ -350,7 +407,7 @@ function buildAskMarkReplaceContext(input: {
 }
 
 function workerSourcesForStage(
-  runLayerSource: WorkerDispatch | undefined,
+  rawRunLayerSource: WorkerDispatch | undefined,
   input: ProgramWorkerSources,
   stage: Parameters<RunSourceFn>[4],
   signal: AbortSignal,
@@ -373,6 +430,20 @@ function workerSourcesForStage(
     return bytes ? { width: match.width, height: match.height, data: bytes } : null;
   };
 
+  const { onWorkerSourceOutcome } = input;
+  const runLayerSource: WorkerDispatch | undefined = rawRunLayerSource && onWorkerSourceOutcome
+    ? async (request, signal) => {
+        const result = await rawRunLayerSource(request, signal);
+        const measurements = result.kind === 'pixels' ? result.measurements : {};
+        onWorkerSourceOutcome({
+          kind: request.kind, refused: result.kind === 'refused',
+          ...(measurements.removalMethod !== undefined ? { removalMethod: measurements.removalMethod } : {}),
+          ...(measurements.textureTiles !== undefined ? { textureTiles: measurements.textureTiles } : {}),
+          summary: result.kind === 'pixels' ? result.summary : result.reason,
+        });
+        return result;
+      }
+    : rawRunLayerSource;
   const activeWorkerLayerSources = new Set(runLayerSource ? layerSources : []);
   const sliceFullMaskToRoi = (
     fullMask: Uint8Array,
@@ -437,16 +508,30 @@ function workerSourcesForStage(
     if (!decoded || result.pixels.width !== expectedW || result.pixels.height !== expectedH) {
       throw new SourceUnavailableError('worker:layer-source', 'Worker returned an invalid layer source raster.');
     }
+    const grownPlane = result.grownCoverage8Base64 === undefined
+      ? null : decodeGeneralImageBytes(result.grownCoverage8Base64, expectedW * expectedH);
+    if (result.grownCoverage8Base64 !== undefined && !grownPlane) {
+      throw new SourceUnavailableError('worker:layer-source', 'Worker returned an invalid grown removal coverage.');
+    }
+    // Grown coverage keeps the reply's crop geometry. Coverage in the padded context outside the ROI is dropped.
+    const withGrown = (data: Uint8Array, alpha: Uint8Array | null) => {
+      const base = { width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data };
+      return Object.freeze(alpha?.some(Boolean)
+        ? { ...base, grownCoverage: Object.freeze({ alpha, data: data.slice() }) } : base);
+    };
     if (!padded || (padded.offX === 0 && padded.offY === 0 && padded.width === roi.width && padded.height === roi.height)) {
-      return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: decoded });
+      return withGrown(decoded, grownPlane);
     }
     const sliced = new Uint8Array(roi.width * roi.height * 4);
+    const slicedGrown = grownPlane ? new Uint8Array(roi.width * roi.height) : null;
     const roiRowBytes = roi.width * 4;
     for (let ry = 0; ry < roi.height; ry += 1) {
       const srcOff = ((padded.offY + ry) * padded.width + padded.offX) * 4;
       sliced.set(decoded.subarray(srcOff, srcOff + roiRowBytes), ry * roiRowBytes);
+      const planeOff = (padded.offY + ry) * padded.width + padded.offX;
+      slicedGrown?.set(grownPlane!.subarray(planeOff, planeOff + roi.width), ry * roi.width);
     }
-    return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: sliced });
+    return withGrown(sliced, slicedGrown);
   };
   const tooLargeForLayerWire = ({ width, height }: Size) => width * height > GENERAL_IMAGE_LIMITS.maxPixels;
   const submitTiles = async (
@@ -463,7 +548,10 @@ function workerSourcesForStage(
       if (!crop) throw new SourceUnavailableError('worker:layer-source', 'Could not encode a helper tile.');
       const request = build(crop, window, sliceLayerSourceMask(alpha, raster.width, window));
       if (!request) return tile;
-      return decodeWorkerCrop(await runLayerSource!(request, signal), { x: 0, y: 0, width: tile.width, height: tile.height });
+      const result = await runLayerSource!(request, signal);
+      // A tile's refusal says nothing about the other tiles or about the whole matte as one crop.
+      if (result.kind === 'refused') throw new TileSourceRefusedError(result.sourceKind, result.reason);
+      return decodeWorkerCrop(result, { x: 0, y: 0, width: tile.width, height: tile.height });
     }, signal, context);
     return Object.freeze({ width: roi.width, height: roi.height, roi: resultRoi,
       data: sliceDestinationRoi(output.raster, roi) });
@@ -475,6 +563,11 @@ function workerSourcesForStage(
     ({ ...roi, x: ctx.offX, y: ctx.offY });
   // Native-ROI stage rasters are already bounded to the scaled <= 1.5 MP context window.
   const contextPad = stage?.grid === 'native-roi' ? NATIVE_ROI_MAX_CONTEXT_PAD_PX : WORKER_SOURCE_CONTEXT_PAD_PX;
+  // One wider retry is bounded: never on the native ROI, only on a working photo that fits one wire crop, and only when
+  // the padded crop did not already hold the whole photo.
+  const canWidenCrop = (padded: Size) => stage?.grid !== 'native-roi'
+    && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
+    && (padded.width < photo.width || padded.height < photo.height);
   const dispatchWorkerRecolor = runLayerSource && activeWorkerLayerSources.has('recolor-surface')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
@@ -506,6 +599,7 @@ function workerSourcesForStage(
           version: GENERAL_IMAGE_PROTOCOL, taskId, kind: 'remove-mark', crop, alpha8Base64: bytesToBase64(matte),
           inpaintQualified: req.inpaintQualified !== false && activeWorkerLayerSources.has('lama'),
           ventGuard: req.ventGuard === true,
+          ...(req.lamaCompetes === true ? { lamaCompetes: true } : {}),
         } satisfies GeneralImageLayerSourceRequest);
         if (tooLargeForLayerWire(ctxWin.win)) {
           return submitTiles(paddedRaster(ctxWin), alpha, relativeRoi(ctxWin, req.rgbCrop.roi), req.rgbCrop.roi,
@@ -516,10 +610,11 @@ function workerSourcesForStage(
         const request = buildRequest(encodedCrop, alpha);
         const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
         const first = await runLayerSource!(request, signal);
-        // A wider backdrop can support the fit when the initial crop is too tightly framed.
-        if (first.kind === 'refused' && stage?.grid !== 'native-roi'
-          && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
-          && (padded.width < photo.width || padded.height < photo.height)) {
+        // A wider backdrop can support the fit when the initial crop is too tightly framed. A refusal for what the
+        // region is repeats on any backdrop, so only context starvation and unlisted refusals widen. A crop that ran the
+        // worker out of memory would only run it out again on a larger one.
+        if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) !== 'region'
+          && !refusedForMemory(first) && canWidenCrop(padded)) {
           const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
           const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
           if (encodedFull) {
@@ -581,8 +676,20 @@ function workerSourcesForStage(
         }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('inpaint:lama', 'Could not encode LaMa inpaint crop.');
-        const res = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
-        return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
+        const first = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
+        // Context starvation is the one LaMa refusal a wider backdrop can answer; every other reason is sent once.
+        if (first.kind === 'refused' && deterministicWorkerRefusal(first.sourceKind, first.reason) === 'context'
+          && canWidenCrop(padded)) {
+          const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
+          const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
+          if (encodedFull) {
+            const retry = await runLayerSource!(buildRequest(encodedFull, full.embedMask(req.alpha)), signal);
+            return decodeWorkerCrop(retry, req.rgbCrop.roi,
+              { width: full.win.width, height: full.win.height, offX: full.offX, offY: full.offY });
+          }
+        }
+        return decodeWorkerCrop(first, req.rgbCrop.roi, padded);
       }
     : undefined;
   const dispatchWorkerGroundComposite = runLayerSource && activeWorkerLayerSources.has('ground-composite')
@@ -841,6 +948,12 @@ function workerSourcesForStage(
       nativeSize: stage?.frame?.requestedSize ?? nativeSize,
       fullPhoto: photo,
       signal,
+      // The working grid must be the photo's own grid scaled, so a reframed stage never reads native pixels; and the
+      // native photo must still be what the stage shows there, so a repair after an edit is measured where Keep makes it.
+      ...(input.readNativeRoi && !stage?.frame && photo.width === source.width && photo.height === source.height
+        && (!('op' in src) || src.op !== 'repair-compression'
+          || stageUneditedUnderNativeRepair(photo, workingBytes, crop.roi, nativeSize))
+        ? { readNativeRoi: input.readNativeRoi } : {}),
       resolveAsset: resolveAssetForSource,
       ...(markReplace ? { markReplace } : {}),
       ...(dispatchWorkerRecolor ? { runWorkerRecolor: dispatchWorkerRecolor } : {}),
@@ -851,6 +964,8 @@ function workerSourcesForStage(
       ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
       // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
       ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
+      ...(input.allowGraphicPrint === true ? { allowGraphicPrint: true as const } : {}),
+      ...(input.onGraphicPrintNote ? { noteGraphicPrint: input.onGraphicPrintNote } : {}),
     });
   };
 }

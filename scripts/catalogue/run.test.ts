@@ -669,7 +669,13 @@ async function parallelFixture(root: string) {
   return fixture.options;
 }
 
-function parallelSessions(reverse: boolean, failName?: string) {
+// Concurrent Prepare starts one child process per slot to qualify outputs. Spawning and warming those children
+// dominates these tests under load; the pool's fallback is the in-process qualifier, which yields identical bytes,
+// so only the test that asserts the off-thread path starts real children.
+function parallelSessions(reverse: boolean, failName?: string, inProcessQualify = true) {
+  if (inProcessQualify) {
+    vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(() => ({ ...qualifyPool.inProcessQualifier, warm: async () => {} }));
+  }
   const analysis = new Map<string, number>();
   const names = new Map<string, string>();
   const rendered: { name: string; session: number }[] = [];
@@ -744,7 +750,7 @@ it.each([false, true])('parallel prepare preserves artifacts and affinity under 
     expect(before[3]!.toString().trim().split('\n').map(line => (JSON.parse(line) as { key: string }).key))
       .toEqual(serialManifest.rows.map(row => row.imageId));
     vi.restoreAllMocks(); clock();
-    const parallel = parallelSessions(true);
+    const parallel = parallelSessions(true, undefined, hardware);
     // Each parallel slot qualifies its outputs in its own child process; the bytes must match the serial in-process run.
     const startWorker = qualifyPool.startQualifyWorker;
     const offThread = { workers: 0, qualified: 0, fallbacks: [] as string[] };
@@ -862,7 +868,8 @@ it('parallel prepare preserves affinity on a non-prefix selection and cleans sou
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-selection-'));
   try {
     const options = await parallelFixture(root);
-    const sessions = parallelSessions(false);
+    // Real slot children: this test asserts the off-thread clean path.
+    const sessions = parallelSessions(false, undefined, false);
     const createGuard = prepareMarkGuard.createPrepareMarkGuard;
     let cleans = 0, offThread = 0, learned = 0;
     vi.spyOn(prepareMarkGuard, 'createPrepareMarkGuard').mockImplementation(count => {
@@ -887,7 +894,7 @@ it('parallel prepare preserves affinity on a non-prefix selection and cleans sou
     for (const row of sessions.rendered) expect(row.session).toBe(sessions.analysis.get(row.name));
     expect({ learned, cleans, offThread }).toEqual({ learned: 1, cleans: 6, offThread: 6 });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-});
+}, 30_000);
 
 it.each([1, 3])('parallel prepare resumes a successful durable prefix byte-identically at concurrency %s', async concurrency => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-exact-resume-'));

@@ -25,7 +25,8 @@ describe('worker thumbnail rendering', () => {
     fitted.mockResolvedValue({ pixels: { width: 320, height: 480, data: new Uint8Array(320 * 480 * 4) } });
     const surface = surfaces(quality => quality === 0.9 ? 'x'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES) : 'bounded');
     const result = await renderProjectThumbnail({ source: { kind: 'snapshot', tileDocumentId: 'local' }, edge: 480 });
-    expect(fitted).toHaveBeenCalledWith('local', 480);
+    // A stored photo is fitted once at the largest grid edge; this one already fits the tile.
+    expect(fitted).toHaveBeenCalledWith('local', 1024);
     expect(surface.putImageData).toHaveBeenCalledOnce();
     expect(surface.sizes).toEqual([[320, 480]]);
     expect(result?.renderedEdge).toBe(480);

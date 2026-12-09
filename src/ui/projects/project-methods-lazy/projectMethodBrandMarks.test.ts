@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -15,7 +16,7 @@ import type { ProjectMethodSourceReader } from './projectMethodFlow';
 
 const LOCKERS_DIR = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-  '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
 ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
 
 afterEach(() => {
@@ -279,8 +280,9 @@ describe('projectMethodBrandMarks shared learner', () => {
   }, 30_000);
 
   it('prevents the sample step and job run from diverging onto separate brand-mark learners', async () => {
-    const [dialogSrc, flowSrc, coordinatorSrc, marksSrc, markUiSrc, rasterSrc] = await Promise.all([
+    const [dialogSrc, authoringSrc, flowSrc, coordinatorSrc, marksSrc, markUiSrc, rasterSrc] = await Promise.all([
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx'), 'utf8'),
+      readFile(resolve(process.cwd(), 'src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodFlow.ts'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/automationRuntime/AutomationJobCoordinatorProvider.tsx'), 'utf8'),
       readFile(resolve(process.cwd(), 'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts'), 'utf8'),
@@ -288,8 +290,10 @@ describe('projectMethodBrandMarks shared learner', () => {
       readFile(resolve(process.cwd(), 'src/lib/library/projectPhotoBrandRaster.ts'), 'utf8'),
     ]);
 
-    expect(dialogSrc).toContain('learnProjectBrandMarks');
+    expect(dialogSrc).toContain('useProjectLookAuthoring');
     expect(dialogSrc).not.toContain('learnProjectThumbnailBrandMarks');
+    expect(authoringSrc).toContain('learnProjectBrandMarks');
+    expect(authoringSrc).not.toContain('learnProjectThumbnailBrandMarks');
     expect(flowSrc).toContain('learnProjectBrandMarks');
     expect(coordinatorSrc).toContain('learnProjectBrandMarks');
 
@@ -476,5 +480,36 @@ describe('projectMethodBrandMarks shared learner', () => {
     // Different handle bytes under the exact same name, size, mtime, and thumbnail invalidates cache.
     await learnProjectBrandMarks(projectB, readSource);
     expect(readSource).toHaveBeenCalledTimes(2);
+  });
+  it('reports a first-pass mark set from evenly spread photos before finishing the full pass, and honours abort', async () => {
+    const photos = Array.from({ length: 12 }, (_, i) => makeSyntheticCornerLogoPhoto(320, 320, i));
+    const project: LibraryProject = {
+      id: 'fast-pass', name: 'Fast Pass', createdAt: 1, updatedAt: 1,
+      documents: photos.map((photo, i) => ({
+        id: String(i), title: String(i), width: photo.width, height: photo.height, layerCount: 1,
+        thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: String(i) },
+      })),
+    };
+    const decoded: string[] = [];
+    vi.spyOn(projectDocuments, 'loadProjectDocumentFittedComposite').mockImplementation(async id => {
+      decoded.push(id);
+      const { width, height, rgba } = photos[Number(id)]!;
+      return { pixels: { width, height, data: rgba.slice() }, sourceWidth: width, sourceHeight: height };
+    });
+    const seen: number[] = [];
+    const full = await learnProjectBrandMarks(project, undefined, undefined, 'fast-pass-a', {
+      fastPassCount: 4, onPreliminary: set => seen.push(set.photos),
+    });
+    expect(seen).toEqual([4]);
+    expect(full.photos).toBe(12);
+    expect(full.templates.length).toBeGreaterThan(0);
+
+    clearLearnedBrandMarkCache();
+    const controller = new AbortController();
+    const early = vi.fn(() => controller.abort());
+    await expect(learnProjectBrandMarks(project, undefined, controller.signal, 'fast-pass-b', {
+      fastPassCount: 4, onPreliminary: early,
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(early).toHaveBeenCalledOnce();
   });
 });

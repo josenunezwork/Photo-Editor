@@ -13,7 +13,7 @@ import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -41,17 +41,20 @@ vi.mock('@/ui/projects/SyncControls', () => ({
 
 vi.mock('@/ui/projects/ProjectDetail', () => ({
   ProjectDetail: ({ initialCullQuery, onBack, onDeleted, project }: { initialCullQuery?: ProjectPhotoQuery; onBack: () => void; onDeleted?: (result: { deletedProjectId: string }) => void; project: LibraryProject }) => (
-    <button
-      data-initial-cull-flag={initialCullQuery?.flag}
-      onClick={() => {
-        useLibraryStore.setState((state) => ({ projects: state.projects.filter((candidate) => candidate.id !== project.id) }));
-        onDeleted?.({ deletedProjectId: project.id });
-        onBack();
-      }}
-      type="button"
-    >
-      Delete {project.name}
-    </button>
+    <div>
+      <button onClick={onBack} type="button">Back from {project.name}</button>
+      <button
+        data-initial-cull-flag={initialCullQuery?.flag}
+        onClick={() => {
+          useLibraryStore.setState((state) => ({ projects: state.projects.filter((candidate) => candidate.id !== project.id) }));
+          onDeleted?.({ deletedProjectId: project.id });
+          onBack();
+        }}
+        type="button"
+      >
+        Delete {project.name}
+      </button>
+    </div>
   ),
 }));
 
@@ -114,6 +117,17 @@ it('opens Archived and focuses the matching row when Hub search selects an archi
   expect(document.activeElement).toBe(row);
 });
 
+const savedScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+
+beforeAll(() => {
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: () => undefined });
+});
+
+afterAll(() => {
+  if (savedScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', savedScrollIntoView);
+  else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+});
+
 beforeEach(() => {
   // The list's sort, colors and place are kept for the session; each test starts without them.
   resetProjectHubBrowseState();
@@ -124,16 +138,25 @@ beforeEach(() => {
   seed([]);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-it('keeps the welcome on an empty device and uses one compact entry row above existing projects', () => {
+it('shows one empty state on an empty device, with no second photo hero, and no photo entry bar above existing projects', () => {
   const empty = renderSection();
-  expect(empty.container.querySelector('[data-hub-photo-entry="welcome"]')).not.toBeNull();
-  expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
+  expect(empty.container.querySelector('[data-hub-photo-entry]')).toBeNull();
+  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
+  expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
+  expect(empty.container.querySelector('[data-projects-empty] :not(button).border')).toBeNull();
   empty.unmount();
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const populated = renderSection();
-  expect(populated.container.querySelector('[data-hub-photo-entry="compact"]')).not.toBeNull();
+  expect(populated.container.querySelector('[data-hub-photo-entry]')).toBeNull();
+  expect(populated.container.querySelector('[data-hub-drop-hint="true"]')?.textContent).toContain(
+    PROJECTS_SECTION_COPY.dropHint,
+  );
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
 });
 
@@ -250,6 +273,17 @@ describe('what the Library says about its own storage', () => {
     expect(container.textContent).not.toMatch(/durable/iu);
   });
 
+  it('puts the title, count, scope and one primary action in a single header row', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
+    const header = container.querySelector('[data-projects-header]')!;
+    expect(header.querySelector('h2')?.textContent).toBe(PROJECTS_SECTION_COPY.title);
+    expect(header.querySelectorAll('nav[data-project-scope] button')).toHaveLength(3);
+    expect(header.querySelectorAll('button.bg-action')).toHaveLength(1);
+    expect(header.querySelector('button.bg-action')?.textContent).toBe(PROJECTS_SECTION_COPY.importFolder);
+  });
+
   it('offers Keep on This Device only when the browser has not been asked, and only on a click', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' })]);
     persistedMock.mockResolvedValue(true);
@@ -270,7 +304,8 @@ describe('what the Library says about its own storage', () => {
 
     persistedMock.mockResolvedValue(false);
     renderSection();
-    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
+    const keep = await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel });
     // Reading the gate must never raise the browser's permission prompt.
     expect(requestMock).not.toHaveBeenCalled();
 
@@ -288,7 +323,8 @@ describe('what the Library says about its own storage', () => {
     expect(region).not.toBeNull();
     expect(region?.textContent).toBe('');
 
-    await userEvent.click(await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel }));
+    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel }));
 
     await waitFor(() => {
       expect(
@@ -391,4 +427,153 @@ it('keeps the Start create dialog editable after Strict Mode mount replay', asyn
   await userEvent.setup().type(input, 'Campaign');
   expect((input as HTMLInputElement).value).toBe('Campaign');
   expect((screen.getByRole('button', { name: PROJECT_CREATE_COPY.create, exact: true }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+describe('status rollup chips, Needs-you sort and folder-first empty state', () => {
+  function photoDoc(id: string) {
+    return {
+      id,
+      title: id,
+      width: 10,
+      height: 10,
+      addedAt: 1,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot' as const, tileDocumentId: `tile-${id}` },
+    };
+  }
+
+  function methodJob(
+    id: string,
+    projectId: string,
+    projectCreatedAt: number,
+    status: AutomationJobRecord['status'],
+    docId: string,
+  ): AutomationJobRecord {
+    return {
+      id,
+      createdAt: 10,
+      updatedAt: 10,
+      status,
+      plan: {
+        kind: 'project-method-v1',
+        target: { kind: 'project', projectId },
+        projectMethod: { projectCreatedAt, targets: [{ documentRefId: docId }] },
+      },
+    } as unknown as AutomationJobRecord;
+  }
+
+  function cardIds(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-project-card]'), (el) => el.dataset.projectCard!);
+  }
+
+  it('renders status chips from hub status probes, defaults to Needs you first, combines AND with color, and survives detail return', async () => {
+    const running = project({ id: 'p-run', name: 'Running cat', updatedAt: 1_000, colorTag: 'red', documents: [photoDoc('d-run')] });
+    const stopped = project({ id: 'p-stop', name: 'Stopped cat', updatedAt: 2_000, colorTag: 'blue', documents: [photoDoc('d-stop')] });
+    const review = project({ id: 'p-rev', name: 'Review cat', updatedAt: 3_000, colorTag: 'red', documents: [photoDoc('d-rev')] });
+    const idle = project({ id: 'p-idle', name: 'Idle cat', updatedAt: 5_000, colorTag: 'blue', documents: [] });
+    const archived = project({ id: 'p-arch', name: 'Archived cat', updatedAt: 6_000, archivedAt: 6_000, documents: [] });
+    const jobs = [
+      methodJob('job-run', running.id, running.createdAt, 'running', 'd-run'),
+      methodJob('job-stop', stopped.id, stopped.createdAt, 'interrupted', 'd-stop'),
+      methodJob('job-rev', review.id, review.createdAt, 'succeeded', 'd-rev'),
+    ];
+    const read = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async (jobId) => {
+      if (jobId === 'job-rev') {
+        return {
+          items: [{ ordinal: 0, documentRefId: 'd-rev', status: 'succeeded', methodResult: {} } as AutomationJobItem],
+          corruptCount: 0,
+        };
+      }
+      return { items: [], corruptCount: 0 };
+    });
+    const storageWrites = vi.spyOn(Storage.prototype, 'setItem');
+
+    try {
+      seed([idle, review, stopped, running, archived]);
+      useAutomationJobsStore.setState({ jobs });
+      const { container } = renderSection();
+
+      const reviewChip = await screen.findByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('review')} 1` });
+      const runningChip = screen.getByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('running')} 1` });
+      const stoppedChip = screen.getByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('stopped')} 1` });
+
+      expect(screen.queryByRole('button', { name: new RegExp(PROJECTS_SECTION_COPY.statusChipLabel('new-photos')) })).toBeNull();
+      expect(screen.queryByRole('button', { name: new RegExp(PROJECTS_SECTION_COPY.statusChipLabel('stale-look')) })).toBeNull();
+      expect(reviewChip.getAttribute('aria-pressed')).toBe('false');
+      expect(runningChip.getAttribute('aria-pressed')).toBe('false');
+      expect(stoppedChip.getAttribute('aria-pressed')).toBe('false');
+
+      // Waiting statuses make Needs you first the default order: running -> stopped -> review -> idle.
+      await waitFor(() => {
+        expect(container.querySelector('[data-project-sort]')?.getAttribute('data-project-sort')).toBe('needs-you');
+      });
+      expect(cardIds(container)).toEqual(['p-run', 'p-stop', 'p-rev', 'p-idle']);
+
+      // Keyboard toggle activates the chip and filters the view without reducing other chip counts.
+      const user = userEvent.setup();
+      reviewChip.focus();
+      await user.keyboard('{Enter}');
+      expect(reviewChip.getAttribute('aria-pressed')).toBe('true');
+      expect(cardIds(container)).toEqual(['p-rev']);
+      expect(container.querySelector('[data-project-count]')?.textContent).toBe(
+        PROJECTS_SECTION_COPY.projectCountLabel(1, 4, 0),
+      );
+      expect(screen.getByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('running')} 1` })).toBeTruthy();
+
+      // Round trip Projects -> Detail -> Projects keeps the chip selection and never writes browser storage.
+      await user.click(container.querySelector<HTMLButtonElement>('[data-project-card="p-rev"]')!);
+      await user.click(await screen.findByRole('button', { name: 'Back from Review cat' }));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: `${PROJECTS_SECTION_COPY.statusChipLabel('review')} 1` }).getAttribute('aria-pressed')).toBe('true');
+      });
+      expect(cardIds(container)).toEqual(['p-rev']);
+      expect(storageWrites).not.toHaveBeenCalled();
+
+      // Combine status filter AND color filter -> empty intersection -> Show All Projects resets both.
+      await user.click(screen.getByRole('button', { name: 'Filter by blue' }));
+      expect(container.querySelector('[data-project-filter-empty="true"]')?.textContent).toContain(
+        PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['review']),
+      );
+      await user.click(container.querySelector<HTMLButtonElement>('[data-project-filter-reset="true"]')!);
+      expect(cardIds(container)).toEqual(['p-run', 'p-stop', 'p-rev', 'p-idle']);
+
+      // Explicitly choosing Updated overrides the Needs you first default.
+      const sortTrigger = screen.getByRole('combobox', { name: 'Sort projects' });
+      sortTrigger.focus();
+      await user.keyboard('{Enter}');
+      await user.click(await screen.findByRole('option', { name: PROJECTS_SECTION_COPY.sortUpdated }));
+      await waitFor(() => {
+        expect(container.querySelector('[data-project-sort]')?.getAttribute('data-project-sort')).toBe('updated');
+      });
+      expect(cardIds(container)).toEqual(['p-idle', 'p-rev', 'p-stop', 'p-run']);
+
+      // Archived lifecycle view stays completely unaffected by hub status filters.
+      await user.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.archived }));
+      expect(screen.getByText('Archived cat')).toBeTruthy();
+      expect(container.querySelector('[data-project-status-filter]')).toBeNull();
+    } finally {
+      storageWrites.mockRestore();
+      useAutomationJobsStore.setState({ jobs: [] });
+      read.mockRestore();
+    }
+  });
+
+  it('leads the empty state with folder import when directory picking exists, and falls back when absent', () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    const withPicker = renderSection();
+    const folderButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary });
+    const emptyProjectButton = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.createFirstEmpty });
+    expect(folderButton.className).toContain('bg-action');
+    expect(emptyProjectButton.className).not.toContain('bg-action');
+    expect(emptyProjectButton.getAttribute('data-project-create-first')).toBe('true');
+    withPicker.unmount();
+
+    vi.unstubAllGlobals();
+    renderSection();
+    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.importFolderPrimary })).toBeNull();
+    const fallbackPrimary = screen.getByRole('button', { name: PROJECTS_SECTION_COPY.createFirst });
+    expect(fallbackPrimary.className).toContain('bg-action');
+    expect(fallbackPrimary.getAttribute('data-project-create-first')).toBe('true');
+  });
 });

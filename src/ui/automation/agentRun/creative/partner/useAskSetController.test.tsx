@@ -952,6 +952,62 @@ it('preserves kept records across scope changes and completes a Keep â†’ Undo â†
   expect(apply).toHaveBeenCalledOnce();
 });
 
+it('refuses a project Keep while the photo is open in another tab and leaves the photo as it was', async () => {
+  storage.available = Infinity;
+  distinctPreviewUrls();
+  const lock = await import('@/lib/library/projectPhotoOpenLock');
+  const { PROJECT_PHOTO_TAB_COPY } = await import('@/lib/library/projectPhotoTabCopy');
+  const gate = vi.spyOn(lock, 'withProjectPhotoWrite').mockResolvedValue('open-in-other-tab');
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  const save = vi.spyOn(saveMod, 'saveProjectEdit');
+  const before = useLibraryStore.getState().projects[0]?.documents[0];
+  const { actions } = snapshotKeepActions();
+  const { result } = renderHook(() => useAskSetController({ actions }));
+
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepTile('photo-1'));
+
+  expect(gate).toHaveBeenCalledWith(project.id, 'photo-1', expect.any(Function));
+  expect(save).not.toHaveBeenCalled();
+  expect(result.current.view.tiles[0]?.status).not.toBe('kept');
+  expect(result.current.view.tiles[0]?.note).toBe(PROJECT_PHOTO_TAB_COPY['open-in-other-tab']);
+  expect(useLibraryStore.getState().projects[0]?.documents[0]).toBe(before);
+});
+
+it('refuses a project Undo while the photo is open in another tab and keeps the Undo available', async () => {
+  storage.available = Infinity;
+  distinctPreviewUrls();
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  vi.spyOn(saveMod, 'saveProjectEdit').mockImplementation(async (projId, beforeRef) => {
+    const prevTileId = beforeRef.source.kind === 'snapshot' ? beforeRef.source.tileDocumentId : 'handle';
+    const savedRef: LibraryDocumentRef = { ...beforeRef, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: `${prevTileId}-kept` },
+      versions: [...(beforeRef.versions ?? []), { id: `ver-${beforeRef.id}`, savedAt: 11, tileDocumentId: prevTileId, estimatedBytes: 1600, revisionAtSave: 0 }] };
+    useLibraryStore.setState(state => ({ projects: state.projects.map(p => p.id === projId
+      ? { ...p, updatedAt: 11, documents: p.documents.map(d => (d.id === beforeRef.id ? savedRef : d)) } : p) }));
+    return savedRef;
+  });
+  const libraryDb = await import('@/lib/library/libraryDb');
+  const mutate = vi.spyOn(libraryDb, 'mutateProjectTileReferences');
+  const lock = await import('@/lib/library/projectPhotoOpenLock');
+  const { PROJECT_PHOTO_TAB_COPY } = await import('@/lib/library/projectPhotoTabCopy');
+  const { actions } = snapshotKeepActions();
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepTile('photo-1'));
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+  const kept = useLibraryStore.getState().projects[0]?.documents[0];
+
+  const gate = vi.spyOn(lock, 'withProjectPhotoWrite').mockResolvedValue('peer-tab');
+  await act(() => result.current.undoTile('photo-1'));
+
+  expect(gate).toHaveBeenCalledWith(project.id, 'photo-1', expect.any(Function));
+  expect(mutate).not.toHaveBeenCalled();
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+  expect(result.current.view.tiles[0]?.canUndo).toBe(true);
+  expect(result.current.view.tiles[0]?.note).toBe(PROJECT_PHOTO_TAB_COPY['peer-tab']);
+  expect(useLibraryStore.getState().projects[0]?.documents[0]).toBe(kept);
+});
+
 it('binds Keep All to its original review and tile revision when a replacement request arrives mid-batch', async () => {
   storage.available = Infinity;
   distinctPreviewUrls();

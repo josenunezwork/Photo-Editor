@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isolatePointedProductMask } from '@/lib/marketplace/pointProductBackdrop';
-import { isolatePointedObjectMask } from './pointObjectCutout';
+import { isolatePointedObjectMask, silhouetteContactFraction } from './pointObjectCutout';
 
 describe('isolatePointedObjectMask on busy shelves', () => {
-  it.each([false, true])('preserves fuzzy detail marks and recovers whole-product confirmations (%s)', async preferWholeSubject => {
+  it.each([false, true])('a click on a product with no subject matte takes the whole product, badge included (%s)', async preferWholeSubject => {
     const width = 260;
     const height = 180;
     const data = new Uint8Array(width * height * 4);
@@ -45,10 +45,9 @@ describe('isolatePointedObjectMask on busy shelves', () => {
     });
 
     expect(mask).not.toBeNull();
-    // Only whole-product confirmation includes the differently coloured badge.
+    // Point at Object means the object: the point-prompted outline, not the colour flood that stops at the badge.
     expect(mask![50 * width + 174]).toBeGreaterThan(0.8);
-    if (preferWholeSubject) expect(mask![90 * width + 196]).toBeGreaterThan(0.8);
-    else expect(mask![90 * width + 196]).toBeLessThan(0.1);
+    expect(mask![90 * width + 196]).toBeGreaterThan(0.8);
     // Neighbouring red bottle and shelf background remain unselected
     expect(mask![90 * width + 60]).toBeLessThan(0.1);
     expect(mask![158 * width + 120]).toBeLessThan(0.1);
@@ -208,4 +207,51 @@ it('keeps the pointed product and excludes the others', () => {
 
 it('refuses a point whose matte spans touching products', () => {
   expect(isolatePointedProductMask(display(true), { x: 200 / 399, y: 150 / 319 })).toBeNull();
+});
+
+describe('isolatePointedObjectMask takes the whole object, not a sliver of it', () => {
+  // A mug lit from one side: a pale stripe runs top to bottom, and a faint band of shading sits inside the body.
+  function mug() {
+    const width = 200, height = 160;
+    const data = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const inMug = x >= 60 && x < 140 && y >= 30 && y < 140;
+        const stripe = inMug && x >= 84 && x < 100;
+        const band = inMug && !stripe && x >= 110 && x < 130 && y >= 60 && y < 80;
+        const rgb = stripe ? [190, 200, 120] : band ? [118, 128, 66] : inMug ? [128, 140, 70] : [120, 70, 40];
+        data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], (y * width + x) * 4);
+        alpha[y * width + x] = inMug ? 255 : 0;
+      }
+    }
+    return { width, height, data, alpha };
+  }
+
+  it.each([[92, 90], [120, 70]])('a click at (%i, %i) on a stripe or a band of shading selects the whole mug', async (docX, docY) => {
+    const { width, height, data, alpha } = mug();
+    const mask = await isolatePointedObjectMask({
+      sample: { width, height, data }, docWidth: width, docHeight: height, docX, docY, documentId: 'mug',
+      signal: new AbortController().signal, defaultFeatherRadiusPx: 1,
+      computeCutout: vi.fn(async () => ({ alpha, method: 'contrast' as const })),
+      featherMask: raw => raw, fallbackSpot: () => new Float32Array(width * height),
+    });
+    expect(mask![90 * width + 70]).toBeGreaterThan(0.9);
+    expect(mask![90 * width + 92]).toBeGreaterThan(0.9);
+    expect(mask![90 * width + 135]).toBeGreaterThan(0.9);
+    expect(mask![10 * width + 10]).toBeLessThan(0.05);
+  });
+
+  it('measures how much of a part reaches the object outline', () => {
+    const width = 20, height = 20;
+    const object = new Uint8Array(width * height);
+    for (let y = 2; y < 18; y += 1) object.fill(255, y * width + 2, y * width + 18);
+    const part = (x0: number, y0: number, x1: number, y1: number) => {
+      const m = new Float32Array(width * height);
+      for (let y = y0; y < y1; y += 1) m.fill(1, y * width + x0, y * width + x1);
+      return m;
+    };
+    expect(silhouetteContactFraction(part(7, 7, 13, 13), object, width, height)).toBe(0);
+    expect(silhouetteContactFraction(part(8, 2, 12, 18), object, width, height)).toBeGreaterThan(0.3);
+  });
 });

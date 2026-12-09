@@ -6,9 +6,9 @@
  * 3. Estimates the expected change in wrong-`clean` rate on `v3live4`'s 11 `clean` drafts (4 false-`clean`: E13, T11, T12, H06)
  *    using the calibrated per-(primitive × layerKind) recall and crop coverage from the Truth Factory calibration set.
  */
+import { homedir } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_REGIONS,
@@ -31,6 +31,7 @@ import {
 import { readImageRgba } from './imageIo';
 import { assertDevPath } from './calibrationData';
 import { cropCoversPixelBox } from './calibrateReviewPrimitives';
+import { isEntryModule } from '../lib/isEntryModule';
 
 interface SavedV3Live4Trial {
   readonly taskId: string;
@@ -452,7 +453,7 @@ async function main() {
       'calibration-report': { type: 'string' },
     },
   });
-  const v3live4Dir = values['v3live4-dir'] ?? '/Users/josenunez/.gimpshop-worktrees/cx-v3live4/.tmp/v3live4-score/frontier-dev-v2';
+  const v3live4Dir = values['v3live4-dir'] ?? `${homedir()}/.gimpshop-worktrees/cx-v3live4/.tmp/v3live4-score/frontier-dev-v2`;
   let newCal: PrimitiveCalibrationTable = CALIBRATED_PRIMITIVE_CALIBRATION;
   if (values['calibration-report']) {
     const raw = JSON.parse(await readFile(resolve(values['calibration-report']), 'utf8')) as {
@@ -465,7 +466,7 @@ async function main() {
   console.log(JSON.stringify(summary, null, 2));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

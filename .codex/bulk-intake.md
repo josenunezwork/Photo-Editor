@@ -65,7 +65,7 @@ real CLI intake to raw pack in the private integration clone; replace-source
 pack refusal; a deliberately broken intake guard must fail its test and then be
 restored byte-for-byte. Run `verify:quick` and focused suites against compatible
 producer sources. Retain command output, times, paths and source hashes under
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/intake`.
 No private images or fonts enter Git. One scoped commit and closing receipt.
 
 The integration owner retains full frozen-tree `npm run gate`, index updates,
@@ -109,7 +109,7 @@ remaining findings. Luna independently reproduced the base TypeScript failures.
 ### Qualification evidence
 
 Proof directory:
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/qualification-hxgdjv2m`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/intake/qualification-hxgdjv2m`.
 Private clone: `/private/tmp/bulk-intake-integration-1n9fa8t_`.
 Only the required compatible producer modules and pack entry point were copied
 there; none entered this commit. `candidate-sources-refreshed.json` records all
@@ -205,7 +205,7 @@ enumeration; 4097 refuse before publication. Existing source-collision,
 201-image cap, symlink, hardlink and directory-alias tests also remain green.
 
 Evidence:
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/output-parent-followup-ugq9tpmi`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/intake/output-parent-followup-ugq9tpmi`.
 The private scratch tree `/private/tmp/bulk-intake-output-parent-rtzv6rxz` uses
 an archive of `ddafeda842b8df97b32720557b351baa3eb4cd81` and the previously
 qualified producer snapshot; `context.json` records copied source hashes.
@@ -278,7 +278,7 @@ default, all independent safety/resource gates and `paths.ts` remain unchanged.
 > findings after checking the tests and the mandatory independent hard gates.
 
 Private integration staging:
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/staging`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/intake/staging`.
 It contains this lane plus coherent **committed** producer snapshots:
 pack `1a3bbf36d41d20b37465cd81fc17d6de30d5e238` and data-merge
 `3b587d2288da1a7572d6df639bb8ce4ef796a538`. Their exact normal package commands
@@ -290,7 +290,7 @@ modified or mixed into these coherent committed snapshots. The named
 commands, so this private staging supplies the compatible CLI evidence.
 
 Evidence directory (outside Git):
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/intake/evidence`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/intake/evidence`.
 
 | Check | Result |
 | --- | --- |

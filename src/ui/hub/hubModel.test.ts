@@ -11,6 +11,7 @@ import {
   nextHubSection,
   showHubQuickActions,
   showHubSearch,
+  startPrimaryAction,
 } from './hubModel';
 
 function makeTab(overrides: Partial<DocumentTabSummary> = {}): DocumentTabSummary {
@@ -177,5 +178,12 @@ describe('the hub shell reads these predicates', () => {
   it('gates the header quick actions through showHubQuickActions rather than an inlined copy', () => {
     expect(PROJECT_HUB_SOURCE).toContain('showHubQuickActions(hubSection)');
     expect(PROJECT_HUB_SOURCE).not.toContain("{hubSection !== 'start' ? (");
+  });
+});
+
+describe('startPrimaryAction', () => {
+  it('leads with the catalogue folder when a folder picker exists and Open File otherwise', () => {
+    expect(startPrimaryAction(true)).toBe('folder');
+    expect(startPrimaryAction(false)).toBe('open-file');
   });
 });

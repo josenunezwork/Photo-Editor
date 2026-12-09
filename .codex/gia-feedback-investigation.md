@@ -108,7 +108,7 @@ a reason to claim mocked intelligence or silently spend on another provider.
 
 ## Verification and continuation
 
-Node 24.19.0 exists at /Users/josenunez/.npm/_npx/09ae5d3560c7b1f2/node_modules/node/bin.
+Node 24.19.0 exists at ~/.npm/_npx/09ae5d3560c7b1f2/node_modules/node/bin.
 Focused tests plus meaningful mutation controls for diagnostic loss, report egress,
 blind critic, crop admission and protected Keep. verify:quick before coherent commit.
 Then built-agentic browser, actual OCI/full-chain and privacy checks; npm install and

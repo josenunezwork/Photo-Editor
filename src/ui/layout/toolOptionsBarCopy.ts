@@ -5,6 +5,14 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
 
+/**
+ * A text action in the options bar is a ghost button: no fill or outline until hover, 12 / 500, 28 px
+ * (E2-4). On/off buttons (`aria-pressed`) read as pressed with the accent surface, never a grey slab.
+ * Written as a literal because Tailwind scans source text.
+ */
+export const GHOST_OPTION_BUTTON_CLASS =
+  'focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-pressed:bg-accent-surface aria-pressed:text-primary';
+
 export const toolOptionsBarCopy = {
   maskHide: 'Hide · Black',
   maskReveal: 'Reveal · White',

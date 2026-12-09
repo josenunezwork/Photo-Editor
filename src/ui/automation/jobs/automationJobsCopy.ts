@@ -25,16 +25,20 @@ export const ACTIVITY_COPY = {
   emptyRecipeHistoryHint: 'Recipes you apply in this project will appear here.',
   progress: (status: AutomationJobRecord['status'], lookName: string | null,
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
-    const label = status === 'running' ? (lookName ? `Applying ${lookName}` : 'Applying recipe')
-      : status === 'queued' ? (lookName ? `${lookName} is waiting` : 'Recipe waiting')
-        : status === 'paused' && lookName !== null ? PROJECT_RUN_STATUS_COPY.paused
-          : lookName ? `${lookName} stopped` : 'Recipe stopped';
-    return counts ? `${label} · ${counts.completed} of ${counts.total}` : label;
+    // Status and counts lead so a long Look name can only truncate itself.
+    const at = counts ? ` ${counts.completed} of ${counts.total}` : '';
+    if (status === 'running') return counts ? `Preparing${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recipe';
+    if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recipe waiting';
+    const paused = status === 'paused' && lookName !== null;
+    const head = paused ? PROJECT_RUN_STATUS_COPY.paused : 'Stopped';
+    if (!counts) return lookName ? (paused ? head : `${lookName} stopped`) : 'Recipe stopped';
+    if (!lookName) return `Recipe stopped · ${counts.completed} of ${counts.total}`;
+    return `${head} · ${counts.completed} of ${counts.total} · ${lookName}`;
   },
 };
 
 export const AUTOMATION_JOBS_EMPTY_COPY =
-  `Open a project and choose Make These Consistent or ${arrowText('Options', 'Apply Recipe…')}`;
+  `Open a project and choose Looks… or ${arrowText('Options', 'Apply Recipe…')}`;
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 

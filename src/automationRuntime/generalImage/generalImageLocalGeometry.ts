@@ -7,6 +7,7 @@ import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } 
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { planFullViewPerspectiveFrame } from '@/lib/automation/generalImage/perspectiveStraighten';
 import { PERSPECTIVE_STRAIGHTEN_COPY, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { SCENE_STAGING_COPY, readSceneStagingRequest } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 import { generalImageUpscaleDimensions, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -77,6 +78,8 @@ export async function planLocalGeometry(
   source: GeneralImageAsset,
   signal: AbortSignal,
 ): Promise<LocalGeometryPlan | null> {
+  // Scene staging is shelved: refuse at admission, before any worker status, planner or model call.
+  if (readSceneStagingRequest(input.goal)) return { kind: 'perspective-refused', summary: SCENE_STAGING_COPY.unsupported };
   const perspective = readPerspectiveStraightenRequest(input.goal);
   if (perspective) {
     const hasArea = input.areaEdit || input.canonicalRegionKey || input.canonicalRegion;
@@ -84,7 +87,7 @@ export async function planLocalGeometry(
       return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination };
     }
     if (perspective === 'unsupported-scope' || input.assets.length !== 1 || hasArea
-      || input.selectedMethods?.length || input.originalReferenceSharing) {
+      || input.selectedMethods?.length) {
       return { kind: 'perspective-refused', summary: perspective === 'full-view' || perspective === 'full-view-choice'
         ? PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope : PERSPECTIVE_STRAIGHTEN_COPY.scope };
     }
@@ -133,7 +136,7 @@ export async function planLocalGeometry(
     return { kind: 'upscale', program, sharpnessRequested: /\bsharp(?:en)?\b/i.test(input.goal) };
   }
   if (input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey || input.canonicalRegion
-    || input.requireInitialPlan || input.selectedMethods?.length || input.originalReferenceSharing) return null;
+    || input.requireInitialPlan || input.selectedMethods?.length) return null;
   if (resize) {
     const size = localResizeDimensions(resize, native);
     const bytes = size && decodeGeneralImagePixels(source);

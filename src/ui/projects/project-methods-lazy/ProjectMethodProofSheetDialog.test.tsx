@@ -49,6 +49,8 @@ vi.mock('./projectMethodKeepHost', async (importOriginal) => ({
     undo: vi.fn(),
     readSource: vi.fn(),
     estimatePublication: mocks.estimatePublication,
+    estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) =>
+      new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(mocks.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))),
     checkRekeepSource: vi.fn(async () => null),
     rekeepCardState: vi.fn(() => null),
   }),

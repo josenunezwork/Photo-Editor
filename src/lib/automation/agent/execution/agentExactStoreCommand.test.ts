@@ -76,6 +76,94 @@ describe('exact agent document command', () => {
     expect(outcome).toEqual({ code: 'plan-rejected' });
   });
 
+  it('catches any single changed byte of a binary field: start, middle, last byte, word tail and unaligned head', async () => {
+    const run = async (makeField: () => Uint8Array, position: number | null, flip: number) => {
+      const document = fixture(); document.embeddedColorProfile = makeField(); document.selection = createFullSelection(document.width, document.height);
+      useEditorStore.getState().setDocument(document);
+      return (await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), build: current => {
+        if (position !== null) current.embeddedColorProfile![position]! ^= flip;
+        return { ok: true, after: rename(current), receipt: {} };
+      } })).code;
+    };
+    // 1027 aligned bytes end in a 3-byte tail; 13 bytes at buffer offset 1 have a 3-byte head, two words and a 2-byte tail.
+    const aligned = () => new Uint8Array(1027).map((_, index) => index * 7);
+    const unaligned = () => new Uint8Array(new ArrayBuffer(16), 1, 13).map((_, index) => index * 11 + 1);
+    expect(await run(aligned, null, 0)).toBe('committed');
+    expect(await run(unaligned, null, 0)).toBe('committed');
+    for (const position of [0, 1, 513, 1023, 1024, 1025, 1026]) for (const flip of [0x01, 0x80]) expect(await run(aligned, position, flip)).toBe('plan-rejected');
+    for (let position = 0; position < 13; position += 1) for (let bit = 0; bit < 8; bit += 1) expect(await run(unaligned, position, 1 << bit)).toBe('plan-rejected');
+    // The float selection mask: first, middle and last byte.
+    for (const byte of [0, 800, 1599]) {
+      const document = fixture(); document.selection = createFullSelection(document.width, document.height); useEditorStore.getState().setDocument(document);
+      const outcome = await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), build: current => {
+        new Uint8Array(current.selection!.data.buffer)[byte]! ^= 0x01; return { ok: true, after: rename(current), receipt: {} };
+      } });
+      expect(outcome.code).toBe('plan-rejected');
+    }
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each([
+    ['after the builder, while the proposal is fingerprinted', 'build', 'shared'],
+    ['after the builder, in a field only the proposal holds', 'build', 'own'],
+    ['at the final check, while the proposal is fingerprinted', 'publication', 'shared'],
+    ['at the final check, in a field only the proposal holds', 'publication', 'own'],
+  ] as const)('catches an in-place byte edit made %s', async (_name, armAt, field) => {
+    const document = fixture(); document.selection = createFullSelection(document.width, document.height); useEditorStore.getState().setDocument(document);
+    let armed = false;
+    let edits = 0;
+    const own = new Uint8Array([1, 2, 3, 4, 5]);
+    // A proxy trap is caller code that runs inside the fingerprint walk itself, after the shared selection was visited.
+    const trap = new Proxy({}, { ownKeys(target) {
+      if (armed) { armed = false; edits += 1; if (field === 'shared') document.selection!.data[7] = 0.5; else own[4] = 9; }
+      return Reflect.ownKeys(target);
+    } });
+    const outcome = await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(),
+      build: current => { if (armAt === 'build') armed = true; return { ok: true, after: { ...rename(current), embeddedColorProfile: own, extra: trap } as typeof current, receipt: {} }; },
+      withPublication(action) { if (armAt === 'publication') armed = true; return action(); } });
+    expect(edits).toBe(1);
+    expect(outcome.code).toBe('plan-rejected');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each([
+    ['the stored document (the Undo target)', 'before'],
+    ['the proposal (the published document)', 'after'],
+  ] as const)('catches a plain-field edit made during the final check to %s', async (_name, target) => {
+    const document = fixture(); useEditorStore.getState().setDocument(document);
+    let armed = false; let edits = 0; let after: ReturnType<typeof fixture> | null = null;
+    // The trap is walked after both documents' names, so the edit lands behind the first final walk's read.
+    const trap = new Proxy({}, { ownKeys(proxyTarget) {
+      if (armed) { armed = false; edits += 1; (target === 'before' ? document : after!).name = 'EDITED'; }
+      return Reflect.ownKeys(proxyTarget);
+    } });
+    const outcome = await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(),
+      build: current => { after = { ...rename(current), extra: trap } as typeof current; return { ok: true, after, receipt: {} }; },
+      withPublication(action) { armed = true; return action(); } });
+    expect(edits).toBe(1);
+    expect(outcome.code).toBe('plan-rejected');
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each([null, 1, 2, 3, 4, 5, 6, 7])('refuses a length-tracking field that grows from 8 to 12 bytes during trap visit %s', async growAt => {
+    // Trap visits: 1 = the first baseline; 2-3 = the post-build check (stored document, proposal); 4-5 and 6-7 = the
+    // final check's two walks. The field is walked before the trap, so each growth lands after that walk read it.
+    // Each visit calls ownKeys twice (symbols, then keys).
+    const buffer = new (ArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) => ArrayBuffer & { resize(length: number): void })(8, { maxByteLength: 16 });
+    const field = new Uint8Array(buffer); field.set([1, 2, 3, 4, 5, 6, 7, 8]);
+    let calls = 0;
+    const trap = new Proxy({}, { ownKeys(proxyTarget) { calls += 1; if (growAt !== null && calls === growAt * 2 - 1) buffer.resize(12); return Reflect.ownKeys(proxyTarget); } });
+    const document = Object.assign(fixture(), { embeddedColorProfile: field, extra: trap }); useEditorStore.getState().setDocument(document);
+    const outcome = await executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(),
+      build: current => ({ ok: true, after: rename(current), receipt: {} }) });
+    if (growAt === null) expect(calls).toBe(14);
+    expect(field.length).toBe(growAt === null ? 8 : 12);
+    expect(outcome.code).toBe(growAt === null ? 'committed' : 'plan-rejected');
+    if (growAt !== null) expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
   it.each([
     ['changed document identity', (current: ReturnType<typeof fixture>) => ({ ...rename(current), id: 'other' })],
     ['pre-bumped revision', (current: ReturnType<typeof fixture>) => ({ ...rename(current), revision: current.revision + 1 })],

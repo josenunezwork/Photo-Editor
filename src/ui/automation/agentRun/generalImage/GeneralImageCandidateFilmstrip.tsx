@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
-import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary } from './generalImagePaidDisclosure';
 
 function Thumbnail({ candidate, number, local, selected, disabled, onSelect }: Readonly<{ candidate: GeneralImageCandidate; number: number; local: boolean; selected: boolean; disabled: boolean; onSelect: () => void }>) {
   const url = useCandidateImageUrl(candidate.pixels);
@@ -13,17 +12,11 @@ function Thumbnail({ candidate, number, local, selected, disabled, onSelect }: R
   </button>;
 }
 
-export function GeneralImageCandidateFilmstrip({ compact = false, local = false, candidates, selectedId, busy, onSelect, onTryMore, cost, canTryMore }: Readonly<{
+export function GeneralImageCandidateFilmstrip({ compact = false, local = false, candidates, selectedId, busy, onSelect }: Readonly<{
   compact?: boolean; local?: boolean; candidates: readonly GeneralImageCandidate[]; selectedId: string; busy: boolean; onSelect: (id: string) => void;
-  onTryMore?: () => void; cost?: number | null; canTryMore?: boolean;
 }>) {
   const strip = useRef<HTMLDivElement>(null);
-  if (candidates.length === 0 || candidates.length < 2 && !onTryMore) return null;
-  const tryMoreSummary = pendingPaidActionSummary({
-    entry: 'try-more',
-    allowImageServices: Boolean(cost && cost > 0),
-    perImageMicros: cost,
-  });
+  if (candidates.length < 2) return null;
   return <div className={compact ? 'flex shrink-0 items-center' : 'grid gap-1'} data-general-image-filmstrip="true">
     <div ref={strip} role="group" aria-label={local ? COPY.drafts : COPY.filmstrip} className="flex items-center gap-1" onKeyDown={event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -34,23 +27,19 @@ export function GeneralImageCandidateFilmstrip({ compact = false, local = false,
       if (!busy) { onSelect(candidates[next]!.id); strip.current?.querySelectorAll('button')[next]?.focus(); }
     }}>
       {candidates.map((candidate, index) => <Thumbnail key={candidate.id} candidate={candidate} local={local} number={candidate.humanOptionNumber ?? index + 1} selected={selectedId === candidate.id} disabled={busy} onSelect={() => { if (!busy) onSelect(candidate.id); }} />)}
-      {onTryMore ? <button type="button" className="focus-ring h-8 whitespace-nowrap rounded px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-50" title={tryMoreSummary ?? undefined} disabled={busy || !canTryMore} onClick={onTryMore}>{COPY.tryMore}</button> : null}
-      {compact && onTryMore && tryMoreSummary ? <GeneralImagePaidHoldDisclosure entry="try-more" summary={tryMoreSummary} inline /> : null}
     </div>
-    {!compact && onTryMore && tryMoreSummary ? <GeneralImagePaidHoldDisclosure entry="try-more" summary={tryMoreSummary} /> : null}
-    {!compact ? <GeneralImageCandidateNotes cost={onTryMore ? cost : undefined} /> : null}
+    {!compact ? <GeneralImageCandidateNotes /> : null}
   </div>;
 }
 
 const HINT_KEY = 'gimpshop.engine-options-hint-seen';
 
-export function GeneralImageCandidateNotes({ cost }: Readonly<{ cost?: number | null }>) {
+export function GeneralImageCandidateNotes() {
   const [hint] = useState(() => {
     try { return localStorage.getItem(HINT_KEY) !== 'true'; } catch { return true; }
   });
   useEffect(() => { try { localStorage.setItem(HINT_KEY, 'true'); } catch { /* The hint can repeat when device storage is unavailable. */ } }, []);
   return <div className="grid gap-1 text-[11px] leading-4 text-secondary">
     {hint ? <p>{COPY.keys}</p> : null}
-    {cost !== undefined ? <p>{cost ? COPY.cost(cost) : COPY.unknownCost}</p> : null}
   </div>;
 }

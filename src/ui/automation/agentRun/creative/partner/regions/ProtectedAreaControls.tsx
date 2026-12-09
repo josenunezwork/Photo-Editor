@@ -3,8 +3,8 @@ import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativ
 import type { CreativePartnerProtectionControlsV1, CreativePartnerProtectionUnavailableV1, CreativePartnerProtectionViewV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { PROTECTED_AREA_COPY as COPY } from './protectionCopy';
 
-const CONTROL = 'focus-ring min-h-11 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
-const PRIMARY = 'focus-ring min-h-11 rounded bg-action px-3 text-[12px] text-white disabled:opacity-50';
+const CONTROL = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
+const PRIMARY = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded bg-action px-3 text-[12px] text-white disabled:opacity-50';
 
 /** Each reason is stated in the person's terms; none of them implies work was removed. */
 export function protectionUnavailableCopyV1(reason: CreativePartnerProtectionUnavailableV1): string {

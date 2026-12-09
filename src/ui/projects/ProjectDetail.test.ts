@@ -1,4 +1,3 @@
-import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -13,6 +12,7 @@ import {
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_HEADER_PRIMARY } from './projectToolbarStyles';
 
 const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
@@ -87,11 +87,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps Add Photos and the drop target available throughout the project', () => {
-    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyTitle);
+    expect(EMPTY_PROJECT_PRIMARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropTitle);
     expect(PROJECT_DETAIL_SOURCE).toContain('void handleAddFiles();');
     expect(PROJECT_DETAIL_SOURCE).toContain('FIRST_RUN_EMPTY_COPY.addPhotos');
     expect(PROJECT_DETAIL_SOURCE).toContain('data-project-add-photos="true"');
-    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(FIRST_RUN_EMPTY_COPY.projectEmptyBody);
+    expect(EMPTY_PROJECT_SECONDARY_MESSAGE).toBe(PROJECT_DETAIL_COPY.emptyDropBody);
   });
 
   it('carries no accessible name on a host ARIA forbids one on', () => {
@@ -138,7 +138,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // can re-run the per-project filter reset; without this the querySelector
     // matches nothing and both the scroll and the flash are silent no-ops.
     expect(PROJECT_DETAIL_SOURCE).toContain(
-      'projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoLookStates)',
+      'projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates)',
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
     expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');
@@ -185,17 +185,14 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps the project automation action at 44px on a coarse pointer, enabled or refused', () => {
-    // `h-11 sm:h-8` (formerly `sm:h-9`) keyed the target on viewport width alone, so a tablet in
-    // landscape — a coarse pointer at 1024-1366px — dropped both the live
-    // button and its disabled twin to 36px. Tailwind emits arbitrary variants
-    // after the breakpoint variants, so the coarse clause is the last `height`
-    // declaration and is what such a device resolves to; on a fine-pointer
-    // desktop it never matches and `sm:h-8` governs, matching the title row.
-    const coarseActions = PROJECT_DETAIL_SOURCE.match(/sm:h-8 \[@media\(pointer:coarse\)\]:h-11/gu);
-
-    // One button now serves both states (a refused launch is `aria-disabled`, not a twin
-    // element), so the one coarse clause covers the control that explains the refusal too.
-    expect(coarseActions).toHaveLength(1);
+    // The header's one primary takes the shared 28px header look, whose coarse-pointer clause
+    // keeps a 44px target on a tablet at any viewport width. One button serves both states (a
+    // refused launch is `aria-disabled`, not a twin element), so the clause covers the refusal too.
+    expect(PROJECT_HEADER_PRIMARY).toContain('[@media(pointer:coarse)]:min-h-11');
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{bandFillsPrimary \? HEADER_SECONDARY : HEADER_PRIMARY\}\s+data-project-methods-open="true"/u);
+    // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<button\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
+    expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);
   });
@@ -228,18 +225,12 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(linkedOpen.indexOf('if (!guarded.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });
 
-  it('offers Stop at the coarse-pointer floor while an import owner is preparing or adding', () => {
-    const branch = PROJECT_DETAIL_SOURCE.slice(
-      PROJECT_DETAIL_SOURCE.indexOf('{ingestPhase ? ('),
-    ).slice(0, 1_200);
-    expect(branch).toContain('data-ingest-stop="true"');
-    expect(branch).toContain('onClick={stopIngest}');
+  it('offers Stop in the status band while an import owner is preparing or adding', () => {
+    // The import's progress and Stop live in the one status band (catalogue-flow/CatalogueBand), which carries
+    // data-ingest-stop on its primary and the project button recipe's coarse-pointer floor.
+    expect(PROJECT_DETAIL_SOURCE).toContain('onStopImport: stopIngest,');
+    expect(PROJECT_DETAIL_SOURCE).toContain('importing: ingestPhase ? {');
     expect(PROJECT_DETAIL_SOURCE).toContain('owner.controller.abort()');
-    // The BACKTICK is the assertion, not the `${…}` text. A `${…}` inside a
-    // double-quoted className ships those literal characters to the DOM and
-    // still type-checks clean, so pinning the interpolation alone would stay
-    // green on exactly the mutant it exists to catch.
-    expect(branch).toContain('className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS}');
     expect(PROJECT_DETAIL_SOURCE).toContain('signal: owner.controller.signal');
   });
 

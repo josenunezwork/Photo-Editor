@@ -1,7 +1,19 @@
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import type { Page } from '@playwright/test';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from '@/lib/automation/agent/creativePartner/capabilityRelease';
+
+// One module server and one Chromium for the qualification cells; each cell gets its own browser context
+// (fresh storage, fresh GL state) instead of paying a server start and a browser launch per cell. The
+// proof-census cells below need different launch flags and keep their own browser.
+let sharedBrowser = null as Promise<Awaited<ReturnType<typeof startModuleBrowser>>> | null;
+async function isolatedPage() {
+  sharedBrowser ??= startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+  const { browser, url } = await sharedBrowser;
+  const context = await browser.newContext();
+  return { context, url, close: () => context.close() };
+}
+afterAll(async () => { const started = sharedBrowser; sharedBrowser = null; if (started) await (await started).close(); });
 
 /** Native adapter qualification. The mounted Canvas/Ask handoff is a separate CP19 browser gate. */
 describe('Creative Partner native candidate, proof and history', () => {
@@ -11,9 +23,9 @@ describe('Creative Partner native candidate, proof and history', () => {
   it.each([...([false, true].flatMap(forceRgba8 => (['basic', 'gaussian', 'sharpen'] as const).map(recipe => ({ forceRgba8, recipe, manual: false, protect: false })))),
     ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: true, protect: false })),
     ...[false, true].map(forceRgba8 => ({ forceRgba8, recipe: 'basic' as const, manual: false, protect: true }))])('qualifies native regional/history/capture behavior ($recipe, RGBA8=$forceRgba8, manual=$manual, protect=$protect)', async ({ forceRgba8, recipe, manual, protect }) => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { context, url, close } = await isolatedPage();
     try {
-      const page = await browser.newPage(); await page.goto(url);
+      const page = await context.newPage(); await page.goto(url);
       const result = await page.evaluate(async ({ fallback, recipe, manual, protect }) => {
         const docs = await (0, eval)('import("/src/model/Document.ts")') as typeof import('@/model/Document');
         const layers = await (0, eval)('import("/src/model/Layer.ts")') as typeof import('@/model/Layer');
@@ -577,9 +589,9 @@ async function qualifyFrozenProtectionAt3Mp(page: Page, fallback: boolean) {
 
 describe('Creative Partner frozen protection at the 3 MP source size', () => {
   it.each([false, true])('freezes, preserves exactly against the independent reference and reverses, or refuses its accounted ceiling (RGBA8=%s)', async fallback => {
-    const { browser, url, close } = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const { context, url, close } = await isolatedPage();
     try {
-      const page = await browser.newPage();
+      const page = await context.newPage();
       await page.goto(url);
       const result = await qualifyFrozenProtectionAt3Mp(page, fallback);
       console.info('CP02_3MP_PROTECTION_RECEIPT', JSON.stringify(result));

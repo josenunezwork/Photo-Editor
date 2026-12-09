@@ -4,11 +4,10 @@ import type { BlendMode } from '@/model/types';
 
 /**
  * Sentinel held by preview controllers before their first transient render.
- * The first revision returned by `nextLayerBlendPreviewRevision` is -2 because
+ * The first revision returned by `nextTransientRenderRevision` is -2 because
  * the compositor reserves -1 for ordinary cache invalidation.
  */
 export const INITIAL_TRANSIENT_RENDER_REVISION = -1;
-export const INITIAL_LAYER_BLEND_PREVIEW_REVISION = INITIAL_TRANSIENT_RENDER_REVISION;
 
 export interface LayerBlendPreview {
   documentId: string;
@@ -58,8 +57,6 @@ export function nextTransientRenderRevision(currentRevision: number): number {
 
   return currentRevision - 1;
 }
-
-export const nextLayerBlendPreviewRevision = nextTransientRenderRevision;
 
 export function createLayerBlendPreview(
   document: Document,

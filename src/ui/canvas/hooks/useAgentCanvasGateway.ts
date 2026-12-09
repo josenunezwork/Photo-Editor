@@ -28,6 +28,8 @@ export interface AgentCanvasGatewayPorts {
   readonly creativeStudioRendererGeneration: number;
   readonly commands: AgentCanvasGatewayCommands;
   readonly register: (actions: CanvasActions | null) => void;
+  /** Tells render readers of the derived fields to re-read them (`useCanvasActionsView`). */
+  readonly publishView: () => void;
 }
 
 /**
@@ -86,21 +88,21 @@ export function useAgentCanvasGateway(ports: AgentCanvasGatewayPorts): void {
   latestPortsRef.current = ports;
 
   // The authority reads every derived value live, so command dispatch and
-  // automation reads are never stale. React context propagates by identity,
-  // though: a single object registered once would leave every rendering
-  // consumer — the document tab strip above all — painting the tab titles,
-  // memory label, and busy affordance it saw when the gateway first mounted.
-  // Publishing a fresh authority whenever the derived tab/render state changes
-  // restores that notification without re-registering on command churn.
-  const actions = useMemo(
-    () => createGatewayAuthority(latestPortsRef),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Derived tab/render values intentionally publish a new authority identity so rendering consumers refresh without command-churn re-registration.
-    [ports.activeDocumentTabId, ports.documentTabs, ports.documentTabsBusy, ports.renderPrecision, ports.creativeStudioRendererGeneration],
-  );
+  // automation reads are never stale, and it is registered once. Rendering
+  // readers of the derived tab/render fields (the document tab strip above
+  // all) learn of a change through `publishView`, not through a new authority:
+  // a new identity re-renders every canvas-actions consumer in the app, and
+  // the document's tabs change on every layer click.
+  const actions = useMemo(() => createGatewayAuthority(latestPortsRef), []);
 
   useEffect(() => {
     ports.register(actions);
     return () => ports.register(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Register against the stable register port; adding the whole per-render ports object would unregister and re-register on command churn.
   }, [actions, ports.register]);
+
+  useEffect(() => {
+    ports.publishView();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Exactly the derived tab/render values; command churn must not wake the view readers.
+  }, [ports.activeDocumentTabId, ports.documentTabs, ports.documentTabsBusy, ports.renderPrecision, ports.creativeStudioRendererGeneration, ports.publishView]);
 }

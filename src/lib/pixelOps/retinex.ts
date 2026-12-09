@@ -26,11 +26,7 @@
  * colour casts. Pure, deterministic, no GPU.
  */
 
-export interface RetinexImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface RetinexOptions {
   /** Gaussian surround sigmas (px). Default [15, 80, 250] (fine / medium / coarse). */
@@ -282,9 +278,9 @@ function simplestColorBalance(
  * Apply MSRCR. Returns a new image; the input is not mutated and alpha is
  * preserved.
  */
-export function multiScaleRetinex(img: RetinexImage, options: RetinexOptions = {}): RetinexImage {
+export function multiScaleRetinex(img: RgbaImage, options: RetinexOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: RetinexImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const scales = (options.scales ?? [15, 80, 250]).filter((s) => s > 0);

@@ -9,10 +9,10 @@ import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
   lookBatchExportSettings,
-  planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
   writeRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { planConfiguredBatchExportNames } from '@/lib/library/batchExportNamePlanner';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
@@ -301,7 +301,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     };
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
     expect(scopeSelect().textContent).toContain(COPY.scopeOption(scopes.all, 2));
-    expect(screen.getByText(COPY.scopeAppearance(0, 0))).toBeTruthy();
+    expect(screen.queryByText(COPY.scopeAppearance(0, 0))).toBeNull();
     fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
     if (choseAll) {
       await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes['edited-kept'], 1));
@@ -982,6 +982,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.lookTitle })).toBeTruthy();
     expect(screen.getByText(PROJECT_COPY.photoScopeCount(scope, 2))).toBeTruthy();
     expect(screen.getByText(COPY.scopeAppearance(2, 0))).toBeTruthy();
+    // None in this scope needs a check, so the line does not say "0 photos still need a check".
+    expect(screen.getByText('2 photos with a kept look')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
@@ -1143,6 +1145,20 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(setItem).toHaveBeenCalledOnce();
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: docs, settings: initialSettings }));
     expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
+  });
+
+  it('counts a photo the person already fixed as settled, so the line agrees with the status band', () => {
+    const manualEdit = { ...docs[1]!, versions: [{ id: 'b-orig', tileDocumentId: 'tile-b-orig', savedAt: 1, estimatedBytes: 10, revisionAtSave: 1 }] };
+    const allDocs = [docs[0]!, manualEdit];
+    const props = {
+      documents: allDocs, scope: PROJECT_COPY.photoScopes.all, onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue',
+      lookStates: new Map([['a', 'kept' as const], ['b', 'needs-check' as const]]), scopeOptions: [{ id: 'all', documents: allDocs }] as const,
+    };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...props} />, { wrapper: TooltipPrimitive.Provider });
+    expect(screen.getByText(COPY.scopeAppearance(1, 1))).toBeTruthy();
+    rerender(<ProjectBatchExportReviewDialog {...props} fixedPhotoIds={new Set(['b'])} />);
+    expect(screen.queryByText(COPY.scopeAppearance(1, 1))).toBeNull();
+    expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
   });
 
   it('offers Photos to include scope choices at project scope and passes the chosen subset to onConfirm', async () => {
@@ -1411,6 +1427,18 @@ describe('ProjectBatchExportReviewDialog', () => {
         namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
       { wrapper: TooltipPrimitive.Provider });
       expect(document.body.textContent).toContain(COPY.keptLeftOut(3, 2, 1));
+    });
+
+    it('names held photos as held and not included, never as ready to keep', () => {
+      const ready = new Map(states);
+      ready.set('n3', 'ready');
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
+        namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
+      { wrapper: TooltipPrimitive.Provider });
+      const text = document.body.textContent ?? '';
+      expect(text).toContain('1 photo held, not included.');
+      expect(text).not.toContain('ready to keep');
+      expect(COPY.keptLeftOut(3, 0, 3)).toBe('3 photos with the kept look. 3 photos held, not included.');
     });
 
     it('keeps the old line when nothing is left out', () => {

@@ -28,6 +28,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
+import { isProjectMethodFixGroup } from './projectMethodFixGroups';
 import type { ProjectMethodSourceReader, SavedProjectMethod } from './projectMethodFlow';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
@@ -213,10 +214,12 @@ function ProjectMethodTeachStepBody({
   onSaved,
   onCancel,
 }: ProjectMethodTeachStepProps) {
-  const initialDefaults = useMemo(
-    () => defaultTeachStepKindForGroup(group?.kind ?? 'other-check', group?.capability?.outputKind),
-    [group?.capability?.outputKind, group?.kind],
-  );
+  // Photos the person set aside in Review start as Hold examples whatever their check would default to.
+  const fixGroup = isProjectMethodFixGroup(group) ? group : undefined;
+  const initialDefaults = useMemo(() => {
+    const defaults = defaultTeachStepKindForGroup(group?.kind ?? 'other-check', group?.capability?.outputKind);
+    return fixGroup ? { ...defaults, defaultKind: 'verdict' as const } : defaults;
+  }, [fixGroup, group?.capability?.outputKind, group?.kind]);
   const [kind, setKind] = useState<TeachStepKind>(() => {
     const output = editingStep?.outputKind;
     return output && output !== 'measurement' ? output : initialDefaults.defaultKind;
@@ -227,6 +230,7 @@ function ProjectMethodTeachStepBody({
     if (group.kind === 'capability-held' && group.capability?.name) {
       return group.capability.name;
     }
+    if (fixGroup) return `Hold ${group.title.toLowerCase()}`;
     return initialDefaults.defaultKind === 'exclusion-mask'
       ? 'Clean margin marks'
       : initialDefaults.defaultKind === 'subject-mask'
@@ -236,6 +240,7 @@ function ProjectMethodTeachStepBody({
   const [sentence, setSentence] = useState(() => {
     if (editingStep) return editingStep.sentence;
     if (!group) return '';
+    if (fixGroup) return COPY.fixesStepSentence(group.capability?.name ?? group.title);
     if (initialDefaults.defaultKind === 'exclusion-mask') {
       return 'Clean unwanted marks or text on the plain background without touching the product.';
     }
@@ -802,7 +807,7 @@ function ProjectMethodTeachStepBody({
           </label>
         ) : null}
         {kind !== 'verdict' && example.positive ? (
-          <div className="grid gap-1 text-[10px] text-secondary">
+          <div className="grid gap-1 text-[11px] text-secondary">
             {example.box ? (
               <div className="flex items-center justify-between gap-1">
                 <span>{COPY.boxSummary(example.box.x, example.box.y, example.box.width, example.box.height)}</span>
@@ -869,6 +874,7 @@ function ProjectMethodTeachStepBody({
       <div className="grid gap-1">
         <h3 className="text-[13px] font-semibold text-primary" id="project-methods-teach-step-title" ref={titleRef} tabIndex={-1}>{editingStep ? COPY.editTitle : COPY.title}</h3>
         <p className="text-[12px] text-secondary">{editingStep ? COPY.editIntro : COPY.intro}</p>
+        {fixGroup && !editingStep ? <p className="text-[12px] text-primary" data-teach-step-from-fixes="true">{COPY.fixesStartedNotice(fixGroup.rows.length)}</p> : null}
         {!editingStep && !outcome && !progress ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {onChangeLookSettings ? (

@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives';
+import { isStandardEditableTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { earlierVersionCount } from './projectPhotoCardMeta';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { ICON_GHOST } from './projectButtonStyles';
+
+// The shared keyboard sheet is only fetched when someone presses "?" here.
+const ShortcutsDialog = lazy(async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }));
 
 export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;
@@ -14,8 +19,6 @@ export interface ProjectQuickLookProps {
   readonly onClose: () => void;
 }
 
-const NAV_BUTTON_CLASS =
-  'focus-ring inline-flex h-8 w-8 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 interface Comparison {
   photoId: string;
@@ -26,6 +29,7 @@ interface Comparison {
 }
 
 export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: ProjectQuickLookProps) {
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ photoId: string; url: string | null; unavailable: boolean } | null>(null);
   useEffect(() => {
     let active = true;
@@ -59,10 +63,10 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
   const beforeImage = beforeRequested ? comparison.image : undefined;
   const readingBefore = canCompare && comparison.reading === true;
   const beforeCanvas = useRef<HTMLCanvasElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const beforeToggle = useRef<HTMLButtonElement | null>(null);
   const setBeforeToggle = useCallback((node: HTMLButtonElement | null) => {
-    if (!node && beforeToggle.current === document.activeElement) cancelButton.current?.focus();
+    if (!node && beforeToggle.current === document.activeElement) closeButton.current?.focus();
     beforeToggle.current = node;
   }, []);
   const toggleBefore = useCallback(() => {
@@ -109,8 +113,13 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (
+      // The keyboard sheet over Quick Look owns every key, its search field included.
+      if (shortcutsOpen || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === '?' && !isStandardEditableTarget(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+        setShortcutsOpen(true);
+      } else if (
         event.key === 'ArrowLeft'
         || event.key === 'ArrowRight'
         || event.key === 'ArrowUp'
@@ -133,7 +142,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [canCompare, onClose, onNavigate, toggleBefore]);
+  }, [canCompare, onClose, onNavigate, shortcutsOpen, toggleBefore]);
 
   const currentLoaded = loaded?.photoId === photo.id ? loaded : null;
   const stored = useLibraryThumbnailSource(photo.thumbnail);
@@ -151,7 +160,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
       surfaceWidthClass="w-[min(1120px,calc(100vw-48px))]"
       title={COPY.quickLook}
     >
-      <div className="relative mt-2 flex h-[min(62dvh,680px)] items-center justify-center rounded border border-border bg-canvas">
+      <div className="relative mt-2 flex h-[min(62dvh,680px)] items-center justify-center rounded border border-border bg-canvas" data-project-quick-look="true">
         {beforeImage ? <canvas
           aria-label={COPY.quickLookBeforeImage(photo.title)}
           className="h-full w-full object-contain"
@@ -170,10 +179,10 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           autoFocus
           className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
           onClick={onClose}
-          ref={cancelButton}
+          ref={closeButton}
           type="button"
         >
-          {COPY.cancel}
+          {COPY.quickLookClose}
         </button>
         <span className="hidden text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
         <div className="flex items-center gap-2">
@@ -192,7 +201,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           </span>
           <button
             aria-label={COPY.quickLookPrevious}
-            className={NAV_BUTTON_CLASS}
+            className={ICON_GHOST}
             disabled={index <= 0}
             onClick={() => onNavigate('ArrowLeft')}
             type="button"
@@ -201,7 +210,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           </button>
           <button
             aria-label={COPY.quickLookNext}
-            className={NAV_BUTTON_CLASS}
+            className={ICON_GHOST}
             disabled={index < 0 || index >= count - 1}
             onClick={() => onNavigate('ArrowRight')}
             type="button"
@@ -210,6 +219,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           </button>
         </div>
       </div>
+      {shortcutsOpen ? <Suspense fallback={null}><ShortcutsDialog context="quicklook" onOpenChange={setShortcutsOpen} open /></Suspense> : null}
     </Dialog>
   );
 }

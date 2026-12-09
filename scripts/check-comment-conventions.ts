@@ -1,5 +1,5 @@
 /**
- * `comments:check` — the six mechanical arms of AGENTS.md § Comment conventions.
+ * `comments:check` — the mechanical arms of AGENTS.md § Comment conventions.
  *
  * The TRIM1 audit found that comments are not too many; a specific few are
  * WRONG: citations to lines that now hold other code, JSDoc that drifted off
@@ -24,6 +24,7 @@
  * seven rules and why rule 4 may never be widened to inline tags; the fixtures
  * that pin each rule are in `check-comment-conventions.test.ts`.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -240,6 +241,122 @@ export function orphanedJsDocViolations(file: string, source: string): Violation
   return violations;
 }
 
+export const DIRECTIVE_REASON_RULE =
+  'rule 7 — an `eslint-disable*` directive must carry its reason: ` -- <why this is safe>`. '
+  + 'A bare directive gives the next reader nothing to judge it by, and a reasonless one is the first '
+  + 'to be deleted to make lint pass. Add the reason; never delete the directive to avoid writing it.';
+
+/** A directive is the comment's own first words, so prose that merely mentions one is not read. */
+const DIRECTIVE_COMMENT = /^(?:\/\/|\/\*+)\s*eslint-disable(?:-next-line|-line)?(?![\w-])/;
+const DIRECTIVE_REASON = /\s--\s+\S/;
+
+/**
+ * Rule 7 is structural: it needs the comment text of every line. Only `disable`
+ * forms are read (`eslint-enable` closes a region and needs no justification).
+ * A reason on a later line of a multi-line block directive is not seen, so write
+ * the reason on the directive's own line.
+ */
+export function directiveReasonViolations(file: string, source: string): Violation[] {
+  const original = source.split('\n');
+  const violations: Violation[] = [];
+  commentTextByLine(source).forEach((comment, i) => {
+    const text = comment.trim();
+    if (!DIRECTIVE_COMMENT.test(text) || DIRECTIVE_REASON.test(text)) return;
+    violations.push({ file, line: i + 1, rule: DIRECTIVE_REASON_RULE, excerpt: (original[i] ?? '').trim().slice(0, 120) });
+  });
+  return violations;
+}
+
+export const DELETED_DIRECTIVE_RULE =
+  'rule 8 — an `eslint-disable*` directive was deleted but the line it covered is unchanged. Deleting the '
+  + 'directive does not make the code pass lint; it hides the reason it was there. Fix the code the '
+  + 'directive covered, or restore the directive with its reason (CLAUDE.md: never delete one to go green).';
+
+interface DirectiveSite {
+  directive: string;
+  next: string;
+  line: number;
+}
+
+function directiveSites(source: string): DirectiveSite[] {
+  const lines = source.split('\n');
+  const sites: DirectiveSite[] = [];
+  commentTextByLine(source).forEach((comment, i) => {
+    if (!DIRECTIVE_COMMENT.test(comment.trim())) return;
+    const next = (lines[i + 1] ?? '').trim();
+    sites.push({ directive: comment.trim(), next, line: i + 1 });
+  });
+  return sites;
+}
+
+/**
+ * Rule 8 compares two versions of one file. A directive site is the pair
+ * (directive text, the trimmed line after it); a site in `before` with no
+ * identical site in `after`, whose covered line is still a line of `after`,
+ * is a deletion that left the flagged code in place. Moved code keeps its
+ * directive and so pairs up; deleted code takes its covered line with it.
+ */
+export function deletedDirectiveViolations(file: string, before: string, after: string): Violation[] {
+  const key = (site: DirectiveSite): string => `${site.directive}\n${site.next}`;
+  const remaining = new Map<string, number>();
+  for (const site of directiveSites(after)) remaining.set(key(site), (remaining.get(key(site)) ?? 0) + 1);
+  const afterLines = new Set(after.split('\n').map((line) => line.trim()));
+  const violations: Violation[] = [];
+  for (const site of directiveSites(before)) {
+    const left = remaining.get(key(site)) ?? 0;
+    if (left > 0) {
+      remaining.set(key(site), left - 1);
+      continue;
+    }
+    if (site.next === '' || !afterLines.has(site.next)) continue;
+    violations.push({ file, line: site.line, rule: DELETED_DIRECTIVE_RULE, excerpt: site.directive.slice(0, 120) });
+  }
+  return violations;
+}
+
+export interface FileChange {
+  file: string;
+  before: string;
+  after: string;
+}
+
+export function collectDeletedDirectives(changes: readonly FileChange[]): Violation[] {
+  return changes
+    .filter(({ file }) => file !== SELF && SCANNED_EXTENSIONS.test(file) && !TEST_FILE.test(file))
+    .flatMap(({ file, before, after }) => deletedDirectiveViolations(file, before, after));
+}
+
+function git(args: string[], cwd: string): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
+/**
+ * The files changed since the merge base of `base` (default `GATE_BASE`, then
+ * `origin/main`), with their old and new text. Returns null when the base cannot
+ * be resolved, so a shallow clone skips rule 8 rather than failing on a fact it
+ * cannot establish.
+ */
+export function readChangesSinceBase(
+  repositoryRoot = ROOT,
+  base = process.env.GATE_BASE ?? 'origin/main',
+): FileChange[] | null {
+  let mergeBase: string;
+  try {
+    mergeBase = git(['merge-base', base, 'HEAD'], repositoryRoot).trim();
+  } catch {
+    return null;
+  }
+  const names = git(['diff', '--name-only', '--no-renames', mergeBase, '--', 'src', 'scripts'], repositoryRoot)
+    .split('\n').filter((name) => SCANNED_EXTENSIONS.test(name));
+  return names.map((file) => {
+    let before = '';
+    try { before = git(['show', `${mergeBase}:${file}`], repositoryRoot); } catch { /* added file */ }
+    let after = '';
+    try { after = readFileSync(join(repositoryRoot, file), 'utf8'); } catch { /* deleted file */ }
+    return { file, before, after };
+  });
+}
+
 /**
  * The per-file backlogs: what the six trim lanes left behind, measured on the
  * fully merged tree they landed on. Every entry is a site a lane read and kept,
@@ -289,7 +406,6 @@ export const SCRATCH_PATH_BACKLOG: Readonly<Record<string, number>> = {};
  * ratchet means no seventeenth joins them.
  */
 export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
-  'src/engine/Compositor.ts': 1,
   'src/lib/automation/agent/execution/agentExactStoreCommand.ts': 1,
   'src/lib/automation/agent/project/agentProjectLookGrant.ts': 1,
   'src/lib/automation/agent/run/agentRunPlan.ts': 1,
@@ -297,9 +413,22 @@ export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/pixelOps/lutCube.ts': 1,
   'src/model/Layer.ts': 1,
   'src/state/editorStore.ts': 1,
-  'src/tools/paint/spotHeal.ts': 1,
   'src/ui/automation/agentRun/workspace/types.ts': 1,
   'src/ui/canvas/agent/agentSelectionCoverageCompute.ts': 1,
+};
+
+/**
+ * Rule 7's residue: `eslint-disable` directives written before the reason was
+ * mandatory. Add ` -- reason` to each and lower the entry in the same commit.
+ */
+export const DIRECTIVE_REASON_BACKLOG: Readonly<Record<string, number>> = {
+  'src/engine/boundedGeometryCheckpoint.ts': 1,
+  'src/lib/automation/agent/run/agentRunReceipt.ts': 1,
+  'src/lib/text/text.legacy.fixture.ts': 1,
+  'src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx': 2,
+  'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx': 4,
+  'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx': 7,
+  'src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx': 1,
 };
 
 export function buildRules(): CommentRule[] {
@@ -308,6 +437,7 @@ export function buildRules(): CommentRule[] {
     { id: 2, rule: SCRATCH_PATH_RULE, pattern: SCRATCH_PATH_PATTERN, backlog: SCRATCH_PATH_BACKLOG },
     { id: 3, rule: ORPHANED_JSDOC_RULE, scan: orphanedJsDocViolations, backlog: ORPHANED_JSDOC_BACKLOG },
     { id: 4, rule: ROUND_TAG_RULE, pattern: ROUND_TAG_PATTERN, wholeLine: true, backlog: ROUND_TAG_BACKLOG },
+    { id: 7, rule: DIRECTIVE_REASON_RULE, scan: directiveReasonViolations, backlog: DIRECTIVE_REASON_BACKLOG },
     {
       id: 5,
       rule: DEFECT_NARRATION_RULE,
@@ -423,6 +553,9 @@ export function readGlossarySource(repositoryRoot = ROOT): string {
 function run(): void {
   const files = readScannedFiles();
   const violations = collectCommentViolations(files, readGlossarySource());
+  const changes = readChangesSinceBase();
+  if (changes === null) console.warn('check-comment-conventions: merge base unresolved, rule 8 skipped');
+  else violations.push(...collectDeletedDirectives(changes));
 
   if (violations.length > 0) {
     console.error(`check-comment-conventions: ${violations.length.toString()} violation(s)\n`);
@@ -433,7 +566,7 @@ function run(): void {
   }
 
   console.log(
-    `check-comment-conventions: clean (6 rules over ${files.length.toString()} non-test sources in `
+    `check-comment-conventions: clean (7 rules over ${files.length.toString()} non-test sources in `
     + `${SCANNED_ROOTS.join('/ and ')}/, comment text only)`,
   );
 }

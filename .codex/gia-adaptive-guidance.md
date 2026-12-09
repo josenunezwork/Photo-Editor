@@ -11,7 +11,7 @@ This is the second of the two owner-requested additional rounds.
 
 Primary main f96c490e34b3a1696da3798e9b3f58fb44784109 is tracked-clean;
 its untracked .artifacts directory is preserved. Root alone writes the integration
-checkout /Users/josenunez/.codex/worktrees/general-image-agent/Photo Editor on
+checkout ~/.codex/worktrees/general-image-agent/Photo Editor on
 codex/image-adaptive-guidance. Lanes use separate clean worktrees and fresh branches
 from this contract commit, preserving previous branches. Node 24.19.0 is mandatory.
 

@@ -129,69 +129,49 @@ describe('Inspector accessible names ride hosts that can carry them', () => {
 });
 
 /**
- * The Adjustments & Filters card is the only place the Inspector renders the active layer's
- * name. It used to lead with the constant category string at 12px and push the identity into a
- * 10px uppercase eyebrow, so selecting a different layer changed nothing prominent and the
- * user's own capitalisation was destroyed. Identity leads now; the category is the eyebrow.
+ * E2-2 (flat sections): the effect section header names the section, not the layer. The old
+ * eyebrow + identity pair truncated to "ADJUSTMENTS & …" over "0… · Raster layer" at panel
+ * width. The layer it acts on stays in the header's title, the Inspector tab's accessible name
+ * and the Layers selection; the header reads "Adjustments" with a Meta count.
  */
-describe('Inspector leads with the layer it is acting on', () => {
-  function identityLine(): HTMLElement {
-    const card = globalThis.document.querySelector('[data-inspector-primary]');
+describe('Inspector effect section header', () => {
+  function header(): HTMLElement {
+    const node = globalThis.document.querySelector('[data-inspector-effects-header]');
 
-    if (!(card instanceof HTMLElement)) {
-      throw new Error('Expected the Adjustments & Filters card');
+    if (!(node instanceof HTMLElement)) {
+      throw new Error('Expected the effect section header');
     }
 
-    const activeLayer = useEditorStore.getState().document?.layers.at(-1);
-
-    if (!activeLayer) {
-      throw new Error('Expected an active layer');
-    }
-
-    return within(card).getByText((_, element) => element?.textContent === activeLayer.name + ' · Raster layer');
+    return node;
   }
 
-  it('renders the layer identity in mixed case at the card lead weight', () => {
+  it('titles the section in sentence case at 12 / 600 with a Meta count', () => {
     useEditorStore.getState().newDocument(120, 60, 'transparent');
     renderInspector();
 
-    const identity = identityLine();
-
-    expect(identity.className).toContain('text-primary');
-    expect(identity.className).toContain('text-[12px]');
-    expect(identity.className).toContain('font-medium');
-    // `uppercase` would render IMG_2201 and img_2201 identically.
-    expect(identity.className).not.toContain('uppercase');
+    const title = within(header()).getByText('Adjustments');
+    expect(title.className).toContain('text-[12px]');
+    expect(title.className).toContain('font-semibold');
+    expect(title.className).not.toContain('uppercase');
+    const meta = within(header()).getByText('None yet');
+    expect(meta.className).toContain('text-[11px]');
+    expect(meta.className).toContain('text-secondary');
   });
 
-  it('changes the lead line when the layer is renamed', () => {
+  it('counts effects in the Meta and keeps the layer identity in the title', () => {
     useEditorStore.getState().newDocument(120, 60, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('vibrance');
     renderInspector();
 
-    const before = identityLine().textContent;
+    expect(within(header()).getByText('2 effects')).toBeTruthy();
     const layerId = useEditorStore.getState().document?.layers.at(-1)?.id ?? '';
 
     act(() => {
       useEditorStore.getState().setLayerName(layerId, 'Hero glass');
     });
 
-    expect(identityLine().textContent).toBe('Hero glass · Raster layer');
-    expect(identityLine().textContent).not.toBe(before);
-  });
-
-  it('demotes the constant category to the eyebrow above it', () => {
-    useEditorStore.getState().newDocument(120, 60, 'transparent');
-    renderInspector();
-
-    const category = screen.getByText('Adjustments & Filters');
-
-    expect(category.className).toContain('uppercase');
-    expect(category.className).toContain('text-[10px]');
-    // The eyebrow sits on bg-panel-raised, where text-muted measures 4.27 and fails AA.
-    expect(category.className).toContain('text-secondary');
-    expect(category.compareDocumentPosition(identityLine())).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expect(header().querySelector('[title]')?.getAttribute('title')).toBe('Hero glass · Raster layer');
   });
 });
 

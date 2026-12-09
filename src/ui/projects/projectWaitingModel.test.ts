@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
@@ -48,10 +48,20 @@ it('reads paused project status without loading the optional Review controls', a
   }
 });
 
+it('says a run stopped by a closed tab can resume only when Review offers Resume', () => {
+  const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
+  const interrupted = (patch: object) => ({ ...application('interrupted'), lease: null, attempts: [{}],
+    plan: { kind: 'project-method-v1', projectMethod: application('interrupted').plan.projectMethod },
+    batchSummary: { nextOrdinal: 4, activeOrdinal: null, resumeSafety: 'safe', ...patch } }) as unknown as AutomationJobRecord;
+  expect(projectMethodWaiting(interrupted({}), kept)?.label).toBe(COPY.stoppedResumable(4, 5));
+  expect(projectMethodWaiting(interrupted({ resumeSafety: 'uncertain' }), kept)?.label).toBe(COPY.stopped(4, 5));
+  expect(projectMethodWaiting(interrupted({ activeOrdinal: 4 }), kept)?.label).toBe(COPY.stopped(4, 5));
+});
+
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
-  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
-  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), progress: 0.8, destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), readyCount: 1, leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
   const completed = rows('kept', 'kept', 'undone', 'skipped', 'skipped');
@@ -136,7 +146,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
 
   expect(projectMethodWaiting(job, items, undefined, initialProject)).toEqual({
     label: COPY.ready(2),
-    compactLabel: COPY.cardReady(2),
+    compactLabel: COPY.cardReady(2), readyCount: 2,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
@@ -154,7 +164,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
   };
   expect(projectMethodWaiting(job, items, undefined, oneReadyEdited)).toEqual({
     label: COPY.ready(1),
-    compactLabel: COPY.cardReady(1),
+    compactLabel: COPY.cardReady(1), readyCount: 1,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
@@ -191,7 +201,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
   const threeReadyItems = rows('changed', 'changed', 'changed');
   expect(projectMethodWaiting(job, threeReadyItems, undefined, initialProject)).toEqual({
     label: COPY.ready(3),
-    compactLabel: COPY.cardReady(3),
+    compactLabel: COPY.cardReady(3), readyCount: 3,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
   const removedOne = {
@@ -199,7 +209,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
   };
   expect(projectMethodWaiting(job, threeReadyItems, undefined, removedOne)).toEqual({
     label: COPY.ready(2),
-    compactLabel: COPY.cardReady(2),
+    compactLabel: COPY.cardReady(2), readyCount: 2,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
   expect(projectMethodWaiting(job, threeReadyItems, undefined, { documents: [] })).toBeNull();
@@ -221,7 +231,7 @@ it('R7 selects the newest run that still has unkept Ready results ahead of newer
   // Among [run-10 (ready), run-20 (ready), run-30 (checks), run-40 (all kept)], newest Ready run (run-20) wins.
   const picked = selectProjectWaitingReview([oldestReady, middleReady, newestChecks, newestKept], itemsByJobId);
   expect(picked.job?.id).toBe('run-20');
-  expect(picked.waiting).toEqual({ label: COPY.ready(2), compactLabel: COPY.cardReady(2), destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
+  expect(picked.waiting).toEqual({ label: COPY.ready(2), compactLabel: COPY.cardReady(2), readyCount: 2, destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
 
   // The newest Ready run wins, and ledgers from other runs still contribute checks.
   const loaded: string[] = [];
@@ -268,11 +278,11 @@ it.each(['cancelled', 'paused', 'interrupted'] as const)('counts only the five c
   const documents = Array.from({ length: 120 }, (_, index) => reviewPhoto(`photo-${index}`));
   const project = { id: 'project', createdAt: 1, name: 'Catalogue', updatedAt: 1, documents };
   const base = finishedRun('stopped', 2, documents);
-  const run = { ...base, lease: null,
+  const run = { ...base, lease: null, attempts: [],
     plan: { ...base.plan, kind: 'project-method-v1', target: { kind: 'project', projectId: project.id } },
     batchSummary: { total: 120, completed: 12, processed: 7, skipped: 5, needsCheck: 5, exported: 0,
       nextOrdinal: 12, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' },
-  } satisfies Pick<AutomationJobRecord, 'lease' | 'plan' | 'batchSummary'>;
+  } satisfies Pick<AutomationJobRecord, 'lease' | 'attempts' | 'plan' | 'batchSummary'>;
   const job: AutomationJobRecord = status === 'cancelled'
     ? { ...run, status, outcome: { kind: 'cancelled', completedAt: 3, reason: 'Stopped by the person.' } }
     : { ...run, status, outcome: null };
@@ -290,7 +300,9 @@ it.each(['cancelled', 'paused', 'interrupted'] as const)('counts only the five c
   expect(filterProjectPhotos(documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'none' }, lookStates))
     .toEqual(documents.slice(12));
   const selection = await resolveProjectWaitingReview([job], database.listItems, undefined, project);
-  expect(selection.waiting?.label).toBe(COPY.ready(7));
+  // A run Review can resume says so, with the ready count, instead of plain ready.
+  expect(selection.waiting?.label).toBe(status === 'cancelled' ? COPY.ready(7)
+    : status === 'paused' ? COPY.pausedAt(12, 120, 7) : COPY.stoppedAt(12, 120, 7));
   expect(selection.waiting?.leftToProcess).toBe(108);
   expect(selection.secondaryWaiting).toEqual({ label: COPY.checks(5), destination: { kind: 'review', jobId: job.id, section: 'checks' } });
 });
@@ -490,7 +502,7 @@ it('reports a held draft as held, never as ready to keep', () => {
 
   const twoReady = rows('changed', 'changed', 'kept', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), twoReady, undefined, undefined, new Map([[1, '1']])))
-    .toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), leftToProcess: 1,
+    .toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), readyCount: 1, leftToProcess: 1,
       destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   expect(projectMethodWaiting(application('interrupted'), twoReady, undefined, undefined, new Map([[0, '0'], [1, '1']])))
     .toEqual({ label: COPY.held(2), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
@@ -511,4 +523,50 @@ it('keeps the strip selection byte-identical without holds and reads holds per r
   const resolved = await resolveProjectWaitingReview([job], async id => ({ items: itemsByJobId.get(id) ?? [], corruptCount: 0 }),
     undefined, undefined, holds);
   expect(resolved.waiting).toEqual(held.waiting);
+});
+
+describe('resumable stop or pause with ready photos', () => {
+  const resumable = (status: 'interrupted' | 'paused', patch: object = {}) => ({ ...application(status), lease: null, attempts: [{}],
+    plan: { kind: 'project-method-v1', projectMethod: application(status).plan.projectMethod },
+    batchSummary: { nextOrdinal: 4, activeOrdinal: null, resumeSafety: 'safe', ...patch } }) as unknown as AutomationJobRecord;
+  const settled = rows('changed', 'changed', 'kept', 'skipped', 'pending');
+
+  it('says Stopped with the ready count instead of hiding it behind plain ready', () => {
+    expect(projectMethodWaiting(resumable('interrupted'), settled)).toEqual({
+      label: COPY.stoppedAt(4, 5, 2), compactLabel: 'Stopped · Resume', resumable: true, leftToProcess: 1,
+      destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
+    expect(COPY.stoppedAt(110, 300, 110)).toBe('Stopped at 110 of 300 · 110 ready');
+  });
+
+  it('says Paused with counts', () => {
+    expect(projectMethodWaiting(resumable('paused'), settled)).toMatchObject({
+      label: 'Paused at 4 of 5 · 2 ready', compactLabel: 'Paused · Resume', resumable: true,
+      destination: { section: 'stopped' } });
+  });
+
+  it('names a recorded storage-full hold in the stopped label', () => {
+    const job = resumable('interrupted', { holdReason: 'storage-full' });
+    expect(projectMethodWaiting(job, settled)?.label).toBe('Stopped at 4 of 5 · storage full · 2 ready');
+  });
+
+  it('leaves a stop Review cannot resume, and finished runs, as before', () => {
+    expect(projectMethodWaiting(resumable('interrupted', { resumeSafety: 'uncertain' }), settled)?.label).toBe(COPY.ready(2));
+    expect(projectMethodWaiting({ ...application('succeeded'), id: 'a' }, rows('changed', 'changed', 'kept', 'skipped', 'skipped'))?.label).toBe(COPY.ready(2));
+  });
+});
+
+it('stops counting a check the person settled themselves, as its tile already says Fixed', () => {
+  const job = { ...application('succeeded'), id: 'run' };
+  const itemsByJobId = new Map([['run', rows('changed', 'skipped', 'skipped', 'skipped', 'kept')]]);
+  const open = selectProjectWaitingReview([job], itemsByJobId);
+  expect(open.waiting).toMatchObject({ label: COPY.ready(1), readyCount: 1 });
+  expect(open.secondaryWaiting?.label).toBe(COPY.checks(3));
+  const some = selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, undefined, new Set(['1', '3']));
+  expect(some.secondaryWaiting?.label).toBe(COPY.checks(1));
+  const all = selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, undefined, new Set(['1', '2', '3']));
+  expect(all.waiting?.label).toBe(COPY.ready(1));
+  expect(all.secondaryWaiting).toBeNull();
+  // With nothing ready either, no review is waiting at all.
+  const done = new Map([['run', rows('kept', 'skipped', 'skipped', 'skipped', 'kept')]]);
+  expect(selectProjectWaitingReview([job], done, undefined, undefined, undefined, new Set(['1', '2', '3'])).waiting).toBeNull();
 });

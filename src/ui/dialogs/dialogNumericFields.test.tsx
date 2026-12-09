@@ -324,6 +324,18 @@ describe('Enter and Escape in a dialog number field', () => {
     expect(document.activeElement).toBe(width);
   });
 
+  it('lines the New Document DPI field up with Fill on one label column', () => {
+    renderDialog(<DocumentSizeDialog actionLabel="Create" dpi={72} fill="white" height={768} includeDpi onFillChange={vi.fn()}
+      onHeightChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn()} onWidthChange={vi.fn()} open
+      setDpi={vi.fn()} title="New Document" width={1024} />);
+    const dpiRow = field('DPI').closest('[data-document-size-row="dpi"]');
+    const fillRow = document.querySelector('[data-document-size-row="fill"]');
+
+    expect(dpiRow?.className).toContain('grid-cols-[72px_1fr]');
+    expect(fillRow?.className).toBe(dpiRow?.className);
+    expect(dpiRow?.firstElementChild?.textContent).toBe('DPI');
+  });
+
   it('applies New Document from its DPI field', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { learnBrandMarks, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -11,6 +12,22 @@ import { ProjectMethodRequest } from './ProjectMethodRequest';
 import * as brandMarkUi from './projectMethodBrandMarkUi';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+
+const polyfilled = ['hasPointerCapture', 'releasePointerCapture', 'setPointerCapture', 'scrollIntoView'] as const;
+beforeAll(() => { for (const key of polyfilled) Object.defineProperty(Element.prototype, key, { configurable: true, value: () => false }); });
+afterAll(() => { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); });
+
+/** Opens a Select primitive trigger by its accessible name and returns the visible option labels. */
+async function openSelect(name: string): Promise<string[]> {
+  await userEvent.setup().click(screen.getByRole('combobox', { name }));
+  return (await screen.findAllByRole('option')).map(option => option.textContent ?? '');
+}
+
+async function chooseOption(name: string, optionName: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('combobox', { name }));
+  await user.click(await screen.findByRole('option', { name: optionName }));
+}
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -89,13 +106,13 @@ function Request({
     onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
 }
 
-it('keeps the next size option distinct from the automatic photo size', () => {
+it('keeps the next size option distinct from the automatic photo size', async () => {
   const photoSize = { width: 1000, height: 1000 };
-  const view = render(<Request photoSize={photoSize} initialSettings={{ size: photoSize }} />);
-  const picker = within(view.getByRole('combobox', { name: COPY.resultSizeLabel }));
-  expect(picker.getByRole('option', { selected: true })).toHaveProperty('value', 'photos');
-  expect(picker.queryByRole('option', { name: COPY.squareSize(1000) })).toBeNull();
-  expect(picker.getAllByRole('option')[1]?.textContent).toBe(COPY.squareSize(1200));
+  render(<Request photoSize={photoSize} initialSettings={{ size: photoSize }} />);
+  const options = await openSelect(COPY.resultSizeLabel);
+  expect(screen.getByRole('option', { selected: true }).textContent).toBe(COPY.fittedToPhotos(1000, 1000));
+  expect(screen.queryByRole('option', { name: COPY.squareSize(1000) })).toBeNull();
+  expect(options[1]).toBe(COPY.squareSize(1200));
 });
 
 it('shows the white-background instruction only for a valid non-white choice and still lets the person try it', () => {
@@ -141,8 +158,8 @@ it('measures a chosen project photo on device, keeps concurrent settings edits a
   const view = render(<Request documents={[photo]} readSource={readSource} onSettingsCapture={capture} />);
   const selector = view.getByRole('combobox', { name: COPY.referenceToneLabel });
   const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
-  expect(selector).toHaveProperty('value', '');
-  fireEvent.change(selector, { target: { value: photo.id } });
+  expect(selector.textContent).toContain(COPY.referenceToneNone);
+  await chooseOption(COPY.referenceToneLabel, photo.title);
   expect(readSource).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: project.id }), photo.id);
   expect(tryButton).toHaveProperty('disabled', true);
   fireEvent.click(view.getByRole('radio', { name: COPY.addShadow }));
@@ -151,7 +168,7 @@ it('measures a chosen project photo on device, keeps concurrent settings edits a
   expect(capture).toHaveBeenLastCalledWith(expect.objectContaining({
     shadow: 'add', referenceTone: { tone: expect.objectContaining({ photoId: photo.id }), profileDigest: expect.stringMatching(/^[a-f0-9]{64}$/) },
   }));
-  fireEvent.change(selector, { target: { value: '' } });
+  await chooseOption(COPY.referenceToneLabel, COPY.referenceToneNone);
   expect(capture).toHaveBeenLastCalledWith(expect.objectContaining({ shadow: 'add', referenceTone: undefined }));
 });
 
@@ -184,7 +201,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   const view = render(<Request firstSample={sampleRef} initialSettings={latest} markSet={detectedMarkSet} onSettingsCapture={next => { latest = next; }} />);
 
   const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
-  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoKeep }).checked).toBe(true);
+  expect(group.getByRole('radio', { name: COPY.logoKeep }).getAttribute('aria-checked')).toBe('true');
 
   fireEvent.click(group.getByRole('radio', { name: COPY.logoRemove }));
   expect(latest.logos).toEqual({ policy: 'remove' });
@@ -211,13 +228,13 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(previewFigure).not.toBeNull();
   const tryButton = view.getByRole('button', { name: COPY.tryOnSamples });
   const sizePicker = view.getByRole('combobox', { name: COPY.resultSizeLabel });
-  expect(tryButton.compareDocumentPosition(previewFigure!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(previewFigure!.compareDocumentPosition(sizePicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sizePicker.compareDocumentPosition(tryButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(previewFigure?.textContent).toContain('01-61362GY-A_f1');
   expect(previewFigure?.textContent).not.toContain('Corner preview (100%)');
   expect(view.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
 
-  fireEvent.change(group.getByRole('combobox', { name: COPY.logoCornerLabel }), { target: { value: 'top-left' } });
+  await chooseOption(COPY.logoCornerLabel, COPY.logoCorners['top-left']);
   fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) }), { target: { value: '28' } });
   fireEvent.change(group.getByRole('slider', { name: new RegExp(COPY.logoInsetLabel) }), { target: { value: '3.5' } });
 
@@ -228,8 +245,7 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(view.getAllByRole('slider', { name: new RegExp(COPY.logoInsetLabel) })).toHaveLength(1);
   expect(view.getByText(/new logo, top left/)).toBeTruthy();
 
-  const placement = group.getByRole('combobox', { name: COPY.logoCornerLabel });
-  fireEvent.change(placement, { target: { value: 'surface-quad' } });
+  await chooseOption(COPY.logoCornerLabel, COPY.logoMatchOriginal);
   expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
   expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) })).toHaveProperty('disabled', true);
   expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
@@ -261,11 +277,11 @@ it('explains an incompatible sample ratio and restores the preview when a corner
   const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
   fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
   fireEvent.change(document.querySelector('[data-project-method-logo-file-input]')!, { target: { files: [makePngFile(44, 44)] } });
-  const placement = await group.findByRole('combobox', { name: COPY.logoCornerLabel });
-  fireEvent.change(placement, { target: { value: 'surface-quad' } });
+  await group.findByRole('combobox', { name: COPY.logoCornerLabel });
+  await chooseOption(COPY.logoCornerLabel, COPY.logoMatchOriginal);
   expect(await group.findByText(COPY.logoAspectMismatch)).toBeTruthy();
   expect(document.querySelector('[data-project-method-logo-preview]')).toBeNull();
-  fireEvent.change(placement, { target: { value: 'top-left' } });
+  await chooseOption(COPY.logoCornerLabel, COPY.logoCorners['top-left']);
   expect(group.queryByText(COPY.logoAspectMismatch)).toBeNull();
   expect(document.querySelector('[data-project-method-logo-preview]')).not.toBeNull();
 });
@@ -275,17 +291,18 @@ it('shows too-small handling only when smaller photos exist and adjusts maxEnlar
   const noSmall = render(<Request initialSettings={latest} sizeScope={[{ width: 1400, height: 1400 }]} onSettingsCapture={next => { latest = next; }} />);
   expect(noSmall.queryByRole('group', { name: COPY.whenTooSmallTitle })).toBeNull();
   expect(noSmall.getByText(COPY.enlargementSummary('1.25×'))).toBeTruthy();
-  const adjustDetails = noSmall.getByText(COPY.enlargementAdjust).closest('details') as HTMLDetailsElement;
-  expect(adjustDetails.open).toBe(false);
-  fireEvent.click(noSmall.getByText(COPY.enlargementAdjust));
+  const adjustToggle = noSmall.getByRole('button', { name: COPY.enlargementAdjust });
+  expect(adjustToggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(adjustToggle);
+  expect(adjustToggle.getAttribute('aria-expanded')).toBe('true');
   fireEvent.change(noSmall.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.4' } });
   expect(latest.maxEnlargement).toBe(1.4);
   expect(noSmall.getByText(COPY.enlargementSummary('1.4×'))).toBeTruthy();
 
   cleanup();
   const withSmall = render(<Request initialSettings={latest} sizeScope={[{ width: 320, height: 320 }]} onSettingsCapture={next => { latest = next; }} />);
-  const smallGroup = within(withSmall.getByRole('group', { name: COPY.whenTooSmallTitle }));
-  expect(smallGroup.getByRole<HTMLInputElement>('radio', { name: COPY.whenTooSmallAsk }).checked).toBe(true);
+  const smallGroup = within(withSmall.getByRole('radiogroup', { name: COPY.whenTooSmallTitle }));
+  expect(smallGroup.getByRole('radio', { name: COPY.whenTooSmallAsk }).getAttribute('aria-checked')).toBe('true');
   fireEvent.click(smallGroup.getByRole('radio', { name: COPY.whenTooSmallKeepSize }));
   expect(latest.whenTooSmall).toBe('keep-size');
 
@@ -334,7 +351,7 @@ it('ignores a pending logo file decode that finishes after the person chose Keep
   expect(realResult.ok).toBe(true);
   resolveDecodeKeep(realResult);
   await new Promise(resolve => setTimeout(resolve, 20));
-  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoKeep }).checked).toBe(true);
+  expect(group.getByRole('radio', { name: COPY.logoKeep }).getAttribute('aria-checked')).toBe('true');
   expect(latest.logos).toEqual({ policy: 'keep' });
 
   // 2) Pending decode resolving after switching to Remove must not switch back to Replace either.
@@ -346,7 +363,7 @@ it('ignores a pending logo file decode that finishes after the person chose Keep
   expect(latest.logos).toEqual({ policy: 'remove' });
   resolveDecodeRemove(realResult);
   await new Promise(resolve => setTimeout(resolve, 20));
-  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoRemove }).checked).toBe(true);
+  expect(group.getByRole('radio', { name: COPY.logoRemove }).getAttribute('aria-checked')).toBe('true');
   expect(latest.logos).toEqual({ policy: 'remove' });
 
   // 3) Changing sample content version (same id & null thumbnail, new tileDocumentId) reloads sample preview.
@@ -482,7 +499,7 @@ it('has no blanket margin-text radio and shows approved marks with crops and per
   expect(withMarks.container.querySelector('[data-project-method-approved-margin-marks="true"]')).toBeNull();
 });
 
-it('offers the next distinct square preset, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', () => {
+it('offers the next distinct square preset, distinguishes exact vs majority vs fitted photo sizes, and applies Graphite tokens', async () => {
   const mixedScope: readonly Size[] = [
     { width: 1000, height: 1000 },
     { width: 1000, height: 1000 },
@@ -509,11 +526,11 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
       sizeScope={mixedScope}
     />,
   );
-  const select = view.getByRole('combobox', { name: COPY.resultSizeLabel });
-  expect(select.className).toContain('h-8');
-  const options = within(select).getAllByRole('option');
-  expect(options[0]?.textContent).toBe(COPY.mostPhotosSize(1000, 1000));
-  expect(options[1]?.textContent).toBe(COPY.squareSize(1200));
+  const options = await openSelect(COPY.resultSizeLabel);
+  expect(options[0]).toBe(COPY.mostPhotosSize(1000, 1000));
+  expect(options[1]).toBe(COPY.squareSize(1200));
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
   for (const input of view.container.querySelectorAll('input[type="radio"], input[type="range"], input[type="checkbox"]')) {
     expect(input.className).toContain('accent-accent');
   }
@@ -539,8 +556,7 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
       sizeScope={mixedScope}
     />,
   );
-  expect(within(view.getByRole('combobox', { name: COPY.resultSizeLabel })).getAllByRole('option')[0]?.textContent)
-    .toBe(COPY.fittedToPhotos(640, 640));
+  expect((await openSelect(COPY.resultSizeLabel))[0]).toBe(COPY.fittedToPhotos(640, 640));
 });
 
 it('reports a logo choice to the parent through onLogosEdited', () => {

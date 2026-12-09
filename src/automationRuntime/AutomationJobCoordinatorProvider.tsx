@@ -81,6 +81,24 @@ export interface AutomationJobRunnerState {
   latestPumpFailure: string | null;
 }
 
+/**
+ * The runner state after a pump pass or poll. It returns `current` itself when
+ * nothing a consumer can see changed, so a routine pass does not republish the
+ * coordinator value and re-render every consumer.
+ */
+export function nextAutomationJobRunnerState(
+  current: AutomationJobRunnerState,
+  capability: AutomationExecutionCapability,
+  latestPumpFailure: string | null = current.latestPumpFailure,
+): AutomationJobRunnerState {
+  const previous = current.capability;
+  const sameCapability = previous.available
+    ? capability.available && previous.mode === capability.mode
+    : !capability.available && previous.reason === capability.reason;
+  if (sameCapability && current.latestPumpFailure === latestPumpFailure) return current;
+  return { capability, latestPumpFailure };
+}
+
 export function automationJobRunnerMessage(runner: AutomationJobRunnerState): string | null {
   if (runner.capability.available) return runner.latestPumpFailure;
   if (runner.capability.reason === 'web-locks-rejected') return 'Runner unavailable: this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.';
@@ -760,13 +778,13 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       while (mountedRef.current) {
         const result = await automationExecutionGate.runExclusive(() => coordinatorRef.current!.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE));
         if (!mountedRef.current) break;
-        setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null });
+        setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability(), null));
         await refreshRef.current();
         if (result.status !== 'ran') break;
       }
     } catch (error) {
       if (!mountedRef.current) return;
-      setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: error instanceof Error ? error.message : 'The local runner stopped unexpectedly.' });
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability(), error instanceof Error ? error.message : 'The local runner stopped unexpectedly.'));
       await refreshRef.current();
     } finally {
       pumpRunningRef.current = false;
@@ -792,7 +810,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     void (async () => {
       await useAutomationJobsStore.getState().hydrate();
       if (!active) return;
-      setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
       schedulePump();
     })();
 
@@ -802,7 +820,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     // browser so expired leases and externally queued jobs are rediscovered.
     const pollId = window.setInterval(() => {
       if (!active) return;
-      setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
       void refreshRef.current();
       schedulePump();
     }, FALLBACK_POLL_MS);
@@ -894,7 +912,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     } catch (error) {
       // `runExclusive` records a rejected initial Web Locks request. Reflect
       // that immediately instead of waiting for the next background pump.
-      setRunner((current) => ({ ...current, capability: automationExecutionGate.getCapability() }));
+      setRunner((current) => nextAutomationJobRunnerState(current, automationExecutionGate.getCapability()));
       throw error;
     }
   }, [announceMutation]);

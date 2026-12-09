@@ -18,7 +18,6 @@ MIN_DETECTION_SCORE = 0.5
 # overlapping tile pass on large images when small repeated targets lose patch resolution at MAX_SIDE.
 SECONDARY_DETECTION_SCORE = 0.22
 SEED_DETECTION_SCORE = 0.45
-ADAPTIVE_MIN_PRIMARY_BOXES = 6
 SMALL_BOX_MEDIAN_AREA_FRACTION = 0.015
 ADAPTIVE_MIN_PIXELS = 4096
 ADAPTIVE_MAX_SEED_AREA_FRACTION = 0.15
@@ -29,9 +28,9 @@ TILE_OVERLAP_FRACTION = 0.20
 NMS_IOU_THRESHOLD = 0.45
 CLIPPED_CONTAINMENT_THRESHOLD = 0.70
 # Hardware and person prompts stay at the strict 0.50 floor so lower thresholds never add false areas on keypads,
-# handles, locks, hinges, or people.
+# handles, locks, hinges, people, animals, faces or hands (a watch dial or clock hand must not pass as one).
 STRICT_THRESHOLD_PROMPT_RE = re.compile(
-    r'\b(keypad|keypads|handle|handles|hinge|hinges|lock|locks|latch|latches|knob|knobs|nameplate|nameplates|hardware|person|people|human|worker)\b',
+    r'\b(keypad|keypads|handle|handles|hinge|hinges|lock|locks|latch|latches|knob|knobs|nameplate|nameplates|hardware|person|people|human|worker|animal|animals|face|faces|hand|hands)\b',
     re.IGNORECASE,
 )
 
@@ -59,7 +58,7 @@ def encode(context, image, cache, cache_key):
     synchronize()
     started = time.perf_counter()
     encoded = context.encode_image(image, max_side_length=MAX_SIDE, use_square_sizing=True)
-    cache.update({'key': cache_key, 'encoded': encoded})
+    cache.update({'key': cache_key, 'encoded': encoded, 'image': image})
     return encoded, elapsed(started)
 
 def warm(detector, interactive):
@@ -121,8 +120,22 @@ def build_text_union(flat_masks, accepted, score_values, height, width):
 def is_strict_prompt(text):
     return bool(STRICT_THRESHOLD_PROMPT_RE.search(text or ''))
 
+SINGLE_CONFIDENT_SCORE = 0.9
+MULTI_INSTANCE_WORD_RE = re.compile(r'\b(all|every|each|many|multiple|several|any)\b', re.IGNORECASE)
+
+def is_multi_instance_query(text):
+    # Plural nouns ("crumbs", "fuel cans") and quantifiers ask for every instance, so a tile pass can still add some.
+    words = re.findall(r"[a-z']+", (text or '').lower())
+    if MULTI_INSTANCE_WORD_RE.search(text or ''):
+        return True
+    return bool(words) and words[-1].endswith('s') and not words[-1].endswith(('ss', 'us', 'is', 'as'))
+
 def should_run_adaptive_text(accepted_boxes, width, height, text):
     if is_strict_prompt(text):
+        return False
+    # One confident (>= 0.9) primary-pass match for a singular name is the answer; tiling costs seconds. Measured on w15-backpack
+    # the primary box is only 0.80 (tiling lifts it to 0.935), so that photo still tiles: this does not claim it.
+    if len(accepted_boxes) == 1 and accepted_boxes[0]['score'] >= SINGLE_CONFIDENT_SCORE and not is_multi_instance_query(text):
         return False
     total_pixels = width * height
     if total_pixels < ADAPTIVE_MIN_PIXELS:
@@ -132,7 +145,9 @@ def should_run_adaptive_text(accepted_boxes, width, height, text):
     median_fraction = statistics.median(box['area'] for box in accepted_boxes) / total_pixels
     if median_fraction >= ADAPTIVE_MAX_SEED_AREA_FRACTION:
         return False
-    return len(accepted_boxes) < ADAPTIVE_MIN_PRIMARY_BOXES or median_fraction < SMALL_BOX_MEDIAN_AREA_FRACTION
+    # The 2x2 pass costs about 2-3 s: run it only when the primary pass missed the object or found only tiny ones.
+    # One to five clear objects (>= SMALL_BOX_MEDIAN_AREA_FRACTION of the frame) are already resolved at MAX_SIDE.
+    return median_fraction < SMALL_BOX_MEDIAN_AREA_FRACTION
 
 def compute_2x2_tiles(width, height):
     tile_w = min(width, max(1, int(round(width * (0.5 + TILE_OVERLAP_FRACTION / 2.0)))))
@@ -349,11 +364,33 @@ def refine_adaptive_text_detections(
 def ready():
     return {'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'capabilities': ['interactive', 'text']}
 
-def requests(lines):
+def checkpoint_sha256(path):
+    # The single integrity check of the 3.3 GiB checkpoint per process (the parent no longer hashes it too).
+    with open(path, 'rb') as handle:
+        if hasattr(hashlib, 'file_digest'):
+            return hashlib.file_digest(handle, 'sha256').hexdigest()
+        digest = hashlib.new('sha256')
+        for chunk in iter(lambda: handle.read(4 * 1024 * 1024), b''):
+            digest.update(chunk)
+        return digest.hexdigest()
+
+def resolve_source(source, cache):
+    # A sourceRef names pixels the parent already verified and this process already encoded; anything else is decoded.
+    ref = source.get('sourceRef')
+    if ref is None:
+        return source, source_image(source)
+    if cache.get('key') == ref['sha256'] + ':' + str(ref['width']) + 'x' + str(ref['height']) and 'image' in cache:
+        return ref, cache['image']
+    return ref, None
+
+def requests(lines, cache):
     for line in lines:
         request = json.loads(line)
-        source = request['source']
-        image = source_image(source)
+        source, image = resolve_source(request['source'], cache)
+        if image is None:
+            # One miss answers the whole line; the parent resends the pixels once.
+            print(json.dumps({'kind': 'cache-miss', 'sourceSha256': source['sha256']}, separators=(',', ':')), flush=True)
+            continue
         if request['mode'] == 'text-batch':
             for prompt in request['prompts']:
                 yield {'mode': 'text', **prompt}, source, image
@@ -365,11 +402,7 @@ def main():
     parser.add_argument('--checkpoint', required=True)
     parser.add_argument('--code-root', required=True)
     args = parser.parse_args()
-    with open(args.checkpoint, 'rb') as checkpoint:
-        digest = hashlib.sha256()
-        for chunk in iter(lambda: checkpoint.read(4 * 1024 * 1024), b''):
-            digest.update(chunk)
-    if not os.path.isabs(args.code_root) or digest.hexdigest() != CHECKPOINT or not torch.backends.mps.is_available():
+    if not os.path.isabs(args.code_root) or checkpoint_sha256(args.checkpoint) != CHECKPOINT or not torch.backends.mps.is_available():
         raise SystemExit(2)
     sys.path.insert(0, args.code_root)
     from muggled_sam.v3p1_sam.make_sam_v3p1 import make_samv3p1_from_state_dict
@@ -379,7 +412,7 @@ def main():
     cache = {}
     warm(detector, interactive)
     print(json.dumps(ready(), separators=(',', ':')), flush=True)
-    for request, source, image in requests(sys.stdin):
+    for request, source, image in requests(sys.stdin, cache):
         cache_key = source['sha256'] + ':' + str(source['width']) + 'x' + str(source['height'])
         if request['mode'] == 'interactive':
             encoded, encode_ms = encode(interactive, image, cache, cache_key)
