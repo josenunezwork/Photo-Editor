@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { learnBrandMarks, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -77,6 +77,8 @@ function Request({
   documents = project.documents,
   readSource = vi.fn(),
   onLogosEdited,
+  localOnly = true,
+  onTryWith,
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
@@ -90,6 +92,9 @@ function Request({
   documents?: LibraryDocumentRef[];
   readSource?: ProjectMethodSourceReader;
   onLogosEdited?: () => void;
+  localOnly?: boolean;
+  /** Called with the settings the try would build from, as the parent's Try on Samples reads them. */
+  onTryWith?: (settings: HandBuiltMethodSettings) => void;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief, documents }} samples={[]} readSource={readSource}
@@ -103,7 +108,7 @@ function Request({
     settings={settings} engineBusy={false} blockedReason={null}
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
     onLogosEdited={onLogosEdited}
-    onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
+    onTry={() => { onTry(); onTryWith?.(settings); }} onUseOnDevice={vi.fn()} localOnly={localOnly} />;
 }
 
 it('keeps the next size option distinct from the automatic photo size', async () => {
@@ -565,4 +570,71 @@ it('reports a logo choice to the parent through onLogosEdited', () => {
   expect(onLogosEdited).not.toHaveBeenCalled();
   fireEvent.click(within(view.getByRole('group', { name: COPY.logoSectionTitle })).getByRole('radio', { name: COPY.logoRemove }));
   expect(onLogosEdited).toHaveBeenCalledTimes(1);
+});
+
+describe('typed words on this device', () => {
+  beforeEach(() => vi.stubGlobal('__AGENTIC_PROVIDERS__', false));
+  const typed = 'light grey background, a bit more room, soft shadow';
+  const describeLook = (value: string) => fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value } });
+  const tryOnSamples = () => fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+
+  it('reads the words back and tries the samples with what they asked for, once', async () => {
+    const tried: HandBuiltMethodSettings[] = [];
+    render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
+    describeLook(typed);
+    tryOnSamples();
+    expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+    await waitFor(() => expect(tried).toHaveLength(1));
+    expect(tried[0]).toMatchObject({ background: '#f2f2f2', margin: 0.15, shadow: 'add', request: typed });
+    // The same words are not applied twice: a second try uses the settings as they are.
+    tryOnSamples();
+    expect(tried).toHaveLength(2);
+    expect(tried[1]).toMatchObject({ background: '#f2f2f2', margin: 0.15, shadow: 'add' });
+  });
+
+  it('names skipped words without saying it did not understand when something was applied', async () => {
+    const tried: HandBuiltMethodSettings[] = [];
+    render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
+    describeLook('a little more room around each product, shiny light grey');
+    tryOnSamples();
+    expect(await screen.findByText('Light grey background · more room. Skipped “shiny”.')).toBeTruthy();
+    await waitFor(() => expect(tried).toHaveLength(1));
+    expect(screen.queryByText(/Did not understand/)).toBeNull();
+  });
+
+  it('holds the try when nothing typed could be used, then tries on a second click', () => {
+    const onTry = vi.fn();
+    render(<Request localOnly={false} onTry={onTry} />);
+    describeLook('make it pop');
+    tryOnSamples();
+    expect(screen.getByText(/^Did not understand “make it pop”\./)).toBeTruthy();
+    expect(onTry).not.toHaveBeenCalled();
+    tryOnSamples();
+    expect(onTry).toHaveBeenCalledOnce();
+  });
+
+  it('shows the suggested description as a placeholder and builds nothing from it', () => {
+    const tried: HandBuiltMethodSettings[] = [];
+    render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ request: COPY.requestDefault }} />);
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
+    expect(box.value).toBe('');
+    expect(box.placeholder).toBe(COPY.requestDefault);
+    tryOnSamples();
+    expect(tried).toHaveLength(1);
+    expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin, shadow: HAND_BUILT_DEFAULTS.shadow });
+    expect(document.querySelector('[data-project-method-request-understood]')).toBeNull();
+  });
+
+  it('does not read a saved description the person did not type here', () => {
+    const tried: HandBuiltMethodSettings[] = [];
+    render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ request: 'Light grey, more room' }} />);
+    tryOnSamples();
+    expect(tried).toHaveLength(1);
+    expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin });
+  });
+
+  it('keeps the request step local-only without a description box', () => {
+    render(<Request />);
+    expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  });
 });

@@ -14,6 +14,8 @@ import type { Size } from '@/lib/marketplace/types';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { ProjectMethodEngineCard, useProjectMethodAuthoringConnection, type ProjectMethodEngineCardProps } from './ProjectMethodEngineCard';
+import { reviseHandBuiltLook } from './handBuiltLookWords';
+import { HAND_BUILT_LOOK_WORDS_COPY } from './handBuiltLookWordsCopy';
 import { ProjectMethodLogoControl } from './ProjectMethodLogoControl';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltSizeIssue, validHandBuiltBackground, validHandBuiltEdge,
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -25,7 +27,7 @@ import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
 
-interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice'> {
+interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice' | 'actionHost'> {
   readonly settings: HandBuiltMethodSettings;
   readonly engineBusy: boolean;
   readonly blockedReason: string | null;
@@ -241,18 +243,59 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     marginSlider.current?.focus();
     onUseOnDevice();
   };
-  const engineCard = __AGENTIC_PROVIDERS__ && !localOnly ? <ProjectMethodEngineCard {...engineProps} engine={engine} key="engine" onUseOnDevice={useOnDevice} request={settings.request} /> : null;
-  const tryButton = <button aria-describedby={tryDescription} className={`${PRIMARY} w-fit`}
-    disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>;
+  // The suggested description is a placeholder, never text the look is built from or the engine is sent.
+  const typedRequest = settings.request === COPY.requestDefault ? '' : settings.request;
+  // Only words typed here are read: a saved look's stored description is not a request to change it.
+  const [typedHere, setTypedHere] = useState(false);
+  const typedWords = typedHere ? typedRequest.trim() : '';
+  // The typed words as last read on this device, and the line that repeats them back.
+  const [readBack, setReadBack] = useState<{ readonly words: string; readonly line: string } | null>(null);
+  // Settings the typed words replaced: once the new ones arrive, the samples are tried with them.
+  const [tryAfter, setTryAfter] = useState<HandBuiltMethodSettings | null>(null);
+  useEffect(() => {
+    if (!tryAfter || settings === tryAfter) return;
+    setTryAfter(null);
+    onTry();
+  }, [tryAfter, settings, onTry]);
+  const tryWithWords = () => {
+    if (localOnly || !typedWords || readBack?.words === typedWords) { onTry(); return; }
+    const revision = reviseHandBuiltLook({ words: typedWords, settings, photoSize });
+    if (revision.kind === 'change') {
+      setReadBack({ words: typedWords, line: revision.notes.length ? `${revision.understood}. ${revision.notes.join(' ')}` : revision.understood });
+      setTryAfter(settings);
+      onSettingsChange({ ...revision.settings, request: settings.request });
+      if (revision.followsPhotos) onUsePhotoSize?.();
+      return;
+    }
+    if (revision.kind === 'undo') { onTry(); return; }
+    setReadBack({ words: typedWords, line: revision.reply });
+    // Nothing to change tries the look as it is; words it could not use wait for an edit, or a second click to try anyway.
+    if (revision.reply === HAND_BUILT_LOOK_WORDS_COPY.nothingChanged) onTry();
+  };
+  const [engineActionHost, setEngineActionHost] = useState<HTMLElement | null>(null);
+  const inFooter = Boolean(footerHost);
+  const engineCard = __AGENTIC_PROVIDERS__ && !localOnly ? <ProjectMethodEngineCard {...engineProps} actionHost={inFooter && canWrite ? engineActionHost : null}
+    engine={engine} key="engine" onUseOnDevice={useOnDevice} request={typedRequest} /> : null;
+  // One main button per state: when the engine can write the look, its action is the primary and trying the on-device
+  // settings is a plain button beside them.
+  const tryButton = <button aria-describedby={tryDescription} className={`${canWrite ? BUTTON : PRIMARY} w-fit`}
+    disabled={engineBusy || tryDescription !== undefined} onClick={tryWithWords} type="button">{COPY.tryOnSamples}</button>;
   const blockedNote = blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null;
   // In the dialog the one primary sits in the pinned footer, with the sample-check status on its left; alone, it stays in the form.
-  const inFooter = Boolean(footerHost);
-  const tryAction = inFooter ? null : <div className="flex flex-wrap items-center gap-2">{tryButton}{blockedNote}</div>;
+  const tryAction = inFooter && !canWrite ? null : <div className="flex flex-wrap items-center gap-2">{tryButton}{inFooter ? null : blockedNote}</div>;
   const statusLine = sampleCheckStatus ? <p className="text-[11px] tabular-nums text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null;
   const footerPortal = footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-request-footer="true">
     <div className="grid min-w-0 gap-0.5">{statusLine}{blockedNote}</div>
-    {tryButton}
+    {canWrite && engineCard ? <div className="flex flex-wrap gap-2" data-project-method-engine-action="true" ref={setEngineActionHost} /> : tryButton}
   </div>, footerHost) : null;
+  const description = localOnly ? null : <div className="grid gap-1" key="description">
+    <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}
+      <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
+        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
+    </label>
+    {readBack && readBack.words === typedWords
+      ? <p className="text-[11px] text-secondary" data-project-method-request-understood="true" role="status">{readBack.line}</p> : null}
+  </div>;
   const sizeChoices = [
     ...(photoSize && photoSizeLabel ? [{ value: 'photos', label: photoSizeLabel }] : []),
     ...sizeOptions.map(([id, { width, height }]) => ({ value: id, label: width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height) })),
@@ -453,18 +496,13 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     {inFooter ? null : sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
     {footerPortal}
     {canWrite ? [
-      <div className="grid gap-3" key="description">
-        <label className="grid gap-1 text-[12px] text-primary">{COPY.requestLabel}
-          <textarea className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={500} disabled={engineBusy}
-            onChange={event => onSettingsChange({ ...settings, request: event.currentTarget.value })} value={settings.request} />
-        </label>
-      </div>,
+      description,
       engineCard,
       <details className="border-t border-border pt-3" key="secondary" ref={onDeviceDetails}>
         <summary className="focus-ring w-fit cursor-pointer text-[12px] text-primary">{COPY.handTitle}</summary>
         <div className="grid gap-3 pt-3">{tryAction}{handForm}</div>
       </details>,
-    ] : [<div key="local">{handForm}</div>, engineCard]}
+    ] : [description, <div key="local">{handForm}</div>, engineCard]}
     {onReturnToResults ? <button className={`${BUTTON} w-fit`} disabled={engineBusy} onClick={onReturnToResults} type="button">{COPY.engineReturnToSamples}</button> : null}
   </section>;
 }

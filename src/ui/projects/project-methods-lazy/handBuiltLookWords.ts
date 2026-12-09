@@ -22,6 +22,10 @@ export type HandBuiltLookRevision =
     /** The size asked for is the photos' own: the caller follows the photos (its "photos" size choice), not a fixed size. */
     readonly followsPhotos: boolean;
     readonly reply: string;
+    /** The change read back in short parts, for a confirmation line before it is tried. */
+    readonly understood: string;
+    /** The reply's sentences after the change itself: limits reached and words skipped. */
+    readonly notes: readonly string[];
   }
   | { readonly kind: 'refusal'; readonly reply: string; readonly suggestions: readonly string[] }
   | { readonly kind: 'undo'; readonly reply: string };
@@ -53,7 +57,9 @@ const COLOUR_RE = new RegExp(`\\b(${COLOURS.map(([name]) => name).join('|')})\\b
 const FILLERS = new Set(('please pls make makes it its the a an to set use change put give me can could would will you i id want like some on of '
   + 'for in at as be is are should now instead too so that this these those there just all them everything my our we lets let us have go get '
   + 'try bit little slightly touch tad lot much very really also maybe perhaps thanks thank ok okay yes hi hey look looks photos photo images '
-  + 'image pictures picture one ones nice good bg keep up do').split(' '));
+  + 'image pictures picture one ones nice good bg keep up do '
+  // "a little more room around each product": where and for what a request applies, never a request of its own.
+  + 'each every per single around round behind product products item items shot shots listing listings').split(' '));
 
 const NOUN = '(?:logos?|watermarks?|brand ?marks?)';
 const ROOM_NOUN = '(?:breathing room|white space|whitespace|room|margins?|space|spacing|padding|border|gap)';
@@ -249,12 +255,15 @@ export function reviseHandBuiltLook({ words, settings, photoSize }: HandBuiltLoo
   const draft: Draft = { background: settings.background.toLowerCase(), margin: settings.margin, shadow: settings.shadow, size: fromSize,
     followsPhotos: false, logos: settings.logos, touched: new Set(), notes: [], unknown: [] };
   for (const clause of text.split(SPLIT).map(part => part?.trim()).filter((part): part is string => Boolean(part))) {
-    const left = readClause(clause, draft, photoSize).split(' ').filter(word => word && !FILLERS.has(word.replace(/'s$/, '')));
-    if (left.length) draft.unknown.push(clause);
+    const rest = readClause(clause, draft, photoSize);
+    const left = rest.split(' ').filter(word => word && !FILLERS.has(word.replace(/'s$/, '')));
+    // A clause nothing was taken from is quoted whole; otherwise only its words that were not understood are named.
+    if (left.length) draft.unknown.push(rest.trim() === clause ? clause : left.join(' '));
   }
 
   const notes = [...new Set(draft.notes)];
-  const unknown = draft.unknown.length ? [COPY.notUnderstood(draft.unknown.join(', '))] : [];
+  const unknownWords = draft.unknown.join(', ');
+  const unknown = draft.unknown.length ? [COPY.notUnderstood(unknownWords)] : [];
   const parts: string[] = [];
   const changed: HandBuiltLookField[] = [];
   const fromBackground = settings.background.toLowerCase();
@@ -288,6 +297,23 @@ export function reviseHandBuiltLook({ words, settings, photoSize }: HandBuiltLoo
     size: draft.size,
     ...(changed.includes('logos') ? { logos: draft.logos } : {}),
   };
+  // Something was applied, so the reply never says "Did not understand": it names only the words it skipped.
+  const skipped = draft.unknown.length ? [COPY.skipped(unknownWords)] : [];
   return { kind: 'change', settings: next, changed, followsPhotos: draft.followsPhotos,
-    reply: [`${sentence(parts.join(', '))}.`, ...notes, ...unknown].join(' ') };
+    reply: [`${sentence(parts.join(', '))}.`, ...notes, ...skipped].join(' '),
+    understood: understoodLine(settings, next, changed, draft.followsPhotos), notes: [...notes, ...skipped] };
+}
+
+/** What a change means in the person's own terms, one part per changed setting: "Light grey background · more room · soft shadow". */
+function understoodLine(from: HandBuiltMethodSettings, to: HandBuiltMethodSettings, changed: readonly HandBuiltLookField[], followsPhotos: boolean): string {
+  const size = to.size ?? HAND_BUILT_DEFAULTS.size;
+  const part: Record<HandBuiltLookField, () => string> = {
+    background: () => COPY.understoodBackground(colourName(to.background)),
+    margin: () => to.margin > from.margin ? COPY.understoodMoreRoom : COPY.understoodLessRoom,
+    shadow: () => to.shadow === 'add' ? COPY.understoodShadowAdd : to.shadow === 'remove' ? COPY.understoodShadowRemove : COPY.understoodShadowKeep,
+    size: () => followsPhotos ? COPY.understoodOriginalSize : COPY.sizeValue(size.width, size.height),
+    logos: () => to.logos?.policy === 'remove' ? COPY.understoodLogosRemove : COPY.understoodLogosKeep,
+  };
+  const order: readonly HandBuiltLookField[] = ['background', 'margin', 'shadow', 'size', 'logos'];
+  return sentence(order.filter(field => changed.includes(field)).map(field => part[field]()).join(COPY.understoodJoin));
 }

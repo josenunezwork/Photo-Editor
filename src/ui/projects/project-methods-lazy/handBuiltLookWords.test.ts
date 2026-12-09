@@ -147,9 +147,33 @@ describe('reviseHandBuiltLook', () => {
   it('applies what it understood and names what it did not', () => {
     const result = change(revise('light grey and make it pop'));
     expect(result.settings.background).toBe('#f2f2f2');
-    expect(result.reply).toBe('Background white → light grey. Did not understand “make it pop”.');
+    expect(result.reply).toBe('Background white → light grey. Skipped “make it pop”.');
     expect(change(revise('more room, transparent background')).reply)
       .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid colour such as white.');
+  });
+
+  it('never says "Did not understand" when a change was applied, and names only the words it skipped', () => {
+    // The live example: a change applied and filler words read as a request.
+    const live = change(revise('a little more room around each product'));
+    expect(live.settings.margin).toBe(0.34);
+    expect(live.reply).toBe('Margin 29% → 34%.');
+    for (const words of ['a little more room around every item', 'slightly more space around each of the products',
+      'a bit more room per product', 'light grey behind each product']) {
+      expect(change(revise(words)).reply, words).not.toMatch(/Did not understand|Skipped/);
+    }
+    // Something taken from the clause: only the leftover word is named, not the whole clause.
+    const partial = change(revise('light grey background behind the shiny product'));
+    expect(partial.reply).toBe('Background white → light grey. Skipped “shiny”.');
+    expect(partial.notes).toEqual(['Skipped “shiny”.']);
+  });
+
+  it('reads a change back in short parts', () => {
+    const typed = change(revise('light grey background, a bit more room, soft shadow'));
+    expect(typed.understood).toBe('Light grey background · more room · soft shadow');
+    expect(change(revise('white background with less room and no shadow', { ...base, background: '#f2f2f2' })).understood)
+      .toBe('White background · less room · no shadow');
+    expect(change(revise('original size, remove the logos')).understood).toBe('Original size · corner logos removed');
+    expect(change(revise('square 2000')).understood).toBe('2000 × 2000 px');
   });
 
   const REFUSALS: readonly (readonly [string, RegExp])[] = [
@@ -218,6 +242,8 @@ describe('reviseHandBuiltLook', () => {
       expect(revise(words, settings)).toEqual(first);
       expect(first.reply.length).toBeGreaterThan(0);
       if (first.kind !== 'change') continue;
+      expect(first.reply).not.toMatch(/Did not understand/);
+      expect(first.understood.length).toBeGreaterThan(0);
       const out = first.settings;
       expect(validHandBuiltBackground(out.background)).toBe(true);
       expect(handBuiltSizeIssue(out.size!)).toBeNull();
