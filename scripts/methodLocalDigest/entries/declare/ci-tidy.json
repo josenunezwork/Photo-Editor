@@ -1,0 +1,6 @@
+{
+  "lane": "ci-tidy",
+  "files": ["scripts/catalogue/catalogueReleaseDrift.ts"],
+  "kind": "equivalent",
+  "reason": "Only the text of LOOK_MARGIN_NOTE (a reference note printed in the release-drift report) changes: a drifting line number is replaced by the symbol name. No pixel, matte, tone, hold or proof code changes."
+}

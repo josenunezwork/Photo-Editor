@@ -1356,6 +1356,30 @@ export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResu
   });
 }
 
+/**
+ * Engine-eval receipt JSON added or modified by the candidate diff (`baseRef...HEAD`) or by `checkCommit` alone.
+ * A `checkCommit` that does not resolve, or whose diff fails, is refused: reading it as "no receipts" would report
+ * ready for a commit the gate never saw. The `baseRef` path keeps reading a failed diff as no receipts.
+ */
+export async function listTouchedEngineEvalReceipts(
+  repo: string,
+  options: Readonly<{ baseRef: string; checkCommit?: string }>,
+): Promise<{ readonly files: readonly string[] } | { readonly reason: string }> {
+  const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
+  const toJson = (out: string) => out.split('\n').map(s => s.trim()).filter(s => s.endsWith('.json'));
+  const commit = options.checkCommit;
+  if (commit === undefined) {
+    return { files: toJson(await git(['diff', '--name-only', '--diff-filter=AM', `${options.baseRef}...HEAD`, '--', 'scripts/engine-eval']).catch(() => '')) };
+  }
+  const resolved = await git(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).catch(() => '');
+  if (!resolved) return { reason: `--check-commit ${commit} is not a commit in this repository; refusing to check receipts it cannot see.` };
+  try {
+    return { files: toJson(await git(['diff', '--name-only', '--diff-filter=AM', `${resolved}^1`, resolved, '--', 'scripts/engine-eval'])) };
+  } catch {
+    return { reason: `--check-commit ${commit} could not be diffed against its first parent; refusing to check receipts it cannot see.` };
+  }
+}
+
 async function runGuardRatchetCheck(
   repo: string,
   options: Readonly<{ baseRef: string; checkCommit?: string }>,
@@ -1456,10 +1480,15 @@ async function runGuardRatchetCheck(
 
     // Check any engine-eval receipt JSON touched by the candidate diff (or explicit --check-commit) for verdict:"blocked".
     const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
-    const diffSpec = options.checkCommit
-      ? ['diff', '--name-only', '--diff-filter=AM', `${options.checkCommit}^1`, options.checkCommit, '--', 'scripts/engine-eval']
-      : ['diff', '--name-only', '--diff-filter=AM', `${options.baseRef}...HEAD`, '--', 'scripts/engine-eval'];
-    const touchedFiles = (await git(diffSpec).catch(() => '')).split('\n').map(s => s.trim()).filter(s => s.endsWith('.json'));
+    const touched = await listTouchedEngineEvalReceipts(repo, options);
+    if ('reason' in touched) {
+      return {
+        reason: touched.reason,
+        executed: { liveNeighbourCells: liveRows.length, paidNeighbourCells: paidRows.length, packedPrograms: probePrograms.length },
+        metrics: { verdict: 'blocked' },
+      };
+    }
+    const touchedFiles = touched.files;
     const blockedReceipts: BlockedReceiptFinding[] = [];
     for (const relative of touchedFiles) {
       const raw = options.checkCommit
