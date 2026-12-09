@@ -1,5 +1,5 @@
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
-import { measurePhoto, type MeasurementPixels } from './photoMeasurements';
+import { measurePhoto, PHOTO_FACE_EVIDENCE_VERSION, type MeasurementPixels } from './photoMeasurements';
 
 export type PhotoSubjectAnalyzer = (pixels: MeasurementPixels, wasmUrl?: string) => Promise<{ faceDetected: boolean | null; matte: Uint8Array | null }>;
 
@@ -37,7 +37,7 @@ export async function measurePhotoMessage(request: PhotoMeasurementWorkerRequest
     if (analyzeSubject) {
       const subject = await analyzeSubject(pixels, request.wasmUrl);
       if (subject.matte) evidence = measurePhoto(pixels, subject.matte, 'local-segmentation');
-      evidence = { ...evidence, faceDetected: subject.faceDetected };
+      evidence = { ...evidence, faceDetected: subject.faceDetected, faceVersion: PHOTO_FACE_EVIDENCE_VERSION };
     }
     return { evidence };
   } catch { return { error: true }; }

@@ -7,6 +7,8 @@ export interface PhotoMeasurements {
   readonly height: number;
   readonly sharpness: number;
   readonly faceDetected?: boolean | null;
+  /** Face rule that produced `faceDetected`; absent on records written before rule 2 (read as rule 1). */
+  readonly faceVersion?: number;
   readonly sharpnessRegion: 'subject' | 'centre-weighted';
   readonly exposure: PhotoExposure;
   readonly noise: number;
@@ -14,6 +16,9 @@ export interface PhotoMeasurements {
   readonly hash: string;
   readonly subject: { readonly area: number; readonly x: number; readonly y: number; readonly exposure?: PhotoExposure; readonly method?: 'provided-matte' | 'plain-background' | 'local-segmentation' } | null;
 }
+/** Rule 2 vetoes a face found on a product mark (mtc-triageface); it can only turn a detected face off. */
+export const PHOTO_FACE_EVIDENCE_VERSION = 2;
+
 export interface CachedPhotoMeasurements {
   readonly sourceKey: string;
   readonly fileKey: string;

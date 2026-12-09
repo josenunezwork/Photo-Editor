@@ -1,4 +1,4 @@
-import { photoMeasurementSourceKey, photoMeasurementFileKey, reusablePhotoMeasurements } from './photoMeasurementCache';
+import { currentFaceEvidence, photoMeasurementSourceKey, photoMeasurementFileKey, reusablePhotoMeasurements } from './photoMeasurementCache';
 import type { LibraryDocumentRef } from './types';
 import type { CachedPhotoMeasurements, PhotoMeasurements } from './photoMeasurements';
 import type { PhotoMeasurementWorkerRequest } from './photoMeasurementWorker';
@@ -16,9 +16,9 @@ type MeasurementOptions = {
   ids?: readonly string[]; signal?: AbortSignal; progress?: (done: number, total: number) => void;
 };
 
-/** Stored measurements answer a run only when fresh for this file and, for a subject run, already carry face evidence. */
+/** Stored measurements answer a run only when fresh for this file and, for a subject run, carry face evidence from the current rule. */
 function reusableForRun(cache: CachedPhotoMeasurements | undefined, sourceKey: string, fileKey: string, subject: boolean | undefined): cache is CachedPhotoMeasurements {
-  return reusablePhotoMeasurements(cache, sourceKey, fileKey) && (!subject || cache.evidence.faceDetected !== undefined);
+  return reusablePhotoMeasurements(cache, sourceKey, fileKey) && (!subject || currentFaceEvidence(cache.evidence));
 }
 
 const projectQueues = new Map<string, Promise<unknown>>();
