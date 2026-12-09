@@ -5612,7 +5612,8 @@ export class Compositor {
           layerTexture,
           layer.effects,
           this.sourceRevisions.get(layer.id) ?? 0,
-          this.selectionClip(document, layer, false),
+          // A layer whose effects were kept whole (an Ask look) does not follow a marquee drawn later.
+          layer.adjustmentSelection === 'ignore' ? null : this.selectionClip(document, layer, false),
         ))
       : layerTexture;
 
@@ -6007,7 +6008,7 @@ export class Compositor {
         layer.visible
         && layer.opacity > 0
         && layer.effects.some((effect) => effect.enabled)
-        && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'),
+        && layer.adjustmentSelection !== 'ignore',
     );
   }
 

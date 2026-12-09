@@ -77,10 +77,23 @@ describe('MAGIC1 T selection-neutral compiler', () => {
     expect(source.layers[0]!.effects).toHaveLength(0);
   });
 
-  it('leaves a selection-free compile exactly as the plain compiler makes it', () => {
+  it('compiles a selection-free whole-photo look as the plain compiler does, with the photo layer kept whole', () => {
+    // j-askmarquee: a kept "warmer" on a one-layer photo vanished outside a marquee drawn after Keep.
     const source = photo(false);
     const input = { sourceDocument: source, anchorDocument: source, graph: warm, ownedIds: ids, regions: [] };
-    expect(compiler.compile(input)).toEqual(CREATIVE_ASSIGNMENT_COMPILER_V1.compile(input));
+    const plain = CREATIVE_ASSIGNMENT_COMPILER_V1.compile(input), neutral = compiler.compile(input);
+    if (plain.code !== 'compiled' || neutral.code !== 'compiled') throw new Error('compile');
+    expect(plain.document.layers[0]!.adjustmentSelection).toBeUndefined();
+    expect(neutral.document.layers[0]!.adjustmentSelection).toBe('ignore');
+    expect({ ...neutral, document: { ...neutral.document, layers: [{ ...neutral.document.layers[0]!, adjustmentSelection: undefined }] } })
+      .toEqual({ ...plain, document: { ...plain.document, layers: [{ ...plain.document.layers[0]!, adjustmentSelection: undefined }] } });
+  });
+
+  it('leaves the photo layer following a live selection when the look is drafted inside one', () => {
+    const source = photo(true);
+    const result = compiler.compile({ sourceDocument: source, anchorDocument: source, graph: warm, ownedIds: ids, regions: [] });
+    if (result.code !== 'compiled') throw new Error(result.reason);
+    expect(result.document.layers[0]!.adjustmentSelection).toBeUndefined();
   });
 
   it('makes the owned whole-photo adjustment layer of a layered photo self-contained too', () => {

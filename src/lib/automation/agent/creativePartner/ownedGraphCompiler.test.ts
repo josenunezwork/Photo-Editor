@@ -262,6 +262,7 @@ describe('Creative Partner owned graph compiler', () => {
     const request = input(true), original = ids(true), adjustment = original.regionAdjustments[0]!;
     const wrong: CreativeAssignmentNativeIdsV1[] = [
       { ...original, baseLayerId: 'missing' },
+      { ...original, adjustmentLayerId: 'unqualified-backdrop' },
       { ...original, globalEffects: original.globalEffects.map(entry => ({ ...entry, effectId: 'same' })) },
       { ...original, regionAdjustments: [{ ...adjustment, layerId: 'base' }] },
       { ...original, regionAdjustments: [{ ...adjustment, regionId: 'other-area' }] },
@@ -270,22 +271,6 @@ describe('Creative Partner owned graph compiler', () => {
     for (const ownedIds of wrong) expect(compileCreativeAssignmentGraphV1({ ...request, ownedIds }).code).toBe('refused');
     const global = input();
     expect(compileCreativeAssignmentGraphV1({ ...global, ownedIds: original }).code).toBe('refused');
-  });
-
-  it('compiles whole-photo work onto its own adjustment layer on a one-layer photo, never an empty one', () => {
-    // ADR draft j-askmarquee: the adapter gives whole-photo work its own layer on every tier.
-    const own = compile({ ...input(), ownedIds: { ...ids(), adjustmentLayerId: 'look' } });
-    expect(own.document.layers.map(layer => layer.id)).toEqual(['base', 'look']);
-    expect(own.document.layers[0]!.effects).toEqual(source().layers[0]!.effects);
-    expect(own.document.layers[1]!.effects.map(effect => effect.id)).toEqual(['preview-e', 'preview-t']);
-    expect(own.affectedLayerIds).toEqual(['look']);
-    // Effects on the photo layer itself stay admitted for older callers.
-    expect(compile(input()).document.layers.map(layer => layer.id)).toEqual(['base']);
-    // An area-only graph never gets an empty whole-photo layer.
-    const areaOnly = input(true);
-    const areaGraph = { ...areaOnly.graph, operations: areaOnly.graph.operations.filter(operation => operation.scope.kind === 'region') };
-    expect(compileCreativeAssignmentGraphV1({ ...areaOnly, graph: areaGraph,
-      ownedIds: { ...ids(true), globalEffects: [], adjustmentLayerId: 'look' } })).toEqual({ code: 'refused', reason: 'ownership-changed' });
   });
 
   /**

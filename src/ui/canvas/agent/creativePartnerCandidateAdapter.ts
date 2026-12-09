@@ -494,9 +494,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
    * `commit` reuses the kept layers' ids and mask resources. A masked crop passes false: its Keep
    * installs cropped masks, and a reused id would keep the earlier full-size mask resource.
    */
-  /** `geometry`: the turn also crops or straightens, which the mapped graph no longer carries. */
-  function ids(graph: CreativeAssignmentGraphV1, commit: boolean,
-    geometry = graph.operations.some(op => op.kind === 'crop' || op.kind === 'straighten')): CreativeAssignmentNativeIdsV1 {
+  function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const ordered = usesOrderedAdjustmentStagesV1(graph);
     const orderedAdjustments = ordered ? creativeAssignmentOperationStagesV1(graph).map(stage => {
@@ -522,11 +520,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return retained && retained.acceptanceId === mask?.acceptanceId && retained.referenceKey === JSON.stringify(graph.protection)
           ? priorLayerId! : createId('cp-protection');
       })() : null,
-      // Whole-photo work gets its own adjustment layer; an area Keep adds no empty one. On a one-layer photo, effects
-      // on the photo layer itself would follow a marquee drawn after Keep (ADR draft j-askmarquee). A crop or
-      // straighten turn there keeps them on the photo raster: effects ahead of the frame sample pixels outside it.
-      adjustmentLayerId: !ordered && globals.length > 0 && (tier === 'S3' || tier === 'S4' || !geometry)
-        ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
+      // Only whole-photo work gets the layered source's global adjustment layer; an area Keep adds no empty one.
+      adjustmentLayerId: !ordered && (tier === 'S3' || tier === 'S4') && globals.length > 0 ? prior?.adjustmentLayerId ?? createId('cp-adjustment') : null, baseLayerId: baseId,
       globalEffects: (ordered ? [] : globals).map(op => ({ instanceId: op.instanceId, effectId: prior?.globalEffects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-global') })),
       ...(orderedAdjustments ? { orderedAdjustments } : {}),
       regionAdjustments: (ordered ? [] : regions).map(region => {
@@ -979,7 +974,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
           || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
         }
-        const nativeIds = ids(split.mappedGraph, false, split.crop !== null || split.straighten !== null);
+        const nativeIds = ids(split.mappedGraph, false);
         const documentUnitInstanceIds = unitIds(split.mappedGraph, attempt.origin);
         const compiled = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph, ownedIds: nativeIds, regions: split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: attempt.origin, documentUnitInstanceIds });
         if (compiled.code !== 'compiled') return compiled;
@@ -1287,7 +1282,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return refused('unsupported');
       }
       const result = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph,
-        ownedIds: ids(split.mappedGraph, false, split.crop !== null || split.straighten !== null), regions: split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: attempt.origin, documentUnitInstanceIds: unitIds(split.mappedGraph, attempt.origin) });
+        ownedIds: ids(split.mappedGraph, false), regions: split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: attempt.origin, documentUnitInstanceIds: unitIds(split.mappedGraph, attempt.origin) });
       if (result.code !== 'compiled') return result;
       if (signal.aborted || !anchorCurrent()) return refused('stale-source');
       return Object.freeze({ code: 'admitted', capability: 'admitted', protection: 'compatible' });
@@ -1398,7 +1393,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // Stripped twins keep the Keep's repeated model checks off the selection's pixel plane; the
         // selection-neutral compiler maps them back to the very selection object (see that module).
         compileInput: { sourceDocument, anchorDocument: creativePartnerDocumentWithoutSelectionV1(anchor.document), graph: c.split.mappedGraph, ownedIds: c.ids, regions: c.split.mappedGraph.regions, subjectBackgroundCapability, attemptOrigin: c.attempt.origin, documentUnitInstanceIds: c.documentUnitInstanceIds },
-        preview: c.compiled.document.selection === null ? c.compiled : { ...c.compiled, document: creativePartnerDocumentWithoutSelectionV1(c.compiled.document) }, previewIds: c.ids, commitIds: ids(c.split.mappedGraph, !localMaskedCrop(c.split), c.split.crop !== null || c.split.straighten !== null), anchor, masks: c.masks, signal: c.controller.signal };
+        preview: c.compiled.document.selection === null ? c.compiled : { ...c.compiled, document: creativePartnerDocumentWithoutSelectionV1(c.compiled.document) }, previewIds: c.ids, commitIds: ids(c.split.mappedGraph, !localMaskedCrop(c.split)), anchor, masks: c.masks, signal: c.controller.signal };
       claims.set(ticket.token, preparation); claimCandidates.set(preparation, c); reviews.set(review, ticket);
       const retained = candidateReviews.get(c) ?? new Set<CreativeAssignmentPublicationReviewV1>();
       retained.add(review); candidateReviews.set(c, retained);

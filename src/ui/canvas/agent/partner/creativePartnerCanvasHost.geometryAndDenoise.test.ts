@@ -444,8 +444,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(kept.history.undoStack).toHaveLength(before.history.undoStack.length + 1);
     expect(kept.document?.layers.map(layer => layer.effects.map(effect => effect.type))).toEqual([['exposure'], ['color-temperature']]);
     expect(kept.document?.layers[1]?.sourceSize).toEqual({ w: 300, h: 300 });
-    // j-askmarquee: the frame's look layer is not clipped by a marquee drawn after Keep.
-    expect(kept.document?.layers[1]?.adjustmentSelection).toBe('ignore');
+    // j-askmarquee: neither the photo layer's kept look nor the frame's look layer is clipped by a later marquee.
+    expect(kept.document?.layers.map(layer => layer.adjustmentSelection)).toEqual(['ignore', 'ignore']);
     kept.undo();
     expect(useEditorStore.getState().document).toBe(document);
     expect(h.layerStore.get('base')?.data).toEqual(pixels);

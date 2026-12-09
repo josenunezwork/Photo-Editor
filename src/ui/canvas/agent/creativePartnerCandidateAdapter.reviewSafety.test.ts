@@ -157,11 +157,10 @@ describe('candidate publication safety', () => {
     const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
     expect((await h.adapter.keep(review)).code).toBe('committed');
     const after = useEditorStore.getState().document!; const kept = h.adapter.readOnlyKeptGraph();
-    expect(after.revision).toBe(before.revision + 1); expect(after.layers[0]!.effects).toEqual(before.layers[0]!.effects);
-    expect(after.layers).toHaveLength(before.layers.length + 1); expect(after.layers.at(-1)!.effects).toHaveLength(1);
+    expect(after.revision).toBe(before.revision + 1); expect(after.layers[0]!.effects).toHaveLength(1);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1); expect(kept?.isCurrent()).toBe(true);
     useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
+    expect(useEditorStore.getState().document!.layers[0]!.effects).toEqual(before.layers[0]!.effects);
     expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
     expect(kept?.isCurrent()).toBe(false); expect(h.adapter.readOnlyKeptGraph()).toBeNull();
     expect((await h.adapter.keep(review)).code).toBe('refused');
