@@ -193,3 +193,63 @@ describe('programs the section scale does not reach stay byte-identical to main'
 // Digests recorded on main at 869f02fbc2 with these exact inputs.
 const MAIN_NO_REFRAME = '22b32ed876b2489e41d662ea8b9d481320f8462ca8fe971e91a5d7bc729ff513';
 const MAIN_PRE_ONLY = '34134914c519b563904ffdf7e30ad2a534fcfebdcf2b7e8f596c6776bf344467';
+
+describe('the layer cache keys a scale-reading adjust by the scale it was drawn at', () => {
+  // A small photo is its own working grid; 2x and 3x both exceed the draft's pixel budget, so the draft grid (and the
+  // post layer's parent pixels) stay the same while the post scale drops.
+  const SMALL = { width: 1600, height: 1200 };
+  const upscale = (scale: 2 | 3) => ({ kind: 'upscale', scale, width: 0, height: 0 } as const);
+  const BIG_BLUR: AdjustmentNodeValue = { type: 'gaussian-blur', params: { stdDevX: 12, stdDevY: 12 } };
+  const EXPOSURE: AdjustmentNodeValue = { type: 'exposure', params: { exposure: 0.5 } };
+
+  const run = (spec: LayerProgram, source: Raster, cache = createLayerRenderCache()) => executeLayerProgram({
+    program: spec, atlas: bandAtlas(source, source), workingSource: source, cache, target: 'preview',
+    resolveMatte: resolveBand, runSource,
+  });
+  const last = (execution: Awaited<ReturnType<typeof run>>) => execution.traces[execution.traces.length - 1]!;
+
+  it('re-renders a post blur when the upscale changes and the draft grid does not', async () => {
+    const source = stepEdge(SMALL, 0, 255);
+    const cache = createLayerRenderCache();
+    const first = await run(program(upscale(2), [], [adjust('blur', BIG_BLUR)]), source, cache);
+    const second = await run(program(upscale(3), [], [adjust('blur', BIG_BLUR)]), source, cache);
+    const fresh = await run(program(upscale(3), [], [adjust('blur', BIG_BLUR)]), source);
+    expect(second.raster).toMatchObject({ width: first.raster.width, height: first.raster.height });
+    expect(last(second).parentDigest).toBe(last(first).parentDigest);
+    console.info(`scale-key 2x->3x draft ${second.raster.width}x${second.raster.height} hit=${last(second).fromCache} `
+      + `edge first=${edgeFraction(first.raster).toExponential(3)} second=${edgeFraction(second.raster).toExponential(3)} fresh=${edgeFraction(fresh.raster).toExponential(3)}`);
+    expect(last(second).fromCache).toBe(false);
+    expect(Buffer.from(second.raster.data).equals(Buffer.from(first.raster.data))).toBe(false);
+    expect(edgeFraction(second.raster)).toBeCloseTo(edgeFraction(fresh.raster), 12);
+    expect(Buffer.from(second.raster.data).equals(Buffer.from(fresh.raster.data))).toBe(true);
+  });
+
+  it('still hits the cache for a non-spatial post adjust across the same change', async () => {
+    const source = stepEdge(SMALL, 60, 160);
+    const cache = createLayerRenderCache();
+    const first = await run(program(upscale(2), [], [adjust('lift', EXPOSURE)]), source, cache);
+    const second = await run(program(upscale(3), [], [adjust('lift', EXPOSURE)]), source, cache);
+    expect(last(second).fromCache).toBe(true);
+    expect(last(second).layerHash).toBe(last(first).layerHash);
+  });
+
+  it('still hits the cache for the same call twice at one scale', async () => {
+    const source = stepEdge(SMALL, 0, 255);
+    const cache = createLayerRenderCache();
+    const first = await run(program(upscale(2), [], [adjust('blur', BIG_BLUR)]), source, cache);
+    const second = await run(program(upscale(2), [], [adjust('blur', BIG_BLUR)]), source, cache);
+    expect(last(first).fromCache).toBe(false);
+    expect(last(second).fromCache).toBe(true);
+    expect(last(second).layerHash).toMatch(/\|scale:0\.\d+$/);
+  });
+
+  it('keeps main\'s key string for a pre spatial adjust at scale 1', async () => {
+    const source = stepEdge({ width: 64, height: 48 }, 0, 255);
+    const execution = await run(program(null, [adjust('pre-blur', BLUR)], []), source);
+    expect(last(execution).layerHash).toBe(MAIN_PRE_BLUR_KEY);
+  });
+});
+
+// The runner's key for that layer on main at 88a6443f50: a pre blur at scale 1 gains no suffix.
+const MAIN_PRE_BLUR_KEY = '{"layer":{"id":"pre-blur","kind":"adjust","node":{"params":{"stdDevX":8,"stdDevY":8},"type":"gaussian-blur"},'
+  + '"where":{"part":"band"}},"matteDigest":"d7f7701c5f89b0d81dad043b6ae2980d3bc10e6d187178cccc671d4ce10f04e5","target":"preview","v":1}';
