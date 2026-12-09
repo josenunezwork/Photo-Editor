@@ -1033,7 +1033,7 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer):
   for (let y = 1; y < height - 1; y += 1) edge.push(y * width, y * width + width - 1);
   const statistics = cutoutBorderStatistics(source);
   if (!statistics) {
-    return studioSweepCutout(source);
+    return studioSweepCutoutOrWarmPaper(source);
   }
   const { sigma } = statistics;
   const threshold = Math.min(48, Math.max(12, 6 * sigma));
@@ -1057,7 +1057,28 @@ function computePlainBackgroundCutoutPair(source: PixelBuffer):
     const fallback = cutoutPairFromMask(inverted, width, height);
     if (fallback) return fallback;
   }
-  return studioSweepCutout(source);
+  return studioSweepCutoutOrWarmPaper(source);
+}
+
+/**
+ * The studio-sweep arm of the plain-backdrop cutout. A pale sweep (the default field fits) takes exactly the
+ * default path. Only when the default field refuses the border does a warm or neutral mid-tone paper (beige,
+ * kraft, grey) get the mid-tone field; a coloured backdrop (cool or green-dominant tint) never does. The
+ * warm-paper matte carries no `sweep`: callers treat `sweep` as the default-option field of the raster.
+ */
+function studioSweepCutoutOrWarmPaper(source: PixelBuffer): { alpha: Uint8Array; unfeathered: Uint8Array; sweep?: StudioSweepField } | null {
+  const field = estimateStudioSweepField(source);
+  if (field) return studioSweepCutout(source, field);
+  const paper = estimateStudioSweepField(source, { profile: 'mid-tone' });
+  if (!paper || !warmOrNeutralPaper(paper.borderRgb)) return null;
+  const cut = studioSweepCutout(source, paper);
+  return cut ? { alpha: cut.alpha, unfeathered: cut.unfeathered } : null;
+}
+
+/** Neutral (channel spread within the default sweep's 34) or warm paper: red >= green >= blue. */
+function warmOrNeutralPaper(rgb: ArrayLike<number>): boolean {
+  const r = rgb[0]!, g = rgb[1]!, b = rgb[2]!;
+  return Math.max(r, g, b) - Math.min(r, g, b) <= 34 || (r >= g && g >= b);
 }
 
 function cutoutPairFromMask(inverted: Float32Array, width: number, height: number): { alpha: Uint8Array; unfeathered: Uint8Array } | null {

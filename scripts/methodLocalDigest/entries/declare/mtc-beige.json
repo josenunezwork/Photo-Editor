@@ -1,0 +1,6 @@
+{
+  "lane": "mtc-beige",
+  "files": ["src/lib/marketplace/plainBackgroundCutout.ts"],
+  "kind": "identity-change",
+  "reason": "The plain-backdrop studio-sweep arm falls back to the mid-tone sweep field for warm or neutral paper when the default field refuses the border, so a beige-paper photo a saved Look held as 'no subject' can now produce a matte. Photos where the default field fits are byte-identical (pinned pale-sweep hash in plainBackgroundCutoutWarmPaper.test.ts)."
+}
