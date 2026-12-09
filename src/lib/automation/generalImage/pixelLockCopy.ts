@@ -8,6 +8,11 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   wholePhotoHoldHeadline: 'This edit needs the whole photo',
   wholePhotoHoldBody: 'The image service needs the whole photo to make this change in your marked area. Changes stay inside the area. More is held than for a marked-area edit.',
   wholePhotoHoldOption: 'Send the whole photo',
+  /** The other choice at that stop, when the turn already made a draft from the marked area alone, and when it did not. */
+  wholePhotoHoldKeepOption: 'Keep the marked-area result',
+  wholePhotoHoldLeaveOption: 'Leave the photo as it is',
+  wholePhotoHoldKeptNote: 'This is what the marked area alone could do. The whole photo was not sent.',
+  wholePhotoHoldLeftNote: 'Nothing was changed. The whole photo was not sent.',
   showAreaBody: 'I couldn’t isolate that area cleanly on my own. Click or brush the area you want changed — everything outside stays untouched.',
   showAreaWholePhotoOption: 'Let the image model change the whole photo',
   zeroOutsideSentence: 'Only the marked area was changed. 0 pixels changed outside it.',
