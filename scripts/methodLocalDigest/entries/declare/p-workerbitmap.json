@@ -1,0 +1,1 @@
+{ "lane": "p-workerbitmap", "files": ["src/lib/image/decodeWorkerClient.ts"], "kind": "equivalent", "reason": "Only the timing of worker.terminate() after a one-shot bitmap reply changes (deferred by FOREIGN_BITMAP_WORKER_GRACE_MS instead of immediate). The decoded payload, its pixels and every reply shape are untouched, so no saved Look can produce different output or holds." }
