@@ -985,10 +985,12 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
   if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
   // Discard has no tooltip: an open (or still animating out) Radix tooltip spends the first Escape on closing itself,
-  // which is the very key its hint names. The key is shown on the button instead, and described for a screen reader.
-  const discardButton = <button type="button" className={`${compactResultClass(ASK_CONTROL_CLASS)} gap-1.5`} disabled={busy} onClick={onDiscard}
-    aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}
-    <kbd aria-hidden="true" data-general-image-discard-key="true" className="rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted">Esc</kbd></button>;
+  // which is the very key its hint names. The key is shown beside the button instead, and described for a screen reader.
+  // The key sits next to the button, not in it, so the button's text stays exactly its label for anything that reads it.
+  const discardButton = <span className="inline-flex items-center gap-1">
+    <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+      aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>
+    <kbd aria-hidden="true" data-general-image-discard-key="true" className="rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted">Esc</kbd></span>;
   // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
   const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
   const keepButton = keepLabel ? <button type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
@@ -1121,7 +1123,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         {/* A disabled button takes no pointer or focus, so a span carries Keep's tooltip and the button never remounts when
             it greys out; the reason Keep is held also rides its description (the check line under the row). The span is
             inline-flex, not display: contents, so it has a box the tooltip can be placed against. Discard shows its key
-            itself, and a hidden line describes it. */}
+            beside itself, and a hidden line describes it. */}
         {discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}

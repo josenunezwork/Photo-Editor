@@ -94,10 +94,11 @@ const hover = async (element: HTMLElement) => {
   await act(() => new Promise(resolve => setTimeout(resolve, 400)));
 };
 
-// A pointer user sees Discard's Esc hint: in an open tooltip, or on the button itself (never only in sr-only text).
+// A pointer user sees Discard's Esc hint: in an open tooltip, or beside the button (never only in sr-only text).
 function discardHintVisible(button: HTMLElement) {
   if (document.querySelector('[role="tooltip"]')?.textContent === askKeyTitle(CANVAS_COPY.discard, 'Esc')) return true;
-  return [...button.querySelectorAll('kbd')].some(key => key.textContent === 'Esc' && !key.closest('.sr-only'));
+  // The key is shown beside the button (in its wrapper), never inside it, so the button's text stays its label.
+  return [...(button.parentElement ?? button).querySelectorAll('kbd')].some(key => key.textContent === 'Esc' && !key.closest('.sr-only'));
 }
 
 const discarded = () => {

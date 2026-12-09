@@ -183,11 +183,14 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       expect(await tipOf(button, 'focus')).toBe(askKeyTitle(label, hint));
       expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
     }
-    // Discard has no tooltip (one would spend the first Esc on closing itself): its key is on the button, its name stays.
+    // Discard has no tooltip (one would spend the first Esc on closing itself): its key is shown beside the button, and
+    // the button's text and name stay exactly its label.
     const discard = within(layer).getByRole('button', { name: COPY.discard });
     expect(discard.getAttribute('title')).toBeNull();
     expect(discard.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.discard);
-    expect(discard.querySelector('kbd[aria-hidden="true"]')?.textContent).toBe('Esc');
+    expect(discard.textContent).toBe(COPY.discard);
+    expect(discard.querySelector('kbd')).toBeNull();
+    expect(discard.parentElement!.querySelector('kbd[aria-hidden="true"]')?.textContent).toBe('Esc');
     fireEvent.pointerMove(discard, { pointerType: 'mouse' });
     act(() => discard.focus());
     await act(() => new Promise(resolve => setTimeout(resolve, 400)));

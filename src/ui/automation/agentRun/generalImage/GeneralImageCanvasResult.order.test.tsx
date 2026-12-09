@@ -46,6 +46,17 @@ describe('the result controls over the photo read what to check, then the action
     expect(within(row).getByRole('button', { name: KEEP }).getAttribute('data-keep-emphasis')).toBe('primary');
   });
 
+  it('shows Discard\'s Esc key beside the button, so the button\'s text and name stay exactly its label', () => {
+    const row = part(show(), 'actions')!;
+    const discard = within(row).getByRole('button', { name: COPY.discard });
+    expect(discard.textContent).toBe(COPY.discard);
+    const key = row.querySelector<HTMLElement>('[data-general-image-discard-key="true"]')!;
+    expect(key.textContent).toBe('Esc');
+    expect(key.getAttribute('aria-hidden')).toBe('true');
+    expect(discard.contains(key)).toBe(false);
+    expect(key.parentElement).toBe(discard.parentElement);
+  });
+
   it('says at most two things to check before any button, the reason Keep is held first', () => {
     const bar = show({ keepPrimary: false, keepBlockedReason: 'This draft did not pass its check.', criticWarning: 'The engine is not satisfied.',
       advice: 'Look at the lower edge.', checkedAlternative: { label: 'Show Draft 1', note: 'Draft 1 passed its check.', onShow: vi.fn() } });
