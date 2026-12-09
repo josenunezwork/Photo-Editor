@@ -1,10 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { startModuleBrowser } from '@/test/moduleBrowser';
 import type { NativeAdjustmentWebglCase } from '@/test/generalImageNativeAdjustmentWebglFixture';
 
-const evidenceDirectory = process.env.GIA_NATIVE_GL_EVIDENCE_DIR ?? '/private/tmp/gia-private-stage-negative-webgl-20261102';
+const evidenceDirectory = process.env.GIA_NATIVE_GL_EVIDENCE_DIR ?? join(tmpdir(), 'gia-private-stage-negative-webgl-20261102');
 const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 
 describe('General Image native adjustment actual WebGL qualification', () => {

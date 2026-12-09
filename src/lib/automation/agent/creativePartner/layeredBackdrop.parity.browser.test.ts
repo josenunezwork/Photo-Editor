@@ -124,8 +124,11 @@ describe('ADR 0100: layered backdrop native qualification', () => {
           const keptDocument = store.useEditorStore.getState().document!;
           const baselineUnchanged = JSON.stringify(keptDocument.layers.slice(0, 7)) === baseline && keptDocument.layers.length === 8 && keptDocument.selection === selection;
           const resourcesUnchanged = witnesses.every(witness => renderer.layerResourceWitnessMatches(witness)) && JSON.stringify(await resourceBytes()) === originalBytes;
-          const outsideSelectionUnchanged = !selected || keptPixels.every((value, index) => Math.floor(index / 4) % width < width / 2 || value === sourcePixels[index]);
-          const effects = keptDocument.layers[7]!.effects.map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
+          // Since 4440d58428 ("kept looks survive a marquee") every adjustment layer an Ask compile adds ignores the
+          // live selection, so a whole-photo look on a layered photo reaches past a marquee drawn before the Keep.
+          const selectionIgnored = keptDocument.layers[7]?.adjustmentSelection === 'ignore';
+          const outsideSelectionChanged = selected && keptPixels.some((value, index) => Math.floor(index / 4) % width >= width / 2 && value !== sourcePixels[index]);
+          const effects = (keptDocument.layers[7]?.effects ?? []).map(node => ({ type: node.type, params: node.params, enabled: node.enabled, opacity: node.opacity ?? 1 }));
           const expected = mapping.mapCreativeAssignmentTreatmentV1(item.operation, 'expected');
           if (expected) units.scaleCreativeAssignmentNodeV1(expected, Math.max(width, height) / 1500);
           const operationsMatch = draftOperations === JSON.stringify(store.useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(({ type, enabled, params }) => ({ type, enabled, params }))));
@@ -138,7 +141,7 @@ describe('ADR 0100: layered backdrop native qualification', () => {
             effects, expected: expected ? { type: expected.type, params: expected.params, enabled: expected.enabled, opacity: 1 } : null,
             operationsMatch,
             changed: keptPixels.some((value, index) => value !== sourcePixels[index]),
-            undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier, outsideSelectionUnchanged });
+            undoneExact: undonePixels.every((value, index) => value === sourcePixels[index]), undoneExactLayers, baselineUnchanged, resourcesUnchanged, sourceTier: adapter.getSource().sourceTier, selectionIgnored, outsideSelectionChanged });
           adapter.dispose();
         }
         return out;
@@ -148,7 +151,8 @@ describe('ADR 0100: layered backdrop native qualification', () => {
         // Document-relative blur below a pixel is allowed to round to the unchanged 8-bit output.
         const tinySpatial = config.width === 24 && ['blur', 'sharpen'].includes(result.label as string);
         expect(result, result.label as string).toMatchObject({ prepared: 'draft-ready', frameQuality: 'exact', proven: true, kept: 'committed', commands: 1,
-          operationsMatch: true, changed: !tinySpatial, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', outsideSelectionUnchanged: true });
+          operationsMatch: true, changed: !tinySpatial, undoneExact: true, undoneExactLayers: true, baselineUnchanged: true, resourcesUnchanged: true, sourceTier: 'S4', selectionIgnored: true,
+          outsideSelectionChanged: config.selected && !tinySpatial });
         expect(result.effects, result.label as string).toEqual([result.expected]);
 
       }

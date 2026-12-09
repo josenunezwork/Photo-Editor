@@ -318,6 +318,11 @@ describe('Ask preview compositor', () => {
           };
           const windowAfterFirst = internal.askDraftWindow;
           const previewPixels = (internal.askDraftDocument?.width ?? 0) * (internal.askDraftDocument?.height ?? 0);
+          // One steer before counting. Since 22db981d5c ("effect caches keep the pass target
+          // instead of copying it") a cache adopts its pool lease and hands its previous
+          // framebuffer back to the pool, so the first recompute after a cold render refills
+          // the pool once. Every later steer must allocate nothing.
+          renderer.renderDraftPreview(makeDoc(0.32), viewport, canvasSize);
 
           let texturesCreatedOnSteerAndSmallPan = 0;
           const origCreateTexture = gl.createTexture.bind(gl);
