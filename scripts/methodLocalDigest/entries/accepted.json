@@ -190,12 +190,12 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
       "row": "2dea758e1158d6e3dadee85357dbf17046ea20a0a672afc293ee99b86d5315fc",
-      "accepted": "2dea758e1158d6e3dadee85357dbf17046ea20a0a672afc293ee99b86d5315fc"
+      "accepted": "dd4f6fa160384a50162b673e7e7e7bbc48fae866e2b71ae95b31f63d68d48ca2"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
       "row": "406c57fc807d737596963815db788dab903263683219fb95004930c3a0ba6ac7",
-      "accepted": "406c57fc807d737596963815db788dab903263683219fb95004930c3a0ba6ac7"
+      "accepted": "4b0d89d5d753ce25037336c166f29d8b4a3c11f8b2e6e66b3fef036353f376e5"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",

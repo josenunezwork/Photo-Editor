@@ -1,9 +1,0 @@
-{
-  "lane": "p-retrypersist",
-  "files": [
-    "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-    "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only adds a worker-retry info event on the job (fire-and-forget, after the second attempt reaches a worker) and exposes retried ordinals in the tab's progress read; no worker task, result, commit, skip, hold or proof bytes change. projectMethodBatchPool.isolation/parity tests pass unchanged."
-}
