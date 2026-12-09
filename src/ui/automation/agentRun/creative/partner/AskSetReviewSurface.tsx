@@ -12,7 +12,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import type {
@@ -283,6 +283,7 @@ function SetTileCard({
   tile,
   disabled,
   keepLocked,
+  queueLocked,
   showToneReview,
   onToggleChecked,
   onKeep,
@@ -300,6 +301,8 @@ function SetTileCard({
   readonly disabled: boolean;
   /** True while the set is still preparing: its tone target can still redraw this draft. */
   readonly keepLocked: boolean;
+  /** True while an engine run is dispatching: a photo queued for it can no longer leave the queue. */
+  readonly queueLocked: boolean;
   readonly showToneReview: boolean;
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
@@ -323,8 +326,9 @@ function SetTileCard({
   const wholePhotoQuestion = tile.engineWholePhotoQuestion;
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
   // Pointing cannot pick a product here; the engine can try the whole request on this photo.
-  const sendableToEngine = tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable
-    && !tile.skipped && tile.busyAction === null;
+  const sendableToEngine = isSendableToEngine(tile) && !tile.skipped && tile.busyAction === null;
+  // A photo waiting for the engine with no task open yet can be skipped before the run, and included again.
+  const queuedSkippable = needsEngine && !tile.engineTaskOpen && !tile.isReferenceSource;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
@@ -532,6 +536,17 @@ function SetTileCard({
             </button>
           </>
         ) : null}
+      </div> : queuedSkippable ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
+        <button
+          type="button"
+          data-ask-set-skip={tile.ordinal}
+          aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
+          disabled={disabled || queueLocked || tile.busyAction !== null}
+          onClick={onToggleSkip}
+          className={ASK_CONTROL_CLASS}
+        >
+          {tile.skipped ? COPY.includeOne : COPY.skipOne}
+        </button>
       </div> : null}
     </article>
   );
@@ -607,7 +622,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
 
   // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
-  const waitingEnginePhotos = view.tiles.filter(t => t.status === 'needs-engine' && !t.skipped && !t.engineDraft).length;
+  // A photo whose task an earlier run left open (asking a question) is not started again, so it is not counted.
+  const waitingEnginePhotos = view.tiles.filter(t => t.status === 'needs-engine' && !t.skipped && !t.engineDraft && !t.engineTaskOpen).length;
   const activeEnginePhotos = Math.max(1, waitingEnginePhotos || view.tiles.filter(t => !t.skipped).length);
   const totalEngineMicros =
     engineWords && engineCost?.perPhotoCostMicros !== null && engineCost?.perPhotoCostMicros !== undefined
@@ -837,6 +853,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 tile={tile}
                 disabled={view.keepingAll}
                 keepLocked={view.preparing}
+                queueLocked={Boolean(view.engineRunning)}
                 showToneReview={Boolean(view.toneReviewLine)}
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}

@@ -55,7 +55,7 @@ import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -128,6 +128,8 @@ export interface AskSetTileView {
   readonly enginePreviewCandidateId?: string;
   /** The engine stopped on this photo; the tile offers Retry. */
   readonly engineRetry?: boolean;
+  /** An engine task is open on this photo (drafting or asking); a new run leaves it alone. */
+  readonly engineTaskOpen?: boolean;
 }
 
 export interface AskSetInspectionView {
@@ -215,9 +217,25 @@ interface InternalTileData {
   engineDocumentId?: string;
   /** The engine stopped on this photo; Retry sends it again. */
   engineFailed?: boolean;
+  /** The run this photo's open engine task belongs to; its questions are answered under this signal. */
+  engineAbort?: AbortController;
+  /** The note a photo queued for the engine showed before the person skipped it. */
+  queuedNote?: string;
   /** Why this photo has no draft, shown again when a skipped error photo is included. */
   errorNote?: string;
   defaultNote: string;
+}
+
+function abortEngineRuns(runs: Set<AbortController>): void {
+  for (const run of runs) run.abort();
+  runs.clear();
+}
+
+/** The note a photo shows when the person includes it again: its error cause, its queue note, or its draft note. */
+function includedTileNote(tile: AskSetTileView, internal: InternalTileData | undefined): string {
+  if (tile.status === 'error') return internal?.errorNote ?? tile.note;
+  if (tile.status === 'needs-engine') return internal?.queuedNote ?? tile.note;
+  return internal?.defaultNote ?? tile.note;
 }
 
 /** A busy write lock is this photo's own work in progress, so it keeps the caller's generic note. */
@@ -694,9 +712,12 @@ export function useAskSetController(options: {
   const prepAbortRef = useRef<AbortController | null>(null);
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
-  const engineAbortRef = useRef<AbortController | null>(null);
+  /** One abort per engine run whose tasks may still be open; Stop and closing abort every one. */
+  const engineAbortsRef = useRef(new Set<AbortController>());
   /** True while startEngine is dispatching a run; drafts it leaves open do not count. */
   const engineRunActiveRef = useRef(false);
+  /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it. */
+  const engineAssignmentRef = useRef<{ readonly epoch: number; readonly limits: string; readonly id: string } | null>(null);
   const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
   const engineSourceGateRef = useRef<Promise<void>>(Promise.resolve());
   const enginePollFenceRef = useRef(0);
@@ -765,8 +786,7 @@ export function useAskSetController(options: {
   const retire = useCallback(() => {
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
-    engineAbortRef.current?.abort();
-    engineAbortRef.current = null;
+    abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
@@ -793,8 +813,7 @@ export function useAskSetController(options: {
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
-    engineAbortRef.current?.abort();
-    engineAbortRef.current = null;
+    abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();
@@ -944,7 +963,7 @@ export function useAskSetController(options: {
     if (!actions?.generalImage || !words || engineRunActiveRef.current || !setup || !confirmedStatus || !targets.length
       || askSetEngineConsentKey(setup, confirmedStatus) !== consentKey) return;
     const abort = new AbortController();
-    engineAbortRef.current = abort;
+    engineAbortsRef.current.add(abort);
     engineRunActiveRef.current = true;
     const runControllers = new Set<GeneralImageTaskController>();
     const witnessCurrent = () => reviewRevisionRef.current === revision && engineValidityEpochRef.current === engineValidityEpoch;
@@ -965,17 +984,20 @@ export function useAskSetController(options: {
       const { sha256Bytes } = await import('@/lib/automation/core/digest');
       const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
       const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
-      if (!current() || !actionsRef.current?.generalImage) {
-        if (engineAbortRef.current === abort && engineControllersRef.current.size === 0) engineAbortRef.current = null;
-        return;
-      }
+      if (!current() || !actionsRef.current?.generalImage) return;
       const worker = createGeneralImageWorkerClient(setup.pairingAddress);
-      const assignmentId = createId('ask-set-engine');
+      // Later runs of the same prepared set (Retry, Send to Engine) reuse the set's assignment, so the worker
+      // ledger keeps counting what the set already spent; only new limits the person confirmed open a new one.
+      const limits = `${setup.maxModelCostMicros.toString()}:${(setup.allowImageServices ? setup.maxImageCostMicros : 0).toString()}`;
+      const held = engineAssignmentRef.current;
+      const reuseAssignment = held !== null && held.epoch === engineValidityEpoch && held.limits === limits;
+      const assignmentId = reuseAssignment ? held.id : createId('ask-set-engine');
+      engineAssignmentRef.current = { epoch: engineValidityEpoch, limits, id: assignmentId };
       const pollFence = ++enginePollFenceRef.current;
       const totalAllowance = setup.maxModelCostMicros + (setup.allowImageServices ? setup.maxImageCostMicros : 0);
       setEngineRunning(true);
       setEngineStarted(true);
-      setEngineSpend(null);
+      if (!reuseAssignment) setEngineSpend(null);
       setEngineSpendUnavailable(false);
       const poll = async () => {
         if (enginePollFenceRef.current !== pollFence) return;
@@ -1011,10 +1033,11 @@ export function useAskSetController(options: {
       if (concurrency === 0) {
         for (const tile of targets) {
           const internal = internalMapRef.current.get(tile.id);
-          if (internal) { internal.engineFailed = true; internal.errorNote = COPY.engineAllowanceExhausted; }
+          // The set's allowance is spent: no Retry, which would only meet the same limit again.
+          if (internal) { internal.engineFailed = false; internal.errorNote = COPY.engineAllowanceExhausted; }
         }
         commitTiles(existing => existing.map(item => targets.some(tile => tile.id === item.id)
-          ? { ...item, status: 'error', engineRetry: true, note: COPY.engineAllowanceExhausted } : item));
+          ? { ...item, status: 'error', engineRetry: false, note: COPY.engineAllowanceExhausted } : item));
         return;
       }
       let next = 0;
@@ -1035,14 +1058,14 @@ export function useAskSetController(options: {
               : { modelMicros: setup.maxModelCostMicros, imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance };
             if (computeEngineBatchConcurrency(remaining, { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold }) > 0) break;
             if (!snapshot?.heldMicros) {
-              commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', engineRetry: true, note: COPY.engineAllowanceExhausted } : item));
+              commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', engineRetry: false, note: COPY.engineAllowanceExhausted } : item));
               budgetAvailable = false;
               break;
             }
             await new Promise<void>(resolve => setTimeout(resolve, 250));
           }
           if (!current()) return;
-          if (!budgetAvailable) { internal.engineFailed = true; internal.errorNote = COPY.engineAllowanceExhausted; continue; }
+          if (!budgetAvailable) { internal.engineFailed = false; internal.errorNote = COPY.engineAllowanceExhausted; continue; }
           const releaseSlot = await acquireGeneralImageActiveItemSlot(abort.signal);
           if (!releaseSlot) return;
           let captured = false;
@@ -1156,7 +1179,9 @@ export function useAskSetController(options: {
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;
+            internal.engineAbort = abort;
             internal.engineDispatchCurrent = dispatchCurrent;
+            commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, engineTaskOpen: true } : item));
             internal.engineDocumentId = documentId ?? undefined;
             internal.sourceStamp = source.stamp;
             engineControllersRef.current.add(controller);
@@ -1243,7 +1268,9 @@ export function useAskSetController(options: {
     } catch {
       if (current()) {
         setEngineSpendUnavailable(true);
-        commitTiles(existing => existing.map(item => item.status === 'needs-engine' ? { ...item, note: COPY.engineBatchUnavailable } : item));
+        // Only this run's photos say the batch stopped; a task an earlier run left open keeps its own question.
+        commitTiles(existing => existing.map(item => item.status === 'needs-engine' && targets.some(tile => tile.id === item.id)
+          ? { ...item, note: COPY.engineBatchUnavailable } : item));
         if (engineControllersRef.current.size === 0) setEngineStarted(false);
       }
       abort.abort();
@@ -1251,10 +1278,8 @@ export function useAskSetController(options: {
     } finally {
       running = false;
       engineRunActiveRef.current = false;
-      if (engineAbortRef.current === abort) {
-        setEngineRunning(false);
-        if (engineControllersRef.current.size === 0) engineAbortRef.current = null;
-      }
+      setEngineRunning(false);
+      if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
   }, [commitTiles, intent, resolveLiveTileSource, withEngineSourceGate]);
 
@@ -1268,8 +1293,7 @@ export function useAskSetController(options: {
       prepOptions?: { readonly preserveKept?: boolean },
     ) => {
       engineValidityEpochRef.current += 1;
-      engineAbortRef.current?.abort();
-      engineAbortRef.current = null;
+      abortEngineRuns(engineAbortsRef.current);
       for (const controller of engineControllersRef.current) controller.dispose();
       engineControllersRef.current.clear();
       enginePollFenceRef.current += 1;
@@ -1819,6 +1843,7 @@ export function useAskSetController(options: {
           }));
         } catch {
           if (abort.signal.aborted) return;
+          internal.errorNote = ASK_SET_COPY.previewFailed;
           patchTile(entry.id, prev => ({
             ...prev,
             status: 'error',
@@ -2434,6 +2459,7 @@ export function useAskSetController(options: {
         internal.engineController.dispose();
         engineControllersRef.current.delete(internal.engineController);
         internal.engineController = undefined;
+        internal.engineAbort = undefined;
         internal.refreshEngineTile = undefined;
         internal.engineDispatchCurrent = undefined;
         internal.enginePresentedCandidateId = undefined;
@@ -2656,6 +2682,9 @@ export function useAskSetController(options: {
         if (tile.id !== tileId || isTileFrozen(tile.id)) return tile;
         const nextSkipped = !tile.skipped;
         const internal = internalMapRef.current.get(tileId);
+        // A photo queued for the engine can leave the queue before the run, not while a run or its task is open.
+        if (tile.status === 'needs-engine' && (engineRunActiveRef.current || internal?.engineController)) return tile;
+        if (nextSkipped && tile.status === 'needs-engine' && internal) internal.queuedNote = tile.note;
         followUpStateRef.current = {
           ...followUpStateRef.current,
           lastFocusedOrdinals: [tile.ordinal],
@@ -2664,9 +2693,7 @@ export function useAskSetController(options: {
           ...tile,
           skipped: nextSkipped,
           checked: !nextSkipped && tile.status === 'ready' && Boolean(tile.afterUrl) && !needsSetProductChoice(tile) && tile.matteConfidence !== 'low',
-          // An error photo that is included again shows its cause again, not the draft note it never got.
-          note: nextSkipped ? COPY.noteSkippedManual
-            : tile.status === 'error' ? internal?.errorNote ?? tile.note : internal?.defaultNote ?? tile.note,
+          note: nextSkipped ? COPY.noteSkippedManual : includedTileNote(tile, internal),
         };
       }),
     );
@@ -2682,6 +2709,7 @@ export function useAskSetController(options: {
       internal.engineController.dispose();
       engineControllersRef.current.delete(internal.engineController);
       internal.engineController = undefined;
+      internal.engineAbort = undefined;
       internal.refreshEngineTile = undefined;
       internal.engineDispatchCurrent = undefined;
       internal.enginePresentedCandidateId = undefined;
@@ -2691,15 +2719,16 @@ export function useAskSetController(options: {
     }
     internal.engineFailed = false;
     internal.errorNote = undefined;
+    internal.queuedNote = undefined;
     internal.revision += 1;
     commitTiles(current => current.map(item => item.id === tileId ? {
       ...item, status: 'needs-engine', skipped: false, checked: false, afterUrl: null, engineDraft: false,
-      engineRetry: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, enginePreviewCandidateId: undefined,
+      engineRetry: false, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, enginePreviewCandidateId: undefined,
       subjectReview: null, matteConfidence: 'none', note: COPY.noteWaitingForEngine,
     } : item));
-    // The engine bar offers Run again; spending is confirmed again for this run.
+    // The engine bar offers Run again; spending is confirmed again for this run. What the set already spent
+    // stays on the bar: the next run counts against the same assignment.
     setEngineStarted(false);
-    setEngineSpend(null);
     setEngineSpendUnavailable(false);
     return true;
   }, [commitTiles, intent, isTileFrozen]);
@@ -2709,7 +2738,7 @@ export function useAskSetController(options: {
 
   /** Sends a photo pointing cannot fix (no product isolated on a busy background) to the engine. */
   const sendTileToEngine = useCallback((tileId: string) => queueTileForEngine(tileId,
-    tile => tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable && !tile.isReferenceSource),
+    tile => isSendableToEngine(tile)),
   [queueTileForEngine]);
 
   // ── 5. 100% Inspection & Point Fix ─────────────────────────────────────────
@@ -3153,7 +3182,7 @@ export function useAskSetController(options: {
                 ...tile,
                 skipped: false,
                 checked: canKeepSetTile({ ...tile, skipped: false }),
-                note: internal?.defaultNote ?? tile.note,
+                note: tile.skipped ? includedTileNote(tile, internal) : tile.note,
               };
             }),
           );
@@ -3265,7 +3294,7 @@ export function useAskSetController(options: {
   );
 
   const stop = useCallback(() => {
-    engineAbortRef.current?.abort();
+    abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.stop();
     prepAbortRef.current?.abort();
     keepAbortRef.current?.abort();
@@ -3282,7 +3311,8 @@ export function useAskSetController(options: {
   ) => {
     const internal = internalMapRef.current.get(tileId);
     const controller = internal?.engineController;
-    const signal = engineAbortRef.current?.signal;
+    // The question belongs to the run that opened this task, not to whichever run started last.
+    const signal = internal?.engineAbort?.signal;
     if (!internal || !controller || !signal || signal.aborted) return;
     const requested = controller.getSnapshot();
     const question = requested.question;
@@ -3315,8 +3345,7 @@ export function useAskSetController(options: {
   const close = useCallback(() => {
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
-    engineAbortRef.current?.abort();
-    engineAbortRef.current = null;
+    abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
     engineControllersRef.current.clear();
     prepAbortRef.current?.abort();

@@ -273,3 +273,18 @@ export function askSetEngineWords(
   if (intent.engineStepWords) return intent.engineStepWords;
   return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped) ? intent.originalText.trim() || null : null;
 }
+
+/**
+ * A photo pointing cannot fix (no product isolated on a busy background) that the person may send to the engine.
+ * A photo flagged as showing a person is never offered: the set left it out for that reason.
+ */
+export function isSendableToEngine(tile: {
+  readonly status: string;
+  readonly subjectReview?: string | null;
+  readonly pointRepairable?: boolean;
+  readonly isReferenceSource: boolean;
+  readonly hasFace: boolean;
+}): boolean {
+  return tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable
+    && !tile.isReferenceSource && !tile.hasFace;
+}
