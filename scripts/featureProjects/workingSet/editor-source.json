@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "050a820ee8934c59875a212b98be1e38eb9195dd",
-  "editorRevision": "050a820ee8934c59875a212b98be1e38eb9195dd",
+  "qualifiedBase": "ccf349c53d3c08307f6fa4afae2704db07661d1c",
+  "editorRevision": "ccf349c53d3c08307f6fa4afae2704db07661d1c",
   "files": [
     {
       "path": "index.html",
@@ -6526,8 +6526,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "3902d2489e6ad59bc556c4f68309f766924b4d92e0eaa45044911e4504a39047",
-      "bytes": 92803
+      "sha256": "9815906cedd09fa2554ab0238d572940ba02a934ab1379b3e9def4f59ec7c718",
+      "bytes": 100245
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -6538,6 +6538,11 @@
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
       "sha256": "7d894aefac64b774f5640ffd5d3db09e97275cc1800da56a0be0fd16b2a15cc1",
       "bytes": 18331
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/finalistRehearsal.ts",
+      "sha256": "f9a42057270315ff890079afcbee946d45ab6e7a5ea899f36c97f319e2f13984",
+      "bytes": 17255
     },
     {
       "path": "src/lib/automation/generalImage/sources/generatedDraftSelection.ts",
