@@ -7,7 +7,8 @@
  *   npx vite-node scripts/engine-eval/captureBank.ts list --bank <dir> [--head <rev>]
  *
  * `add` copies every capture found in the named receipt directories (a scored run's output root or a live task's
- * `--out`) and appends it to `manifest.json`. `check` only counts what `add` would take and what has no capture.
+ * `--out`), with each turn's recorded planner reply, and appends it to `manifest.json`. A live task's capture is
+ * stamped `imageServicesAllowed` from its receipt when the receipt settles it (see `liveImageServices`). `check` only counts what `add` would take and what has no capture.
  * `list` prints counts by task family, by split and by age in landings. `--bank` falls back to ENGINE_CAPTURE_BANK.
  *
  * Captures are photo-derived, so the bank must sit outside any repository. Every path is refused when it, or what
@@ -144,6 +145,24 @@ export async function readCaptureBankManifest(bank: string): Promise<CaptureBank
 
 const stringOrNull = (value: unknown): string | null => typeof value === 'string' && value.length > 0 ? value : null;
 
+/**
+ * Whether the live task's planner was offered the image service, read from the live task's own `receipt.json` beside
+ * `runs/` (only for a `live-task` capture, one task per receipt directory). The receipt's `imageRouteAvailable` is read
+ * when the task ended, after any spend, so only two readings are certain: open at the end (it was open at the plan
+ * turn), or closed with no image allowance and no image spend (the task never had the service). Anything else is
+ * null: the record stays unstamped and the replay keeps its default.
+ */
+async function liveImageServices(receiptDir: string, record: ReceiptCapture['record']): Promise<boolean | null> {
+  if (record.captureKind !== 'live-task') return null;
+  const path = join(receiptDir, 'receipt.json');
+  await assertCaptureDevelopmentPath(path);
+  const parsed: unknown = await readFile(path, 'utf8').then(text => JSON.parse(text) as unknown, () => null);
+  if (!isRecord(parsed) || !isRecord(parsed.diagnostics)) return null;
+  const open = parsed.diagnostics.imageRouteAvailable;
+  if (open === true) return true;
+  return open === false && parsed.maxImageCostMicros === 0 && parsed.imageCostMicros === 0 ? false : null;
+}
+
 export interface CaptureBankAddResult {
   readonly added: readonly CaptureBankEntry[];
   /** Capture ids already in the bank (the same capture named twice). */
@@ -179,7 +198,7 @@ export async function addCapturesToBank(input: {
       const paths = [
         record.sourceFile as string,
         ...(typeof record.resultFile === 'string' ? [record.resultFile] : []),
-        ...capture.programs.map(entry => entry.file),
+        ...capture.programs.flatMap(entry => [entry.file, ...(typeof entry.replyFile === 'string' ? [entry.replyFile] : [])]),
         ...capture.mattes.flatMap(entry => [entry.file, ...(entry.authoredFile ? [entry.authoredFile] : [])]),
         ...(capture.atlasMetaFile ? [capture.atlasMetaFile] : []),
       ];
@@ -196,7 +215,9 @@ export async function addCapturesToBank(input: {
       const rebased = (id: string): RecordedFrozenReplayCapture => ({
         ...capture,
         ...(capture.atlasMetaFile ? { atlasMetaFile: rebase(capture.atlasMetaFile, id) } : {}),
-        programs: capture.programs.map(entry => ({ ...entry, file: rebase(entry.file, id) })),
+        programs: capture.programs.map(entry => ({
+          ...entry, file: rebase(entry.file, id), ...(typeof entry.replyFile === 'string' ? { replyFile: rebase(entry.replyFile, id) } : {}),
+        })),
         mattes: capture.mattes.map(entry => ({
           ...entry, file: rebase(entry.file, id), ...(entry.authoredFile ? { authoredFile: rebase(entry.authoredFile, id) } : {}),
         })),
@@ -230,8 +251,10 @@ export async function addCapturesToBank(input: {
         mattes: capture.mattes.length,
         bytes: files.reduce((sum, file) => sum + file.bytes, 0),
       };
+      const imageServices = typeof record.imageServicesAllowed === 'boolean' ? null : await liveImageServices(scan.receiptDir, record);
       const banked = {
         ...record,
+        ...(imageServices === null ? {} : { imageServicesAllowed: imageServices }),
         runKey: captureId,
         sourceFile: rebase(record.sourceFile as string, captureId),
         resultFile: typeof record.resultFile === 'string' ? rebase(record.resultFile, captureId) : null,

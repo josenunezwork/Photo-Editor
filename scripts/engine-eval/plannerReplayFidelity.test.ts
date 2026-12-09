@@ -11,10 +11,11 @@
  * host's rewrite, so a capture without a reply file (every capture recorded before the fix) still compares against
  * the rewrite: the old pin below stays true for those. Synthetic programs only; no photo is read.
  *
- * Open (q4-rerecord): the replay rebuilds every request with the image service on (`imageServicesAllowed`,
- * `scene.generativeEditAvailable`), so for a capture recorded with no image provider it advertises the `generative`
- * Source and its hint sentence, which the live planner never saw (about 1.6 kB more prompt on the re-recorded
- * livebank). The capture does not record the flag yet; the `it.fails` pin below turns red once it is rebuilt from it.
+ * Fixed (q4-replyscore; found by q4-rerecord): the replay rebuilt every request with the image service on
+ * (`imageServicesAllowed`, `scene.generativeEditAvailable`), so for a capture recorded with no image provider it
+ * advertised the `generative` Source and its hint sentence, which the live planner never saw (about 1.6 kB more prompt
+ * on the re-recorded livebank). The bank now stamps the capture's `imageServicesAllowed` from the live receipt and the
+ * replay rebuilds from it (`--image-services capture`, the default); an unstamped capture keeps the service on.
  */
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -145,26 +146,52 @@ describe('planner replay reference = the live turn-1 planner reply', () => {
 });
 
 /** A minimal live-task record beside the recorded programs, with a synthetic flat source, so the replay can rebuild it. */
-async function writeCaptureRecord(root: string): Promise<void> {
+async function writeCaptureRecord(root: string, extra: Record<string, unknown> = {}): Promise<void> {
   const capture = JSON.parse(await readFile(join(root, 'runs', 'r', 'capture.json'), 'utf8')) as unknown;
   const data = new Uint8Array(SIZE * SIZE * 4).fill(180);
   await writeFile(join(root, 'runs', 'r', 'source.png'), encodeRgba8Png({ width: SIZE, height: SIZE, data }));
   await writeFile(join(root, 'runs', 'r.json'), JSON.stringify({
     schemaVersion: 1, captureKind: 'live-task', runKey: 'r', taskId: 'r', prompt: 'Remove the red sticker.',
-    approvedArea: 'engine-finds-it', workingWidth: SIZE, workingHeight: SIZE, sourceFile: 'runs/r/source.png', capturedReplay: capture,
+    approvedArea: 'engine-finds-it', workingWidth: SIZE, workingHeight: SIZE, sourceFile: 'runs/r/source.png', capturedReplay: capture, ...extra,
   }));
 }
 
+const promptText = (request: unknown): string => {
+  const projected = projectAgyRequest(request as GeneralImageModelRequest);
+  return [projected.systemAppend, ...projected.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : [])].join('\n');
+};
+
 describe('planner replay asks the live question', () => {
-  it.fails('a capture recorded with no image service is rebuilt without the generative Source', async () => {
+  it('a capture recorded with no image service is rebuilt without the generative Source', async () => {
     const recorded = await recordTurnOne([program(planReply.pre[0].source, [])]);
-    await writeCaptureRecord(recorded.root);
+    await writeCaptureRecord(recorded.root, { imageServicesAllowed: false });
     const rebuilt = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal);
     if (!rebuilt.ok) throw new Error(`rebuild failed: ${rebuilt.reason}`);
-    const projected = projectAgyRequest(rebuilt.turn.request as unknown as GeneralImageModelRequest);
-    const text = [projected.systemAppend, ...projected.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : [])].join('\n');
+    expect(rebuilt.turn.imageServices).toEqual({ allowed: false, from: 'capture' });
+    const text = promptText(rebuilt.turn.request);
     // The live no-provider turn offers only on-device Sources.
     expect(text).toContain('Use deterministic on-device Sources');
     expect(text).not.toContain('"generative"');
+    // `--image-services on` asks the old question on the same capture.
+    const forced = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal, 'on');
+    if (!forced.ok) throw new Error(`rebuild failed: ${forced.reason}`);
+    expect(forced.turn.imageServices).toEqual({ allowed: true, from: 'override' });
+    expect(promptText(forced.turn.request)).toContain('"generative"');
+  });
+
+  it('an unstamped capture keeps today\'s request (service on), and `off` removes the generative Source', async () => {
+    const recorded = await recordTurnOne([program(planReply.pre[0].source, [])]);
+    await writeCaptureRecord(recorded.root);
+    const signal = new AbortController().signal;
+    const byDefault = await rebuildFirstTurn(recorded.root, 'r', signal);
+    const on = await rebuildFirstTurn(recorded.root, 'r', signal, 'on');
+    const off = await rebuildFirstTurn(recorded.root, 'r', signal, 'off');
+    if (!byDefault.ok || !on.ok || !off.ok) throw new Error('rebuild failed');
+    expect(byDefault.turn.imageServices).toEqual({ allowed: true, from: 'default' });
+    expect(byDefault.turn.request.imageServicesAllowed).toBe(true);
+    expect(byDefault.turn.request.layerProgram?.scene.generativeEditAvailable).toBe(true);
+    expect(promptText(byDefault.turn.request)).toBe(promptText(on.turn.request));
+    expect(off.turn.request.layerProgram?.scene).not.toHaveProperty('generativeEditAvailable');
+    expect(promptText(off.turn.request)).not.toContain('"generative"');
   });
 });

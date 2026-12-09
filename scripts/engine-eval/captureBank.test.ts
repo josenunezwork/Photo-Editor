@@ -175,6 +175,73 @@ it('refuses a held-out receipt path, a symlink into one, and a held-out bank, be
   await expect(addCapturesToBank({ bank, receiptDirs: [join(root, 'escape')] })).rejects.toThrow(/outside its own run folder/);
 });
 
+/** Adds a recorded planner reply to a receipt's plan turn (as a live task with reply capture leaves it). */
+async function addReply(receiptDir: string, runKey: string, replyFile = `runs/${runKey}/programs/1.reply.json`): Promise<string> {
+  const reply = `${JSON.stringify({ programId: `reply-${runKey}`, pre: [{ id: 'remove-mark-layer', kind: 'patch', op: 'remove-mark' }] })}\n`;
+  await mkdir(join(receiptDir, replyFile, '..'), { recursive: true });
+  await writeFile(join(receiptDir, replyFile), reply);
+  const recordPath = join(receiptDir, 'runs', `${runKey}.json`);
+  const record = JSON.parse(await readFile(recordPath, 'utf8')) as { capturedReplay: { programs: Record<string, unknown>[] } };
+  record.capturedReplay.programs[0]!.replyFile = replyFile;
+  await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  return reply;
+}
+
+it('copies each turn\'s recorded planner reply and rebases its path under the new capture id', async () => {
+  const root = await makeTempDir();
+  const bank = join(root, 'bank');
+  await writeReceipt(join(root, 'plain'), 'plain', 11);
+  const before = (await addCapturesToBank({ bank: join(root, 'bank-before'), receiptDirs: [join(root, 'plain')] })).added[0]!;
+  await writeReceipt(join(root, 'replied'), 'replied', 12);
+  const reply = await addReply(join(root, 'replied'), 'replied');
+  const { added } = await addCapturesToBank({ bank, receiptDirs: [join(root, 'plain'), join(root, 'replied')] });
+  // A capture with no reply keeps the id it had before replies were banked.
+  expect(added[0]!.captureId).toBe(before.captureId);
+  const id = added[1]!.captureId;
+  const banked = JSON.parse(await readFile(join(bank, 'runs', `${id}.json`), 'utf8')) as { capturedReplay: { programs: { file: string; replyFile?: string }[] } };
+  expect(banked.capturedReplay.programs).toEqual([{ turnIndex: 1, mode: 'plan', file: `runs/${id}/programs/1.json`, replyFile: `runs/${id}/programs/1.reply.json` }]);
+  expect(await readFile(join(bank, 'runs', id, 'programs', '1.reply.json'), 'utf8')).toBe(reply);
+  const plainRecord = JSON.parse(await readFile(join(bank, 'runs', `${added[0]!.captureId}.json`), 'utf8')) as { capturedReplay: { programs: object[] } };
+  expect(plainRecord.capturedReplay.programs[0]).not.toHaveProperty('replyFile');
+
+  // A reply named outside the capture's own run folder is refused, before anything is written.
+  await writeReceipt(join(root, 'stray'), 'stray', 13);
+  await addReply(join(root, 'stray'), 'stray', 'runs/other/programs/1.reply.json');
+  const strayBank = join(root, 'bank-stray');
+  await expect(addCapturesToBank({ bank: strayBank, receiptDirs: [join(root, 'stray')] })).rejects.toThrow(/outside its own run folder/);
+  await expect(access(join(strayBank, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  // A reply under a held-out folder name is refused like any other capture file.
+  await writeReceipt(join(root, 'hidden'), 'hidden', 14);
+  await addReply(join(root, 'hidden'), 'hidden', 'runs/hidden/holdout/1.reply.json');
+  await expect(addCapturesToBank({ bank: join(root, 'bank-hidden'), receiptDirs: [join(root, 'hidden')] })).rejects.toThrow(/development paths only/);
+});
+
+it('stamps a live task\'s capture with whether its planner had the image service, only when the receipt settles it', async () => {
+  const root = await makeTempDir();
+  const bank = join(root, 'bank');
+  const live = async (dir: string, seed: number, receipt: Record<string, unknown> | null, extra: Record<string, unknown> = {}) => {
+    await writeReceipt(join(root, dir), 'live-task', seed, { captureKind: 'live-task', ...extra });
+    if (receipt) await writeFile(join(root, dir, 'receipt.json'), `${JSON.stringify(receipt)}\n`);
+  };
+  const off = { maxImageCostMicros: 0, imageCostMicros: 0, diagnostics: { imageRouteAvailable: false } };
+  await live('no-provider', 21, off);
+  await live('open', 22, { maxImageCostMicros: 500_000, imageCostMicros: 0, diagnostics: { imageRouteAvailable: true } });
+  // Closed at the end after spending its allowance: the plan turn may have had it, so nothing is stamped.
+  await live('spent', 23, { maxImageCostMicros: 500_000, imageCostMicros: 500_000, diagnostics: { imageRouteAvailable: false } });
+  await live('no-receipt', 24, null);
+  await live('recorded', 25, off, { imageServicesAllowed: true });
+  await writeReceipt(join(root, 'scored'), 'scored-run', 26);
+  await writeFile(join(root, 'scored', 'receipt.json'), `${JSON.stringify(off)}\n`);
+  const dirs = ['no-provider', 'open', 'spent', 'no-receipt', 'recorded', 'scored'];
+  const { added } = await addCapturesToBank({ bank, receiptDirs: dirs.map(dir => join(root, dir)) });
+  const stamps: unknown[] = [];
+  for (const entry of added) {
+    const record = JSON.parse(await readFile(join(bank, 'runs', `${entry.captureId}.json`), 'utf8')) as Record<string, unknown>;
+    stamps.push('imageServicesAllowed' in record ? record.imageServicesAllowed : 'unstamped');
+  }
+  expect(stamps).toEqual([false, true, 'unstamped', 'unstamped', true, 'unstamped']);
+});
+
 it('refuses a bank inside a repository', async () => {
   const root = await makeTempDir();
   await mkdir(join(root, 'repo', '.git'), { recursive: true });

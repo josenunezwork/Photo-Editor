@@ -161,7 +161,10 @@ describe('runPlannerReplay with a fake provider', () => {
     expect(backend.calls).toHaveLength(6);
     expect(backend.closed).toBe(1);
     expect(backend.calls.every(({ request }) => request.routingPolicyId === 'policy-1' && request.maxModelCostMicros === 1000)).toBe(true);
-    expect(summary.captures).toEqual({ selected: 3, rebuilt: 2, unrebuildable: { 'scoped-area-not-banked': 1 }, references: { reply: 0, applied: 2 } });
+    expect(summary.captures).toEqual({ selected: 3, rebuilt: 2, unrebuildable: { 'scoped-area-not-banked': 1 }, references: { reply: 0, applied: 2 },
+      // Unstamped synthetic captures: rebuilt with the service on, as before, and counted as defaulted.
+      imageServices: { mode: 'capture', on: 2, off: 0, capture: 0, override: 0, default: 2 } });
+    expect(backend.calls.every(({ request }) => request.imageServicesAllowed === true)).toBe(true);
     expect(summary.perCapture.every(row => row.reference === 'applied')).toBe(true);
     const a = summary.perCapture.find(row => row.captureId === 'cap-a')!;
     expect(a.outcomes).toEqual({ admitted: 3 });

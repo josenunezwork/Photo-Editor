@@ -5,7 +5,8 @@
  *
  *   npx vite-node scripts/engine-eval/plannerReplay.ts -- --bank <capture bank> --out <private dir> \
  *     --planner-provider agy-cli --planner-model gemini-4-hydrogen-low [--repeats 3] [--concurrency 3] \
- *     [--limit 10 | --only cap-a,cap-b] [--variant <module exporting (request) => request and/or `projection`>]
+ *     [--limit 10 | --only cap-a,cap-b] [--variant <module exporting (request) => request and/or `projection`>] \
+ *     [--image-services capture|on|off]
  *
  * The request is rebuilt, not read back: each capture keeps its goal and source pixels, and today's code builds the
  * rest, so a contract or prompt change shows up in the replay.
@@ -19,9 +20,13 @@
  *   plus the `whole-photo` part the task adds), the operation scene (backdrop, subject, tilt, corners, upscale), the
  *   compression flag (`measureSceneCompressionArtefacts`), the source and numbered-parts previews, the plan context,
  *   and the prompt and schema (`prepareGeneralImageModelContract`, inside the provider's projection).
+ * - Image service (`imageServicesAllowed` and the scene's `generativeEditAvailable`, which add the `generative` Source
+ *   and its hint to the prompt): `--image-services capture` (default) takes the capture's own `imageServicesAllowed`
+ *   stamp (captureBank sets it from a live task's receipt); a capture with no stamp is rebuilt with the service on, as
+ *   before, and counted under `imageServices.default`. `on` / `off` override every capture.
  * - Defaulted (the capture does not record them): worker capability flags as a paired worker with SAM, the remover,
- *   local skills, LaMa and an image service reports them; native size = working size; one requirement = the goal;
- *   no reference asset; no method memory; budget fields omitted.
+ *   local skills, LaMa and (see above) an image service reports them; native size = working size; one requirement =
+ *   the goal; no reference asset; no method memory; budget fields omitted.
  * A capture cannot be rebuilt when its record, source or plan-turn program is missing or unreadable, or when its
  * approved area is anything but `engine-finds-it` (a user mask or area edit is not banked).
  *
@@ -147,10 +152,18 @@ export interface RebuiltTurn {
   readonly reference: ReplySignature | null;
   /** Which program `reference` came from: the recorded planner reply, or (older captures) the host's applied program. */
   readonly referenceSource: ReferenceSource;
+  /** Whether the rebuilt request offers the image service, and where that came from. */
+  readonly imageServices: Readonly<{ allowed: boolean; from: ImageServicesFrom }>;
   readonly sceneParts: Readonly<{ rebuilt: number; matchedCaptured: number; captured: number }>;
 }
 
 export type ReferenceSource = 'reply' | 'applied';
+
+/** `capture`: the capture's own stamp, else on; `on` / `off`: every capture. */
+export type ImageServicesMode = 'capture' | 'on' | 'off';
+export const IMAGE_SERVICES_MODES: readonly ImageServicesMode[] = ['capture', 'on', 'off'];
+/** Where a rebuilt turn's image-service flag came from. */
+export type ImageServicesFrom = 'capture' | 'override' | 'default';
 
 export type RebuildResult = Readonly<{ ok: true; turn: RebuiltTurn }> | Readonly<{ ok: false; captureId: string; reason: string }>;
 
@@ -158,7 +171,9 @@ const turn0Routing = Object.freeze({ route: 'routine', reason: 'routine' } as co
 const isRec = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** Rebuilds one capture's first planner turn with today's scene builder and contract inputs. */
-export async function rebuildFirstTurn(bank: string, captureId: string, signal: AbortSignal): Promise<RebuildResult> {
+export async function rebuildFirstTurn(
+  bank: string, captureId: string, signal: AbortSignal, imageServicesMode: ImageServicesMode = 'capture',
+): Promise<RebuildResult> {
   const fail = (reason: string): RebuildResult => ({ ok: false, captureId, reason });
   await assertDevelopmentPath(bank);
   if (!SAFE_ID.test(captureId) || HELD_OUT.test(captureId)) throw new Error(`Not a development capture id: ${captureId}`);
@@ -175,6 +190,9 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
   const goal = typeof record.prompt === 'string' ? record.prompt.trim() : '';
   if (!goal) return fail('no-goal');
   if (record.approvedArea !== 'engine-finds-it') return fail('scoped-area-not-banked');
+  const imageServices: RebuiltTurn['imageServices'] = imageServicesMode !== 'capture'
+    ? { allowed: imageServicesMode === 'on', from: 'override' }
+    : typeof record.imageServicesAllowed === 'boolean' ? { allowed: record.imageServicesAllowed, from: 'capture' } : { allowed: true, from: 'default' };
   const replay = isRec(record.capturedReplay) ? record.capturedReplay : null;
   const programs = Array.isArray(replay?.programs) ? replay.programs.filter(isRec) : [];
   const firstPlan = programs.filter(entry => entry.mode === 'plan' && typeof entry.file === 'string')
@@ -211,7 +229,7 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
     native: opScene.native, working: opScene.working, backdrop: opScene.backdrop, subject: opScene.subject, tilt: opScene.tilt,
     corners: opScene.corners, logoReference: false, upscale: opScene.upscale,
     markRemoval: true, localSkills: 'qualified', localSkillSegmentation: true, semanticSegmentation: true,
-    generativeEditAvailable: true, inpaintDonorAvailable: true, inpaintLamaAvailable: true,
+    ...(imageServices.allowed ? { generativeEditAvailable: true as const } : {}), inpaintDonorAvailable: true, inpaintLamaAvailable: true,
     ...(compressionArtefacts ? { compressionArtefacts: true as const } : {}),
     parts,
   };
@@ -236,7 +254,7 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
     role: 'planner',
     routing: turn0Routing,
     maxImageCostMicros: 0,
-    imageServicesAllowed: true,
+    imageServicesAllowed: imageServices.allowed,
     shareEvidence: true,
     planAllowed: false,
     goal,
@@ -258,7 +276,7 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
   return {
     ok: true,
     turn: {
-      captureId, request, context, reference, referenceSource,
+      captureId, request, context, reference, referenceSource, imageServices,
       sceneParts: { rebuilt: parts.length, matchedCaptured: parts.filter(part => capturedIds.includes(part.id)).length, captured: capturedIds.length },
     },
   };
@@ -312,6 +330,8 @@ export interface ReplaySummary {
     selected: number; rebuilt: number; unrebuildable: Readonly<Record<string, number>>;
     /** Rebuilt captures by agreement reference. */
     references: Readonly<Record<ReferenceSource, number>>;
+    /** Rebuilt captures by image service offered (`on`/`off`) and by where that came from. */
+    imageServices: Readonly<{ mode: ImageServicesMode; on: number; off: number } & Record<ImageServicesFrom, number>>;
   }>;
   readonly stoppedEarly: string | null;
   /** Settled spend across every call, from the receipts' reported usage (agy reports 0). */
@@ -325,7 +345,7 @@ export interface ReplaySummary {
 }
 
 export const FIELDS = Object.freeze({
-  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program (planner reply, else applied)', 'captured part ids (check only)'],
+  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program (planner reply, else applied)', 'captured part ids (check only)', 'image service (stamp, else on)'],
   rebuilt: ['scene parts', 'operation scene', 'perspective flag', 'compression flag', 'previews', 'plan context', 'prompt and schema'],
   defaulted: ['worker capability flags', 'native size = working', 'requirements = goal', 'no reference asset', 'no method memory', 'budget fields'],
 });
@@ -342,6 +362,8 @@ export interface ReplayOptions {
   readonly concurrency: number;
   readonly backend: PlannerBackend;
   readonly variant?: RequestVariant | null;
+  /** Default `capture`. */
+  readonly imageServices?: ImageServicesMode;
   readonly signal?: AbortSignal;
   readonly now?: () => number;
   readonly turnTimeoutMs?: number;
@@ -363,6 +385,8 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
   if (options.maxSpendMicros !== undefined && (!Number.isSafeInteger(options.maxSpendMicros) || options.maxSpendMicros < 0)) {
     throw new Error('maxSpendMicros must be a whole number >= 0.');
   }
+  const imageServicesMode = options.imageServices ?? 'capture';
+  if (!IMAGE_SERVICES_MODES.includes(imageServicesMode)) throw new Error('--image-services must be capture, on or off.');
   await assertDevelopmentPath(options.bank);
   const now = options.now ?? (() => performance.now());
   const controller = new AbortController();
@@ -405,7 +429,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     } as const satisfies Partial<GeneralImageModelRequest>;
 
     for (const captureId of options.captureIds) {
-      const rebuilt = await rebuildFirstTurn(options.bank, captureId, signal);
+      const rebuilt = await rebuildFirstTurn(options.bank, captureId, signal, imageServicesMode);
       if (rebuilt.ok) turns.push(rebuilt.turn);
       else unrebuildable[rebuilt.reason] = (unrebuildable[rebuilt.reason] ?? 0) + 1;
     }
@@ -547,6 +571,14 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           reply: turns.filter(turn => turn.referenceSource === 'reply').length,
           applied: turns.filter(turn => turn.referenceSource === 'applied').length,
         },
+        imageServices: {
+          mode: imageServicesMode,
+          on: turns.filter(turn => turn.imageServices.allowed).length,
+          off: turns.filter(turn => !turn.imageServices.allowed).length,
+          capture: turns.filter(turn => turn.imageServices.from === 'capture').length,
+          override: turns.filter(turn => turn.imageServices.from === 'override').length,
+          default: turns.filter(turn => turn.imageServices.from === 'default').length,
+        },
       },
       stoppedEarly,
       spentMicros,
@@ -593,12 +625,15 @@ async function main(): Promise<void> {
       bank: { type: 'string' }, out: { type: 'string' }, repeats: { type: 'string' }, concurrency: { type: 'string' },
       limit: { type: 'string' }, only: { type: 'string' }, variant: { type: 'string' },
       'planner-provider': { type: 'string' }, 'planner-model': { type: 'string' }, 'turn-timeout-ms': { type: 'string' },
+      'image-services': { type: 'string', default: 'capture' },
     },
   });
   if (values['planner-provider'] !== PLANNER_PROVIDER || values['planner-model'] !== PLANNER_MODEL) {
     throw new Error(`Pass --planner-provider ${PLANNER_PROVIDER} --planner-model ${PLANNER_MODEL} (the engine planner).`);
   }
   if (!values.bank || !values.out) throw new Error('--bank and --out are required.');
+  const imageServices = values['image-services'] as ImageServicesMode;
+  if (!IMAGE_SERVICES_MODES.includes(imageServices)) throw new Error('--image-services must be capture, on or off.');
   const bank = await assertDevelopmentPath(values.bank);
   const out = await assertPrivateOutDir(values.out);
   const entries = await readManifest(bank);
@@ -626,7 +661,7 @@ async function main(): Promise<void> {
     ...(projectionVariant ? { projectionVariant } : {}),
   });
   const { summary, attempts } = await runPlannerReplay({
-    bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant: variant?.request ?? null, turnTimeoutMs,
+    bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant: variant?.request ?? null, turnTimeoutMs, imageServices,
   });
   // Re-checked just before writing: a symlink target may have changed during the long replay.
   await assertPrivateOutDir(values.out);
