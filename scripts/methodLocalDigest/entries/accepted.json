@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 13,
+  "epoch": 14,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -194,7 +194,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-      "row": "fbe7f8d055f401b7e110253cc33db13032982accbc154446472816e6fe314050",
+      "row": "406c57fc807d737596963815db788dab903263683219fb95004930c3a0ba6ac7",
       "accepted": "406c57fc807d737596963815db788dab903263683219fb95004930c3a0ba6ac7"
     },
     {
@@ -584,8 +584,8 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7",
-      "accepted": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7"
+      "row": "a5887c99bf3267f261d82e59b5693a8c99ea2fb350ee72f791a62d7765b222ec",
+      "accepted": "a5887c99bf3267f261d82e59b5693a8c99ea2fb350ee72f791a62d7765b222ec"
     },
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",
