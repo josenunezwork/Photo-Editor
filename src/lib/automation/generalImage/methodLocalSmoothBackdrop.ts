@@ -33,7 +33,9 @@ export function smoothBackdropMayAnswer(refusalReason: string, classical: Pick<R
 export type SmoothBackdropSubject =
   | { readonly status: 'admitted'; readonly alpha: Uint8Array; readonly confidence: number; readonly borderContact: number }
   /** `quietBackdrop`: the frame's outer band is edge-free, so this is a studio photo whose outline could not be closed. */
-  | { readonly status: 'refused'; readonly reason: 'not-separated' | 'more-than-one-product' | 'cropped-at-source-frame'; readonly quietBackdrop: boolean };
+  | { readonly status: 'refused'; readonly reason: 'not-separated' | 'more-than-one-product' | 'cropped-at-source-frame'; readonly quietBackdrop: boolean;
+    /** Many edges lie off the product's contour: clutter, which a quiet outer band alone does not rule out. */
+    readonly clutter?: boolean };
 
 /**
  * The product matte at source size, or why not. After the cutout's own leak guards the matte passes the same sanity,
@@ -42,7 +44,7 @@ export type SmoothBackdropSubject =
 export function deriveSmoothBackdropSubject(source: { width: number; height: number },
   working: { width: number; height: number; data: Uint8Array }): SmoothBackdropSubject {
   const cut = smoothBackdropCutout(working);
-  if ('refusal' in cut) return { status: 'refused', reason: 'not-separated', quietBackdrop: cut.quietBackdrop };
+  if ('refusal' in cut) return { status: 'refused', reason: 'not-separated', quietBackdrop: cut.quietBackdrop, ...(cut.refusal === 'stray-edges' ? { clutter: true } : {}) };
   const refused = (reason: 'not-separated' | 'more-than-one-product' | 'cropped-at-source-frame') =>
     ({ status: 'refused' as const, reason, quietBackdrop: true });
   const { width, height } = working, { alpha } = cut;
