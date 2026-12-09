@@ -23,6 +23,7 @@ concurrency:
 jobs:
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # Full history, blobs on demand: docs:check resolves retired source pins
       # at their recorded commit with `git show <sha>:<path>`.
@@ -138,6 +139,11 @@ jobs:
   # check them.
   unit:
     runs-on: ubuntu-latest
+    # A hung shard held its runner until a manual cancel (run 48358445437: 96 min
+    # after its report), and the concurrency group queues later main pushes behind
+    # it. Every job carries a ceiling about twice its slowest recent green run
+    # (run 48353062340: unit shards 15–26 min, static 7.5, hosted-database 2).
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -210,6 +216,7 @@ jobs:
 
   hosted-database:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -255,6 +262,7 @@ jobs:
     needs: [static, unit, hosted-database]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every per-push job green
         uses: actions/github-script@v8
