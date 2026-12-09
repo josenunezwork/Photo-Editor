@@ -243,6 +243,8 @@ interface JobWorkerProgress {
   /** Photos whose last attempt ended in a worker problem; the next attempt at one of them is a retry. */
   readonly failed: Set<number>;
   readonly retried: Set<number>;
+  /** The pools of this job that are live in this tab; the retry count is this tab's only while one is. */
+  readonly pools: Set<object>;
 }
 
 /** Memory only, by job id; a run's entry outlives its pool so a Resume in the same tab keeps counting. */
@@ -252,7 +254,7 @@ const WORKER_PROGRESS_JOBS = 8;
 function jobWorkerProgress(jobId: string): JobWorkerProgress {
   let progress = workerProgressByJob.get(jobId);
   if (!progress) {
-    progress = { pending: new Map(), failed: new Set(), retried: new Set() };
+    progress = { pending: new Map(), failed: new Set(), retried: new Set(), pools: new Set() };
     workerProgressByJob.set(jobId, progress);
     for (const oldest of workerProgressByJob.keys()) {
       if (workerProgressByJob.size <= WORKER_PROGRESS_JOBS) break;
@@ -266,7 +268,7 @@ function jobWorkerProgress(jobId: string): JobWorkerProgress {
 export function projectMethodPoolProgress(jobId: string): ProjectMethodPoolProgress | null {
   const progress = workerProgressByJob.get(jobId);
   if (!progress) return null;
-  return { pending: [...progress.pending.values()], retried: progress.retried.size };
+  return { pending: [...progress.pending.values()], retried: progress.pools.size > 0 ? progress.retried.size : 0 };
 }
 
 type Post = (message: ProjectMethodWorkerRequest, transfer?: Transferable[]) => void;
@@ -290,6 +292,7 @@ export class ProjectMethodBatchPool {
 
   configure(config: ProjectMethodWorkerConfig, startOrdinal: number): void {
     this.config = config;
+    if (!this.closed) jobWorkerProgress(config.jobId).pools.add(this);
     this.turns = new ProjectMethodPortTurns(startOrdinal);
     for (const { worker } of this.slots) worker.postMessage({ kind: 'configure', config } satisfies ProjectMethodWorkerRequest);
   }
@@ -472,12 +475,15 @@ export class ProjectMethodBatchPool {
       deadlineMs,
     });
     // Registered once the worker has the task, so a pool that could not hand it over leaves nothing pending.
-    progress?.pending.set(ordinal, { ordinal, startedAt: Date.now() });
+    const entry = { ordinal, startedAt: Date.now() };
+    progress?.pending.set(ordinal, entry);
+    // A disposed pool must not remove the entry a resumed run's pool set for the same photo.
+    const clear = () => { if (progress?.pending.get(ordinal) === entry) progress.pending.delete(ordinal); };
     const result = await sent.then(value => {
-      progress?.pending.delete(ordinal);
+      clear();
       return value;
     }, (error: unknown) => {
-      progress?.pending.delete(ordinal);
+      clear();
       // A stop is not a worker problem: Resume prepares the photo again without counting a retry.
       if (progress && !this.closed && !isAbortError(error)) progress.failed.add(ordinal);
       throw error;
@@ -497,6 +503,7 @@ export class ProjectMethodBatchPool {
   dispose(reason?: unknown): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.config) workerProgressByJob.get(this.config.jobId)?.pools.delete(this);
     this.aborter.abort(reason);
     this.turns?.dispose();
     for (const slot of this.slots) {

@@ -109,7 +109,7 @@ it('says which photo the run is still working on after 15 seconds, and drops it 
     expect(status()).not.toContain(CONTROL_COPY.stillWorking('Photo b'));
 
     await act(async () => { vi.advanceTimersByTime(6 * SLOW_PHOTO_POLL_MS); });
-    expect(status()).toContain(`${COPY.preparing(1, 3)} ${CONTROL_COPY.stillWorking('Photo b')}`);
+    expect(status()).toContain(`${COPY.preparing(1, 3)}. ${CONTROL_COPY.stillWorking('Photo b')}`);
 
     poolProgress.mockReturnValue({ retried: 0, pending: [] });
     await act(async () => { vi.advanceTimersByTime(SLOW_PHOTO_POLL_MS); });

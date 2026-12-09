@@ -1512,7 +1512,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const runStatus = pendingRunStatus ?? (showPaused ? withNotes(CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted))
     : terminal ? stopped ? resumeStopped ? withNotes(CONTROL_COPY.stoppedResumable(pausedCompleted, total, total - pausedCompleted))
       : withNotes(COPY.runStopped(done, total, leftToProcess)) : null
-    : [total ? COPY.preparing(done, total) : COPY.starting, slowNote].filter(Boolean).join(' '));
+    : [total ? COPY.preparing(done, total) : COPY.starting, slowNote].filter(Boolean).join('. '));
   const live = !terminal;
   const runBanner = job && (paused || resumeStopped) ? paused ? 'paused' : 'stopped' : null;
   const liveReasons = useMemo(() => live ? runningHoldReasons(groupNeedCheckRows(allChecks, { lookDefinition })) : [],

@@ -100,3 +100,26 @@ it('keeps the count across a pause and Resume in the same tab, and forgets a fai
 it('has no progress for a job no worker has run in this tab', () => {
   expect(projectMethodPoolProgress('never-ran')).toBeNull();
 });
+
+it('keeps the pending entry a resumed pool set when a disposed pool of the same job settles late', async () => {
+  stubWorkers(() => 'silent');
+  vi.spyOn(Date, 'now').mockReturnValue(5_000);
+  const first = pool('late-job');
+  const stale = first.prepare(3, source(3), undefined, new Map());
+  first.dispose(new DOMException('Paused.', 'AbortError'));
+  const resumed = pool('late-job');
+  void resumed.prepare(3, source(3), undefined, new Map()).catch(() => undefined);
+  await expect(stale).rejects.toThrow();
+  expect(projectMethodPoolProgress('late-job')?.pending).toEqual([{ ordinal: 3, startedAt: 5_000 }]);
+  resumed.dispose();
+});
+
+it('reports no retries in a tab where no pool of the job is live any more', async () => {
+  stubWorkers((_ordinal, attempt) => attempt === 0 ? 'throw' : 'ok');
+  const running = pool('gone-job');
+  await expect(running.prepare(0, source(0), undefined, new Map())).rejects.toThrow();
+  await running.prepare(0, source(0), undefined, new Map());
+  expect(projectMethodPoolProgress('gone-job')?.retried).toBe(1);
+  running.dispose();
+  expect(projectMethodPoolProgress('gone-job')?.retried).toBe(0);
+});
