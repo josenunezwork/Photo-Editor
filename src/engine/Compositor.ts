@@ -6006,7 +6006,7 @@ export class Compositor {
       (layer) =>
         layer.visible
         && layer.opacity > 0
-        && layer.effects.some((effect) => effect.enabled)
+        && layer.effects.some((effect) => effect.enabled && effect.selection !== 'ignore')
         && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'),
     );
   }

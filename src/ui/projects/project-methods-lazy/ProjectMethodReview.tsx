@@ -76,6 +76,7 @@ import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
 import { loadHolds, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
+import { useProjectMethodRunWorkerStatus } from './projectMethodSlowPhoto';
 import { useProjectMethodReviewSeen } from './projectMethodReviewSeen';
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 import { useRovingResultSection } from './useRovingResultSection';
@@ -1495,6 +1496,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     </button>
   ) : null;
   const showSmallerToggleInBanner = groupResolveNotice?.override === 'smaller-result' && smallerResultSizes.size > 0;
+  const workerStatus = useProjectMethodRunWorkerStatus(jobId, !terminal && !showPaused);
+  const slowRefId = workerStatus.slowOrdinal === null ? undefined : job?.plan.projectMethod?.targets[workerStatus.slowOrdinal]?.documentRefId
+    ?? rows.find(row => row.ordinal === workerStatus.slowOrdinal)?.documentRefId;
+  const slowNote = slowRefId ? CONTROL_COPY.stillWorking(refs.get(slowRefId)?.title ?? slowRefId) : null;
   const pausedCompleted = job?.batchSummary?.completed ?? done;
   const pendingRunStatus = runControl.pending ? {
     cancel: CONTROL_COPY.cancelling,
@@ -1507,7 +1512,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const runStatus = pendingRunStatus ?? (showPaused ? withNotes(CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted))
     : terminal ? stopped ? resumeStopped ? withNotes(CONTROL_COPY.stoppedResumable(pausedCompleted, total, total - pausedCompleted))
       : withNotes(COPY.runStopped(done, total, leftToProcess)) : null
-    : total ? COPY.preparing(done, total) : COPY.starting);
+    : [total ? COPY.preparing(done, total) : COPY.starting, slowNote].filter(Boolean).join('. '));
   const live = !terminal;
   const runBanner = job && (paused || resumeStopped) ? paused ? 'paused' : 'stopped' : null;
   const liveReasons = useMemo(() => live ? runningHoldReasons(groupNeedCheckRows(allChecks, { lookDefinition })) : [],
@@ -1818,7 +1823,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             ? <button className={BUTTON} onClick={() => setShowOnly({ kind: 'undo-left-kept', ordinals: undoAllSummary.leftKept })} type="button">{COPY.undoAllShowThose}</button> : null}
       </div> : null}
     {live ? <ProjectMethodRunningView recent={runningRecent} summary={{
-      completed: done, total, ready: readyCount, needsCheck: allChecks.length, holdReasons: liveReasons,
+      completed: done, total, ready: readyCount, needsCheck: allChecks.length, holdReasons: liveReasons, retried: workerStatus.retried,
     }} /> : null}
     {live ? null : renderPreparedSection(readySection)}
     {__AGENTIC_PROVIDERS__ && onTeachStep && terminal && !activeShowOnly ? <ProjectMethodFixLearn busy={busy} jobId={jobId} project={project}

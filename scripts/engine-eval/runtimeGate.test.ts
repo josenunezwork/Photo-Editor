@@ -198,7 +198,9 @@ describe('runtime gate live offline checks', () => {
     const blocked = await runRuntimeGate({
       repo,
       only: ['guard-ratchet'],
-      checkCommit: '1d1add7e2',
+      // The cx/cf-b13c merge as it exists on main. The older id 1d1add7e2 was rewritten out of main's history and
+      // survives only in old local clones, so a fresh checkout (CI) could not resolve it and the check read no receipts.
+      checkCommit: '00ae3838c64f',
       budgetSeconds: 60,
     });
     expect(blocked.verdict).toBe('blocked');

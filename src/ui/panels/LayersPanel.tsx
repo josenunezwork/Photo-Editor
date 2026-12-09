@@ -83,6 +83,7 @@ import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel }
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -941,7 +942,7 @@ const LAYER_TOOLS_LABEL = 'Layer Tools';
 export function LayersPanel() {
   const actions = useCanvasActions();
   const { canvasDraftIsOpen, admitEdit } = inlineTextDraftAdmission(actions);
-  const document = useEditorStore((state) => state.document);
+  const document = useDocumentExceptEffectPreview();
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);

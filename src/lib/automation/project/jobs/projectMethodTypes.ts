@@ -68,7 +68,7 @@ export function projectMethodChunkEnd(ordinal: number, total: number): number {
 }
 
 const POINT_CUTOUT_FAILURES = new Set([
-  'more-than-one-product', 'not-separated', 'matte-confidence-unavailable', 'matte-confidence-too-low',
+  'more-than-one-product', 'not-separated', 'low-contrast', 'matte-confidence-unavailable', 'matte-confidence-too-low',
   'edge-disagreement', 'model-unsure', 'split-subject', 'contradicts-classical-mask',
   'implausible-subject-size', 'admitted-matte-required', 'subject-evidence-unavailable', 'subject-prompt-not-found',
 ]);

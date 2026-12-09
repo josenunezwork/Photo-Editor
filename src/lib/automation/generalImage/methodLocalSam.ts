@@ -3,7 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
-import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
+import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, smoothBackdropRefusalReason, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
@@ -103,6 +103,39 @@ export function confidentExclusions<T extends { mask: Uint8Array; score: number 
     const area = maskArea(entry.mask);
     return area >= Math.min(EXCLUDED_MIN_PIXELS, EXCLUDED_MIN_FRACTION * entry.mask.length);
   });
+}
+
+type SamSession = {
+  readonly model: { readonly width: number; readonly height: number };
+  readonly base: Pick<MethodSamRequest, 'version' | 'requestId' | 'source'>;
+  readonly decode: (response: MethodSamResponse) => Detection[];
+  readonly dispatch: (request: MethodSamRequest) => Promise<MethodSamResponse>;
+  readonly text: (noun: string) => Promise<MethodSamResponse>;
+};
+
+/** Share of a person mask that must lie on the object model's own product before SAM 3.1 may overrule it. */
+export const PERSON_ON_PRODUCT_SHARE = 0.9;
+
+/**
+ * The bundled person model is a selfie segmenter: on a close product photo it can call the product itself a person (a
+ * gold watch measured 99.7% of its "person" on the watch). Such a mask is set aside only when it lies almost wholly on
+ * the object model's own product AND SAM 3.1, asked for a person and an animal, confidently finds neither. A person
+ * beside the product, a portrait SAM sees, or a run where SAM cannot answer keeps the mask and its refusal.
+ */
+export function withCorroboratedPeople(ports: LocalObjectModelPorts, samSeesExcluded: () => Promise<boolean | null>): LocalObjectModelPorts {
+  let product = null as Awaited<ReturnType<LocalObjectModelPorts['segmentObject']>> | null;
+  return {
+    segmentObject: async source => (product = await ports.segmentObject(source)),
+    segmentPeople: async working => {
+      const people = await ports.segmentPeople(working);
+      if (!people || !product || people.length !== working.width * working.height) return people;
+      const onProduct = resampleAlphaArea(product.alpha, product.width, product.height, working.width, working.height);
+      let area = 0, shared = 0;
+      for (let i = 0; i < people.length; i++) if (people[i]! >= 128) { area++; if (onProduct[i]! >= 128) shared++; }
+      if (!area || shared < area * PERSON_ON_PRODUCT_SHARE) return people;
+      return (await samSeesExcluded()) === false ? null : people;
+    },
+  };
 }
 
 const maskArea = (mask: Uint8Array) => mask.reduce((area, value) => area + Number(value >= 128), 0);
@@ -339,7 +372,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     // A studio backdrop is not a room: the busy-scene reading is dropped, and a hold says what is missing (an outline).
     busyScene = null;
     return smooth.status === 'admitted' ? outcome(SMOOTH_BACKDROP_ROUTE, { alpha: smooth.alpha, confidence: smooth.confidence })
-      : outcome(SMOOTH_BACKDROP_ROUTE, { refusalReason: smooth.reason });
+      : outcome(SMOOTH_BACKDROP_ROUTE, { refusalReason: smoothBackdropRefusalReason(smooth) });
   };
   const postSubjectCap = artifact.capabilities?.find(
     cap => isMethodCapabilityBindingEnabled(cap) && cap.stage === 'post-subject' && cap.outputKind === 'subject-mask',
@@ -414,6 +447,45 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       }
     }
   };
+  // The SAM 3.1 request for this photo, built once on first use: the subject search and the person check share it.
+  let samSession = null as Promise<SamSession> | null;
+  const openSam = (port: MethodSamPort) => samSession ??= (async () => {
+    const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])]);
+    const { raster: model } = downscaleForSam(cleanSource);
+    const digest = await sha256Bytes(model.rgba);
+    const base = { version: METHOD_SAM_VERSION, requestId: 'method-' + digest.slice(0, 16),
+      source: { width: model.width, height: model.height, rgbaBase64: bytesToBase64(model.rgba), sha256: digest } };
+    const decode = (response: MethodSamResponse) => response.masks.map(entry => {
+      const mask = decodeGeneralImageBytes(entry.alpha8Base64, model.width * model.height);
+      if (!mask || mask.some(value => value !== 0 && value !== 255)) throw new Error('invalid-local-sam-mask');
+      return { mask, score: entry.score };
+    }).sort((a, b) => b.score - a.score);
+    const dispatch = (request: MethodSamRequest) => {
+      signal.throwIfAborted();
+      return port.segment(request, signal);
+    };
+    return { model, base, decode, dispatch, text: (noun: string) => dispatch({ ...base, mode: 'text', text: noun }) };
+  })();
+  // SAM's answer to each excluded noun, asked once per photo whichever route asks first.
+  const exclusionAnswers = new Map<string, Promise<MethodSamResponse>>();
+  const askExcluded = async (port: MethodSamPort, noun: string) => {
+    const { text } = await openSam(port);
+    let answer = exclusionAnswers.get(noun);
+    if (!answer) exclusionAnswers.set(noun, answer = text(noun));
+    return answer;
+  };
+  /** Whether SAM 3.1 confidently sees a person or an animal anywhere in the photo; null when it cannot say. */
+  const samExclusions = async (): Promise<boolean | null> => {
+    if (!segmenter) return null;
+    try {
+      const { decode } = await openSam(segmenter);
+      for (const noun of EXCLUDED_NOUNS) if (confidentExclusions(decode(await askExcluded(segmenter, noun))).length) return true;
+      return false;
+    } catch {
+      runSignal?.throwIfAborted();
+      return null;
+    }
+  };
   const tryObject = async (route: string, samReason?: string, excludedMasks?: readonly Uint8Array[]) => {
     const priorReason = samReason ?? classicalReason ?? 'no-subject';
     // A different model cannot overturn positive evidence of an excluded subject or rival product.
@@ -425,7 +497,8 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
-    const object = model && await model[1].resolveLocalObjectSubject(cleanSource, classical, model[0], runSignal);
+    const ports = model && segmenter ? withCorroboratedPeople(model[0], samExclusions) : model?.[0];
+    const object = model && ports && await model[1].resolveLocalObjectSubject(cleanSource, classical, ports, runSignal);
     runSignal?.throwIfAborted();
     if (object) {
       attempts.push(object.attempt);
@@ -457,21 +530,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     .filter((noun): noun is string => noun !== undefined && (allowGeneric || !GENERIC_NOUNS.has(noun.toLowerCase())));
   if (!nouns.length) return tryObject(initial.route);
 
-  const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])]);
-  const { raster: model } = downscaleForSam(cleanSource);
-  const digest = await sha256Bytes(model.rgba);
-  const base = { version: METHOD_SAM_VERSION, requestId: 'method-' + digest.slice(0, 16),
-    source: { width: model.width, height: model.height, rgbaBase64: bytesToBase64(model.rgba), sha256: digest } };
-  const decode = (response: MethodSamResponse) => response.masks.map(entry => {
-    const mask = decodeGeneralImageBytes(entry.alpha8Base64, model.width * model.height);
-    if (!mask || mask.some(value => value !== 0 && value !== 255)) throw new Error('invalid-local-sam-mask');
-    return { mask, score: entry.score };
-  }).sort((a, b) => b.score - a.score);
-  const dispatch = (request: MethodSamRequest) => {
-    signal.throwIfAborted();
-    return segmenter.segment(request, signal);
-  };
-  const text = (noun: string) => dispatch({ ...base, mode: 'text', text: noun });
+  const { model, base, decode, dispatch, text } = await openSam(segmenter);
   const toWorking = (mask: Uint8Array) => resampleAlphaArea(mask, model.width, model.height, working.width, working.height);
   const contour = classicalReason && (initial.route !== 'busy-scene' || anchoring) ? classical.workingAlpha : null;
   const pairSupport = classicalReason && outline && !anchoring
@@ -480,13 +539,14 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   try {
     const excluded: Uint8Array[] = [];
     for (const noun of EXCLUDED_NOUNS) {
-      const response = await text(noun);
-      if (response.hasMore) {
+      const response = await askExcluded(segmenter, noun);
+      const masks = confidentExclusions(decode(response));
+      // More detections than SAM returned refuses only when the returned ones, its highest scoring, are confident.
+      if (response.hasMore && masks.length) {
         if (noun === 'person') hasPerson = true;
         attempts.push({ route: 'sam31-text', reason: 'person-or-animal', prompt: noun });
         return refuse('sam31-text', 'person-or-animal');
       }
-      const masks = confidentExclusions(decode(response));
       if (options.onSceneEvidence && noun === 'person') hasPerson = masks.some(entry => entry.mask.includes(255));
       excluded.push(...masks.map(entry => toWorking(entry.mask)));
     }

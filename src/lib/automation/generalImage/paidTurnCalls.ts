@@ -26,8 +26,26 @@ export type PaidTurnSlotKind = 'regional' | 'whole-photo';
  * slot: adding a second call to a route means adding its line here, which raises what the person is shown.
  */
 export interface PaidTurnRouteCalls {
-  /** The paid graphic print asks once more after a rejected reply (`paidGraphicPrint`); a crop-only call. */
+  /**
+   * The paid graphic print asks once more after a rejected reply; a crop-only call. True only for a turn that may
+   * send a graphic at all (`turnMaySendGraphicPrint`) on a controller that has not switched the print off.
+   */
   readonly graphicPrintRetry?: boolean;
+}
+
+/**
+ * Whether a turn begun with this input can reach the paid graphic print: the print sends the placed attachment
+ * with its crop, and only an attachment the person approved for sending. A turn without one never sends a print,
+ * so it declares no retry slot and its paid control reads as a one-call turn. The controller asks this of the
+ * input it was started with and the paid control asks it of the input Start would send; they must stay one
+ * function, or the control could show fewer tries than the turn may make.
+ */
+export function turnMaySendGraphicPrint(turn: Readonly<{
+  assets: readonly Readonly<{ id: string; role: string }>[];
+  approvedImageReferences?: readonly Readonly<{ assetId: string }>[] | null;
+}>): boolean {
+  const approved = turn.approvedImageReferences ?? [];
+  return approved.length > 0 && turn.assets.some(asset => asset.role === 'reference' && approved.some(reference => reference.assetId === asset.id));
 }
 
 /** The extra call slots a turn's routes declare, in the order they are planned; the first call is not listed. */

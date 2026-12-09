@@ -32,8 +32,9 @@ was refused by the protocol, so a removal or repair could never carry one.
 - **Pixel lock.** The service writes the reply only inside the outline, refuses a reply whose ink spills past it
   (charged, discarded), and the existing runtime lock and the source hook each re-check that nothing outside the
   outline changed.
-- **Switch.** The step is off unless a task is created with `paidGraphicPrint`. Nothing in the app sets it yet, so
-  landing changes nothing for anyone: a graphic is placed on the device and nothing is sent.
+- **Switch.** *Amended 2026-12-08 by `0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md`: the step is now on unless a task is created with
+  `paidGraphicPrint: false`.* As first decided: the step is off unless a task is created with `paidGraphicPrint`;
+  nothing in the app sets it, so a graphic is placed on the device and nothing is sent.
 - **Retry.** After a rejected reply the step asks once more, then keeps the on-device placement. For that, a task
   with the switch on may make one more paid image call per turn. Each call reserves its own hold before sending
   and settles from reported usage; a call the task ceiling cannot cover is refused unsent. The limit is not removed
@@ -56,5 +57,5 @@ was refused by the protocol, so a removal or repair could never carry one.
 
 ## Consequences
 
-With the switch on a print request costs at most two regional calls per turn. The request shape is a guard: widening it to any other
+A print request costs at most two regional calls per turn. The request shape is a guard: widening it to any other
 patch kind would let a reference travel with a removal, so the shape predicate has its own tests.

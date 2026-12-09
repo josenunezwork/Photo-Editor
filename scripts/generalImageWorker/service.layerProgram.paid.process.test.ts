@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { validateGeneralImageModelProposal } from './modelContract';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GENERAL_IMAGE_LAYER_PROGRAM_FEATURE, GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE, GENERAL_IMAGE_REPAIR_FINDINGS_HEADER, type GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import type { Layer } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -146,14 +147,15 @@ describe('worker HTTP LayerProgram contract', () => {
             reframe: null, upsertPre: [layer], upsertPost: [], summary: 'Adjusted.' }
         : { kind: 'layer-program-plan', intent, queries: [], pre: [layer], reframe: null, post: [], summary: 'Adjusted.' });
     });
-    const controller = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish: vi.fn() }, {
-      paidGraphicPrint: true,
-    });
+    // A default controller: the turn declares the graphic print's retry because it carries a graphic approved for sending.
+    const controller = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish: vi.fn() });
     try {
       const pixels = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;
+      const graphic = encodeGeneralImagePixels(8, 8, new Uint8Array(8 * 8 * 4).fill(200))!;
       await controller.start({
         goal: 'Darken the photo.',
-        assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }],
+        assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }, { id: 'graphic-1', name: 'logo.png', role: 'reference', ...graphic }],
+        approvedImageReferences: [{ assetId: 'graphic-1', purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true }],
         binding: { documentId: 'doc', revision: 1, generation: 1 },
         // The extra slot is planned only when the allowance covers the $0.50 first call and the $0.20 regional slot.
         sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,

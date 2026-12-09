@@ -337,8 +337,9 @@ export function installOrderedFrameEffectsV1(
     const effects = beforeOnly(layer.effects);
     if (effects.length) layers.push({ ...layer, effects, size, sourceSize: size });
   }
+  // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
   if (trailing.length) layers.push(createAdjustmentLayer({
-    id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing,
+    id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
   }));
   return { ...after, layers };
 }

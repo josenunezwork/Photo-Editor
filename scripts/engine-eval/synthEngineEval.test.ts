@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
-import { admitSynthOutDir, createSynthHostPythonRunner, createSynthStubRunner, runSynthEngineEval, type SynthSceneScore } from './synthEngineEval';
-import { buildSynthScene, buildSynthScenes } from './synthEngineScenes';
+import {
+  admitSynthOutDir, boundaryStep, createSynthHostPythonRunner, createSynthStubRunner, hfRatio, markError, runSynthEngineEval, zoneError,
+  type Draft, type SynthSceneScore,
+} from './synthEngineEval';
+import { createSynthStubLama, SYNTH_LAMA_NO_CONTEXT } from './synthEngineLama';
+import { buildSynthScene, buildSynthScenes, synthRandom, type SynthScene } from './synthEngineScenes';
 
 /** Mutation switches, read by the engine-module mocks below; every test starts with all of them off. */
 const mutation = vi.hoisted(() => ({
   firstProposalOnly: false, refuseRepairReplies: false, competitions: 0, repairRefusals: 0, wireOverCap: false, projections: 0,
+  /** Per removal competition: the guided patch's preconditions (compete.ts competeGuidedPatch) and what it rendered. */
+  /** What `guidedPatchFill` answered inside the competition: `ok` or its decline reason. */
+  guidedFill: [] as string[],
+  guided: [] as Array<{ reliable: boolean; lama: 'absent' | 'failed-hard-checks' | 'native-roi' | 'passed'; guidedRendered: boolean; guidedWon: boolean }>,
 }));
 
 // A spy on the agy projection (every call counted); `wireOverCap` makes it throw as the real one does over the wire cap.
@@ -28,7 +36,29 @@ vi.mock('@/lib/automation/generalImage/sources/compete', async importOriginal =>
     ...actual,
     runLayerCompetition: async (input: Parameters<typeof actual.runLayerCompetition>[0]) => {
       mutation.competitions += 1;
-      return actual.runLayerCompetition(mutation.firstProposalOnly ? { ...input, proposals: input.proposals.slice(0, 1) } : input);
+      const result = await actual.runLayerCompetition(mutation.firstProposalOnly ? { ...input, proposals: input.proposals.slice(0, 1) } : input);
+      if (result?.kind === 'removal') {
+        const lama = result.candidates.find(candidate => candidate.proposal.sourceKind === 'inpaint:lama' && !candidate.proposal.id.endsWith(':guided-patch'));
+        mutation.guided.push({
+          reliable: input.matte.reliable === true,
+          lama: !lama ? 'absent' : !lama.score.passedHardChecks ? 'failed-hard-checks' : lama.nativeRoi ? 'native-roi' : 'passed',
+          guidedRendered: result.candidates.some(candidate => candidate.proposal.id.endsWith(':guided-patch')),
+          guidedWon: result.winner.proposal.id.endsWith(':guided-patch'),
+        });
+      }
+      return result;
+    },
+  };
+});
+
+vi.mock('@/lib/automation/generalImage/sources/guidedPatchFill', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/sources/guidedPatchFill')>();
+  return {
+    ...actual,
+    guidedPatchFill: (...args: Parameters<typeof actual.guidedPatchFill>) => {
+      const outcome = actual.guidedPatchFill(...args);
+      mutation.guidedFill.push(outcome.ok ? 'ok' : outcome.declined);
+      return outcome;
     },
   };
 });
@@ -48,7 +78,7 @@ vi.mock('@/lib/automation/generalImage/layerProgramContract', async importOrigin
 });
 
 afterEach(() => {
-  Object.assign(mutation, { firstProposalOnly: false, refuseRepairReplies: false, competitions: 0, repairRefusals: 0, wireOverCap: false, projections: 0 });
+  Object.assign(mutation, { firstProposalOnly: false, refuseRepairReplies: false, competitions: 0, repairRefusals: 0, wireOverCap: false, projections: 0, guided: [], guidedFill: [] });
 });
 
 const SEED = 1010;
@@ -204,4 +234,143 @@ describe('an honest scorecard (tl11-synthhonest)', () => {
     expect(scene.repair!.findingStatus).not.toBe('resolved');
     expect(scene.delivery.verdict).not.toBe('clean');
   }, 120_000);
+});
+
+// A flat 64x48 surface (base 128, no shading) with uniform grain of +-4, and an undilated rectangular mark: the
+// suite's removal surface without its shading, so the surround mean is the local mean.
+function textureScene(origin = { x: 0, y: 0 }, size = { width: 64, height: 48 }): { scene: SynthScene; mark: Uint8Array } {
+  const random = synthRandom(77);
+  const width = 64, height = 48;
+  const surface = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    const grain = (random() - 0.5) * 8;
+    surface.set([Math.round(128 + grain), Math.round(128 + grain), Math.round(128 + grain), 255], i * 4);
+  }
+  const mark = new Uint8Array(width * height);
+  for (let y = 18; y < 32; y += 1) for (let x = 22; x < 44; x += 1) mark[y * width + x] = 255;
+  const zone = new Uint8Array(width * height);
+  for (let y = 14; y < 36; y += 1) for (let x = 18; x < 48; x += 1) zone[y * width + x] = 255;
+  const truth = new Uint8Array(size.width * size.height * 4);
+  for (let y = 0; y < size.height; y += 1) truth.set(surface.subarray(((y + origin.y) * width + origin.x) * 4, ((y + origin.y) * width + origin.x + size.width) * 4), y * size.width * 4);
+  return {
+    mark,
+    scene: {
+      id: 'removal', seed: 77, goal: 'test', source: { width, height, rgba: surface }, truth: { ...size, rgba: truth },
+      editZone: zone, protectedMask: new Uint8Array(width * height), truthMasks: { mark }, expectNoChange: false,
+      plan: {}, outputOrigin: origin,
+    },
+  };
+}
+
+/** The truth with every mark pixel (read through the scene's origin) replaced by `fill(x, y, channel, truthLevel)`. */
+function fillMark(scene: SynthScene, mark: Uint8Array, fill: (x: number, y: number, c: number, level: number) => number): Draft {
+  const { width, height } = scene.truth;
+  const rgba = scene.truth.rgba.slice();
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!mark[(y + scene.outputOrigin.y) * scene.source.width + x + scene.outputOrigin.x]) continue;
+      for (let c = 0; c < 3; c += 1) rgba[(y * width + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(fill(x, y, c, rgba[(y * width + x) * 4 + c]!))));
+    }
+  }
+  return { width, height, rgba };
+}
+
+describe('texture block metrics (tl12-lamastub)', () => {
+  it('scores identity, a flat fill, an independent same-statistics grain and an offset fill in the stated order', () => {
+    const { scene, mark } = textureScene();
+    const identity: Draft = { ...scene.truth };
+    expect([markError(scene, identity, mark), hfRatio(scene, identity, mark), boundaryStep(scene, identity, mark)]).toEqual([0, 1, 0]);
+
+    let ringSum = 0, ringCount = 0;
+    for (let i = 0; i < mark.length; i += 1) if (scene.editZone[i] && !mark[i]) { ringSum += scene.truth.rgba[i * 4]!; ringCount += 1; }
+    const flat = fillMark(scene, mark, () => ringSum / ringCount);
+    const other = synthRandom(991);
+    let grainMemo = 0;
+    const grain = fillMark(scene, mark, (_x, _y, c) => { if (c === 0) grainMemo = (other() - 0.5) * 8; return 128 + grainMemo; });
+    const offset = fillMark(scene, mark, (_x, _y, _c, level) => level + 20);
+    const flatHf = hfRatio(scene, flat, mark)!, grainHf = hfRatio(scene, grain, mark)!;
+    console.info(`[synth-texture] flat: markErr ${markError(scene, flat, mark)} hf ${flatHf} zoneErr ${zoneError(scene, flat)}; grain: markErr ${markError(scene, grain, mark)} hf ${grainHf} zoneErr ${zoneError(scene, grain)}; offset boundary ${boundaryStep(scene, offset, mark)}`);
+    expect(flatHf).toBeLessThan(0.2);
+    expect(grainHf).toBeGreaterThanOrEqual(0.8);
+    expect(grainHf).toBeLessThanOrEqual(1.25);
+    // The suite's one number prefers the flat fill: a restored grain reads as a regression on it and on markError.
+    expect(markError(scene, grain, mark)!).toBeGreaterThan(markError(scene, flat, mark)!);
+    expect(zoneError(scene, grain)!).toBeGreaterThan(zoneError(scene, flat)!);
+    expect(boundaryStep(scene, offset, mark)!).toBeGreaterThanOrEqual(15);
+  });
+
+  it('reads the mark through sourceIndex on a scene with a non-zero outputOrigin, not by output index', () => {
+    const { scene, mark } = textureScene({ x: 10, y: 8 }, { width: 48, height: 36 });
+    const offset = fillMark(scene, mark, (_x, _y, _c, level) => level + 20);
+    expect(markError(scene, offset, mark)).toBe(20);
+    expect(boundaryStep(scene, offset, mark)!).toBeGreaterThanOrEqual(15);
+    expect(hfRatio(scene, offset, mark)).toBe(1);
+    // Read by output index, the mark would sit 10 px right and 8 px down of the offset pixels.
+    const byOutputIndex = { ...scene, outputOrigin: { x: 0, y: 0 } };
+    expect(markError(byOutputIndex, offset, mark)).not.toBe(20);
+  });
+});
+
+describe('stub LaMa (tl12-lamastub)', () => {
+  const window = () => {
+    const { scene, mark } = textureScene();
+    return { rgba: scene.source.rgba.slice(), mask: mark, width: scene.source.width, height: scene.source.height };
+  };
+  const signal = new AbortController().signal;
+
+  it('is deterministic, writes only masked RGB and smooths the grain there', async () => {
+    const lama = createSynthStubLama();
+    const { rgba, mask, width, height } = window();
+    const a = await lama.inpaintTile(rgba, mask, width, height, signal);
+    const b = await lama.inpaintTile(rgba.slice(), mask, width, height, signal);
+    expect(a.kind).toBe('pixels');
+    if (a.kind !== 'pixels' || b.kind !== 'pixels') return;
+    expect(Buffer.from(a.rgba).equals(Buffer.from(b.rgba))).toBe(true);
+    let changedOutside = 0;
+    for (let i = 0; i < rgba.length; i += 1) if ((!mask[i >> 2] || i % 4 === 3) && a.rgba[i] !== rgba[i]) changedOutside += 1;
+    expect(changedOutside).toBe(0);
+    const { scene } = textureScene();
+    expect(hfRatio(scene, { width, height, rgba: a.rgba }, mask)!).toBeLessThan(0.2);
+  });
+
+  it('refuses an all-masked window with the exact no-context string layerSourceExecutor maps', async () => {
+    const { rgba, width, height } = window();
+    const outcome = await createSynthStubLama().inpaintTile(rgba, new Uint8Array(width * height).fill(255), width, height, signal);
+    expect(SYNTH_LAMA_NO_CONTEXT).toBe('LaMa requires visible context outside the region');
+    expect(outcome).toEqual({ kind: 'refused', reason: 'LaMa requires visible context outside the region' });
+  });
+});
+
+describe('--lama stub on the host-python runner (tl12-lamastub)', () => {
+  it('offers LaMa, runs it on the removal scene and reaches the guided patch (or says which precondition failed)', async () => {
+    const card = await runSynthEngineEval({ runner: 'host-python', lama: 'stub', scenes: [buildSynthScene('removal', SEED)] });
+    const scene = sceneOf(card.scenes, 'removal');
+    console.info(`[synth-lama] ${card.composite}; sources ${scene.sources.join(',')}; guided ${JSON.stringify(mutation.guided)}; fill ${JSON.stringify(mutation.guidedFill)}; texture ${JSON.stringify(scene.texture)}; helperRefusals ${scene.lamaHelperRefusals} guidedPatchKept ${scene.guidedPatchKept}`);
+    expect(card.runnerOffers).toMatchObject({ inpaintRegion: true, lamaNative: true });
+    expect(card.composite).toContain('lama=stub');
+    expect(scene.sources).toContain('worker:lama:ran');
+    expect(scene.lamaHelperRefusals).toBe(0);
+    expect(mutation.guided.length).toBeGreaterThan(0);
+    // The route is reached: a reliable matte and a passing LaMa candidate without a native ROI, so competeGuidedPatch
+    // calls guidedPatchFill. On this scene the fill declines because the surround grain (uniform +-4, high-pass std
+    // about 2.3 levels) is below GUIDED_PATCH_FILL.minSurroundGrain (3): the guided patch is not rendered. The scene
+    // and the stub are not tuned to change that; a grainier scene is a follow-up.
+    expect(mutation.guided).toEqual([{ reliable: true, lama: 'passed', guidedRendered: false, guidedWon: false }]);
+    expect(mutation.guidedFill).toEqual(['The surround is plain; the guide needs no grain.']);
+    expect(scene.guidedPatchKept).toBe(false);
+  }, 180_000);
+
+  it('refuses the flag on the stub runner, repeats exactly, and carries no lamaHelperRefusals key without it', async () => {
+    await expect(runSynthEngineEval({ runner: 'stub', lama: 'stub', scenes: removalOnly() })).rejects.toThrow(/--lama stub needs --runner host-python/u);
+    const a = await runSynthEngineEval({ runner: 'host-python', lama: 'stub', scenes: removalOnly() });
+    const b = await runSynthEngineEval({ runner: 'host-python', lama: 'stub', scenes: removalOnly() });
+    expect(b).toEqual(a);
+    const plain = await runSynthEngineEval({ runner: 'host-python', scenes: removalOnly() });
+    expect(JSON.stringify(plain)).not.toContain('lamaHelperRefusals');
+    expect(JSON.stringify(plain)).not.toContain('guidedPatchKept');
+    expect(plain.composite).not.toContain('lama=');
+    expect(plain.runnerOffers).toMatchObject({ inpaintRegion: false, lamaNative: false });
+    expect(sceneOf(plain.scenes, 'removal').sources.some(source => source.startsWith('worker:lama'))).toBe(false);
+    expect(sceneOf(plain.scenes, 'removal').texture).not.toBeNull();
+  }, 300_000);
 });

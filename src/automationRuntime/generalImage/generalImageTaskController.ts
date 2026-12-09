@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -114,9 +114,14 @@ export function createGeneralImageTaskController(
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
   // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
-  // call. The paid control shows them before the person agrees (`paidStartExtraSlots` in the view); corrections
+  // call: the graphic print's retry, and only for a turn whose input can reach the print. Set from the turn's own
+  // input just before the spend ledger starts it, and put in the view (`paidStartExtraSlots`) for the paid controls
+  // shown during that task; the control beside Start asks the same question of the input it would send. Corrections
   // and repairs are one-call turns.
-  const startTurnExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true });
+  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null) => declaredExtraPaidSlots({
+    graphicPrintRetry: options.paidGraphicPrint !== false && turn !== null && turnMaySendGraphicPrint(turn),
+  });
+  let startTurnExtraSlots = extraSlotsForTurn(null);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -1008,6 +1013,7 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
+      startTurnExtraSlots = extraSlotsForTurn(input);
       spend.startTask(startTurnExtraSlots);
       paidImageCandidateIds.clear();
       status = null;
@@ -1348,6 +1354,7 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
+        startTurnExtraSlots = extraSlotsForTurn(input);
         spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots);
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();

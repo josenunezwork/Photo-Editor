@@ -950,5 +950,7 @@ export function effectsHash(effects: AdjustmentNode[]): string {
     enabled: effect.enabled,
     opacity: effect.opacity ?? 1,
     params: effect.params,
+    // Only a marked node adds the key, so every existing hash is unchanged.
+    ...(effect.selection === 'ignore' ? { selection: effect.selection } : {}),
   })));
 }

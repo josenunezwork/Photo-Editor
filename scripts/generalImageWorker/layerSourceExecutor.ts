@@ -8,6 +8,7 @@ import {
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { liftAttachedShadow } from '@/lib/automation/generalImage/shadowRatioLift';
 import { layerSourceNeedsTiles, renderFeatheredSourceTiles } from '@/lib/automation/generalImage/layerSourceTiling';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -130,6 +131,8 @@ export interface ThinRemovalMatte {
   readonly strokeWidth: number;
   readonly grownPx: number;
   readonly shadowPixels: number;
+  /** 0/1 plane of the attached cast shadow folded into `alpha`, or null when none was found. */
+  readonly shadow: Uint8Array | null;
 }
 
 /**
@@ -150,7 +153,7 @@ export function growThinRemovalMatte(rgba: Uint8Array, alpha: Uint8Array, width:
     if (shadow?.[i]) shadowPixels++;
     if (grown[i] || shadow?.[i]) out[i] = 255;
   }
-  return { alpha: out, strokeWidth: Math.round(strokeWidth * 10) / 10, grownPx, shadowPixels };
+  return { alpha: out, strokeWidth: Math.round(strokeWidth * 10) / 10, grownPx, shadowPixels, shadow };
 }
 
 function thinMatteMeasurements(thin: ThinRemovalMatte | null): Record<string, number> {
@@ -315,6 +318,21 @@ async function executeTiledLama(
   // A thin structure's soft rim must sit inside the hole, or LaMa rebuilds a ghost of it from that context.
   const thin = growThinRemovalMatte(source, decodedMask, width, height);
   const pending = thin ? thin.alpha.slice() : decodedMask;
+  const working = source.slice();
+  // The attached shadow is a shade over intact surface: divide it out and keep it out of the hole when the lift accepts.
+  let shadowLifted = 0;
+  if (thin?.shadow) {
+    const shadow = thin.shadow;
+    const lift = liftAttachedShadow(source, width, height, shadow, Uint8Array.from(pending, (value, i) => (value && !shadow[i] ? 1 : 0)));
+    if ('rgba' in lift) {
+      for (let i = 0; i < pending.length; i++) {
+        if (!shadow[i]) continue;
+        working.set(lift.rgba.subarray(i * 4, i * 4 + 3), i * 4);
+        pending[i] = 0;
+      }
+      shadowLifted = lift.lifted;
+    }
+  }
   const bounds = alphaBoundingBox(pending, request.crop);
   if (!bounds) return refused('lama', 'LaMa requires a nonempty target mask.');
   const insufficientContext = 'LaMa requires visible unmasked context around the target mask.';
@@ -333,7 +351,6 @@ async function executeTiledLama(
     }
     return false;
   });
-  const working = source.slice();
   let written = 0;
   let completed = 0;
   let nativeTiles = 0;
@@ -429,6 +446,7 @@ async function executeTiledLama(
     kind: 'pixels', pixels, summary: 'Inpainted masked region with LaMa.',
     measurements: {
       inpaintPixels: written, lamaTiles: completed, ...thinMatteMeasurements(thin),
+      ...(shadowLifted > 0 ? { thinMatteShadowLifted: shadowLifted } : {}),
       // Which runner made the tiles, for the receipt; absent when the sandbox ran every tile.
       ...(nativeTiles > 0 ? { lamaNativeTiles: nativeTiles } : {}), ...(nativeFallbacks > 0 ? { lamaNativeFallbacks: nativeFallbacks } : {}),
     },

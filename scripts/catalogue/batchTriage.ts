@@ -380,8 +380,11 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 }
 
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[],
-  { omitHostPeakRss = false, ...accounting }: { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean }
+  // `fileStem` names the page and its JSON (`triage` unless a caller asks otherwise); it is never part of the metadata.
+  { omitHostPeakRss = false, fileStem = 'triage', ...accounting }:
+    { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean; fileStem?: string }
     = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
+  if (!/^[a-z][a-z0-9-]*$/u.test(fileStem)) throw new Error('Invalid triage file name: ' + fileStem);
   await directory(join(root, '.batch-thumbnails'));
   const statusGroups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
   const cleanSourceRows = statusGroups.find(group => group.status === 'needs-clean-source')!.rows;
@@ -464,7 +467,7 @@ ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:#394f4d}button{font:inh
 .copy-fallback{width:100%;min-height:96px;margin:0 0 10px;padding:8px;font:12px/1.4 ui-monospace,monospace;border:1px solid #8ba6a3;border-radius:5px;background:#fff;color:#14272b}
 </style>
 <main><header><div><h1>${escape(title)}</h1><p>${rows.length} photos · Worst first within each group</p></div><label>Find a photo or issue<input id="search" type="search" placeholder="Filename, SKU, or reason"></label></header>
-<nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}${cleanSourceCsv !== null ? `<a href="./clean-source-requests.csv" download="clean-source-requests.csv">Vendor re-shoot CSV</a>` : ''}<a href="./triage.json">Download JSON</a></nav>
+<nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}${cleanSourceCsv !== null ? `<a href="./clean-source-requests.csv" download="clean-source-requests.csv">Vendor re-shoot CSV</a>` : ''}<a href="./${fileStem}.json">Download JSON</a></nav>
 <p id="count" aria-live="polite"></p>
 ${sections.join('')}
 </main>
@@ -522,7 +525,7 @@ if (copyButton && typeof cleanSourceCsv === 'string') {
   });
 }
 </script></html>`;
-  await batchJson(root, 'triage.json', metadata);
+  await batchJson(root, fileStem + '.json', metadata);
   if (cleanSourceCsv !== null) await batchWrite(root, 'clean-source-requests.csv', cleanSourceCsv);
-  await batchWrite(root, 'triage.html', html);
+  await batchWrite(root, fileStem + '.html', html);
 }

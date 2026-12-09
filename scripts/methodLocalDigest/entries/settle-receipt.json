@@ -1,14 +1,14 @@
 {
-  "base": "bd78bde80e79796a83dac2aa517200879e870b03166a5988e999f6c41d4048fc",
-  "accepted": "2e147736e132f9a7d780a8f13001445bd4327f5921bdf1e3640ce347042add50",
+  "base": "0b0b36920e74f10412231547b315d34e82bbbc1aab581ba46278aaa333752094",
+  "accepted": "ab1b5ec3b26185b0e841e6d5b35114621934d5f5498c7cd79a2fa5f695c9d4ab",
   "declarations": [
     {
-      "lane": "p-modeldl",
+      "lane": "j-askmarquee",
       "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "src/engine/ops/registry.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an optional onProgress to loadSalientObjectModelBytes and onDownloadProgress to the runtime for first-use download progress. Without a listener the body is still read with arrayBuffer(); with one it is streamed and concatenated to the same bytes, and the unchanged length and SHA-256 check still decides acceptance. Cache lookup, inference, parity check and outputs are untouched, so no saved Look can produce different output or holds."
+      "reason": "effectsHash adds a `selection` key only when a node carries selection:'ignore'. Saved Looks never set it (only the Ask selection-neutral compiler does), so their hashes and outputs are byte-identical; executor clip skipping applies only to marked nodes."
     }
   ],
   "legacyIdentity": []

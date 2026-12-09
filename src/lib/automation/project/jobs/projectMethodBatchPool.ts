@@ -225,6 +225,52 @@ class ProjectMethodPortTurns {
   }
 }
 
+/** One photo a worker is making for a run in this tab, and when the page handed it over. */
+export interface ProjectMethodPendingPhoto {
+  readonly ordinal: number;
+  readonly startedAt: number;
+}
+
+/** What a run's workers are doing in this tab: photos in a worker now, and photos that needed another worker. */
+export interface ProjectMethodPoolProgress {
+  readonly pending: readonly ProjectMethodPendingPhoto[];
+  /** Photos a worker problem sent to a second worker; a pause and Resume in this tab keep the count. */
+  readonly retried: number;
+}
+
+interface JobWorkerProgress {
+  readonly pending: Map<number, ProjectMethodPendingPhoto>;
+  /** Photos whose last attempt ended in a worker problem; the next attempt at one of them is a retry. */
+  readonly failed: Set<number>;
+  readonly retried: Set<number>;
+  /** The pools of this job that are live in this tab; the retry count is this tab's only while one is. */
+  readonly pools: Set<object>;
+}
+
+/** Memory only, by job id; a run's entry outlives its pool so a Resume in the same tab keeps counting. */
+const workerProgressByJob = new Map<string, JobWorkerProgress>();
+const WORKER_PROGRESS_JOBS = 8;
+
+function jobWorkerProgress(jobId: string): JobWorkerProgress {
+  let progress = workerProgressByJob.get(jobId);
+  if (!progress) {
+    progress = { pending: new Map(), failed: new Set(), retried: new Set(), pools: new Set() };
+    workerProgressByJob.set(jobId, progress);
+    for (const oldest of workerProgressByJob.keys()) {
+      if (workerProgressByJob.size <= WORKER_PROGRESS_JOBS) break;
+      workerProgressByJob.delete(oldest);
+    }
+  }
+  return progress;
+}
+
+/** Absent when no run of this job has used a worker in this tab. */
+export function projectMethodPoolProgress(jobId: string): ProjectMethodPoolProgress | null {
+  const progress = workerProgressByJob.get(jobId);
+  if (!progress) return null;
+  return { pending: [...progress.pending.values()], retried: progress.pools.size > 0 ? progress.retried.size : 0 };
+}
+
 type Post = (message: ProjectMethodWorkerRequest, transfer?: Transferable[]) => void;
 type Service = (call: ProjectMethodWorkerCall, post: Post, id: number, signal: AbortSignal) => Promise<{ value: ProjectMethodWorkerCallValue; transfer?: Transferable[] }>;
 interface WorkerSlot {
@@ -246,11 +292,16 @@ export class ProjectMethodBatchPool {
 
   configure(config: ProjectMethodWorkerConfig, startOrdinal: number): void {
     this.config = config;
+    if (!this.closed) jobWorkerProgress(config.jobId).pools.add(this);
     this.turns = new ProjectMethodPortTurns(startOrdinal);
     for (const { worker } of this.slots) worker.postMessage({ kind: 'configure', config } satisfies ProjectMethodWorkerRequest);
   }
 
-  completePorts(ordinal: number): void { this.turns?.finish(ordinal); }
+  completePorts(ordinal: number): void {
+    this.turns?.finish(ordinal);
+    // A closed pool leaves the shared record to the resumed pool of the same job.
+    if (this.config && !this.closed) workerProgressByJob.get(this.config.jobId)?.failed.delete(ordinal);
+  }
 
   private acquire(sourceId: string): WorkerSlot {
     const preferred = this.affinity.get(sourceId);
@@ -390,7 +441,10 @@ export class ProjectMethodBatchPool {
     const turns = this.turns;
     const lifetime = this.aborter.signal;
     let connection: ObjectSegmentationConnection | undefined;
-    const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
+    // A closed pool never touches the shared record: a resumed pool of the same job owns it now.
+    const progress = this.config && !this.closed ? jobWorkerProgress(this.config.jobId) : null;
+    if (progress?.failed.delete(ordinal)) progress.retried.add(ordinal);
+    const sent = this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
       async service(call, post, id, callerSignal) {
         const signal = AbortSignal.any([lifetime, callerSignal]);
         const held = await turns.wait(ordinal);
@@ -422,6 +476,20 @@ export class ProjectMethodBatchPool {
       },
       deadlineMs,
     });
+    // Registered once the worker has the task, so a pool that could not hand it over leaves nothing pending.
+    const entry = { ordinal, startedAt: Date.now() };
+    progress?.pending.set(ordinal, entry);
+    // A disposed pool must not remove the entry a resumed run's pool set for the same photo.
+    const clear = () => { if (progress?.pending.get(ordinal) === entry) progress.pending.delete(ordinal); };
+    const result = await sent.then(value => {
+      clear();
+      return value;
+    }, (error: unknown) => {
+      clear();
+      // A stop is not a worker problem: Resume prepares the photo again without counting a retry.
+      if (progress && !this.closed && !isAbortError(error)) progress.failed.add(ordinal);
+      throw error;
+    });
     if (result.kind === 'witness' || result.kind === 'brand-summary' || result.kind === 'materialized') throw new Error('The method worker returned the wrong response.');
     return result;
   }
@@ -437,6 +505,7 @@ export class ProjectMethodBatchPool {
   dispose(reason?: unknown): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.config) workerProgressByJob.get(this.config.jobId)?.pools.delete(this);
     this.aborter.abort(reason);
     this.turns?.dispose();
     for (const slot of this.slots) {
