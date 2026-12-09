@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c5323499e23e02028b8b3e3d59a8d56df98b21a",
-  "editorRevision": "6c5323499e23e02028b8b3e3d59a8d56df98b21a",
+  "qualifiedBase": "969a90ab8d1d33c0459192aac9d3e0079719db62",
+  "editorRevision": "969a90ab8d1d33c0459192aac9d3e0079719db62",
   "files": [
     {
       "path": "index.html",
@@ -12176,8 +12176,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageSendCard.tsx",
-      "sha256": "50d098bf9432b61d83cf5d4a4c1c716f0d4c79f5bc0f289f20d93e1dbc1b19c5",
-      "bytes": 37355
+      "sha256": "41c3938d254d1490fbee7eb97adc11d810bc75895cf4ccfa70b650311d0cae81",
+      "bytes": 37693
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageSetup.tsx",
@@ -12196,8 +12196,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "273b850c6288f61029cbc577518bdb7abbbb9752ac2f92c5329f4e50933dd683",
-      "bytes": 203228
+      "sha256": "ef763985f3f57f2d88e2a2504ed6edb1ae427578e958aca0300e51385c57c4cb",
+      "bytes": 203885
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
@@ -12481,8 +12481,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts",
-      "sha256": "a9a7f98218e1c135df4aa72aef1a3a78c0d665926679f74698cc5493cd1307a9",
-      "bytes": 10289
+      "sha256": "7b847b72750edbaf3a433b95680c099dd6e5f603f9e578eb3daed8ba306ab640",
+      "bytes": 11873
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts",
@@ -12531,8 +12531,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCopy.ts",
-      "sha256": "ebda1ec23424bea86ee0474f8df72523bd8d5109dde1c5bcf4e2cda06a25defb",
-      "bytes": 14180
+      "sha256": "67adca198b07fcc5d349bbda791d211ac993f90803234163e8158dfd7c809d30",
+      "bytes": 17145
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts",
@@ -12611,8 +12611,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.tsx",
-      "sha256": "424504e85a25d0780f5b0ba4c56d23d42a21aab5fbe51c6a8c09d1ccf323020e",
-      "bytes": 3003
+      "sha256": "f79fc6d8e215297a0ea85f142e1dfebf3975039696c02ff453aef6d50a804565",
+      "bytes": 2643
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImagePartialMask.ts",
@@ -12666,8 +12666,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
-      "sha256": "6a37b5351e16b524a6f7520375a22f4e6dc4120dbb460e8c5571f3d9c60ac253",
-      "bytes": 6760
+      "sha256": "90ca8772bc8d9313a97e1d9518d8d6abf6196447ab4d7672abffc8993b6f370f",
+      "bytes": 7627
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts",
