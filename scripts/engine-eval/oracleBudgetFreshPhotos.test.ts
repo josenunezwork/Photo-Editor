@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  FRESH_FAMILIES, chooseFreshPhotos, fileSha256, freshCaseId, freshPhotoPool, planFreshMarks, type FreshPhoto,
+  FRESH_EXCLUDE_ENV, FRESH_FAMILIES, chooseFreshPhotos, fileSha256, freshCaseId, freshPhotoPool, planFreshMarks,
+  type FreshPhoto,
 } from './oracleBudgetFreshPhotos';
 
 // A synthetic photo root shaped like the development one: three named folders, a folder that is not named, a held-out
@@ -52,6 +53,39 @@ describe('fresh development photos', () => {
     // One entry per distinct photo: the duplicate collapses onto its first listing.
     expect(result.pool).toHaveLength(result.offered - 3 - 1);
     expect(new Set(result.pool.map(photo => photo.sha256)).size).toBe(result.pool.length);
+  });
+
+  it('leaves out the photos an exclude list names, from the argument or the environment, and nothing else', async () => {
+    const plain = await freshPhotoPool(root, registry);
+    expect(plain.excluded).toBe(0);
+    // lockers-0 is listed twice (copy.png); mailboxes-2 is registered, so registration wins and it is not "excluded".
+    const names = [sha('lockers-0'), sha('mailboxes-5'), sha('mailboxes-2')];
+    const given = await freshPhotoPool(root, registry, fileSha256, new Set(names));
+    expect(given.excluded).toBe(3);
+    expect(given.registered).toBe(plain.registered);
+    expect(given.pool.map(photo => photo.sha256))
+      .toEqual(plain.pool.map(photo => photo.sha256).filter(value => !names.includes(value)));
+    expect(given.pool).toHaveLength(plain.pool.length - 2);
+    // Seeded choice over the smaller pool keeps the rank order of the photos that are left.
+    const left = new Set(given.pool.map(photo => photo.sha256));
+    expect(chooseFreshPhotos(given.pool, 5, 7, registry))
+      .toEqual(chooseFreshPhotos(plain.pool, plain.pool.length, 7, registry).filter(photo => left.has(photo.sha256)).slice(0, 5));
+    const list = join(root, 'exclude.txt');
+    await writeFile(list, `# earlier bank\n${names[0]}  # duplicate pair\n\n${names[1]}\n`);
+    const previous = process.env[FRESH_EXCLUDE_ENV];
+    try {
+      process.env[FRESH_EXCLUDE_ENV] = list;
+      const viaEnv = await freshPhotoPool(root, registry);
+      expect(viaEnv.excluded).toBe(3);
+      expect(viaEnv.pool).toHaveLength(plain.pool.length - 2);
+      await writeFile(list, `${names[0]}\nlockers-0.jpg\n`);
+      await expect(freshPhotoPool(root, registry)).rejects.toThrow(/Line 2 of the fresh exclude list/);
+      process.env[FRESH_EXCLUDE_ENV] = join(root, 'heldout-exclude.txt');
+      await expect(freshPhotoPool(root, registry)).rejects.toThrow(/development photos only/);
+    } finally {
+      if (previous === undefined) delete process.env[FRESH_EXCLUDE_ENV];
+      else process.env[FRESH_EXCLUDE_ENV] = previous;
+    }
   });
 
   it('refuses a held-out photo root before listing anything', async () => {
