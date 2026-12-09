@@ -1405,6 +1405,98 @@ export function retainedPatchWithinFence(patch: RetainedProgramPatchLayer, fence
   return true;
 }
 
+function pasteRoiIntoFull(base: Raster, patch: Raster, roi: PixelRect): Raster {
+  if (roi.x === 0 && roi.y === 0 && roi.width === base.width && roi.height === base.height
+    && patch.width === base.width && patch.height === base.height) {
+    return patch;
+  }
+  const data = base.data.slice();
+  const rowBytes = roi.width * 4;
+  for (let row = 0; row < roi.height; row += 1) {
+    const dstStart = ((roi.y + row) * base.width + roi.x) * 4;
+    const srcStart = row * rowBytes;
+    data.set(patch.data.subarray(srcStart, srcStart + rowBytes), dstStart);
+  }
+  return { width: base.width, height: base.height, data };
+}
+
+/**
+ * The draft as the removal layer `patch` left it, without what a later adjust layer of the same section wrote inside the
+ * layer's roi (which holds the witness window): an exposure lift after "remove the sticker" would otherwise make the
+ * ring, seam, halo and cast-shadow reads compare adjusted pixels with unadjusted ones. The execution keeps no stage
+ * raster before an adjustment, and an adjustment is not invertible, so each pixel a later adjustment wrote takes the
+ * value the draft held before any later layer: the layer's `written` crop (after detail transfer, the write limit and
+ * `blend`). A later patch layer of the section that changed that pixel (a sibling removal in the far ring) then puts its
+ * own `written` pixel back, in program order, so its object does not reappear. Every pixel no later adjustment wrote is
+ * the draft's. With no later adjustment in the roi (or no retained crops to rebuild from) this returns `raster` itself.
+ * A patch without `written` (built outside the runner) takes main's paste: its patch where its alpha wrote, the source
+ * it was rendered over elsewhere.
+ */
+export function removalAloneRaster(
+  active: LayerProgram, draft: LayerProgramExecutionResult, patch: RetainedProgramPatchLayer, raster: Raster,
+): Raster {
+  const layers = patch.section === 'pre' ? active.pre : active.post;
+  const index = layers.findIndex(item => item.id === patch.layerId);
+  if (index < 0 || index === layers.length - 1) return raster;
+  const { roi, alpha, workingSource: under, patch: own } = patch;
+  const pixels = roi.width * roi.height;
+  if (!under || own.width !== roi.width || own.height !== roi.height || alpha.length !== pixels
+    || roi.x < 0 || roi.y < 0 || roi.x + roi.width > raster.width || roi.y + roi.height > raster.height) return raster;
+  // A synthetic patch appended after the program (a surgical or fallback touch-up) wrote over the adjusted pixels;
+  // its repair is not in the removal's retained patch, so a draft that carries one in the roi is read as before.
+  const planned = new Set([...active.pre, ...active.post].map(item => item.id));
+  if (draft.retainedPatches.some(item => !planned.has(item.layerId) && item.roi.x < roi.x + roi.width && roi.x < item.roi.x + item.roi.width
+    && item.roi.y < roi.y + roi.height && roi.y < item.roi.y + item.roi.height)) return raster;
+  const later = new Set(layers.slice(index + 1).map(item => item.id));
+  let written = null as Uint8Array | null;
+  for (const adjustment of draft.retainedAdjustments) {
+    if (adjustment.section !== patch.section || !later.has(adjustment.layerId)) continue;
+    const { mask, maskSize } = adjustment;
+    if (maskSize.width !== raster.width || maskSize.height !== raster.height || mask.length !== raster.width * raster.height) {
+      (written ??= new Uint8Array(pixels)).fill(1);
+      continue;
+    }
+    for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+      if (mask[(roi.y + y) * raster.width + roi.x + x]) (written ??= new Uint8Array(pixels))[y * roi.width + x] = 1;
+    }
+  }
+  if (!written) return raster;
+  const shown = patch.written && patch.written.width === roi.width && patch.written.height === roi.height ? patch.written : null;
+  // Later patch layers of the section, in program order: each that changed a pixel puts what it wrote back.
+  const laterPatches = shown ? layers.slice(index + 1).flatMap(layer => {
+    const item = draft.retainedPatches.find(candidate => candidate.layerId === layer.id && candidate.section === patch.section);
+    return item && item.sourceSize.width === raster.width && item.sourceSize.height === raster.height ? [item] : [];
+  }) : [];
+  const data = sliceDestinationRoi(raster, roi);
+  for (let i = 0; i < pixels; i += 1) {
+    if (!written[i]) continue;
+    const at = i * 4;
+    if (!shown) {
+      data.set((alpha[i] ? own : under).data.subarray(at, at + 4), at);
+      continue;
+    }
+    let value = shown.data.subarray(at, at + 4);
+    const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
+    for (const item of laterPatches) {
+      const lx = x - item.roi.x, ly = y - item.roi.y;
+      if (lx < 0 || ly < 0 || lx >= item.roi.width || ly >= item.roi.height) continue;
+      const li = ly * item.roi.width + lx, lat = li * 4;
+      const { written: after, workingSource: before, patch: fill } = item;
+      if (after && before && after.width === item.roi.width && after.height === item.roi.height
+        && before.width === item.roi.width && before.height === item.roi.height) {
+        if (after.data[lat] !== before.data[lat] || after.data[lat + 1] !== before.data[lat + 1]
+          || after.data[lat + 2] !== before.data[lat + 2] || after.data[lat + 3] !== before.data[lat + 3]) {
+          value = after.data.subarray(lat, lat + 4);
+        }
+      } else if (item.alpha[li] && fill.width === item.roi.width && fill.height === item.roi.height) {
+        value = fill.data.subarray(lat, lat + 4);
+      }
+    }
+    data.set(value, at);
+  }
+  return pasteRoiIntoFull(raster, { width: roi.width, height: roi.height, data }, roi);
+}
+
 /** The patch with its native write limit intersected with `fence` projected to the native grid. */
 export function fenceRetainedPatchNative(patch: RetainedProgramPatchLayer, fence: Uint8Array, size: Readonly<{ width: number; height: number }>): RetainedProgramPatchLayer {
   const prior = patch.nativeWriteLimit;
@@ -2451,20 +2543,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const layerIndex = sectionLayers.findIndex(item => item.id === layerId);
     return layerIndex >= 0 && sectionLayers.slice(layerIndex + 1).some(item => item.kind === 'patch' && 'asset' in item.source);
   };
-  const pasteRoiIntoFull = (base: Raster, patch: Raster, roi: PixelRect): Raster => {
-    if (roi.x === 0 && roi.y === 0 && roi.width === base.width && roi.height === base.height
-      && patch.width === base.width && patch.height === base.height) {
-      return patch;
-    }
-    const data = base.data.slice();
-    const rowBytes = roi.width * 4;
-    for (let row = 0; row < roi.height; row += 1) {
-      const dstStart = ((roi.y + row) * base.width + roi.x) * 4;
-      const srcStart = row * rowBytes;
-      data.set(patch.data.subarray(srcStart, srcStart + rowBytes), dstStart);
-    }
-    return { width: base.width, height: base.height, data };
-  };
   const buildPaidRemovalZoneForLayer = (
     active: LayerProgram,
     layer: Extract<Layer, { kind: 'patch' }>,
@@ -2875,14 +2953,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
   /**
-   * The raster the removal witness reads for one removal layer: the removal alone. A later adjust layer of the same
-   * section that wrote inside the layer's roi (which holds the witness window), such as an exposure lift after "remove
-   * the sticker", would otherwise make the ring, seam, halo and cast-shadow reads compare adjusted pixels with
-   * unadjusted ones. Each pixel such a layer wrote takes the removal's own output back: its retained patch where it
-   * wrote, the source it was rendered over elsewhere. Every other pixel is the draft's. A later patch layer (a sibling
-   * removal) is read as before. With no later adjustment in the roi (or no retained crops to rebuild from) this
-   * returns `raster` itself. The same program, draft, patch and raster return the raster built the first time, so the
-   * witness memo sees one draft object for one removal-alone read.
+   * The raster the removal witness reads for one removal layer: the removal alone (removalAloneRaster). The same
+   * program, draft, patch and raster return the raster built the first time, so the witness memo sees one draft object
+   * for one removal-alone read.
    */
   const isolatedWitnessRasters = new WeakMap<Raster, Array<Readonly<{
     active: LayerProgram; draft: LayerProgramExecutionResult; patch: RetainedProgramPatchLayer; isolated: Raster;
@@ -2893,50 +2966,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const entries = isolatedWitnessRasters.get(raster);
     const earlier = entries?.find(entry => entry.active === active && entry.draft === draft && entry.patch === patch);
     if (earlier) return earlier.isolated;
-    const isolated = isolateRemovalWitnessRaster(active, draft, patch, raster);
+    const isolated = removalAloneRaster(active, draft, patch, raster);
     if (isolated === raster) return raster;
     const entry = Object.freeze({ active, draft, patch, isolated });
     if (entries) entries.push(entry);
     else isolatedWitnessRasters.set(raster, [entry]);
     return isolated;
   };
-  const isolateRemovalWitnessRaster = (
-    active: LayerProgram, draft: LayerProgramExecutionResult, patch: RetainedProgramPatchLayer, raster: Raster,
-  ): Raster => {
-    const layers = patch.section === 'pre' ? active.pre : active.post;
-    const index = layers.findIndex(item => item.id === patch.layerId);
-    if (index < 0 || index === layers.length - 1) return raster;
-    const { roi, alpha, workingSource: under, patch: own } = patch;
-    const pixels = roi.width * roi.height;
-    if (!under || own.width !== roi.width || own.height !== roi.height || alpha.length !== pixels
-      || roi.x < 0 || roi.y < 0 || roi.x + roi.width > raster.width || roi.y + roi.height > raster.height) return raster;
-    // A synthetic patch appended after the program (a surgical or fallback touch-up) wrote over the adjusted pixels;
-    // its repair is not in the removal's retained patch, so a draft that carries one in the roi is read as before.
-    const planned = new Set([...active.pre, ...active.post].map(item => item.id));
-    if (draft.retainedPatches.some(item => !planned.has(item.layerId) && item.roi.x < roi.x + roi.width && roi.x < item.roi.x + item.roi.width
-      && item.roi.y < roi.y + roi.height && roi.y < item.roi.y + item.roi.height)) return raster;
-    const later = new Set(layers.slice(index + 1).map(item => item.id));
-    let written = null as Uint8Array | null;
-    for (const adjustment of draft.retainedAdjustments) {
-      if (adjustment.section !== patch.section || !later.has(adjustment.layerId)) continue;
-      const { mask, maskSize } = adjustment;
-      if (maskSize.width !== raster.width || maskSize.height !== raster.height || mask.length !== raster.width * raster.height) {
-        (written ??= new Uint8Array(pixels)).fill(1);
-        continue;
-      }
-      for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
-        if (mask[(roi.y + y) * raster.width + roi.x + x]) (written ??= new Uint8Array(pixels))[y * roi.width + x] = 1;
-      }
-    }
-    if (!written) return raster;
-    const data = sliceDestinationRoi(raster, roi);
-    for (let i = 0; i < pixels; i += 1) {
-      if (!written[i]) continue;
-      const at = i * 4;
-      data.set((alpha[i] ? own : under).data.subarray(at, at + 4), at);
-    }
-    return pasteRoiIntoFull(raster, { width: roi.width, height: roi.height, data }, roi);
-  };
+  /** removalWitnessRaster over every listed removal layer in turn (a union's members): the removals alone. */
+  const removalAloneOf = (active: LayerProgram, draft: LayerProgramExecutionResult, layerIds: readonly string[], raster: Raster) =>
+    layerIds.reduce((out, id) => {
+      const patch = draft.retainedPatches.find(item => item.layerId === id);
+      return patch ? removalWitnessRaster(active, draft, patch, out) : out;
+    }, raster);
   /**
    * The draft-defect measures on a removal layer's retained patch, or null when there is no patch to measure. `other`
    * measures another raster (a paid draft) under the same layer matte, so the two drafts are read on one footprint.
@@ -4266,6 +4308,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           // "recovered" edges are that outline: the detail-retention veto does not apply to them.
           // The grounded core first, then the removal matte; if neither measures the local draft, the witness decides.
           const beforeCrop = { width: roi.width, height: roi.height, data: sliceDestinationRoi(workingSource, roi) };
+          // Every reader below compares the two drafts as the removals alone: a later adjustment ("remove it and
+          // brighten") lifts both drafts and not the source they are compared with. Neither is the delivered draft.
+          const localDraft = evidence.section === 'pre'
+            ? evidence.localExecution.preReframeRaster ?? evidence.localExecution.raster : evidence.localExecution.raster;
+          const localAlone = evidence.incumbent === localDraft
+            ? removalAloneOf(evidence.localProgram, evidence.localExecution, evidence.memberLayerIds ?? [evidence.layer.id], evidence.incumbent)
+            : evidence.incumbent;
+          const paidAlone = retainedPaid && execution ? removalWitnessRaster(activeProgram, execution, retainedPaid, composite) : composite;
           const contourOf = (raster: Raster) => {
             const after = { width: roi.width, height: roi.height, data: sliceDestinationRoi(raster, roi) };
             for (const mask of [evidence.core, evidence.matte.alpha]) {
@@ -4275,7 +4325,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             return null;
           };
-          const localContour = contourOf(evidence.incumbent), paidContour = contourOf(composite);
+          const localContour = contourOf(localAlone), paidContour = contourOf(paidAlone);
           // Both drafts are judged on one witness read. A pass-1 read that flagged the local draft is that read, and the
           // paid draft is read on its core and matte: this pass re-grounded the paid program, whose generative source
           // takes no removal fringe, so the atlas core can differ from the one the local draft was flagged on (w14/w15
@@ -4289,9 +4339,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (paidDefects !== undefined) return paidDefects;
             const local = readLocal();
             // The paid draft is read as the local one was: the removal alone, without a later adjustment's writes.
-            const alone = retainedPaid && execution ? removalWitnessRaster(activeProgram, execution, retainedPaid, composite) : composite;
-            return paidDefects = pass1Read ? removalDraftDefectsUnder(pass1Read, alone)
-              : local ? removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, alone) : null;
+            return paidDefects = pass1Read ? removalDraftDefectsUnder(pass1Read, paidAlone)
+              : local ? removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, paidAlone) : null;
           };
           const localWitness = localContour === null
             ? (() => { const local = readLocal(); return local ? shouldEscalateRemoval(local.defects) : null; })() : null;
@@ -4318,8 +4367,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           })();
           const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
           const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
-          const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
-            paid: composite, roi, admittedAlpha: evidence.matte.alpha });
+          const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: localAlone,
+            paid: paidAlone, roi, admittedAlpha: evidence.matte.alpha });
           // The veto keeps structure the local draft recovered from under the mark (an unmix that brings back a glyph or
           // seam). An inpainted fill recovers nothing: what it draws under an opaque object is its own invention, and
           // its streaks are not detail a generated patch must keep (live: glasses on paper and a cup on marble lost a
@@ -4334,10 +4383,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const comparison = measured.fastFailed || escapedScope || vetoed
             ? { winner: 'local' as const, rankCalls: 0,
               reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
-            : await paidPatchWins({ ...evidence, paid: composite, layerId: evidence.layer.id,
+            : await paidPatchWins({ ...evidence, incumbent: localAlone, paid: paidAlone, layerId: evidence.layer.id,
               taskKind: 'clean-plate', localShowsObject, ...(localWitnessDefects ? { localWitnessDefects } : {}),
               ...(() => {
-                const local = showdownRead(evidence.incumbent), paid = showdownRead(composite);
+                const local = showdownRead(localAlone), paid = showdownRead(paidAlone);
                 return { ...(local ? { localWitness: local } : {}), ...(paid ? { paidWitness: paid } : {}) };
               })(),
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
