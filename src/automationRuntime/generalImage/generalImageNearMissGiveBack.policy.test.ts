@@ -17,7 +17,7 @@ import {
   isNearMissSecondPaidSource,
   measureNearMissResidualDeparture,
 } from '@/lib/automation/generalImage/sources/nearMissRefinement';
-import { LIVE_TASK_NEAR_MISS, liveTaskOptions, liveTaskPaidShownBeforeStart } from '../../../scripts/generalImageWorker/liveTask';
+import { LIVE_TASK_NEAR_MISS, liveTaskOptions, liveTaskPaidShownBeforeStart } from '@/../scripts/generalImageWorker/liveTask';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { initialGeneralImageTaskView } from './generalImageTaskView';
