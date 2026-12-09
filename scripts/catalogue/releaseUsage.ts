@@ -2,7 +2,7 @@
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive]
     [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
-Input is a flat folder of PNG, JPEG or WebP originals. --recursive also reads subfolders: each folder that holds
+Input is a flat folder of PNG, JPEG, WebP or HEIC originals. --recursive also reads subfolders: each folder that holds
   originals is released into the same relative folder under --out (with its own report.json), all with one canvas
   size, and release-tree.json sums them up. --recursive cannot be combined with --paid-outline. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
   sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long

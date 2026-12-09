@@ -58,13 +58,13 @@ async function folder(files: Record<string, Uint8Array | string>) {
 describe('audit-set formats and recursion', () => {
   it('measures WebP through the browser colour decoder, started once and closed', async () => {
     browser.starts = 0; browser.closes = 0; browser.formats = [];
-    const input = await folder({ 'a.png': png(64), 'b.jpe': 'not decodable', 'c.webp': webpHeader(), 'd.WEBP': webpHeader(), 'e.heic': 'h' });
+    const input = await folder({ 'a.png': png(64), 'b.jpe': 'not decodable', 'c.webp': webpHeader(), 'd.WEBP': webpHeader(), 'e.avif': 'h' });
     const audit = await auditCatalogueSet({ input });
     expect(audit.count).toBe(4);
     expect(audit.measured).toBe(3);
     expect(browser).toEqual({ starts: 1, closes: 1, formats: ['webp', 'webp'] });
-    expect(audit.unreadable.map(item => item.source)).toEqual(['b.jpe', 'e.heic']);
-    expect(audit.unreadable.find(item => item.source === 'e.heic')?.reason).toBe('unsupported-format');
+    expect(audit.unreadable.map(item => item.source)).toEqual(['b.jpe', 'e.avif']);
+    expect(audit.unreadable.find(item => item.source === 'e.avif')?.reason).toBe('unsupported-format');
   });
 
   it('starts no browser for a PNG/JPEG-only folder', async () => {
