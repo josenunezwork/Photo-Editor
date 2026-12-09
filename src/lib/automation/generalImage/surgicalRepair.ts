@@ -286,6 +286,10 @@ export function validatePaidSurgicalRepair(
       || afterInventory.erasedIslands.length > beforeInventory.erasedIslands.length
       || afterInventory.stats.latticeMissing > beforeInventory.stats.latticeMissing
       || afterInventory.hallucinatedCount > beforeInventory.hallucinatedCount
+      || afterInventory.stats.latticeRemoved > beforeInventory.stats.latticeRemoved
+      || afterInventory.stats.latticeAdded > beforeInventory.stats.latticeAdded
+      // An audit that could not run never admits a paid candidate.
+      || afterInventory.stats.unaudited > 0
     ) {
       return null;
     }

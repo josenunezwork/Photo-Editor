@@ -24,7 +24,9 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'color-range' } & import('./colorTreatments').ColorRangeValues>
   /** A measured on-device recolour of a private subject region: `referenceLumaPermille` is the finish's own luma, which lands on the named colour. */
   | Readonly<{ kind: 'recolor'; redByte: number; greenByte: number; blueByte: number; referenceLumaPermille: number; amountPermille: number;
-    sourceFinishRgb24?: number }>
+    sourceFinishRgb24?: number;
+    /** With `sourceFinishRgb24`: paint the finish's diffuse layer and keep its gloss (the tritone shader's two-layer branch). */
+    finishLayers?: 1 }>
   | Readonly<{ kind: 'split-tone'; splitTonePermille: number }>
   | Readonly<{ kind: 'exposure'; exposureMilliEv: number }>
   | Readonly<{ kind: 'curves'; blackPermille: number; toePermille: number; midPermille: number; shoulderPermille: number; whitePermille: number }>
@@ -46,7 +48,15 @@ export type CreativeAssignmentOperationValueV1 =
   | Readonly<{ kind: 'frame-subject'; marginPermille: number; square: 0 | 1; squarePixels?: number }>
   | Readonly<{ kind: 'floor-shadow'; strengthPermille: number; softnessPermille?: number }>
   | Readonly<{ kind: 'mark-removal'; retouchPermille: number }>
-  | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>;
+  | Readonly<{ kind: 'color-fill'; redByte: number; greenByte: number; blueByte: number; opacityPermille: number; transparentPermille: number }>
+  /** A marked area as square mosaic blocks of `blockPixels` source pixels (the editor's Pixelize); 0 changes nothing. */
+  | Readonly<{ kind: 'pixelate'; blockPixels: number }>
+  /**
+   * The marked area's pixels onto a new layer above the photo layer, at full size. `cut` 1 lifts them (the photo
+   * layer is cleared there), 0 duplicates them (the photo layer is left as it is). Area-only and on-device only;
+   * Keep is one History command (`creativePartnerLayerFromArea.ts`).
+   */
+  | Readonly<{ kind: 'layer-from-area'; cut: 0 | 1 }>;
 /** Parameters are absolute per semantic instance. An absent node differs from explicit zero. */
 export type CreativeAssignmentOperationV1 = CreativeAssignmentOperationValueV1 & Readonly<{
   instanceId: string;

@@ -17,8 +17,9 @@ export const CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 = Object.freeze([
   'clarity',
   'gaussian-blur',
   'sharpen',
+  'pixelate',
 ] as const);
-const NON_ADJUSTMENT_OPERATIONS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'mark-removal']);
+const NON_ADJUSTMENT_OPERATIONS = new Set(['crop', 'straighten', 'denoise', 'frame-subject', 'floor-shadow', 'mark-removal', 'layer-from-area']);
 export const CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1: readonly CreativeAssignmentOperationValueV1['kind'][] =
   Object.freeze(Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1).filter(kind => !NON_ADJUSTMENT_OPERATIONS.has(kind)) as CreativeAssignmentOperationValueV1['kind'][]);
 
@@ -72,6 +73,7 @@ export function mapCreativeAssignmentTreatmentV1(
   let type: AdjustmentNode['type'] = admitted.kind as AdjustmentNode['type'];
   let params: AdjustmentNode['params'];
   let sourceFinish: string | undefined;
+  let finishLayers = false;
   switch (admitted.kind) {
     case 'color-range':
       type = 'hue-saturation';
@@ -92,6 +94,7 @@ export function mapCreativeAssignmentTreatmentV1(
         // reference, scale by the peak channel so highlights keep chromaticity instead of clamping to #ffffff.
         const highlightScale = Math.max(reference, ...linearSwatch);
         sourceFinish = `#${rgb.toString(16).padStart(6, '0')}`;
+        finishLayers = admitted.finishLayers === 1;
         params = { shadow: '#000000', midtone: hexOf(swatch.map(v => v / 255)),
           highlight: hexOf(linearSwatch.map(v => encodeLinear(v / highlightScale) / 255)), amount: unit(admitted.amountPermille) };
         break;
@@ -162,6 +165,11 @@ export function mapCreativeAssignmentTreatmentV1(
     case 'sharpen':
       params = { stdDev: unit(admitted.stdDevMilliPixels), scale: unit(admitted.scalePermille), threshold: unit(admitted.thresholdPermille) };
       break;
+    case 'pixelate':
+      // Block sizes are source pixels: `documentUnits.ts` leaves Pixelize unscaled and the draft preview scales it itself.
+      type = 'pixelize';
+      params = { sizeX: Math.max(1, admitted.blockPixels), sizeY: Math.max(1, admitted.blockPixels), offsetX: 0, offsetY: 0, ratioX: 1, ratioY: 1 };
+      break;
     case 'color-fill': {
       const hex = (n: number) => n.toString(16).padStart(2, '0');
       params = {
@@ -184,7 +192,7 @@ export function mapCreativeAssignmentTreatmentV1(
       && value.length === spec.defaultValue.length && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= spec.min && item <= spec.max)) continue;
     if (spec.kind !== 'slider' || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) return null;
   }
-  return { id: effectId, type, params: sourceFinish === undefined ? params : { ...params, sourceFinish },
+  return { id: effectId, type, params: sourceFinish === undefined ? params : { ...params, sourceFinish, ...(finishLayers ? { finishLayers: 1 } : {}) },
     enabled: admitted.kind !== 'invert' || admitted.enabled !== false, opacity: 1 };
 }
 

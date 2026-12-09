@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 import { APPROVED_REMOTE_MODEL_ARTIFACTS, REMOTE_MODEL_ROOT } from './remote-model-artifacts';
+import { isEntryModule } from './lib/isEntryModule';
 
 // Every provider host the repo defines an endpoint constant for — api.anthropic.com
 // (anthropicNodeTransport.ts) is node-only today, so naming it here cannot fail a
@@ -173,7 +174,7 @@ function requestedMode(): CspBuildMode {
   return 'standalone';
 }
 
-if (process.argv[1]?.endsWith('inspect-client-privacy-dist.ts')) {
+if (isEntryModule(import.meta.url)) {
   const root = resolve(import.meta.dirname, '..');
   const inspection: PrivacyInspection = {
     dist: resolve(root, process.env.GIMPSHOP_PRIVACY_DIST ?? 'dist'),

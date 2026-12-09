@@ -28,6 +28,23 @@ const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', impor
 const CANVAS_VIEW_BAR = readFileSync(fileURLToPath(new URL('./overlay/CanvasViewBar.tsx', import.meta.url)), 'utf8');
 const CROP_ACTION_STRIP = readFileSync(fileURLToPath(new URL('./overlay/CropActionStrip.tsx', import.meta.url)), 'utf8');
 
+/** A memoised bar control's definition, from its `memo(` to the next blank line. */
+function viewBarControl(name: string): string {
+  const start = CANVAS_VIEW_BAR.indexOf('const ' + name + ' = memo(');
+  expect(start).toBeGreaterThan(-1);
+  const end = CANVAS_VIEW_BAR.indexOf('\n});\n', start);
+  expect(end).toBeGreaterThan(start);
+
+  return CANVAS_VIEW_BAR.slice(start, end);
+}
+
+/** The bar's square-button class, which every icon button seat passes. */
+function coarseButtonClass(): string {
+  const match = /const COARSE_BUTTON_CLASS = '([^']*)';/u.exec(CANVAS_VIEW_BAR);
+  expect(match).not.toBeNull();
+  return match?.[1] ?? '';
+}
+
 function bottomControlsBar(): string {
   const start = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
   expect(start).toBeGreaterThan(-1);
@@ -51,22 +68,25 @@ function bottomControlsBarOpeningTag(): string {
 describe('canvas bottom-right view bar', () => {
   it('names the Actual size control with the 100% it prints, keeping the shared label inside it', () => {
     const bar = bottomControlsBar();
-    const control = bar.slice(
-      bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="top">'),
-      bar.indexOf('</Tooltip>', bar.indexOf('<Tooltip content={actualSizeMeta.tooltip} side="top">')),
-    );
+    const control = viewBarControl('ViewBarActualSizeButton');
+    const seat = bar.slice(bar.indexOf('<ViewBarActualSizeButton '), bar.indexOf('/>', bar.indexOf('<ViewBarActualSizeButton ')));
 
     // WCAG 2.5.3: the accessible name has to contain the visible text, or
     // "click one hundred percent" operates nothing. The name rides the meta so
     // that rule 12's exemption still sees the tooltip's own signal on it.
-    expect(control).toContain('aria-label={actualSizeMeta.label}');
+    expect(control).toContain('<Tooltip content={tooltip} side="bottom">');
+    expect(control).toContain('aria-label={label}');
+    expect(seat).toContain('label={actualSizeMeta.label}');
+    expect(seat).toContain('tooltip={actualSizeMeta.tooltip}');
     expect(CANVAS_VIEW_BAR).toContain('label: viewportActualSizeButtonLabel(hasDocument),');
     expect(control).toContain('100%');
-    expect(control).toContain('disabled={!document}');
+    expect(seat).toContain('disabled={!hasDocument}');
     // The click still does both halves of the shipped action.
-    expect(control).toContain('actualSize();');
+    expect(seat).toContain('onClick={buttons.actualSize}');
+    const action = CANVAS_VIEW_BAR.slice(CANVAS_VIEW_BAR.indexOf('    actualSize: () => {'), CANVAS_VIEW_BAR.indexOf('    },', CANVAS_VIEW_BAR.indexOf('    actualSize: () => {')));
+    expect(action).toContain('actualSize();');
     // CanvasView owns the readout, passed through the bar's readout prop.
-    expect(control).toContain('onZoomReadout(1);');
+    expect(action).toContain('onZoomReadout(1);');
     expect(CANVAS_VIEW).toContain('<CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />');
     // The label itself is still the one the Navigator and the menu share.
     expect(canvasHudZoomActionLabel('actual-size', true)).toBe('Actual size');
@@ -102,10 +122,10 @@ describe('canvas bottom-right view bar', () => {
     expect(className).not.toContain('justify-end');
 
     const attribute = CANVAS_VIEW_BAR.indexOf('\n      data-canvas-bottom-controls="true"');
-    const firstControl = CANVAS_VIEW_BAR.indexOf('<TooltipIconButton', attribute);
+    const firstControl = CANVAS_VIEW_BAR.indexOf('<ViewBarButton', attribute);
     expect(firstControl).toBeGreaterThan(attribute);
-    const firstControlTag = CANVAS_VIEW_BAR.slice(firstControl, CANVAS_VIEW_BAR.indexOf('>', firstControl));
-    expect(firstControlTag).toContain('className="ml-auto ');
+    const firstControlTag = CANVAS_VIEW_BAR.slice(firstControl, CANVAS_VIEW_BAR.indexOf('/>', firstControl));
+    expect(firstControlTag).toContain("className={'ml-auto ' + COARSE_BUTTON_CLASS}");
   });
 
   it('gives every interactive control in the bar the 44 px coarse floor', () => {
@@ -117,26 +137,37 @@ describe('canvas bottom-right view bar', () => {
     // the block with a coarse height, so the next control added without one
     // fails here rather than on a tablet. The two text controls take the height
     // only — their widths are their own readouts, not a square glyph.
+    //
+    // The bar's icon buttons are memoised `ViewBarButton` seats, so the count
+    // pairs each seat with the shared square class, and the 100% button and the
+    // zoom field with their own coarse heights.
     const bar = bottomControlsBar();
-    const openers = (bar.match(/<TooltipIconButton(?![\w-])/gu) ?? []).length
-      + (bar.match(/<button(?![\w-])/gu) ?? []).length
+    const iconSeats = bar.match(/<ViewBarButton(?![\w-])/gu) ?? [];
+    const squareSeats = bar.match(/className=\{(?:'ml-auto ' \+ COARSE_BUTTON_CLASS|COARSE_BUTTON_CLASS|clsx\(COARSE_BUTTON_CLASS,)/gu) ?? [];
+    const actualSize = viewBarControl('ViewBarActualSizeButton');
+    const openers = iconSeats.length
+      + (bar.match(/<ViewBarActualSizeButton(?![\w-])/gu) ?? []).length
       // The zoom field's wrapper is the focusable stand-in when disabled.
-      + (bar.match(/role=\{!document \? 'spinbutton' : undefined\}/gu) ?? []).length;
+      + (bar.match(/role=\{!hasDocument \? 'spinbutton' : undefined\}/gu) ?? []).length;
 
     expect(openers).toBe(8);
-    expect(bar.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(openers);
     // Six square icon buttons; the zoom field and the 100% button are not square.
-    expect(bar.match(/\[@media\(pointer:coarse\)\]:w-11(?![\w-])/gu) ?? []).toHaveLength(6);
+    expect(iconSeats).toHaveLength(6);
+    expect(squareSeats).toHaveLength(6);
+    expect(coarseButtonClass().split(' ').sort()).toEqual(['[@media(pointer:coarse)]:h-11', '[@media(pointer:coarse)]:w-11']);
+    expect(actualSize.match(/<button(?![\w-])/gu) ?? []).toHaveLength(1);
+    expect(actualSize.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(1);
+    expect(bar.match(/\[@media\(pointer:coarse\)\]:h-11(?![\w-])/gu) ?? []).toHaveLength(1);
     // The one input fills its already-sized wrapper rather than sizing itself.
     expect(bar.match(/<input(?![\w-])/gu) ?? []).toHaveLength(1);
     expect(bar).toContain('h-full w-full rounded bg-transparent');
-    // Fine-pointer density is untouched: still the 28 px step.
-    expect(bar.match(/size="sm"/gu) ?? []).toHaveLength(6);
+    // Fine-pointer density is untouched: still the 28 px step, on every seat.
+    expect(viewBarControl('ViewBarButton').match(/size="sm"/gu) ?? []).toHaveLength(1);
   });
 
   it('gives no two controls in the bar the same lucide glyph', () => {
     const bar = bottomControlsBar();
-    const glyphs = [...bar.matchAll(/<([A-Z][A-Za-z0-9]*) aria-hidden="true" className=/g)].map((match) => match[1]);
+    const glyphs = [...bar.matchAll(/ icon=\{([A-Z][A-Za-z0-9]*)\}/g)].map((match) => match[1]);
 
     expect(glyphs.length).toBeGreaterThan(4);
     expect(new Set(glyphs).size).toBe(glyphs.length);
@@ -145,8 +176,36 @@ describe('canvas bottom-right view bar', () => {
   });
 });
 
+describe('display loss', () => {
+  it('ignores canvas presses while the display is lost, restoring or failed', () => {
+    const start = CANVAS_VIEW.indexOf('const handleCanvasPointerDown = useCallback(');
+    const guard = CANVAS_VIEW.indexOf('if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {', start);
+    const forward = CANVAS_VIEW.indexOf('onPointerDown(event);', start);
+    expect(start).toBeGreaterThan(-1);
+    // The guard sits before every branch that can reach a tool, so a press on
+    // the blank surface cannot move, paint or pick anything.
+    expect(guard).toBeGreaterThan(start);
+    expect(guard).toBeLessThan(CANVAS_VIEW.indexOf('shouldEvaluatePixelProvenance(', start));
+    expect(guard).toBeLessThan(forward);
+    // A Keep's presentation hold shows a frozen draft frame: a press then must not reach a tool either.
+    const held = CANVAS_VIEW.indexOf('if (canvasPresentationHeld()) {', start);
+    expect(held).toBeGreaterThan(guard);
+    expect(held).toBeLessThan(CANVAS_VIEW.indexOf('shouldEvaluatePixelProvenance(', start));
+    expect(held).toBeLessThan(forward);
+  });
+
+  it('loads every lazy canvas surface through the retryable boundary', () => {
+    expect(CANVAS_VIEW).not.toMatch(/=\s*lazy\(/u);
+    expect(CANVAS_VIEW).toContain('const SubjectPartsReview = retryableSurface(');
+  });
+});
+
 function cropActionStrip(): string {
-  expect(CANVAS_VIEW).toContain('{cropPreview && document ? (');
+  // The strip seats with the Crop tool, before any box exists, so the first
+  // crop drag cannot resize the canvas (and re-fit the photo) under the pointer.
+  expect(CANVAS_VIEW).toContain("const cropStripSeated = cropPreview !== null || (activeTool === 'crop' && document !== null && !hubOpen);");
+  expect(CANVAS_VIEW).toContain('{cropStripSeated && document ? (');
+  expect(CANVAS_VIEW).toContain('idle={!cropPreview}');
   const start = CANVAS_VIEW.indexOf('<CropActionStrip');
   expect(start).toBeGreaterThan(-1);
   const end = CANVAS_VIEW.indexOf('/>', start);

@@ -1,0 +1,921 @@
+// Keep commits for Ask's denoise, subject frame / floor shadow and mark-removal drafts. Only Keep
+// reaches these, so the candidate adapter imports this module on demand (vite.config pins it to
+// the lazy `agent-ask-draft` chunk); a static import from Ask's workspace would put it back in
+// `agent-run`, which every Ask open downloads.
+import { resampleBilinearUncached } from '@/lib/bilinearResample';
+import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
+import type { CreativeAssignmentGraphV1, CreativeAssignmentPublicationReviewV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+/** For the adapter's crop Keep, which names its geometry step through this lazy module rather than loading replyLine eagerly. */
+export { creativeAssignmentHistoryLabelV1 };
+import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
+import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectBackgroundFill';
+import type { Document } from '@/model/Document';
+import { createId, createRasterLayer } from '@/model/Layer';
+import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import type { Command, HistoryState } from '@/state/history';
+import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
+import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
+import {
+  commitWholeLayerPixelOpTransaction,
+  WholeLayerPixelOpIntegrityError,
+  wholeLayerPixelOpPublicationIsExact,
+} from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
+import {
+  denoiseFilterStrengthHV1,
+  renderSubjectFrameOrShadowPixels,
+  resolveBackdropRgbForSubjectFrame,
+  SUBJECT_FRAME_PREVIEW_MAX_EDGE,
+  buildGeometryKeepOperationV1,
+  installOrderedFrameEffectsV1,
+  type DenoiseKernelRunnerV1,
+  type FloorShadowOperationValueV1,
+  type FrameSubjectOperationValueV1,
+  type SplitCreativeAssignmentGraphV1,
+  type SubjectFrameRenderContextV1,
+} from './creativePartnerGeometryAndDenoise';
+import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
+import type { CreativePartnerAcceptedMaskV1, CreativePartnerKeepPreparationV1, CreativePartnerKeepTicketV1, CreativePartnerNativeEnvironmentV1, CreativePartnerResourceOwnerV1 } from '@/lib/automation/agent/creative/creativePartnerNativePorts';
+import { createCreativePartnerNativeKeepV1, type CreativePartnerNativeKeepPortsV1 } from '@/lib/automation/agent/creative/creativePartnerNativeKeep';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { CreativePartnerKeepOutcomeV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartnerFrozenReferenceResourceOwnerV1, type CreativePartnerNativeResourceHandleV1,
+  type createCreativePartnerNativeResourceRegistryV1 } from '@/lib/automation/agent/creative/creativePartnerNativeResources';
+import type { CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
+import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
+import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
+import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import type { CreativePartnerAdapterCandidateV1, CreativePartnerAdapterMaskV1, CreativePartnerCandidateAdapterDependenciesV1, CreativePartnerCandidateAdapterV1 } from './creativePartnerCandidateAdapter';
+import { creativePartnerDocumentModelV1 } from './creativePartnerSelectionContext';
+import { commitLayerFromAreaKeepV1 } from './creativePartnerLayerFromArea';
+import { digestCreativePartnerNativeFrameV1 } from './creativePartnerNativeProof';
+import { commitCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './partner/creativePartnerProductDraft';
+
+type DestructiveKeepRefusalV1 = Extract<Awaited<ReturnType<CreativePartnerCandidateAdapterV1['keep']>>, { code: 'refused' }>['reason'];
+
+const NLM_FULL_RES_WORKING_EDGE = 1024;
+
+/**
+ * Full-size denoise for Keep: exact NLM at <= 1024 px, and Laplacian-band NLM + high-frequency
+ * grain soft-thresholding above 1024 px so 12-50 MP photographs keep full-resolution sharp edges.
+ */
+export async function computeFullSizeDenoiseV1(
+  source: ReadbackPixels,
+  denoisePermille: number,
+  signal: AbortSignal,
+  runDenoise: DenoiseKernelRunnerV1,
+): Promise<Uint8Array | null> {
+  const { width, height, data } = source;
+  const h = denoiseFilterStrengthHV1(denoisePermille);
+  const longEdge = Math.max(width, height);
+  if (longEdge <= NLM_FULL_RES_WORKING_EDGE) {
+    return runDenoise(data, width, height, h, signal);
+  }
+  const scale = NLM_FULL_RES_WORKING_EDGE / longEdge;
+  const workW = Math.max(1, Math.round(width * scale));
+  const workH = Math.max(1, Math.round(height * scale));
+  const downsampled = resampleBilinearUncached(
+    { width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) },
+    workW,
+    workH,
+  );
+  if (signal.aborted) return null;
+  const denoisedLow = await runDenoise(
+    new Uint8Array(downsampled.data.buffer, downsampled.data.byteOffset, downsampled.data.byteLength),
+    workW,
+    workH,
+    h,
+    signal,
+  );
+  if (!denoisedLow || signal.aborted) return null;
+  const upsampledOrig = resampleBilinearUncached(downsampled, width, height);
+  const upsampledLow = resampleBilinearUncached(
+    { width: workW, height: workH, data: new Uint8ClampedArray(denoisedLow.buffer, denoisedLow.byteOffset, denoisedLow.byteLength) },
+    width,
+    height,
+  );
+  const out = new Uint8Array(data.length);
+  const threshold = Math.max(1, Math.round(h * 0.55));
+  const origBytes = upsampledOrig.data;
+  const lowBytes = upsampledLow.data;
+  for (let i = 0; i < data.length; i += 4) {
+    for (let c = 0; c < 3; c += 1) {
+      const detail = data[i + c]! - origBytes[i + c]!;
+      const shrunk = detail > threshold ? detail - threshold : detail < -threshold ? detail + threshold : 0;
+      const sum = lowBytes[i + c]! + shrunk;
+      out[i + c] = sum <= 0 ? 0 : sum >= 255 ? 255 : sum;
+    }
+    out[i + 3] = data[i + 3]!;
+  }
+  return out;
+}
+
+export async function commitFullSizeDenoiseKeepV1(input: Readonly<{
+  beforeDocument: Document;
+  afterModelDocument: Document;
+  initialHistory: HistoryState;
+  renderer: Compositor;
+  bridge: LayerResourceBridge;
+  denoisePermille: number;
+  hasModelAdjustments: boolean;
+  signal: AbortSignal;
+  runDenoise: DenoiseKernelRunnerV1;
+}>): Promise<
+  | Readonly<{ code: 'committed'; historyCommand: Command }>
+  | Readonly<{ code: 'refused'; reason: 'cancelled' | 'stale-source' | 'publication-refused' }>
+  | Readonly<{ code: 'uncertain' }>
+> {
+  const {
+    beforeDocument, afterModelDocument, initialHistory, renderer, bridge,
+    denoisePermille, hasModelAdjustments, signal, runDenoise,
+  } = input;
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  const initial = useEditorStore.getState();
+  const baseLayer = beforeDocument.layers[0];
+  const copyLayerChecked = bridge.copyLayerChecked;
+  const restoreLayerChecked = bridge.restoreLayerChecked;
+  if (
+    initial.document !== beforeDocument
+    || initial.history !== initialHistory
+    || initial.resourceBridge !== bridge
+    || renderer.isContextLost()
+    || !baseLayer
+    || baseLayer.type !== 'raster'
+    || !copyLayerChecked
+    || !restoreLayerChecked
+  ) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+
+  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
+  if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
+
+  const output = await computeFullSizeDenoiseV1(sourcePixels, denoisePermille, signal, runDenoise);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  if (!output || output.byteLength !== sourcePixels.data.byteLength) {
+    return { code: 'refused', reason: 'publication-refused' };
+  }
+
+  const state = useEditorStore.getState();
+  if (
+    state.document !== beforeDocument
+    || state.history !== initialHistory
+    || state.resourceBridge !== bridge
+    || renderer.isContextLost()
+  ) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+
+  const label = WHOLE_LAYER_FILTER_CATALOG.denoiseImage.label;
+  const backupId = createId('op-backup');
+  const finalId = createId('op-final');
+  const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
+
+  let witness;
+  try {
+    witness = commitWholeLayerPixelOpTransaction({
+      backupId,
+      finalId,
+      layerId: baseLayer.id,
+      expectedDocumentId: beforeDocument.id,
+      expectedRevision: beforeDocument.revision + 1,
+      original: sourcePixels,
+      expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
+      copyLayer: copyLayerChecked,
+      upload: () => renderer.uploadPixelsToLayer(baseLayer.id, sourcePixels.width, sourcePixels.height, output),
+      readback: () => renderer.readLayerPixelsSrgb(baseLayer),
+      restoreLayer: restoreLayerChecked,
+      disposeBackup: bridge.disposeBackup,
+      commit: () => (
+        hasModelAdjustments
+          ? state.commitCompletedDocumentResourceCommand(
+              label,
+              beforeDocument,
+              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
+              [finalId, backupId],
+              historyBytes,
+            )
+          : state.commitCompletedResourceCommand(
+              label,
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
+              [finalId, backupId],
+              historyBytes,
+            )
+      ),
+    });
+  } catch (error) {
+    if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
+    return { code: 'refused', reason: 'publication-refused' };
+  }
+
+  const publishedState = useEditorStore.getState();
+  const published = publishedState.document;
+  const publishedCommand = commandPublishedForDocument(published);
+  const publication = {
+    witness,
+    published,
+    publishedCommand,
+    topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+  };
+  if (!wholeLayerPixelOpPublicationIsExact(publication) || commandPublishedForWitness(witness) !== publication.publishedCommand) {
+    return { code: 'uncertain' };
+  }
+  return { code: 'committed', historyCommand: publication.publishedCommand };
+}
+
+export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
+  beforeDocument: Document;
+  afterModelDocument: Document;
+  graph: CreativeAssignmentGraphV1;
+  initialHistory: HistoryState;
+  renderer: Compositor;
+  bridge: LayerResourceBridge;
+  frameSubject: FrameSubjectOperationValueV1 | null;
+  floorShadow: FloorShadowOperationValueV1 | null;
+  backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
+  context: SubjectFrameRenderContextV1;
+  hasModelAdjustments: boolean;
+  signal: AbortSignal;
+}>): Promise<
+  | Readonly<{ code: 'committed'; historyCommand: Command }>
+  | Readonly<{ code: 'refused'; reason: 'cancelled' | 'stale-source' | 'publication-refused' }>
+  | Readonly<{ code: 'uncertain' }>
+> {
+  const {
+    beforeDocument, afterModelDocument, graph, initialHistory, renderer, bridge,
+    frameSubject, floorShadow, backdropRgb, context, hasModelAdjustments, signal,
+  } = input;
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  const initial = useEditorStore.getState();
+  const baseLayer = beforeDocument.layers[0];
+  if (
+    initial.document !== beforeDocument
+    || initial.history !== initialHistory
+    || initial.resourceBridge !== bridge
+    || renderer.isContextLost()
+    || !baseLayer
+    || baseLayer.type !== 'raster'
+  ) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+
+  const sourcePixels = renderer.readLayerPixelsSrgb(baseLayer);
+  if (!sourcePixels) return { code: 'refused', reason: 'publication-refused' };
+
+  const working = await context.getWorking(signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+  if (!working) return { code: 'refused', reason: 'publication-refused' };
+  const sourceAlphaCutout = working.sourceAlphaCutout === true;
+
+  let fullAlpha: Uint8Array | null = null;
+  if (sourceAlphaCutout) {
+    fullAlpha = Uint8Array.from({ length: sourcePixels.width * sourcePixels.height }, (_, i) => sourcePixels.data[i * 4 + 3]!);
+  } else {
+    fullAlpha = await context.getFullAlpha(signal);
+    if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
+    if (!fullAlpha || fullAlpha.length !== sourcePixels.width * sourcePixels.height) {
+      fullAlpha = upsampleAlpha8Bilinear(working.alpha, working.width, working.height, sourcePixels.width, sourcePixels.height);
+    }
+  }
+
+  let sweep: ReturnType<typeof estimateStudioSweepField> | null = null;
+  if (!sourceAlphaCutout) {
+    if (sourcePixels.width * sourcePixels.height > 1_000_000) {
+      const plainBase: Document = {
+        ...beforeDocument,
+        selection: null,
+        layers: [{ ...baseLayer, effects: [] }],
+      };
+      const workingSample = renderer.captureCompositeSample(plainBase, SUBJECT_FRAME_PREVIEW_MAX_EDGE);
+      if (workingSample.width > 0 && workingSample.height > 0 && workingSample.data.length === workingSample.width * workingSample.height * 4) {
+        sweep = estimateStudioSweepField({ width: workingSample.width, height: workingSample.height, data: workingSample.data });
+      }
+    } else {
+      sweep = estimateStudioSweepField({ width: sourcePixels.width, height: sourcePixels.height, data: sourcePixels.data });
+    }
+  }
+
+  const background = resolveBackdropRgbForSubjectFrame(
+    sourcePixels.data,
+    sourcePixels.width,
+    sourcePixels.height,
+    sourceAlphaCutout,
+    backdropRgb,
+    sweep,
+  );
+  if (!background) return { code: 'refused', reason: 'publication-refused' };
+
+  const squareSide = Math.max(beforeDocument.width, beforeDocument.height);
+  const targetWidth = frameSubject?.square === 1 ? squareSide : beforeDocument.width;
+  const targetHeight = frameSubject?.square === 1 ? squareSide : beforeDocument.height;
+
+  const rendered = renderSubjectFrameOrShadowPixels({
+    width: sourcePixels.width,
+    height: sourcePixels.height,
+    rgba: sourcePixels.data,
+    subjectAlpha: fullAlpha,
+    background,
+    sourceAlphaCutout,
+    replaceBackdrop: backdropRgb !== null,
+    frameSubject,
+    floorShadow,
+    targetWidth,
+    targetHeight,
+    sweep,
+  });
+  if (!rendered || signal.aborted) return { code: 'refused', reason: signal.aborted ? 'cancelled' : 'publication-refused' };
+
+  const state = useEditorStore.getState();
+  if (
+    state.document !== beforeDocument
+    || state.history !== initialHistory
+    || state.resourceBridge !== bridge
+    || renderer.isContextLost()
+  ) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+
+  const label = creativeAssignmentHistoryLabelV1(graph);
+
+  // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
+  // and commit as one History command so Undo restores original dimensions and untouched source pixels.
+  if (targetWidth !== beforeDocument.width || targetHeight !== beforeDocument.height) {
+    const nextLayer = {
+      ...createRasterLayer({
+        name: baseLayer.name,
+        width: targetWidth,
+        height: targetHeight,
+        sourceSize: { w: rendered.width, h: rendered.height },
+      }),
+      effects: hasModelAdjustments ? structuredClone(afterModelDocument.layers[0]?.effects ?? []) : [],
+    };
+    const extraLayers = hasModelAdjustments
+      ? afterModelDocument.layers.slice(beforeDocument.layers.length).map(layer => ({
+          ...structuredClone(layer),
+          size: { w: targetWidth, h: targetHeight },
+        }))
+      : [];
+    const afterDoc: Document = {
+      ...beforeDocument,
+      width: targetWidth,
+      height: targetHeight,
+      activeLayerId: nextLayer.id,
+      layers: [nextLayer, ...extraLayers],
+      revision: beforeDocument.revision,
+    };
+    const install = () => {
+      if (!renderer.installLayerPixelsChecked(nextLayer, rendered.width, rendered.height, rendered.rgba)) {
+        throw new Error('The framed photo could not be installed.');
+      }
+      renderer.invalidate();
+    };
+    const remove = () => {
+      useEditorStore.getState().resourceBridge?.disposeLayer(nextLayer.id);
+      renderer.invalidate();
+    };
+    try {
+      install();
+    } catch {
+      remove();
+      return { code: 'refused', reason: 'publication-refused' };
+    }
+    const witness = state.commitCompletedDocumentResourceCommand(
+      label,
+      beforeDocument,
+      afterDoc,
+      install,
+      remove,
+      [],
+      rendered.rgba.byteLength,
+    );
+    if (!witness) {
+      remove();
+      return { code: 'refused', reason: 'publication-refused' };
+    }
+    const publishedState = useEditorStore.getState();
+    const published = publishedState.document;
+    const publishedCommand = commandPublishedForDocument(published);
+    if (!published || !publishedCommand || commandPublishedForWitness(witness) !== publishedCommand
+      || publishedState.history.undoStack.at(-1) !== publishedCommand) {
+      return { code: 'uncertain' };
+    }
+    return { code: 'committed', historyCommand: publishedCommand };
+  }
+
+  // Same-size Keep: commit atomically through the verified whole-layer pixel transaction.
+  const copyLayerChecked = bridge.copyLayerChecked;
+  const restoreLayerChecked = bridge.restoreLayerChecked;
+  if (!copyLayerChecked || !restoreLayerChecked) {
+    return { code: 'refused', reason: 'stale-source' };
+  }
+  const backupId = createId('op-backup');
+  const finalId = createId('op-final');
+  const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
+  let witness;
+  try {
+    witness = commitWholeLayerPixelOpTransaction({
+      backupId,
+      finalId,
+      layerId: baseLayer.id,
+      expectedDocumentId: beforeDocument.id,
+      expectedRevision: beforeDocument.revision + 1,
+      original: sourcePixels,
+      expected: { width: rendered.width, height: rendered.height, data: rendered.rgba },
+      copyLayer: copyLayerChecked,
+      upload: () => renderer.uploadPixelsToLayer(baseLayer.id, rendered.width, rendered.height, rendered.rgba),
+      readback: () => renderer.readLayerPixelsSrgb(baseLayer),
+      restoreLayer: restoreLayerChecked,
+      disposeBackup: bridge.disposeBackup,
+      commit: () => (
+        hasModelAdjustments
+          ? state.commitCompletedDocumentResourceCommand(
+              label,
+              beforeDocument,
+              { ...afterModelDocument, revision: beforeDocument.revision + 1 },
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
+              () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
+              [finalId, backupId],
+              historyBytes,
+            )
+          : state.commitCompletedResourceCommand(
+              label,
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id),
+              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id),
+              [finalId, backupId],
+              historyBytes,
+            )
+      ),
+    });
+  } catch (error) {
+    if (error instanceof WholeLayerPixelOpIntegrityError) return { code: 'uncertain' };
+    return { code: 'refused', reason: 'publication-refused' };
+  }
+  const publishedState = useEditorStore.getState();
+  const published = publishedState.document;
+  const publishedCommand = commandPublishedForDocument(published);
+  const publication = {
+    witness,
+    published,
+    publishedCommand,
+    topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
+  };
+  if (!wholeLayerPixelOpPublicationIsExact(publication) || commandPublishedForWitness(witness) !== publication.publishedCommand) {
+    return { code: 'uncertain' };
+  }
+  return { code: 'committed', historyCommand: publication.publishedCommand };
+}
+
+export function commitMarkRemovalKeep(input: Readonly<{
+  document: Document;
+  history: HistoryState;
+  renderer: Compositor;
+  bridge: LayerResourceBridge;
+  graph: CreativeAssignmentGraphV1;
+  patch: MarkRemovalPatch;
+  pixels: Uint8Array;
+  isCurrent: () => boolean;
+}>): { code: 'committed'; historyCommand: Command } | { code: 'refused' } | { code: 'uncertain' } {
+  const { document, history, renderer, bridge, graph, patch, pixels, isCurrent } = input;
+  const layer = markRemovalLayer(patch);
+  const draft = addMarkRemovalLayer(document, layer);
+  const admission = admitPredictedDocumentByteGrowth({
+    beforeDocument: document,
+    predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
+    historyBytes: history.estimatedMemoryBytes,
+    additionalCommandHistoryBytes: pixels.byteLength,
+  });
+  const install = (target: LayerResourceBridge | null) => {
+    if (!target?.installLayerPixelsChecked?.(layer, patch.width, patch.height, pixels)) {
+      throw new Error('Mark removal layer could not be installed.');
+    }
+  };
+  const current = () => {
+    const live = useEditorStore.getState();
+    return live.document === document && live.history === history && live.resourceBridge === bridge && isCurrent();
+  };
+  if (!admission.admitted || !current() || !renderer.layerResourceAbsent(layer.id)) return { code: 'refused' };
+  try {
+    install(bridge);
+    const installed = renderer.captureLayerResourceWitness(layer.id, patch.width, patch.height);
+    if (installed && current() && renderer.layerResourceWitnessMatches(installed)) {
+      const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+        creativeAssignmentHistoryLabelV1(graph), document, draft,
+        () => install(useEditorStore.getState().resourceBridge),
+        () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id),
+        undefined, pixels.byteLength,
+      );
+      const command = commandPublishedForWitness(witness);
+      if (command) return { code: 'committed', historyCommand: command };
+    }
+  } catch { /* The live document and resource below distinguish refusal from publication uncertainty. */ }
+  const live = useEditorStore.getState();
+  if (live.document !== document || live.history !== history || live.resourceBridge !== bridge
+    || live.automationIsolationQuarantine) return { code: 'uncertain' };
+  try { bridge.disposeLayer(layer.id); } catch { /* Absence determines whether keeping can safely retry. */ }
+  return { code: renderer.layerResourceAbsent(layer.id) ? 'refused' : 'uncertain' };
+}
+
+/**
+ * The Ask adapter's destructive Keep, after the draft is released inside the execution gate: commits the
+ * kind of edit the draft holds, checks the publication and reads the kept frame's digest. A lift or copy
+ * whose composite changed is taken back at once. Lives here so `agent-run` does not carry Keep-only code.
+ */
+export async function commitDestructiveKeepV1(input: Readonly<{
+  split: SplitCreativeAssignmentGraphV1; graph: CreativeAssignmentGraphV1; frameEffectLayerId: string | null;
+  subjectFrameContext: SubjectFrameRenderContextV1 | null;
+  markRepair: Readonly<{ patch: MarkRemovalPatch; pixels: Uint8Array; digest: string }> | null;
+  masks: readonly CreativePartnerAcceptedMaskV1[]; anchorDocument: Document; anchorHistory: HistoryState;
+  globalEffectIds: Parameters<typeof installOrderedFrameEffectsV1>[3]; signal: AbortSignal; builtDocument: Document;
+  renderer: Compositor; bridge: LayerResourceBridge; storage: 'rgba16f-float32' | 'rgba8'; allowTranslucent: boolean;
+  commitDocumentGeometry: CreativePartnerCandidateAdapterDependenciesV1['commitDocumentGeometry'];
+  runDenoise: DenoiseKernelRunnerV1; keepCurrent: () => boolean;
+}>): Promise<
+  | Readonly<{ code: 'refused'; reason: DestructiveKeepRefusalV1 }>
+  | Readonly<{ code: 'uncertain' }>
+  | Readonly<{ code: 'committed'; historyCommand: Command; published: Document; postState: ReturnType<typeof useEditorStore.getState>; keptDigest: string | null }>
+> {
+  const { split, renderer, storage } = input;
+  const hasModelAdjustments = split.mappedGraph.operations.length > 0;
+  let historyCommand: Command | null = null;
+  let layerFromAreaCompositeBefore: string | null = null;
+  if (split.crop !== null || split.straighten !== null) {
+    if (!input.commitDocumentGeometry) return { code: 'refused' as const, reason: 'unsupported' as const };
+    const geomOp = buildGeometryKeepOperationV1(input.anchorDocument, split.crop, split.straighten);
+    const frameEffectLayerId = input.frameEffectLayerId;
+    const afterTransform = frameEffectLayerId ? (after: Document) => installOrderedFrameEffectsV1(
+      after, input.builtDocument, input.graph, input.globalEffectIds, frameEffectLayerId,
+    ) : hasModelAdjustments ? (after: Document): Document => {
+      const extraLayers = input.builtDocument.layers.slice(input.anchorDocument.layers.length).map(layer => ({
+        ...layer,
+        size: { w: after.width, h: after.height },
+      }));
+      const baseEffects = input.builtDocument.layers[0]?.effects ?? after.layers[0]?.effects ?? [];
+      return {
+        ...after,
+        layers: [
+          ...after.layers.map((layer, index) => (index === 0 ? { ...layer, effects: structuredClone(baseEffects) } : layer)),
+          ...structuredClone(extraLayers),
+        ],
+      };
+    } : undefined;
+    const witness = await input.commitDocumentGeometry(geomOp, afterTransform, false, creativeAssignmentHistoryLabelV1(input.graph));
+    const post = useEditorStore.getState();
+    if (!witness || !post.document || post.document === input.anchorDocument) {
+      if (post.history !== input.anchorHistory || post.automationIsolationQuarantine) return { code: 'uncertain' as const };
+      return { code: 'refused' as const, reason: 'publication-refused' as const };
+    }
+    historyCommand = commandPublishedForWitness(witness);
+  } else if (split.frameSubject !== null || split.floorShadow !== null) {
+    if (!input.subjectFrameContext) return { code: 'refused' as const, reason: 'unsupported' as const };
+    const edits = shopEditsInGraphV1(input.graph);
+    const frameOutcome = edits
+      ? await commitCreativePartnerProductDraftV1({
+        sourceDocument: input.anchorDocument, compiledDocument: input.builtDocument, graph: input.graph,
+        history: input.anchorHistory, renderer, bridge: input.bridge, context: input.subjectFrameContext, edits, signal: input.signal,
+      })
+      : await commitFullSizeSubjectFrameOrShadowKeepV1({
+        beforeDocument: input.anchorDocument,
+        afterModelDocument: input.builtDocument,
+        graph: input.graph,
+        initialHistory: input.anchorHistory,
+        renderer,
+        bridge: input.bridge,
+        frameSubject: split.frameSubject,
+        floorShadow: split.floorShadow,
+        backdropRgb: split.backdropRgb,
+        context: input.subjectFrameContext,
+        hasModelAdjustments,
+        signal: input.signal,
+      });
+    if (frameOutcome.code === 'refused') return frameOutcome;
+    if (frameOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = frameOutcome.historyCommand;
+  } else if (split.layerFromArea) {
+    const { cut, regionId } = split.layerFromArea;
+    const mask = input.masks.find(value => value.region.regionId === regionId)?.alpha8;
+    if (!mask) return { code: 'refused' as const, reason: 'stale-region' as const };
+    const keepCurrent = input.keepCurrent;
+    const compositeBefore = (await digestCreativePartnerNativeFrameV1({ renderer, document: input.anchorDocument,
+      width: input.anchorDocument.width, height: input.anchorDocument.height, storage, localPreview: true,
+      allowTranslucent: input.allowTranslucent, isCurrent: keepCurrent }))?.nativeDigest ?? null;
+    if (!compositeBefore || !keepCurrent()) return { code: 'refused' as const, reason: 'stale-frame' as const };
+    const made = commitLayerFromAreaKeepV1({ document: input.anchorDocument, history: input.anchorHistory, graph: input.graph,
+      renderer, bridge: input.bridge, mask, cut, isCurrent: keepCurrent });
+    if (made.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
+    if (made.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = made.historyCommand;
+    layerFromAreaCompositeBefore = compositeBefore;
+  } else if (input.markRepair) {
+    const repair = commitMarkRemovalKeep({
+      document: input.anchorDocument, history: input.anchorHistory, graph: input.graph, renderer, bridge: input.bridge,
+      ...input.markRepair, isCurrent: input.keepCurrent,
+    });
+    if (repair.code === 'refused') return { code: 'refused' as const, reason: 'publication-refused' as const };
+    if (repair.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = repair.historyCommand;
+  } else if (split.denoise !== null) {
+    const denoiseOutcome = await commitFullSizeDenoiseKeepV1({
+      beforeDocument: input.anchorDocument,
+      afterModelDocument: input.builtDocument,
+      initialHistory: input.anchorHistory,
+      renderer,
+      bridge: input.bridge,
+      denoisePermille: split.denoise.denoisePermille,
+      hasModelAdjustments,
+      signal: input.signal,
+      runDenoise: input.runDenoise,
+    });
+    if (denoiseOutcome.code === 'refused') return denoiseOutcome;
+    if (denoiseOutcome.code === 'uncertain') return { code: 'uncertain' as const };
+    historyCommand = denoiseOutcome.historyCommand;
+  }
+
+  const postState = useEditorStore.getState();
+  const published = postState.document;
+  if (!published || published.revision !== input.anchorDocument.revision + 1
+    || !historyCommand || commandPublishedForDocument(published) !== historyCommand
+    || postState.history.undoStack.at(-1) !== historyCommand) return { code: 'uncertain' as const };
+  const keptDigest = (await digestCreativePartnerNativeFrameV1({
+    renderer,
+    document: published,
+    width: published.width,
+    height: published.height,
+    storage,
+    localPreview: true,
+    allowTranslucent: input.allowTranslucent,
+    isCurrent: () => useEditorStore.getState().document === published,
+  }))?.nativeDigest ?? null;
+  // A lift or a copy leaves the composite exactly as it was, whatever lies above the photo layer. If it does not,
+  // the Keep is taken back at once rather than left in History.
+  if (layerFromAreaCompositeBefore !== null && keptDigest && keptDigest !== layerFromAreaCompositeBefore && historyCommand) {
+    const undone = useEditorStore.getState().undoExpectedCommand(historyCommand);
+    return undone.code === 'undone' ? { code: 'refused' as const, reason: 'publication-refused' as const } : { code: 'uncertain' as const };
+  }
+  return { code: 'committed' as const, historyCommand, published, postState, keptDigest };
+}
+
+/** A mask resource the adapter keeps installed for a kept draft, by target layer. */
+export type CreativePartnerRetainedResourceV1 = { handle: CreativePartnerNativeResourceHandleV1; acceptanceId: string; referenceKey: string | null };
+
+/**
+ * What the adapter's native Keep ports read from the adapter. The values a Keep rebases (`original`, `sourceModel`,
+ * the resource maps) are accessors on the adapter's own variables, so these ports see them as the adapter does.
+ */
+export interface CreativePartnerAdapterKeepV1 {
+  readonly compiler: CreativeAssignmentCompilerPortV1;
+  readonly claims: WeakMap<object, CreativePartnerKeepPreparationV1>;
+  readonly claimCandidates: WeakMap<object, CreativePartnerAdapterCandidateV1>;
+  readonly current: (c: CreativePartnerAdapterCandidateV1) => boolean;
+  readonly absent: (c: CreativePartnerAdapterCandidateV1) => boolean;
+  readonly displayedCurrent: (c: CreativePartnerAdapterCandidateV1) => boolean;
+  readonly clear: (c: CreativePartnerAdapterCandidateV1) => boolean;
+  readonly localMaskedCrop: (split: SplitCreativeAssignmentGraphV1) => ReturnType<typeof buildGeometryKeepOperationV1> | null;
+  readonly renderer: Compositor;
+  readonly registry: ReturnType<typeof createCreativePartnerNativeResourceRegistryV1>;
+  readonly block: () => void;
+  readonly readHistoryEnvironment: () => Readonly<{ document: Document | null; bridge: LayerResourceBridge | null }> | null;
+  readonly initialBridge: LayerResourceBridge;
+  readonly storage: 'rgba16f-float32' | 'rgba8';
+  readonly singleLayerCutoutCandidate: boolean;
+  readonly committedResources: Map<string, CreativePartnerRetainedResourceV1>;
+  pendingResources: Map<string, CreativePartnerRetainedResourceV1> | null;
+  pendingOwner: CreativePartnerResourceOwnerV1 | null;
+  readonly original: Document;
+  readonly sourceModel: string;
+  readonly onPublication: CreativePartnerNativeKeepPortsV1['onPublication'];
+  readonly reviews: WeakMap<object, CreativePartnerKeepTicketV1>;
+  readonly refinedMasks: WeakMap<CreativePartnerAdapterMaskV1, Uint8Array>;
+  readonly keptTransparentBackdrop: boolean;
+  readonly ports: Pick<CreativePartnerCandidateAdapterDependenciesV1, 'commitDocumentGeometry' | 'readEnvironment'>;
+  readonly denoiseRunner: Readonly<{ run: DenoiseKernelRunnerV1 }>;
+  readonly initialDocumentEpoch: number;
+  readonly initialContextGeneration: number;
+  readonly rebaseGeometryKeep: (c: CreativePartnerAdapterCandidateV1, published: Document, history: CreativePartnerNativeEnvironmentV1['history'], review: CreativeAssignmentPublicationReviewV1,
+    keptDigest: string | null, environment: CreativePartnerNativeEnvironmentV1) => Command | null;
+  readonly sourceDocument: Document;
+  readonly source: CreativeAssignmentSourceV1;
+  readonly recovery: boolean;
+}
+
+/** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
+export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
+  const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, localMaskedCrop, renderer, registry, block, readHistoryEnvironment, storage, singleLayerCutoutCandidate } = a;
+  return { compiler, documentModel: creativePartnerDocumentModelV1,
+    withPublication(p, action) {
+      const c = claimCandidates.get(p); if (!c) return undefined;
+      return c.publicationContext ? c.publicationContext.withPublication(action) : action();
+    },
+    claim(ticket) { const value = claims.get(ticket.token); claims.delete(ticket.token); return value ?? null; },
+    isCurrent(p) { const c = claimCandidates.get(p); return !!c && current(c) && !!c.proof && p.review.finalFrameId === c.frame?.frameId
+      && p.review.proofDigests.length === 1 && p.review.proofDigests[0] === c.proof.proofDigest
+      && (c.releasedForKeep ? absent(c) : displayedCurrent(c)); },
+    releasePreview(p) { const c = claimCandidates.get(p); if (!c || !displayedCurrent(c)) return false; c.releasedForKeep = true; return clear(c); },
+    materializeForKeep(p, built) {
+      const c = claimCandidates.get(p);
+      if (!c || !c.split.changesDocumentPixelsOrGeometry) return built.document;
+      const crop = localMaskedCrop(c.split);
+      if (!crop) return null;
+      const plan = planDocumentGeometry(built.document, crop);
+      if (plan.kind !== 'planned') return null;
+      const { w: width, h: height } = plan.outputSize;
+      if (Math.max(width, height) > renderer.caps.maxTextureSize
+        || !admitPredictedDocumentByteGrowth({
+          beforeDocument: p.anchor.document,
+          predictedAfterRetainedBytes: plan.predictedRetainedBytes,
+          historyBytes: p.anchor.history.estimatedMemoryBytes,
+          additionalCommandHistoryBytes: width * height * built.resourcePlan.length,
+        }).admitted) return null;
+      const after = materializeDocumentGeometryPlan(plan, built.document);
+      if (!after) return null;
+      const outputMasks: CreativePartnerAdapterMaskV1[] = [];
+      for (const mask of c.keepMasks ?? c.masks) {
+        const frame = new Uint8Array(crop.width * crop.height);
+        for (let y = 0; y < crop.height; y += 1) {
+          const start = (crop.y + y) * mask.region.width + crop.x;
+          frame.set(mask.alpha8.subarray(start, start + crop.width), y * crop.width);
+        }
+        const alpha8 = width === crop.width && height === crop.height
+          ? frame : upsampleAlpha8Bilinear(frame, crop.width, crop.height, width, height);
+        const maskDigest = reviewedSelectionAlpha8DigestV1(width, height, alpha8);
+        if (!maskDigest || !regionMaskIsAdmittedV1(alpha8, width, height, Number.MAX_SAFE_INTEGER)) return null;
+        outputMasks.push({ region: { ...mask.region, width, height, maskDigest }, alpha8, localPreview: true });
+      }
+      c.keepMasks = outputMasks;
+      return after;
+    },
+    resources(p, built) {
+      {
+        if (a.pendingResources || built.strategy !== 'masked-adjustment-v1') throw new Error('cp-resource-transition-busy');
+        if (built.resourcePlan.length === 0 && a.committedResources.size === 0) return null;
+        const after = new Map<string, CreativePartnerRetainedResourceV1>(); a.pendingResources = after;
+        for (const resource of built.resourcePlan) {
+          if (resource.kind !== 'mask-only' && resource.kind !== 'frozen-reference') throw new Error('cp-resource-strategy-unavailable');
+          const mask = (claimCandidates.get(p)?.keepMasks ?? p.masks).find(value => value.region.regionId === resource.regionId);
+          const layer = built.document.layers.find(value => value.id === resource.targetLayerId);
+          if (!mask || !layer) throw new Error('cp-resource-region-unavailable');
+          const referenceKey = resource.kind === 'frozen-reference' ? JSON.stringify(p.draft.graph.protection) : null;
+          const previous = a.committedResources.get(resource.targetLayerId);
+          if (previous) {
+            if (previous.acceptanceId !== mask.region.acceptanceId || previous.referenceKey !== referenceKey || !registry.isInstalled(previous.handle)) throw new Error('cp-resource-alias');
+            after.set(resource.targetLayerId, previous); continue;
+          }
+          // Capture the original used by this command. A later Keep can rebase the adapter,
+          // and a tab switch replaces textures through checked local pages.
+          const historySource = a.original;
+          const historySourceModel = a.sourceModel;
+          const sourceProofs = a.original.layers.filter(item => item.type === 'raster' || item.hasMask)
+            .map(item => renderer.captureLayerHistoryResourceProof(item.id, item.sourceSize.w, item.sourceSize.h));
+          const sourceIsCurrent = () => creativePartnerDocumentModelV1(historySource) === historySourceModel
+            && sourceProofs.every(proof => proof?.() === true);
+          const bridgeIsCurrent = () => {
+            const live = readHistoryEnvironment();
+            return live?.document?.id === historySource.id && live.bridge === a.initialBridge;
+          };
+          const ownerInput = { layer, mask, renderer, bridge: a.initialBridge, sourceIsCurrent, bridgeIsCurrent,
+            retainAcrossPaging: true, onRecovery: block };
+          const c = claimCandidates.get(p);
+          const owner = resource.kind === 'frozen-reference'
+            ? c?.protection && createCreativePartnerFrozenReferenceResourceOwnerV1({ ...ownerInput, reference: c.protection.pixels })
+            : createCreativePartnerAdjustmentMaskResourceOwnerV1(ownerInput);
+          if (!owner) throw new Error('cp-mask-owner-unavailable');
+          const handle = registry.register(owner, () => bridgeIsCurrent() && renderer.layerResourceAbsent(resource.targetLayerId)
+            && !renderer.resources.isLayerResourcePaged(resource.targetLayerId));
+          if (!handle) { owner.disposeRetainedData(); throw new Error('cp-mask-registration-unavailable'); }
+          after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey });
+        }
+        const pendingOwner = registry.transition([...a.committedResources.values()].map(value => value.handle), [...after.values()].map(value => value.handle));
+        a.pendingOwner = pendingOwner;
+        if (!pendingOwner) throw new Error('cp-mask-transition-unavailable');
+        return pendingOwner;
+      }
+    }, onRecovery: block,
+    async verifyKept(p, built) {
+      const c = claimCandidates.get(p);
+      if (!c || c.attempt.origin !== 'local' || c.protection) return !!c;
+      let provenNativeDigest: string | null = null;
+      // Lazy `agent-ask-draft` module: a failed fetch is an unproven Keep, so it refuses before anything is written.
+      const keptProof = await import('./creativePartnerKeptProof').catch(() => null);
+      if (!keptProof) return false;
+      if (!await keptProof.proveCreativePartnerKeptComplementV1({ renderer, compiled: built, masks: c.keepMasks ?? c.masks, baselineDocument: p.anchor.document,
+        sourceAllowsTranslucent: singleLayerCutoutCandidate,
+        isCurrent: () => current(c) && c.releasedForKeep && absent(c), signal: c.controller.signal,
+        onFinalNativeDigest: digest => { provenNativeDigest = digest; } })) return false;
+      const allowTranslucent = singleLayerCutoutCandidate
+        || built.document.layers.some(layer => layer.visible && layer.type === 'adjustment'
+          && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
+          && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
+      const keptDigest = provenNativeDigest ?? (await digestCreativePartnerNativeFrameV1({ renderer, document: built.document,
+        width: built.document.width, height: built.document.height, storage, localPreview: true, allowTranslucent,
+        isCurrent: () => current(c) && c.releasedForKeep && absent(c) }))?.nativeDigest ?? null;
+      if (!keptDigest || !c.proof) return false;
+      c.proof = { ...c.proof, nativeDigest: keptDigest };
+      return true;
+    },
+    onPublication: a.onPublication,
+  };
+}
+
+/**
+ * The adapter's Keep: consumes the review, refines local masks at full size, then commits a destructive draft (crop,
+ * frame, lift, mark removal, denoise) or runs the native Keep. Keep-only, so it loads with this module; the adapter
+ * awaits that load before the review is consumed.
+ */
+export async function keepCreativePartnerCandidateV1(a: CreativePartnerAdapterKeepV1, review: CreativeAssignmentPublicationReviewV1,
+  signal?: AbortSignal): Promise<CreativePartnerKeepOutcomeV1> {
+  const { reviews, claims, claimCandidates, refinedMasks, current, absent, displayedCurrent, clear, localMaskedCrop, compiler, renderer, registry,
+    block, storage, singleLayerCutoutCandidate, keptTransparentBackdrop, ports, denoiseRunner, initialBridge, initialDocumentEpoch,
+    initialContextGeneration, rebaseGeometryKeep } = a;
+    const ticket = reviews.get(review); reviews.delete(review);
+    if (!ticket) return { code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' };
+    const p = claims.get(ticket.token); const c = p && claimCandidates.get(p);
+    const abort = () => c?.controller.abort(); signal?.addEventListener('abort', abort, { once: true }); if (signal?.aborted) abort();
+    try {
+      if (c?.attempt.origin === 'local') {
+        const keepMasks: CreativePartnerAdapterMaskV1[] = [];
+        for (const mask of c.masks) {
+          const alpha8 = refinedMasks.get(mask) ?? (mask.forKeep ? await mask.forKeep(c.controller.signal) : mask.alpha8);
+          if (!alpha8 || !current(c) || !regionMaskIsAdmittedV1(alpha8, a.sourceDocument.width, a.sourceDocument.height, Number.MAX_SAFE_INTEGER))
+            return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
+          const maskDigest = await reviewedSelectionAlpha8DigestAsyncV1(a.sourceDocument.width, a.sourceDocument.height, alpha8, c.controller.signal);
+          if (!maskDigest || !current(c)) return { code: 'refused', reviewId: review.reviewId, reason: 'stale-region' };
+          refinedMasks.set(mask, alpha8);
+          keepMasks.push({ region: { ...mask.region, maskDigest }, alpha8, localPreview: true });
+        }
+        c.keepMasks = keepMasks;
+        if (a.sourceDocument.width * a.sourceDocument.height >= 4_000_000) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
+      }
+      if (c?.split.changesDocumentPixelsOrGeometry && !localMaskedCrop(c.split)) {
+        const claimed = claims.get(ticket.token);
+        claims.delete(ticket.token);
+        if (!claimed || claimed.signal.aborted || !current(c) || !c.proof
+          || claimed.review.finalFrameId !== c.frame?.frameId
+          || claimed.review.proofDigests.length !== 1
+          || claimed.review.proofDigests[0] !== c.proof.proofDigest
+          || !displayedCurrent(c)
+          || useEditorStore.getState().document !== claimed.anchor.document
+          || useEditorStore.getState().history !== claimed.anchor.history) {
+          return { code: 'refused', reviewId: review.reviewId, reason: claimed?.signal.aborted ? 'cancelled' : 'stale-source' };
+        }
+        const destructiveResult = await automationExecutionGate.runExclusive(async () => {
+          if (claimed.signal.aborted || !current(c) || !displayedCurrent(c)
+            || useEditorStore.getState().document !== claimed.anchor.document
+            || useEditorStore.getState().history !== claimed.anchor.history) {
+            return { code: 'refused' as const, reason: claimed.signal.aborted ? 'cancelled' as const : 'stale-frame' as const };
+          }
+          const built = compiler.compile({ ...claimed.compileInput, ownedIds: claimed.commitIds });
+          if (built.code !== 'compiled') return { code: 'refused' as const, reason: built.reason };
+          if (!compiler.matchesPreparedGraph(claimed.preview, built, { from: claimed.previewIds, to: claimed.commitIds })) {
+            return { code: 'refused' as const, reason: 'stale-frame' as const };
+          }
+          c.releasedForKeep = true;
+          if (!clear(c)) return { code: 'refused' as const, reason: 'stale-frame' as const };
+
+          // The commit itself (crop or straighten, subject frame or shadow, lift or copy, mark removal, denoise)
+          // and its first full-size readback.
+          const made = await commitDestructiveKeepV1({ split: c.split, graph: c.draft.graph,
+            frameEffectLayerId: c.frameEffectLayerId, subjectFrameContext: c.subjectFrameContext, markRepair: c.markRepair,
+            masks: c.keepMasks ?? c.masks, anchorDocument: claimed.anchor.document, anchorHistory: claimed.anchor.history,
+            globalEffectIds: claimed.commitIds.globalEffects, signal: claimed.signal, builtDocument: built.document, renderer,
+            bridge: initialBridge, storage, allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop,
+            commitDocumentGeometry: ports.commitDocumentGeometry, runDenoise: denoiseRunner.run,
+            keepCurrent: () => !claimed.signal.aborted && current(c) && c.releasedForKeep && absent(c) });
+          if (made.code !== 'committed') return made;
+          const { historyCommand, published, postState, keptDigest } = made;
+          // The tab mirror can lag the store publication until the next render. Use the
+          // verified published document for the readback, then require the mirror to agree.
+          const liveEnv = ports.readEnvironment();
+          if (!keptDigest || !liveEnv || liveEnv.document !== published || liveEnv.history !== postState.history
+            || liveEnv.bridge !== initialBridge || liveEnv.renderer !== renderer
+            || liveEnv.documentEpoch !== initialDocumentEpoch || liveEnv.contextGeneration !== initialContextGeneration) return { code: 'uncertain' as const };
+
+          if (!rebaseGeometryKeep(c, published, postState.history, review, keptDigest, liveEnv)) return { code: 'uncertain' as const };
+          return { code: 'committed' as const, historyCommand };
+        }, { signal: claimed.signal });
+
+        if (destructiveResult.code === 'refused') return { code: 'refused', reviewId: review.reviewId, reason: destructiveResult.reason };
+        if (destructiveResult.code === 'uncertain') { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
+        return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand: destructiveResult.historyCommand,
+          anchor: { currentSource: a.source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
+      }
+      const result = await createCreativePartnerNativeKeepV1(createCreativePartnerAdapterNativeKeepPortsV1(a))(ticket);
+      if (result.code === 'refused') return { ...result, reviewId: review.reviewId };
+      if (result.code === 'uncertain' || result.recoveryRequired || a.recovery) return { code: 'uncertain', reviewId: review.reviewId };
+      const historyCommand = result.publication.historyAfter.undoStack.at(-1);
+      if (!historyCommand) { block(); return { code: 'uncertain', reviewId: review.reviewId }; }
+      return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, historyCommand,
+        anchor: { currentSource: a.source, publicationId: review.reviewId, commandId: review.reviewId, ownedGraphDigest: review.graphDigest } };
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      const pendingResources = a.pendingResources;
+      if (pendingResources) for (const [id, value] of pendingResources) if (!a.committedResources.has(id)) registry.release(value.handle);
+      a.pendingResources = null; a.pendingOwner = null;
+    }
+}

@@ -391,3 +391,28 @@ describe('ProjectCard waiting status', () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(project.id, { kind: 'review', jobId: first.id, section: 'checks' });
   });
 });
+
+describe('ProjectCard as a drop target', () => {
+  it('asks for photos on an empty project, in words', () => {
+    const { container } = renderCard([]);
+    const hint = container.querySelector('[data-project-card-empty-drop]');
+    expect(hint).not.toBeNull();
+    expect(hint?.textContent).toBe(PROJECT_CARD_COPY.dropHere);
+    cleanup();
+    expect(renderCard([photo(0)]).container.querySelector('[data-project-card-empty-drop]')).toBeNull();
+  });
+
+  it('names the project a drag will add to while files hover the card', () => {
+    const { container } = render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard dropActive onDuplicate={() => false} onOpen={() => undefined} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+    const ring = container.querySelector('[data-project-card-drop-ring]');
+    expect(ring?.textContent).toBe(PROJECT_CARD_COPY.dropToAdd(project.name));
+    // The ring is a picture of the drop: it never takes the pointer from the card under it.
+    expect(ring?.classList.contains('pointer-events-none')).toBe(true);
+  });
+});

@@ -1,6 +1,6 @@
 
 > gimpshop-web@0.0.0 engine:guards
-> sh scripts/engine-eval/engineGuards.sh identity --base 40bf5141d --candidate a852b7e6c --v2-only --photo-root /Users/josenunez/Projects/Photo Editor/tests/fixtures/photos --prepared-v2 /Users/josenunez/.gimpshop-worktrees/cx-p26oracle/.tmp/p26oracle/banks/v2 --docker-image gimpshop/general-image-worker:cx-p23merge-main-40bf5141d --out .tmp/g2learn/identity-physics-v2.json
+> sh scripts/engine-eval/engineGuards.sh identity --base 40bf5141d --candidate a852b7e6c --v2-only --photo-root ~/Projects/Photo Editor/tests/fixtures/photos --prepared-v2 ~/.gimpshop-worktrees/cx-p26oracle/.tmp/p26oracle/banks/v2 --docker-image gimpshop/general-image-worker:cx-p23merge-main-40bf5141d --out .tmp/g2learn/identity-physics-v2.json
 
 Replaying base 40bf5141ddef50b77fa95d66a93f2a1f07f2cf23
 Replaying candidate a852b7e6ca7cc7611d05b1a2c22de04eb325bd74

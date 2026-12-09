@@ -31,14 +31,14 @@ function band(name: string): HTMLElement {
 }
 
 describe('AskWorkspaceFrame', () => {
-  it('keeps the decision and the composer pinned and lets only the header give room back', () => {
+  it('keeps the decision and the composer pinned and keeps the header at 44 px', () => {
     render(frame('column'));
 
-    // The header is the one band allowed to shrink: it scrolls inside its own
-    // band rather than pushing the decision or the composer off screen.
-    expect(band('header').className).toContain('shrink');
-    expect(band('header').className).not.toContain('shrink-0');
-    expect(band('header').className).toContain('overflow-y-auto');
+    // E1-4: the header is a fixed 44 px row. It neither shrinks nor scrolls, so the More Options popover that opens
+    // from it is not clipped and the composer never moves when it opens.
+    expect(band('header').className).toContain('h-11');
+    expect(band('header').className).toContain('shrink-0');
+    expect(band('header').className).not.toContain('overflow-y-auto');
 
     // The one current decision is never what gets pushed off, and a long
     // recovery card cannot become the whole column either.

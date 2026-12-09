@@ -20,8 +20,23 @@ import type {
   ResolveMatteFn,
 } from './layerProgramTypes';
 
+/** Measured growth of a removal matte over its object's fringe (see `growMatteOverFringe`). */
+export interface FringeGrowthReceipt {
+  readonly grownPx: number;
+  readonly ringResidueBefore: number;
+  readonly ringResidueAfter: number;
+}
+
+/** Reads the fringe growth a scene part recorded, for a resolver outcome: `...fringeGrowthOf(part)`. */
+export function fringeGrowthOf(part: Pick<ScenePart, 'metadata'> | null | undefined): { fringeGrowth?: FringeGrowthReceipt } {
+  const meta = part?.metadata;
+  const grownPx = meta?.fringeGrownPx, before = meta?.fringeRingBefore, after = meta?.fringeRingAfter;
+  if (typeof grownPx !== 'number' || typeof before !== 'number' || typeof after !== 'number') return {};
+  return { fringeGrowth: Object.freeze({ grownPx, ringResidueBefore: before, ringResidueAfter: after }) };
+}
+
 export type GroundedQueryOutcome =
-  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true }>
+  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true; fringeGrowth?: FringeGrowthReceipt }>
   | Readonly<{
       kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string;
       candidates: readonly LayerProgramPointCandidate[];
@@ -43,6 +58,10 @@ export interface PartQueryResolutionContext {
   readonly hasExternalWriteScope?: true;
   readonly nativeMarkRemoval?: true;
   readonly mayAskPerson?: true;
+  /** The query is the primary target of at least one layer, not only a protection. */
+  readonly primaryTarget?: true;
+  /** A primary target of a removal patch (inpaint or remove-mark); a person mask may stand in for it. */
+  readonly removalTarget?: true;
 }
 
 /**
@@ -67,6 +86,8 @@ export interface GroundingResult {
   readonly protectOnlyMissingIds: readonly PartId[];
   readonly nonProtectSkippedLayerIds: readonly string[];
   readonly doubts: readonly Doubt[];
+  /** Removal mattes grown over their fringe, by query id; absent when none grew. */
+  readonly fringeGrowth?: readonly (FringeGrowthReceipt & { readonly id: PartId })[];
 }
 
 function exprReferencesPart(expr: MatteExpr, partId: PartId): boolean {
@@ -95,8 +116,10 @@ function layerReferencesPart(layer: Layer, partId: PartId): boolean {
   return exprReferencesPart(layer.where, partId) || (layer.protect !== undefined && exprReferencesPart(layer.protect, partId));
 }
 
+/** The part a query looks inside or measures from; a query whose scope could not be grounded is skipped. */
 function queryScope(query: PartQuery): PartRef | undefined {
-  return 'within' in query ? query.within : 'inside' in query ? query.inside : undefined;
+  return 'within' in query ? query.within : 'inside' in query ? query.inside
+    : 'surface' in query ? query.surface : 'of' in query ? query.of : undefined;
 }
 
 /** Admit only noun edits and the corresponding reference renames, keeping the original program as the write authority. */
@@ -164,6 +187,10 @@ function queryNoun(query: PartQuery): string {
     case 'interior-holes': return 'interior openings';
     case 'person-selection': return 'selected area';
     case 'capability-mask': return query.capabilityId;
+    case 'sam-points': return query.label ?? 'clicked area';
+    case 'scattered-defects': return 'small specks';
+    case 'attached-shadow': return 'attached shadow';
+    case 'color-region': return 'matching colour';
   }
 }
 
@@ -225,21 +252,18 @@ export async function groundLayerProgramQueries(
     return scope && 'part' in scope ? [scope.part] : [];
   }));
   const protectOnlyMissingIds: PartId[] = [];
+  const fringeGrowth: (FringeGrowthReceipt & { readonly id: PartId })[] = [];
   const nonProtectSkippedLayerIds = new Set<string>();
   let skipReframe = false;
-  for (const entry of program.queries) {
-    signal.throwIfAborted();
+  type QueryPlan = ReturnType<typeof planQuery>;
+  const planQuery = (entry: (typeof program.queries)[number]) => {
     const affected = allLayers.filter(layer => layerReferencesPart(layer, entry.id));
-    const framed = program.reframe?.kind === 'frame' && program.reframe.subject
-      && exprReferencesPart(program.reframe.subject, entry.id);
+    const framed = Boolean(program.reframe?.kind === 'frame' && program.reframe.subject
+      && exprReferencesPart(program.reframe.subject, entry.id));
     const targets = affected.filter(layer => {
       const target = primaryGroundingRef(layer.where);
       return target && 'part' in target && target.part === entry.id;
     });
-    if (reuseQuery?.(entry.id, affected, Boolean(framed))) {
-      resolvedIds.push(entry.id);
-      continue;
-    }
     // A hardware protection query is referenced through protect, not the primary target.
     const recolorProtection = entry.query.kind === 'auto-hardware'
       && affected.find(layer => layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface');
@@ -254,16 +278,59 @@ export async function groundLayerProgramQueries(
       && ('inpaint' in soleTarget.source || ('op' in soleTarget.source
         && ['remove-mark', 'remove-corner-mark'].includes(soleTarget.source.op)))
       && isRemovalRequest(layerGoal ?? intent ?? '');
+    const removalTarget = (entry.query.kind === 'find' || entry.query.kind === 'sam-points') && !program.reframe && targets.some(layer => layer.kind === 'patch'
+      && !layer.over && ('inpaint' in layer.source || ('op' in layer.source
+        && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))));
     const scope = queryScope(entry.query);
+    const context = {
+      intent, goal: layerGoal,
+      ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
+      ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
+      ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
+      ...(entry.query.kind === 'find' && targets.length > 0 ? { primaryTarget: true as const } : {}),
+      ...(removalTarget ? { removalTarget: true as const } : {}),
+    };
+    return { affected, framed, targets, scope, context };
+  };
+  // Opt-in only: a resolver that declares its queries independent has the unscoped ones started together.
+  // Outcomes are still folded in program order, so the result equals the serial run.
+  const plans = new Map<(typeof program.queries)[number], QueryPlan>();
+  const reuseAnswers = new Map<(typeof program.queries)[number], boolean>();
+  const started = new Map<(typeof program.queries)[number], Promise<GroundedQueryOutcome>>();
+  const planOf = (entry: (typeof program.queries)[number]) => {
+    let plan = plans.get(entry);
+    if (!plan) plans.set(entry, plan = planQuery(entry));
+    return plan;
+  };
+  const reuses = (entry: (typeof program.queries)[number]) => {
+    let answer = reuseAnswers.get(entry);
+    if (answer === undefined) {
+      const { affected, framed } = planOf(entry);
+      reuseAnswers.set(entry, answer = Boolean(reuseQuery?.(entry.id, affected, framed)));
+    }
+    return answer;
+  };
+  if ((resolver as { independentQueries?: true }).independentQueries === true && program.queries.length > 1) {
+    for (const entry of program.queries) {
+      signal.throwIfAborted();
+      const { scope, context } = planOf(entry);
+      if ((scope && 'part' in scope) || reuses(entry)) continue;
+      const pending = (async () => resolver(entry, signal, context))();
+      pending.catch(() => undefined);
+      started.set(entry, pending);
+    }
+  }
+  for (const entry of program.queries) {
+    signal.throwIfAborted();
+    const { affected, framed, scope, context } = planOf(entry);
+    if (reuses(entry)) {
+      resolvedIds.push(entry.id);
+      continue;
+    }
     const cascadeSkipped = scope && 'part' in scope && ungrounded.has(scope.part);
     let outcome = cascadeSkipped
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
-      : await resolver(entry, signal, {
-        intent, goal: layerGoal,
-        ...(mayAskPerson ? { mayAskPerson: true as const } : {}),
-        ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
-        ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
-      });
+      : await (started.get(entry) ?? resolver(entry, signal, context));
     if (outcome.kind === 'resolved' && atlas && !framed && !scopeIds.has(entry.id)
       && affected.every(layer => !exprReferencesPart(layer.where, entry.id))
       && protectionConsumesScope(entry, affected, atlas)) {
@@ -271,6 +338,7 @@ export async function groundLayerProgramQueries(
     }
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
+      if (outcome.fringeGrowth) fringeGrowth.push(Object.freeze({ id: outcome.id, ...outcome.fringeGrowth }));
       if (outcome.unconfirmed) unconfirmedQueryIds.push(outcome.id);
       if (outcome.unconfirmed) for (const layer of affected) unconfirmedLayerIds.add(layer.id);
       continue;
@@ -306,6 +374,7 @@ export async function groundLayerProgramQueries(
     protectOnlyMissingIds: Object.freeze(protectOnlyMissingIds),
     nonProtectSkippedLayerIds: Object.freeze([...nonProtectSkippedLayerIds]),
     doubts: Object.freeze(doubts),
+    ...(fringeGrowth.length ? { fringeGrowth: Object.freeze(fringeGrowth) } : {}),
   });
 }
 
@@ -357,6 +426,11 @@ export function applyGroundingReference(program: LayerProgram, queryId: PartId, 
       const query = entry.query;
       if (query.kind === 'find' && query.within) return { ...entry, query: { ...query, within: replaceRef(query.within) } };
       if ('inside' in query) return { ...entry, query: { ...query, inside: replaceRef(query.inside) } };
+      if ((query.kind === 'sam-points' || query.kind === 'color-region') && query.within) {
+        return { ...entry, query: { ...query, within: replaceRef(query.within) } };
+      }
+      if (query.kind === 'scattered-defects' && query.surface) return { ...entry, query: { ...query, surface: replaceRef(query.surface) } };
+      if (query.kind === 'attached-shadow') return { ...entry, query: { ...query, of: replaceRef(query.of) } };
       return entry;
     })),
     pre: Object.freeze(program.pre.map(rewriteLayer)),

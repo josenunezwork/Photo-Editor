@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { histogramFromPixels, paintBlendModeIndex } from './histogram';
+import { histogramFromPixels } from './histogram';
 
 describe('histogramFromPixels', () => {
   it('yields zero sampleCount for an all-transparent buffer', () => {
@@ -67,19 +67,5 @@ describe('histogramFromPixels', () => {
     expect(histogram.blue[bins - 1]).toBe(1);
     expect(histogram.luminance[bins - 1]).toBe(1);
     expect(histogram.sampleCount).toBe(1);
-  });
-});
-
-describe('paintBlendModeIndex', () => {
-  it('maps multiply to 1', () => {
-    expect(paintBlendModeIndex('multiply')).toBe(1);
-  });
-
-  it('maps screen to 2', () => {
-    expect(paintBlendModeIndex('screen')).toBe(2);
-  });
-
-  it('maps any other mode to 0', () => {
-    expect(paintBlendModeIndex('normal')).toBe(0);
   });
 });

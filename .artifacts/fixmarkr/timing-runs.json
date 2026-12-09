@@ -9,9 +9,9 @@
       "catalogue:fix",
       "--",
       "--report",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/baseline/lockers/consistency/report.json",
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/baseline/lockers/consistency/report.json",
       "--out",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/timing/baseline/lockers/fix"
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/timing/baseline/lockers/fix"
     ],
     "exit": 2,
     "commandSeconds": 22.047177790955175,
@@ -31,9 +31,9 @@
       "catalogue:fix",
       "--",
       "--report",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/consistency/report.json",
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/consistency/report.json",
       "--out",
-      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/timing/final/lockers/fix"
+      "~/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/timing/final/lockers/fix"
     ],
     "exit": 2,
     "commandSeconds": 28.714213958999608,

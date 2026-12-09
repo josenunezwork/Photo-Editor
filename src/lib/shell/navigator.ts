@@ -9,9 +9,8 @@
 import { clampNumber } from '@/lib/mathUtils';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { dimensionText } from './copyFormat';
+import { clampViewportZoom } from './viewportZoom';
 
-const MIN_ZOOM = 0.02;
-const MAX_ZOOM = 64;
 const FIT_MARGIN = 32;
 
 export interface NavigatorThumb {
@@ -68,12 +67,17 @@ export function navigatorThumb(documentWidth: number, documentHeight: number, mi
 
 function clampSpan(start: number, length: number, min: number, max: number): { start: number; length: number } {
   const end = Math.min(max, start + length);
-  const clampedStart = Math.max(min, start);
+  // Clamped on both sides: a view wholly past the far edge is an empty span on that edge.
+  const clampedStart = Math.min(max, Math.max(min, start));
   return { start: clampedStart, length: Math.max(0, end - clampedStart) };
 }
 
-function clampZoom(zoom: number): number {
-  return clampNumber(zoom, MIN_ZOOM, MAX_ZOOM);
+/** The pan that puts document point (x, y) at the canvas centre: screen = doc * zoom + pan. */
+function panCenteredOn(documentX: number, documentY: number, canvasWidth: number, canvasHeight: number, zoom: number): { panX: number; panY: number } {
+  return {
+    panX: Math.round(canvasWidth / 2 - documentX * zoom),
+    panY: Math.round(canvasHeight / 2 - documentY * zoom),
+  };
 }
 
 function navigatorCoverageLabel(visibleArea: number, documentArea: number): string {
@@ -146,10 +150,7 @@ export function navigatorRecenterPan(
 
   const documentX = (clampNumber(minimapX, thumb.x, thumb.x + thumb.w) - thumb.x) / thumb.scale;
   const documentY = (clampNumber(minimapY, thumb.y, thumb.y + thumb.h) - thumb.y) / thumb.scale;
-  return {
-    panX: Math.round(canvasWidth / 2 - documentX * viewport.zoom),
-    panY: Math.round(canvasHeight / 2 - documentY * viewport.zoom),
-  };
+  return panCenteredOn(documentX, documentY, canvasWidth, canvasHeight, viewport.zoom);
 }
 
 export type NavigatorPanDirection = 'left' | 'right' | 'up' | 'down';
@@ -169,10 +170,7 @@ export function navigatorCenterPan(
     return { panX: viewport.panX, panY: viewport.panY };
   }
 
-  return {
-    panX: Math.round(canvasWidth / 2 - (documentWidth / 2) * viewport.zoom),
-    panY: Math.round(canvasHeight / 2 - (documentHeight / 2) * viewport.zoom),
-  };
+  return panCenteredOn(documentWidth / 2, documentHeight / 2, canvasWidth, canvasHeight, viewport.zoom);
 }
 
 /**
@@ -216,10 +214,7 @@ export function navigatorNudgePan(
   nextCenterX = clampNumber(nextCenterX, 0, documentWidth);
   nextCenterY = clampNumber(nextCenterY, 0, documentHeight);
 
-  return {
-    panX: Math.round(canvasWidth / 2 - nextCenterX * viewport.zoom),
-    panY: Math.round(canvasHeight / 2 - nextCenterY * viewport.zoom),
-  };
+  return panCenteredOn(nextCenterX, nextCenterY, canvasWidth, canvasHeight, viewport.zoom);
 }
 
 /**
@@ -368,13 +363,6 @@ export function navigatorFitRectViewport(
   const safeMargin = Number.isFinite(margin) ? Math.max(0, margin) : FIT_MARGIN;
   const availableWidth = Math.max(1, canvasWidth - safeMargin * 2);
   const availableHeight = Math.max(1, canvasHeight - safeMargin * 2);
-  const zoom = clampZoom(Math.min(availableWidth / w, availableHeight / h));
-  const centerX = x + w / 2;
-  const centerY = y + h / 2;
-
-  return {
-    zoom,
-    panX: Math.round(canvasWidth / 2 - centerX * zoom),
-    panY: Math.round(canvasHeight / 2 - centerY * zoom),
-  };
+  const zoom = clampViewportZoom(Math.min(availableWidth / w, availableHeight / h));
+  return { zoom, ...panCenteredOn(x + w / 2, y + h / 2, canvasWidth, canvasHeight, zoom) };
 }

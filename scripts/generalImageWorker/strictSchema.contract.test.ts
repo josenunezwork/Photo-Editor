@@ -145,6 +145,11 @@ const sampleProgram: LayerProgram = {
   attempts: [],
 };
 
+const geometryProgram: LayerProgram = {
+  ...sampleProgram,
+  reframe: { kind: 'crop', box: { left: 1000, top: 500, right: 7000, bottom: 9500 }, width: 0, height: 0, margin: 0.05, padding: 'auto' },
+};
+
 const sampleDoubt: Doubt = {
   layerId: 'l-1', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, note: 'Visible seam.',
 };
@@ -198,6 +203,9 @@ describe('strict structured-output schema guard across all worker schemas', () =
       ['diff', { mode: 'diff', scene: fullScene, currentProgram: sampleProgram, steer: { direction: 'Add margin.', steerEpoch: 1 }, refusedRungs: [] }],
       ['repair', { mode: 'repair', scene: fullScene, currentProgram: sampleProgram, repair: { targetLayerId: 'l-1', doubt: sampleDoubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
       ['repair-findings', { mode: 'repair', scene: fullScene, currentProgram: sampleProgram, repair: { targetLayerId: 'l-1', doubt: sampleDoubt, openFindings: [{ findingId: 'f-1', targetLayerId: 'l-1', doubt: sampleDoubt }], triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
+      // tl3-repairscope: only a geometry-family repair (a reframe target) offers a reframe, so frame expand is audited there.
+      ['repair-geometry', { mode: 'repair', scene: fullScene, currentProgram: geometryProgram, repair: { targetLayerId: 'reframe', doubt: { ...sampleDoubt, layerId: 'reframe' }, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
+      ['repair-findings-geometry', { mode: 'repair', scene: fullScene, currentProgram: geometryProgram, repair: { targetLayerId: 'reframe', doubt: { ...sampleDoubt, layerId: 'reframe' }, openFindings: [{ findingId: 'f-1', targetLayerId: 'reframe', doubt: { ...sampleDoubt, layerId: 'reframe' } }], triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
       ['point', { mode: 'point', scene: fullScene, point: { queryId: 'q-1', query: { kind: 'find', noun: 'badge', count: 'one' }, candidatePicks: [{ pick: 3, label: 'Badge', box: { left: 7800, top: 8000, right: 9800, bottom: 9800 } }] }, refusedRungs: [] }],
       ['point-empty', { mode: 'point', scene: fullScene, point: { queryId: 'q-1', query: { kind: 'find', noun: 'badge', count: 'one' }, candidatePicks: [] }, refusedRungs: [] }],
       ['review', { mode: 'review', scene: fullScene, review: { instructions: 'Review draft.', allowedLayerIds: ['l-1'] }, refusedRungs: [] }],
@@ -246,7 +254,7 @@ describe('strict structured-output schema guard across all worker schemas', () =
     }
 
     console.info('LayerProgram schema inventory', JSON.stringify({ sizes, compactedMaximum, frameExpandHits }));
-    expect(sizes).toHaveLength(22);
+    expect(sizes).toHaveLength(26);
     expect(allViolations).toEqual([]);
     // Prove the guard actually exercised asset-patch, frame-expand, and hundreds of strict object nodes.
     expect(totalObjects).toBeGreaterThan(200);

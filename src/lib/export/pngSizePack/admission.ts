@@ -11,7 +11,6 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
 });
 export function canonicalHeader(bytes: Uint8Array): { width: number; height: number } {
   if (bytes.length > LIMITS.sourceBytes) throw new Error('source-bytes-limit');
-  if (bytes[0] === 255 && bytes[1] === 216) throw new Error('invalid-png');
   if (bytes.length < 57 || !signature.every((b, i) => bytes[i] === b)) throw new Error('invalid-png');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let data = false, end = false;
@@ -43,6 +42,13 @@ export async function decodeCanonical(bytes: Uint8Array) {
   // and exact bounded scanline length before exposing pixels to the resampler.
   let pixels;
   try { pixels = await decodePngPixels(bytes); } catch { throw new Error('invalid-stream'); }
+  return admitDecoded(pixels, info);
+}
+
+/** The decoder must reproduce the admitted header's frame exactly, and the pack only carries opaque pixels. */
+function admitDecoded<T extends { width: number; height: number; data: ArrayLike<number> }>(
+  pixels: T, info: { width: number; height: number },
+): T {
   if (pixels.width !== info.width || pixels.height !== info.height || pixels.data.length !== info.width * info.height * 4) {
     throw new Error('decoder-dimension-mismatch');
   }
@@ -60,10 +66,5 @@ export function inspectSource(bytes: Uint8Array) {
 export async function decodeSource(bytes: Uint8Array) {
   if (bytes[0] !== 255 || bytes[1] !== 216) return decodeCanonical(bytes);
   const info = inspectSource(bytes);
-  const pixels = decodeJpeg(bytes, info);
-  if (pixels.width !== info.width || pixels.height !== info.height || pixels.data.length !== info.width * info.height * 4) {
-    throw new Error('decoder-dimension-mismatch');
-  }
-  for (let i = 3; i < pixels.data.length; i += 4) if (pixels.data[i] !== 255) throw new Error('alpha-unsupported');
-  return pixels;
+  return admitDecoded(decodeJpeg(bytes, info), info);
 }

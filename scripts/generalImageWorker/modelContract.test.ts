@@ -47,10 +47,19 @@ describe('provider-neutral admitted model contract', () => {
     const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
+    // tl5-vocabtraps: the logo copy pairs box:null with contain only, since corner-inset takes no box.
+    // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('857304c74a15714901dafbcca6b69465ae6f2708c72c748695190432014b6713');
-    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('03541e7f9a37f2995b9ad391dc7f2efdc56ed2461075736a35300b41a73abc7e');
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12561);
+      .toBe('2cc1d00ef17d68f30e56ec28590cdb467e3d00adec2a2afbb324f3d99935dae7');
+    // tl10-defshoist: plan turns share part refs, rects and rgb under $defs; the schema accepts the same values.
+    // tl10-offertrim: blend left the patch layer schema.
+    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('2afc726409a0d4ea6da0eac5bacbabb3451a298ae20016754c4bbfbf1027d0a8');
+    // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
+    // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
+    // tl5-vocabtraps: capability-mask left the query menu (-182 B) and corner-inset became its own logo variant (+148 B).
+    // tl10-defshoist: shared part refs, rects and rgb, -2847 B.
+    // tl10-offertrim (2026-12-08): blend left the patch layer schema, -347 B.
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8831);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);

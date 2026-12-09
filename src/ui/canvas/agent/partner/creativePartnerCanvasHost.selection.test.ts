@@ -40,7 +40,11 @@ function fixture(initial: Document, admits = true) {
     liveFrame: () => null, markDirty: vi.fn(), requestRegion: vi.fn(async () => null), previewRegion: vi.fn(), subscribeRuntimeInvalidation: () => () => undefined };
   const session = createCreativePartnerCanvasSessionV1(ports); sessions.push(session);
   const setDocument = (next: Document) => { document = next; environment = { ...environment, document }; useEditorStore.setState({ document }); };
-  return { session, document: () => document, setDocument };
+  const addHistory = (label: string, icon?: 'selection') => {
+    const history = environment.history;
+    environment = { ...environment, history: { ...history, undoStack: [...history.undoStack, { label, ...(icon ? { icon } : {}), do: () => undefined, undo: () => undefined }] } };
+  };
+  return { session, document: () => document, setDocument, addHistory };
 }
 const select = (document: Document, rect: { x: number; y: number; w: number; h: number }): Document =>
   ({ ...document, selection: rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: false }) });
@@ -99,5 +103,31 @@ describe('MAGIC1 T the person\'s selection as Ask\'s target', () => {
     // Clearing the selection is a changed photo: nothing claims the area any more.
     f.setDocument({ ...f.document(), selection: null });
     expect(f.session.selectedArea.getView()).toMatchObject({ status: 'none', clipsDraft: false, target: null });
+  });
+});
+
+// Lane areafix: a selection made after a request left Ask on "The photo changed" and the next Enter did nothing.
+describe('an editor selection marks the area without changing the photo', () => {
+  it('reports a change of selection steps alone, and nothing that changes the photo', async () => {
+    const plain = createBlankDocument(9, 5);
+    const f = fixture(plain);
+    expect(await f.session.admitSource(plain)).toEqual({ code: 'admitted' });
+    expect(f.session.selectionOnlyChange?.()).toBe(false);
+    f.setDocument({ ...select(plain, { x: 2, y: 1, w: 4, h: 3 }), revision: plain.revision + 1 });
+    f.addHistory('Rectangle Select', 'selection');
+    expect(f.session.selectionOnlyChange?.()).toBe(true);
+    // A paint stroke changes no document field but the revision: History tells it apart.
+    f.addHistory('Brush Stroke');
+    f.setDocument({ ...f.document(), revision: f.document().revision + 1 });
+    expect(f.session.selectionOnlyChange?.()).toBe(false);
+  });
+
+  it('a renamed or reordered layer is a changed photo even when History shows only selection steps', async () => {
+    const plain = createBlankDocument(9, 5);
+    const f = fixture(plain);
+    expect(await f.session.admitSource(plain)).toEqual({ code: 'admitted' });
+    f.addHistory('Select All', 'selection');
+    f.setDocument({ ...plain, revision: plain.revision + 1, layers: [{ ...plain.layers[0]!, name: 'Renamed' }] });
+    expect(f.session.selectionOnlyChange?.()).toBe(false);
   });
 });

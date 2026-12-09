@@ -12,7 +12,6 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
-import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -26,6 +25,7 @@ import {
   describePendingPaidAction,
   formatSendCardPaidHoldDisclosure,
   generalImagePaidHoldSummary,
+  pendingPaidActionSummary,
 } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_COPY as COPY, generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure } from './generalImageCopy';
 import { generalImageAllowanceCopy, generalImageModelAllowanceCopy } from './generalImageSetupCopy';
@@ -38,9 +38,6 @@ import {
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
 
-vi.mock('./generalImageOriginalReferenceIntake', () => ({
-  generalImageOriginalReferenceIntake: vi.fn(async () => null),
-}));
 
 beforeEach(() => {
   localStorage.clear();
@@ -116,7 +113,14 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     }
 
     // 2. Every declared UI component in the table must render GeneralImagePaidHoldDisclosure with its registered entry id.
+    //    'make-three' and 'try-more' are retired: no controller implements continueWithThreeOptions / tryThreeMore since
+    //    the paid best-of-N was removed, so no UI may offer them; their registry rows stay until the shared table drops them.
+    const retiredEntries = new Set<string>(['make-three', 'try-more']);
     for (const entry of GENERAL_IMAGE_PAID_ENTRY_POINTS) {
+      if (retiredEntries.has(entry.id)) {
+        expect(readFileSync(join(UI_DIR, entry.component), 'utf8')).not.toMatch(new RegExp(`entry=["']${entry.id}["']`));
+        continue;
+      }
       const source = readFileSync(join(UI_DIR, entry.component), 'utf8');
       expect(source).toContain('GeneralImagePaidHoldDisclosure');
       expect(source).toMatch(new RegExp(`entry=["']${entry.id}["']`));
@@ -175,6 +179,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         goal: 'Clean up the table',
         remainingModelCostMicros: 500_000,
         remainingImageCostMicros: 1_952_877,
+        imageRouteAvailable: true,
       }),
       preview: () => null,
       pixels: () => null,
@@ -229,34 +234,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     expect(answerContainer.querySelector('[data-general-image-paid-hold="answer"]')?.textContent).toBe(oneImageHold);
     cleanup();
 
-    // Try 3 more in GeneralImageCandidateFilmstrip (both compact and full)
-    const dummyCandidate = {
-      id: 'c-1',
-      pixels: { width: 1, height: 1, rgbaBase64: 'AQID/w==' },
-      summary: 'Opt 1',
-      measurement: { changedPixels: 1, totalPixels: 1, maxOutsideMaskDelta: 0, meanAbsoluteDelta: 10, opaquePixels: 1 },
-      hardChecks: 'passed' as const,
-      review: 'unreviewed' as const,
-      reviewSummary: '',
-      reviewRevision: 0,
-      requirementIds: [],
-      metRequirementIds: [],
-    };
-    const { container: filmContainer } = render(
-      <GeneralImageCandidateFilmstrip
-        compact={false}
-        candidates={[dummyCandidate]}
-        selectedId="c-1"
-        busy={false}
-        onSelect={vi.fn()}
-        onTryMore={vi.fn()}
-        cost={1_500_000}
-        canTryMore
-      />,
-    );
-    expect(filmContainer.querySelector('[data-general-image-paid-hold="try-more"]')?.textContent).toBe(threeImageHold);
-    cleanup();
-
     // Send card (GeneralImageSendCard): single money line derived from describePendingPaidAction + remaining allowance + optional typical cost.
     const sendCardWorker: GeneralImageWorkerStatus = {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -296,7 +273,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     );
     const sendCardHoldText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
     expect(sendCardHoldText).toBe(formatSendCardPaidHoldDisclosure(oneImageHold, 2_000_000, 50_000));
-    expect(sendCardHoldText).toContain(oneImageHold);
+    expect(sendCardHoldText).toContain(oneImageHold.replace(/ held$/u, ' reserved'));
     rerenderSendCard(
       <GeneralImageSendCard
         goal="Clean up the sign"
@@ -316,7 +293,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     );
     const sendCardThreeText = sendCardContainer.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent;
     expect(sendCardThreeText).toBe(formatSendCardPaidHoldDisclosure(threeImageHold, 6_000_000, null));
-    expect(sendCardThreeText).toContain(threeImageHold);
+    expect(sendCardThreeText).toContain(threeImageHold.replace(/ held$/u, ' reserved'));
     cleanup();
 
     // Retry Option in GeneralImageFailedOptions
@@ -403,7 +380,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         keep: vi.fn(async () => ({ status: 'invalid' as const })),
         proceed: vi.fn(async () => undefined),
         continueAssignment: vi.fn(async () => undefined),
-        continueWithThreeOptions: vi.fn(async () => undefined),
         clearUnconfirmedHold: vi.fn(async () => true),
         setAssignmentAllowance: vi.fn(async () => true),
         resetUnreadableSpendLedger: vi.fn(async () => true),
@@ -527,7 +503,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       keep: vi.fn(async () => ({ status: 'invalid' as const })),
       proceed: vi.fn(async () => undefined),
       continueAssignment: vi.fn(async () => undefined),
-      continueWithThreeOptions: vi.fn(async () => undefined),
       clearUnconfirmedHold: vi.fn(async () => true),
       setAssignmentAllowance: vi.fn(async () => true),
       resetUnreadableSpendLedger: vi.fn(async () => true),
@@ -559,6 +534,38 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       .toBe('3 images · up to $4.50 held');
     expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
       .toBe('3 images · up to $4.50 held');
+  });
+
+  it('words a turn with extra call slots as one image, its tries and their total hold; one image exactly as before', () => {
+    const summary = (extra: readonly ('regional' | 'whole-photo')[] | undefined, remainingAllowanceMicros: number, perImageMicros = 1_500_000) => pendingPaidActionSummary({
+      entry: 'send-card', allowImageServices: true, perImageMicros, remainingAllowanceMicros, maxCallHoldMicros: 1_500_000,
+      view: { ...makeQuestionView(), ...(extra === undefined ? {} : { paidStartExtraSlots: extra }) },
+    });
+    // One call: the sentence is byte-identical to the one shown before turns could make more.
+    expect(summary(undefined, 2_000_000)).toBe('1 image · up to $1.50 held');
+    expect(summary(undefined, 2_000_000)).toBe(generalImagePaidHoldSummary(1, 1_500_000));
+    expect(summary([], 2_000_000)).toBe('1 image · up to $1.50 held');
+    // A regional retry beside a whole-photo first call, inside the default $2.00 allowance.
+    expect(summary(['regional'], 2_000_000)).toBe('1 image · up to 2 tries · up to $1.70 held in total');
+    expect(summary(['regional', 'regional'], 2_000_000)).toBe('1 image · up to 3 tries · up to $1.90 held in total');
+    expect(summary(['regional'], 2_000_000, 200_000)).toBe('1 image · up to 2 tries · up to $0.40 held in total');
+    // The hold shown never exceeds what is left: the turn is shown, and planned, without the slot, and the line
+    // says one try rather than silently reading like a turn that never had a second.
+    expect(summary(['regional'], 1_699_999)).toBe('1 image · 1 try · up to $1.50 held');
+    expect(summary(['regional', 'regional'], 1_899_999)).toBe('1 image · up to 2 tries · up to $1.70 held in total');
+    for (const remaining of [0, 1_500_000, 1_699_999, 1_700_000, 10_000_000]) expect(summary(['regional'], remaining)).toMatch(/^1 image · (?:1 try|up to 2 tries) · /u);
+    expect(formatSendCardPaidHoldDisclosure(summary(undefined, 2_000_000), 2_000_000, null))
+      .toBe('1 image · up to $1.50 reserved, you pay only what is used · $2.00 left');
+    expect(formatSendCardPaidHoldDisclosure(summary(['regional'], 2_000_000), 2_000_000, null))
+      .toBe('1 image · up to 2 tries · up to $1.70 reserved in total, you pay only what is used · $2.00 left');
+    // Inside the turn: the first call is spent, one regional slot is still free.
+    const during = (remainingImages: number, remainingExtraHolds?: readonly number[]) => pendingPaidActionSummary({
+      entry: 'answer', allowImageServices: true, perImageMicros: 1_500_000,
+      view: { ...makeQuestionView(), pendingPaidTurn: { remainingImages, pausedProposalImages: null, ...(remainingExtraHolds ? { remainingExtraHolds } : {}) } },
+    });
+    expect(during(2, [200_000])).toBe('1 image · up to 2 tries · up to $1.70 held in total');
+    expect(during(1, [200_000])).toBe('1 image · 1 try · up to $0.20 held');
+    expect(during(1)).toBe('1 image · up to $1.50 held');
   });
 
   it('Three Options + new direction while the planner is slow discloses 3 images ($4.50) on Send and matches the revised turn dispatch', async () => {

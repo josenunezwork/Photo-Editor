@@ -41,7 +41,7 @@ export function ProjectInstructionDiffPanel({ text, list, brief, pending, status
     <p className="text-[12px] text-secondary">{COPY.instructionMeaning}</p>
     <fieldset className="space-y-1">
       <legend className="text-[12px] text-primary">{COPY.instructionList}</legend>
-      {(['keep', 'avoid'] as const).map(option => <label key={option} className="flex min-h-11 items-center gap-2 text-[12px] text-primary">
+      {(['keep', 'avoid'] as const).map(option => <label key={option} className="flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-2 text-[12px] text-primary">
         <input type="radio" name="project-instruction-list" value={option} checked={list === option} disabled={pending}
           onChange={() => onListChange(option)} />
         {option === 'keep' ? COPY.instructionKeep : COPY.instructionAvoid}

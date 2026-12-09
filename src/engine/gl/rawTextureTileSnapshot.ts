@@ -1,5 +1,16 @@
-import { rawTextureStorageForInternalFormat, type RawTextureSnapshotRole, type RawTextureSnapshotStorage } from './rawTextureSnapshot';
+import {
+  allocateRawStorage as allocate,
+  isSingleChannelStorage,
+  rawStorageBytesPerValue as bytesPerValue,
+  rawStorageChannels as channels,
+  rawStoragePixelType as pixelType,
+  rawStorageReadFormat,
+  rawTextureStorageForInternalFormat,
+  type RawTextureSnapshotRole,
+  type RawTextureSnapshotStorage,
+} from './rawTextureSnapshot';
 import type { Texture } from './texture';
+import { waitGpuFenceAsync } from './waitGpuFence';
 
 /** The retained history unit for raster strokes. Rectangles use editor (top-left)
  * coordinates; WebGL readback/upload uses the derived lower-left `glY`. */
@@ -216,31 +227,6 @@ export function mergeContiguousTileRects(
 }
 
 // ── 2. Storage formats and tile comparison ──────────────────────────────
-
-function channels(storage: RawTextureTileStorage): number {
-  return storage === 'r16f-half' || storage === 'r8' ? 1 : 4;
-}
-function bytesPerValue(storage: RawTextureTileStorage): number {
-  return storage === 'rgba16f-float32' ? 4 : storage === 'rgba16f-half' || storage === 'r16f-half' ? 2 : 1;
-}
-function pixelType(gl: WebGL2RenderingContext, storage: RawTextureTileStorage): number {
-  return storage === 'rgba16f-float32'
-    ? gl.FLOAT
-    : storage === 'rgba16f-half' || storage === 'r16f-half'
-      ? gl.HALF_FLOAT
-      : gl.UNSIGNED_BYTE;
-}
-function allocate(storage: RawTextureTileStorage, values: number): Float32Array | Uint16Array | Uint8Array {
-  return storage === 'rgba16f-float32'
-    ? new Float32Array(values)
-    : storage === 'rgba16f-half' || storage === 'r16f-half'
-      ? new Uint16Array(values)
-      : new Uint8Array(values);
-}
-
-function needsTightAlignment(storage: RawTextureTileStorage): boolean {
-  return storage === 'r8' || storage === 'r16f-half';
-}
 
 function tileStorageMatchesBase(tileStorage: RawTextureTileStorage, baseStorage: RawTextureSnapshotStorage): boolean {
   if (tileStorage === baseStorage) return true;
@@ -1159,9 +1145,9 @@ export function captureRawTextureTilePair(
     }
 
     const ch = channels(storage);
-    const readFormat = storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA;
+    const readFormat = rawStorageReadFormat(gl, storage);
     const readType = pixelType(gl, storage);
-    if (needsTightAlignment(storage)) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    if (isSingleChannelStorage(storage)) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
 
     const { atlasWidth, atlasHeight, placements } = packAtlasPlacements(rects, beforeTexture.height);
     const pairHeight = atlasHeight * 2;
@@ -1564,9 +1550,9 @@ export function captureRawTextureTiles(
       const storage = resolveCaptureStorage(gl, baseStorage, options);
       const ch = channels(storage);
       const bytesPerElement = bytesPerValue(storage);
-      const readFormat = storage === 'r8' || storage === 'r16f-half' ? gl.RED : gl.RGBA;
+      const readFormat = rawStorageReadFormat(gl, storage);
       const readType = pixelType(gl, storage);
-      if (needsTightAlignment(storage)) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+      if (isSingleChannelStorage(storage)) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
 
       const unionWidth = rects.length > 1 ? maxX - minX : 0;
       const unionHeight = rects.length > 1 ? maxGlY - minGlY : 0;
@@ -1642,7 +1628,7 @@ export function restoreRawTextureTiles(
   gl.activeTexture(gl.TEXTURE0);
   const previousTexture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
   try {
-    if (needsTightAlignment(baseStorage)) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (isSingleChannelStorage(baseStorage)) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     for (const tile of tiles) {
       texture.uploadSubPixels(
         tile.x,
@@ -1650,7 +1636,7 @@ export function restoreRawTextureTiles(
         tile.width,
         tile.height,
         tile.data,
-        tile.storage === 'r8' || tile.storage === 'r16f-half' ? gl.RED : gl.RGBA,
+        rawStorageReadFormat(gl, tile.storage),
         pixelType(gl, tile.storage),
       );
     }
@@ -1703,7 +1689,7 @@ export async function captureRawTextureTileAsync(
       for (const field of fields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
       gl.bufferData(gl.PIXEL_PACK_BUFFER, data.byteLength, gl.STREAM_READ);
-      gl.readPixels(rect.x, glY, rect.width, rect.height, channels(storage) === 1 ? gl.RED : gl.RGBA, pixelType(gl, storage), 0);
+      gl.readPixels(rect.x, glY, rect.width, rect.height, rawStorageReadFormat(gl, storage), pixelType(gl, storage), 0);
       sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       if (!sync) throw new Error('Unable to fence the local photo page read.');
       gl.flush();
@@ -1712,17 +1698,9 @@ export async function captureRawTextureTileAsync(
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previousBuffer);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previousRead);
     }
-    const fence = sync;
-    await new Promise<void>((resolve, reject) => {
-      const poll = () => {
-        if (gl.isContextLost()) { reject(new Error('The photo renderer was lost while paging.')); return; }
-        const status = gl.clientWaitSync(fence, 0, 0);
-        if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) resolve();
-        else if (status === gl.WAIT_FAILED) reject(new Error('The native photo page read failed.'));
-        else setTimeout(poll, 2);
-      };
-      poll();
-    });
+    if (!(await waitGpuFenceAsync(gl, sync))) {
+      throw new Error(gl.isContextLost() ? 'The photo renderer was lost while paging.' : 'The native photo page read failed.');
+    }
     const packBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
     try {
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);

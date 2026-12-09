@@ -1,6 +1,4 @@
-import { maskCompositeGeometry, maskGeometry, type MaskProperties } from '@/lib/layer/maskProperties';
-import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
-import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
+import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
 import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
 import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -9,7 +7,6 @@ import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
-import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { create } from 'zustand';
 import { createTextSourceHistory } from './textSourceHistory';
 import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
@@ -49,6 +46,9 @@ import { createAnnotationSlice, type AnnotationSlice } from './slices/annotation
 import { createLayerStyleSlice, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
 import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
+import { createLayerMaskSlice, type LayerMaskSlice } from './slices/layerMaskSlice';
+import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
+import type { LayerResourceBridge } from './layerResourceBridge';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
 import { createViewportSlice, fitViewport, fitViewportForDocument, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
@@ -63,20 +63,11 @@ import {
 } from './editorStateHelpers';
 import {
   LAYER_BOUNDS_SELECTION_LABELS,
-  cloneLayerForest,
-  expandedLayerTreeIds,
-  insertClonesAfterSourceAnchors,
   insertLayer,
   insertionIndexAboveActive,
-  isolateLayerVisibilityInDocument,
-  layerFillColor,
-  moveLayerOneStep,
-  moveLayerToSiblingBoundary,
   normalizeSelectedLayerIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
-  removeLayerForest,
-  reorderLayerSet,
   setDocumentForLayerMutation,
   updateLayerSet,
   type LayerFlipAxis,
@@ -140,7 +131,7 @@ import {
 } from '@/model/Document';
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
@@ -173,21 +164,16 @@ import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
-import type { BenchmarkResult, PerfStats } from '@/lib/platform/perfStats';
 import type { BlendMode, Point } from '@/model/types';
-import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import {
-  borderSelection,
   combineSelections,
   combineSelectionsOwned,
   createFullSelection,
   createSelectionFromMask,
   documentPairSelectionBuffers,
   featherSelection,
-  growSelection,
   invertSelection as invertSelectionMask,
   rasterizePolygon,
-  shrinkSelection,
   type Selection,
   type SelectionCombineMode,
 } from '@/model/Selection';
@@ -216,6 +202,7 @@ import {
   type HistoryTrimSignal,
 } from './history';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
+import { publishCanvasPointer } from './canvasPointerStore';
 
 import type {
   ToolId,
@@ -223,15 +210,9 @@ import type {
   CursorPosition,
   NewDocumentFill,
   CanvasAnchor,
-  MaskFill,
-  LayerDropPosition,
   EffectDropPosition,
-  NewLayerOptions,
-  NewGroupOptions,
   TextLayerOptions,
-  DuplicateLayerOptions,
   PickedColorReadout,
-  PaintCoverageEffect,
   ChannelTarget,
   ToolOptionsState,
 } from '@/model/EditorValueTypes';
@@ -252,6 +233,11 @@ import type {
 // duplicateLayerStyle stayed because they read other closure-private helpers. A chmod-000 probe of
 // this file failed 483 suites — 11 read it as text, 472 import it — and the two readers named above
 // are the only ones pinned to this exact path, so re-run the probe before moving anything else out.
+// 2026-12-07: the resource-bridge contract is layerResourceBridge.ts (types only), the ten layer-mask
+// members are slices/layerMaskSlice.ts and the sixteen layer-stack actions (create, duplicate, delete,
+// reorder, per-layer flags, group collapse) are slices/layerStackSlice.ts, through the same kind of
+// port. None of the text readers above matched a moved line. Group/ungroup, crop, flip and
+// replaceLayerBackground stayed: they reach closure-private recovery or publication helpers.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Shared API and resource bridge ────────────────────────────────────────
@@ -266,17 +252,6 @@ export type PanelId = PanelDockPanelId;
 export interface ActiveEditTarget {
   kind: DrawableKind;
   layerId: string;
-}
-
-export interface LayerBatchNamingMember {
-  readonly layerId: string;
-  readonly originalName: string;
-  readonly name: string;
-}
-
-export interface LayerBatchNamingRequest {
-  readonly expectedDocument: Document;
-  readonly members: readonly LayerBatchNamingMember[];
 }
 
 export interface TextSpliceCommitRequest {
@@ -335,246 +310,8 @@ function textContentEquivalent(left: TextContent, right: TextContent): boolean {
 }
 
 export type { LayerThumbnail } from './slices/layerThumbnailSlice';
-
-export interface LayerResourceBridge {
-  /** Canvas-owned checked whole-document geometry host. A missing host refuses
-   * manual geometry; it never permits an unchecked resource fallback. */
-  executeManualDocumentGeometry?: (operation: DocumentGeometryOperation) => void;
-  createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
-  /** Atomically allocate, upload, and attest pixels for a source that is not live yet. */
-  installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
-  /** Non-blocking sibling of {@link installLayerPixelsChecked} for large raster publications. */
-  installLayerPixelsCheckedAsync?: (
-    layer: Layer,
-    width: number,
-    height: number,
-    pixels: Uint8Array,
-    options?: {
-      readonly signal?: AbortSignal;
-      readonly stripRows?: number;
-      readonly onProgress?: (fraction: number) => void;
-    },
-  ) => Promise<boolean>;
-  /** Atomically stage, install, and attest replacement pixels without disturbing a live source on failure. */
-  replaceLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
-  /** Exact native snapshot and checked restoration for source-size changes. */
-  readonly maxTextureSize?: number;
-  captureLayerResourceSnapshot?: (layerId: string, maxBytes: number) => LayerResourceSnapshot | null;
-  restoreLayerResourceSnapshotChecked?: (snapshot: LayerResourceSnapshot, maxBytes: number) => void;
-  /** Duplicate a raster source and/or a non-raster layer's mask backing entry. */
-  duplicateLayer: (sourceId: string, target: Layer) => void;
-  disposeLayer: (layerId: string) => void;
-  /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
-  disposeBackup: (backupId: string) => void;
-  /** Exact GPU check that a layer's resident mask equals top-down alpha8 bytes. */
-  layerMaskMatchesAlpha8?: (layerId: string, width: number, height: number, alpha8: Uint8Array) => boolean;
-  /** Exact CPU-native retained raster history tiles. */
-  captureDrawableTiles?: (
-    layerId: string,
-    kind: DrawableKind,
-    sourceId: string,
-    rects: readonly { x: number; y: number; width: number; height: number }[],
-    options?: CaptureRawTextureTilesOptions,
-  ) => RawTextureTileSnapshot[];
-  captureDrawableTilePair?: (
-    layerId: string,
-    kind: DrawableKind,
-    beforeSourceId: string,
-    afterSourceId: string,
-    rects: readonly { x: number; y: number; width: number; height: number }[],
-    options?: CaptureRawTextureTilesOptions,
-  ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
-  restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
-  restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
-  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
-  rotateLayer: (layerId: string, clockwise: boolean) => void;
-  clearLayer: (layerId: string) => void;
-  createMask: (layer: Layer, fill: number) => void;
-  /** Non-blocking checked mask installation for unpublished regional layers. */
-  installLayerMaskCheckedAsync?: (
-    layer: Layer,
-    width: number,
-    height: number,
-    alpha8: Uint8Array,
-    options?: {
-      readonly signal?: AbortSignal;
-      readonly stripRows?: number;
-    },
-  ) => Promise<boolean>;
-  deleteMask: (layerId: string) => void;
-  copyLayer: (sourceId: string, targetId: string) => void;
-  /** GPU-only pre-gesture backup copy without synchronous readback stall. */
-  stageLayerBackup?: (sourceId: string, targetId: string) => boolean;
-  restoreLayer: (sourceId: string, targetId: string) => void;
-  /** Checked copy/restore used by transactional raster mutations. */
-  copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
-  restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
-  replaceLayer: (sourceId: string, targetId: string) => void;
-  copyMask: (layerId: string, targetId: string) => void;
-  restoreMask: (sourceId: string, layerId: string) => void;
-  replaceMask: (sourceId: string, layerId: string) => void;
-  /** Canonical top-left source-grid coverage for native selection and copy workflows. */
-  uploadMaskTopDown?: (layerId: string, width: number, height: number, data: Float32Array) => void;
-  /** Legacy GL row order retained for existing automation resource contracts. */
-  uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
-  /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
-  readEffectiveMaskPixelsAsync?: (layer: Layer, signal: AbortSignal) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
-  isDocumentEditActive?: () => boolean;
-  readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
-  readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
-  readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
-  applyMask: (layerId: string) => void;
-  applyCoverage: (
-    layerId: string,
-    kind: DrawableKind,
-    width: number,
-    height: number,
-    coverage: Uint8Array,
-    color: readonly [number, number, number, number],
-    opacity: number,
-    erase?: boolean,
-    blendMode?: BlendMode,
-    effect?: PaintCoverageEffect,
-  ) => void;
-  /**
-   * Dirty-rect brush composite: recomposite only `rect` (source pixel space) from the
-   * pre-stroke `backupId` snapshot. `coverage` holds only the rect sub-region bytes. The
-   * drawable must NOT be restored first — the backup is read as the paint source.
-   */
-  applyCoverageRegion: (
-    layerId: string,
-    kind: DrawableKind,
-    backupId: string,
-    width: number,
-    height: number,
-    rect: { x: number; y: number; w: number; h: number },
-    coverage: Uint8Array,
-    color: readonly [number, number, number, number],
-    opacity: number,
-    erase?: boolean,
-    blendMode?: BlendMode,
-    effect?: PaintCoverageEffect,
-  ) => void;
-  applySelectionCoverage?: (
-    layerId: string,
-    kind: DrawableKind,
-    backupId: string,
-    width: number,
-    height: number,
-    rect: { x: number; y: number; w: number; h: number },
-    coverage: Uint8Array | null,
-    color: readonly [number, number, number, number],
-    erase: boolean,
-  ) => boolean;
-  beginSelectionEditDifference?: (
-    layerId: string,
-    kind: DrawableKind,
-    backupId: string,
-    rect: { x: number; y: number; w: number; h: number },
-  ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
-  applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
-  /**
-   * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
-   * sampling the pre-gesture `sourceId` snapshot, so texels outside the rect are
-   * never rewritten from an 8-bit buffer. `pixels` holds only the rect
-   * sub-region bytes. Returns false when the seam is unavailable (missing or
-   * mismatched resources), in which case the caller keeps `applyImage`.
-   */
-  applyImageRegion?: (
-    layerId: string,
-    kind: DrawableKind,
-    sourceId: string,
-    width: number,
-    height: number,
-    rect: { x: number; y: number; w: number; h: number },
-    pixels: Uint8Array,
-    opacity: number,
-    replace?: boolean,
-  ) => boolean;
-  applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
-  resampleDrawable: (
-    layerId: string,
-    kind: DrawableKind,
-    sourceRect: { x: number; y: number; w: number; h: number },
-    nextWidth: number,
-    nextHeight: number,
-  ) => void;
-  invalidateEffectCache: (nodeId: string) => void;
-  invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
-  captureHistogram: (layer: Layer) => HistogramData | null;
-  captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
-  captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
-  captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
-  captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
-  getPerfStats: () => PerfStats | null;
-  runBenchmark: (iterations?: number) => BenchmarkResult | null;
-  /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
-  beginLazyLayerBackup?: (sourceId: string, targetId: string) => boolean;
-  beginLazyMaskBackup?: (layerId: string, targetId: string) => boolean;
-  stageCloneMergedSource?: (document: Document) => boolean;
-  applyGpuBrushDabs?: (
-    layerId: string,
-    kind: DrawableKind,
-    backupId: string,
-    strokeKey: string,
-    width: number,
-    height: number,
-    rect: { x: number; y: number; w: number; h: number },
-    dabs: readonly {
-      readonly x: number;
-      readonly y: number;
-      readonly radiusX: number;
-      readonly radiusY: number;
-      readonly flow: number;
-      readonly hardness: number;
-      readonly pencil: boolean;
-    }[],
-    restyle: boolean,
-    color: readonly [number, number, number, number],
-    opacity: number,
-    erase?: boolean,
-    blendMode?: BlendMode,
-    effect?: PaintCoverageEffect,
-  ) => boolean;
-  applyGpuCloneDabs?: (
-    layerId: string,
-    backupId: string,
-    strokeKey: string,
-    width: number,
-    height: number,
-    rect: { x: number; y: number; w: number; h: number },
-    dabs: readonly {
-      readonly x: number;
-      readonly y: number;
-      readonly radiusX: number;
-      readonly radiusY: number;
-      readonly flow: number;
-      readonly hardness: number;
-      readonly pencil: boolean;
-    }[],
-    restyle: boolean,
-    opacity: number,
-    sampleMerged: boolean,
-    sampleOffset: { readonly x: number; readonly y: number },
-    layerGeometry: {
-      readonly offset: { readonly x: number; readonly y: number };
-      readonly rotation: number;
-      readonly size: { readonly w: number; readonly h: number };
-    },
-  ) => boolean;
-  beginCaptureDrawableTilePairAsync?: (
-    layerId: string,
-    kind: DrawableKind,
-    beforeSourceId: string,
-    afterSourceId: string,
-    rects: readonly { x: number; y: number; width: number; height: number }[],
-    options?: CaptureRawTextureTilesOptions,
-  ) => {
-    pollReady: () => boolean;
-    finishSync: () => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
-    cancel: () => void;
-  } | null;
-}
+export type { LayerResourceBridge, ScopeSourceData } from './layerResourceBridge';
+export type { LayerBatchNamingMember, LayerBatchNamingRequest } from './slices/layerStackSlice';
 
 /** Allocate transparent GPU resources for the raster layers in a newly created blank document. */
 export function initializeBlankDocumentResources(
@@ -590,13 +327,6 @@ export function initializeBlankDocumentResources(
       bridge.createLayer(layer, [0, 0, 0, 0]);
     }
   }
-}
-
-/** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
-export interface ScopeSourceData {
-  width: number;
-  height: number;
-  data: Uint8Array;
 }
 
 // ── 2. Drafts and recipe-mint helpers ────────────────────────────────────────
@@ -993,7 +723,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerMaskSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -1050,7 +780,6 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   savedProjectDestination: DocumentSaveDestination | null;
   activeLayerId: string | null;
   selectedLayerIds: string[];
-  cursor: CursorPosition | null;
   history: HistoryState;
   /** Encoded composite previews for the active document; never part of command history. */
   historyThumbnailCache: HistoryThumbnailCache;
@@ -1208,6 +937,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   setActiveLayer: (layerId: string) => void;
   setLayerSelection: (layerIds: readonly string[], activeLayerId?: string) => void;
+  /** Publishes to the canvas pointer store, not to this store; see canvasPointerStore.ts. */
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setActiveEditTarget: (target: ActiveEditTarget | null) => void;
@@ -1217,9 +947,6 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   selectNone: () => void;
   invertSelection: () => void;
   featherActiveSelection: (radius: number) => void;
-  growActiveSelection: (radius: number) => void;
-  shrinkActiveSelection: (radius: number) => void;
-  borderActiveSelection: (radius: number) => void;
   undo: (request?: HistoryRequest) => void;
   /**
    * Flushes any pending raster or slider draft first, then undoes `expectedCommand` only if it
@@ -1233,20 +960,6 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   clearHistory: () => void;
   dismissHistoryMemoryWarning: () => void;
   dismissDocumentByteAdmissionWarning: () => void;
-  addLayer: (options?: NewLayerOptions) => void;
-  addGroup: (options?: NewGroupOptions) => void;
-  duplicateActiveLayer: (options?: DuplicateLayerOptions, includeSelection?: boolean) => void;
-  deleteActiveLayer: (includeSelection?: boolean) => void;
-  moveActiveLayer: (direction: -1 | 1) => void;
-  moveActiveLayerToBoundary: (direction: -1 | 1) => void;
-  reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
-  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean) => void;
-  isolateLayerVisibility: (layerId: string) => void;
-  showAllLayers: () => void;
-  setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
-  setLayerName: (layerId: string, name: string) => void;
-  setLayerNames: (request: LayerBatchNamingRequest) => void;
-  setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
   setLayerOpacity: (layerId: string, opacity: number) => void;
@@ -1365,19 +1078,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   /** Restore an effect preview exactly, without creating a history command. */
   cancelEffectParamChange: (token: EffectDraftToken) => EffectDraftResult;
   keepEffectDraftCurrentState: (token: EffectDraftToken) => EffectDraftResult;
-  toggleGroupCollapsed: (layerId: string) => void;
-  setAllGroupsCollapsed: (collapsed: boolean) => void;
-  addLayerMask: (fill: MaskFill) => void;
   replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null) => boolean;
-  deleteLayerMask: (layerId: string) => void;
-  toggleLayerMaskEnabled: (layerId: string) => void;
-  applyLayerMask: (layerId: string) => void;
-  setLayerMaskProperties: (layerId: string, properties: MaskProperties) => void;
-  toggleLayerMaskLinked: (layerId: string) => void;
-  maskClipboard: { selection: Selection; properties: Layer['maskProperties']; enabled: boolean } | null;
-  copyLayerMaskToClipboard: (sourceId: string) => void;
-  pasteLayerMask: (targetId: string, snapshot?: NonNullable<EditorState['maskClipboard']>) => void;
-  copyLayerMask: (sourceId: string, targetId: string) => void;
   /**
    * Menu selection commands report empty coverage; an explicit combine mode
    * also permits clearing a selection by intersecting with an empty mask.
@@ -2224,6 +1925,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       : null;
     const publicationErrors: unknown[] = [];
     try {
+      publishCanvasPointer(null);
       set({
         ...(savedSelections ? { savedSelections } : {}),
         documentReplacementEpoch,
@@ -2255,7 +1957,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
         effectSoloTarget: normalizedLayerState?.effectSoloTarget ?? null,
         documentStartContext: session.documentStartContext,
-        cursor: null,
         historyThumbnailCache,
         historyThumbnailVersion: 0,
         historyThumbnailCaptureTarget: null,
@@ -3591,6 +3292,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
+    flushPendingRasterCommit();
     const before = get().document;
     const layer = activeLayerOf(before);
 
@@ -3617,6 +3319,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
+    flushPendingRasterCommit();
     const document = get().document;
     const layer = activeLayerOf(document);
 
@@ -4068,7 +3771,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     savedProjectDestination: null,
     activeLayerId: null,
     selectedLayerIds: [],
-    cursor: null,
     history: createHistoryState(),
     historyThumbnailCache: createHistoryThumbnailCache(),
     historyThumbnailVersion: 0,
@@ -4081,7 +3783,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     activeEditTarget: null,
     vectorSelection: null,
     resourceBridge: null,
-    maskClipboard: null,
     acquireDocumentTransition: () => {
       // A transition baseline must be a settled, complete session rather than
       // a subscriber-observed midpoint of an undo/redo or command publish.
@@ -4375,6 +4076,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const sourceResourceBridge = get().resourceBridge;
       const isolationToken = get().acquireDocumentIsolation(source.document.id, { mode: 'permissive' });
       let result: T | undefined;
+      // A flag, not `workError` truthiness: a reasonless rejection must not resolve as success.
+      let workFailed = false;
       let workError: unknown;
       const cleanupErrors: unknown[] = [];
 
@@ -4392,6 +4095,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         });
         result = await work();
       } catch (error) {
+        workFailed = true;
         workError = error;
       } finally {
         let inverseRollbackFailed = false;
@@ -4581,10 +4285,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
       }
 
-      if (workError && cleanupErrors.length > 0) {
+      if (workFailed && cleanupErrors.length > 0) {
         throw new CleanupAggregateError([workError, ...cleanupErrors], 'Automation variant failed and cleanup was incomplete.');
       }
-      if (workError) throw workError;
+      if (workFailed) throw workError;
       if (cleanupErrors.length > 0) {
         throw new CleanupAggregateError(cleanupErrors, 'Automation variant cleanup was incomplete.');
       }
@@ -4669,6 +4373,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       documentReplacementEpoch += 1;
       get().historyThumbnailCache.clear();
       const historyThumbnailCache = createHistoryThumbnailCache();
+      publishCanvasPointer(null);
       set((state) => {
         const canFit = installedDocument !== null && hasMeasuredCanvas(state.canvasSize);
         const savedSelections = installedDocument ? savedSelectionHistory.plan(state.savedSelections, installedDocument.id,
@@ -4686,7 +4391,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           activeLayerId: installedDocument?.activeLayerId ?? null,
           selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           vectorSelection: null,
-          cursor: null,
           history: createDocumentHistory(!(options?.dirty ?? false)),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
@@ -5063,6 +4767,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const historyThumbnailCache = createHistoryThumbnailCache();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
+      publishCanvasPointer(null);
       set((state) => {
         const canFit = hasMeasuredCanvas(state.canvasSize);
 
@@ -5075,7 +4780,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           activeLayerId: document.activeLayerId,
           selectedLayerIds: document.activeLayerId ? [document.activeLayerId] : [],
           vectorSelection: null,
-          cursor: null,
           history: createDocumentHistory(false),
           historyThumbnailCache,
           historyThumbnailVersion: 0,
@@ -5190,7 +4894,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         };
       });
     },
-    setCursor: (cursor) => set({ cursor }),
+    setCursor: publishCanvasPointer,
     setResourceBridge: (bridge) => {
       if (bridge !== get().resourceBridge) {
         flushPendingRasterCommit();
@@ -5203,6 +4907,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       set({ activeEditTarget: target });
     },
     applySelection: (selection, mode, label = 'Change selection') => {
+      flushPendingRasterCommit();
       const before = get().document;
 
       if (!before) {
@@ -5222,6 +4927,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     setSelectionDirect: (selection, label = 'Change selection') => {
+      flushPendingRasterCommit();
       const before = get().document;
 
       if (!before || before.selection === selection) {
@@ -5263,27 +4969,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       if (selection) {
         get().setSelectionDirect(featherSelection(selection, radius, true), 'Feather selection');
-      }
-    },
-    growActiveSelection: (radius) => {
-      const selection = get().document?.selection;
-
-      if (selection) {
-        get().setSelectionDirect(growSelection(selection, radius), 'Grow selection');
-      }
-    },
-    shrinkActiveSelection: (radius) => {
-      const selection = get().document?.selection;
-
-      if (selection) {
-        get().setSelectionDirect(shrinkSelection(selection, radius, true), 'Shrink selection');
-      }
-    },
-    borderActiveSelection: (radius) => {
-      const selection = get().document?.selection;
-
-      if (selection) {
-        get().setSelectionDirect(borderSelection(selection, radius, true), 'Border selection');
       }
     },
     undo: (request) => {
@@ -5618,389 +5303,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       assertIsolationWorkspaceAllowed();
       set((state) => (state.documentByteAdmissionWarning ? { documentByteAdmissionWarning: null } : {}));
     },
-    addLayer: (options = {}) => {
-      const before = get().document;
-
-      if (!before) {
-        return;
-      }
-
-      const parentId = parentForNewLayer(before);
-      const name = options.name?.trim() || layerName(before, 'Layer');
-      const fill = options.fill ?? 'transparent';
-      const layer = createRasterLayer({
-        name,
-        width: before.width,
-        height: before.height,
-        parentId,
-      });
-      const index = insertionIndexAboveActive(before, layer.parentId);
-      const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
-
-      // A new layer retains a document-sized RGBA16F texture; admit that growth
-      // before the bridge allocates anything or history records the command.
-      if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) {
-        return;
-      }
-
-      runDocumentCommand(
-        'Add layer',
-        (document) => insertLayer(document, layer, index),
-        () => {
-          const bridge = get().resourceBridge;
-
-          try {
-            bridge?.createLayer(layer, fillColor);
-          } catch (error) {
-            // createLayer may fail after allocating the texture. Keep the
-            // model/history transaction all-or-nothing by releasing its id.
-            bridge?.disposeLayer(layer.id);
-            throw error;
-          }
-        },
-        () => get().resourceBridge?.disposeLayer(layer.id),
-        undefined,
-        undefined,
-        { consumesFreshCanvas: fill !== 'transparent' },
-      );
-    },
-    addGroup: (options = {}) => {
-      const before = get().document;
-
-      if (!before) {
-        return;
-      }
-
-      const parentId = activeLayerOf(before)?.parentId ?? null;
-      const group = createGroupLayer({
-        name: options.name?.trim() || layerName(before, 'Group'),
-        width: before.width,
-        height: before.height,
-        parentId,
-      });
-      const index = insertionIndexAboveActive(before, group.parentId);
-
-      runDocumentCommand('Add group', (document) => insertLayer(document, group, index));
-    },
-    duplicateActiveLayer: (options = {}, includeSelection = true) => {
-      const beforeState = get();
-      const before = beforeState.document;
-      const active = activeLayerOf(before);
-
-      if (!before || !active) {
-        return;
-      }
-
-      const rootIds = operationLayerIdsForRequestedLayer(
-        before,
-        beforeState.selectedLayerIds,
-        active.id,
-        'structural',
-        includeSelection,
-      );
-      const { clones, idMap, resourcePairs } = cloneLayerForest(
-        before,
-        rootIds,
-        active.id,
-        options.name,
-      );
-      const layersWithClones = insertClonesAfterSourceAnchors(before, rootIds, clones, idMap);
-      const activeCloneId = idMap.get(active.id) ?? clones[0]?.id ?? null;
-      const selectedCloneIds = normalizeSelectedLayerIds(
-        {
-          ...before,
-          layers: clones,
-          activeLayerId: activeCloneId,
-        },
-        beforeState.selectedLayerIds
-          .map((layerId) => idMap.get(layerId))
-          .filter((layerId): layerId is string => layerId !== undefined),
-        activeCloneId,
-      );
-
-      // Every cloned raster source (and mask) is a durable GPU copy; admit the
-      // whole cloned forest before the first duplicateLayer bridge call.
-      if (!admitDocumentGrowthOrWarn(before, replaceLayers(before, layersWithClones, activeCloneId ?? before.activeLayerId))) {
-        return;
-      }
-
-      runDocumentCommand(
-        'Duplicate layer',
-        (document) => {
-          return replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
-        },
-        () => {
-          const bridge = get().resourceBridge;
-          const allocatedIds: string[] = [];
-
-          try {
-            for (const pair of resourcePairs) {
-              // Track before the call: a WebGL upload can throw after the
-              // destination texture has already been inserted into the map.
-              allocatedIds.push(pair.target.id);
-              bridge?.duplicateLayer(pair.sourceId, pair.target);
-            }
-          } catch (error) {
-            for (const id of allocatedIds) {
-              bridge?.disposeLayer(id);
-            }
-
-            throw error;
-          }
-        },
-        () => {
-          for (const pair of resourcePairs) {
-            get().resourceBridge?.disposeLayer(pair.target.id);
-          }
-        },
-        undefined,
-        undefined,
-        undefined,
-        () => selectedCloneIds,
-        false,
-        activeCloneId ? { kind: beforeState.activeEditTarget?.kind ?? 'layer', layerId: activeCloneId } : undefined,
-      );
-    },
-    deleteActiveLayer: (includeSelection = true) => {
-      const beforeState = get();
-      const document = beforeState.document;
-
-      if (!document || !document.activeLayerId) {
-        return;
-      }
-
-      const rootIds = operationLayerIdsForRequestedLayer(
-        document,
-        beforeState.selectedLayerIds,
-        document.activeLayerId,
-        'structural',
-        includeSelection,
-      );
-      const deletedIds = expandedLayerTreeIds(document, rootIds);
-      const deletedLayers = document.layers.filter((layer) => deletedIds.has(layer.id));
-      const effectIds = deletedLayers.flatMap((layer) => layer.effects.map((effect) => effect.id));
-      const resourceBackups = deletedLayers
-        .filter((layer) => layer.type === 'raster' || layer.hasMask)
-        .map((layer) => ({
-          layer,
-          layerBackup: layer.type === 'raster' ? createId('delete-layer-backup') : null,
-          maskBackup: layer.hasMask ? createId('delete-mask-backup') : null,
-        }));
-      let backupsCaptured = false;
-
-      runDocumentCommand(
-        'Delete layer',
-        (current) => removeLayerForest(current, rootIds),
-        () => {
-          if (!backupsCaptured) {
-            for (const backup of resourceBackups) {
-              if (backup.layerBackup) {
-                get().resourceBridge?.copyLayer(backup.layer.id, backup.layerBackup);
-              }
-
-              if (backup.maskBackup) {
-                get().resourceBridge?.copyMask(backup.layer.id, backup.maskBackup);
-              }
-            }
-
-            backupsCaptured = true;
-          }
-
-          for (const layerId of deletedIds) {
-            get().resourceBridge?.disposeLayer(layerId);
-          }
-
-          get().resourceBridge?.invalidateEffectCaches(effectIds);
-        },
-        () => {
-          for (const backup of resourceBackups) {
-            if (backup.layerBackup) {
-              get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id);
-            } else if (backup.maskBackup) {
-              // Non-raster masks live beside a dummy source texture. Recreate
-              // that owner entry before copying the retained mask back.
-              get().resourceBridge?.createMask(backup.layer, 1);
-            }
-
-            if (backup.maskBackup) {
-              get().resourceBridge?.replaceMask(backup.maskBackup, backup.layer.id);
-            }
-          }
-        },
-        resourceBackups.flatMap((backup) => [backup.layerBackup, backup.maskBackup].filter(Boolean) as string[]),
-        resourceBackups.reduce((sum, backup) => {
-          const sourceSize = layerSourceSize(backup.layer);
-          const retainedTextures = Number(backup.layerBackup !== null) + Number(backup.maskBackup !== null);
-          return sum + sourceSize.w * sourceSize.h * 8 * retainedTextures;
-        }, 0),
-        undefined,
-        (_before, _after, selectedLayerIds) => selectedLayerIds.filter((layerId) => !deletedIds.has(layerId)),
-      );
-    },
-    moveActiveLayer: (direction) => {
-      const document = get().document;
-
-      if (!document || !document.activeLayerId) {
-        return;
-      }
-
-      runDocumentCommand(direction > 0 ? 'Move layer up' : 'Move layer down', (current) =>
-        moveLayerOneStep(current, document.activeLayerId ?? '', direction),
-      );
-    },
-    moveActiveLayerToBoundary: (direction) => {
-      const document = get().document;
-
-      if (!document || !document.activeLayerId) {
-        return;
-      }
-
-      runDocumentCommand(direction > 0 ? 'Move layer to top' : 'Move layer to bottom', (current) =>
-        moveLayerToSiblingBoundary(current, document.activeLayerId ?? '', direction),
-      );
-    },
-    reorderLayer: (layerId, targetId, position) => {
-      runDocumentCommand('Reorder layer', (document) => {
-        const layerIds = operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'structural',
-        );
-        return reorderLayerSet(document, layerIds, targetId, position);
-      });
-    },
-    setLayerVisibility: (layerId, visible, includeSelection = true) => {
-      const before = get().document;
-      if (!before) return;
-      const layerIds = operationLayerIdsForRequestedLayer(
-        before,
-        get().selectedLayerIds,
-        layerId,
-        'property',
-        includeSelection,
-      );
-      const after = updateLayerSet(before, layerIds, (layer) => (
-        layer.visible === visible ? layer : { ...layer, visible }
-      ));
-      runOperatorDocumentCommand(
-        visible ? 'Show layer' : 'Hide layer',
-        before,
-        after,
-        layerIds.length === 1
-          ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', visible })
-          : null,
-      );
-    },
-    isolateLayerVisibility: (layerId) => {
-      runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
-    },
-    showAllLayers: () => {
-      runDocumentCommand('Show all layers', (document) =>
-        document.layers.every((layer) => layer.visible)
-          ? document
-          : replaceLayers(
-            document,
-            document.layers.map((layer) => ({ ...layer, visible: true })),
-            document.activeLayerId,
-          ),
-      );
-    },
-    setLayerLocked: (layerId, locked, includeSelection = true) => {
-      runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) => {
-        const layerIds = operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'property',
-          includeSelection,
-        );
-        return updateLayerSet(document, layerIds, (layer) => (
-          layer.locked === locked ? layer : { ...layer, locked }
-        ));
-      });
-    },
-    setLayerName: (layerId, name) => {
-      const trimmed = name.trim();
-      const document = get().document;
-      const layer = document ? findLayerById(document.layers, layerId) : undefined;
-
-      if (!trimmed || !layer || layer.name === trimmed) {
-        return;
-      }
-
-      runDocumentCommand('Rename layer', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, name: trimmed })),
-      );
-    },
-    setLayerNames: (request) => {
-      const state = get();
-      const document = state.document;
-      if (!document || document !== request.expectedDocument || request.members.length === 0
-        || request.members.length !== state.selectedLayerIds.length) return;
-      const layers = new Map(document.layers.map((layer) => [layer.id, layer]));
-      const selected = new Set(state.selectedLayerIds);
-      if (layers.size !== document.layers.length || selected.size !== state.selectedLayerIds.length) return;
-      const names = new Map<string, string>();
-      for (const member of request.members) {
-        if (typeof member.layerId !== 'string' || !member.layerId.trim() || names.has(member.layerId)
-          || !selected.has(member.layerId) || typeof member.originalName !== 'string'
-          || typeof member.name !== 'string' || !member.name.trim()) return;
-        const layer = layers.get(member.layerId);
-        if (!layer || layer.name !== member.originalName) return;
-        names.set(member.layerId, member.name === layer.name ? layer.name : member.name.trim());
-      }
-      if (![...names].some(([id, name]) => layers.get(id)?.name !== name)) return;
-      runDocumentCommand('Rename layers', (before) => {
-        if (before !== document || get().selectedLayerIds !== state.selectedLayerIds) return before;
-        const after = updateLayerSet(before, [...names.keys()], (layer) => {
-          const name = names.get(layer.id)!;
-          return layer.name === name ? layer : { ...layer, name };
-        });
-        // replaceLayers may normalize legacy metadata; naming must never publish that repair.
-        const sameFields = (a: object, b: object, except: readonly PropertyKey[]) => {
-          const keys = Reflect.ownKeys(a);
-          return keys.length === Reflect.ownKeys(b).length && keys.every((key) => Object.hasOwn(b, key)
-            && (except.includes(key) || Object.is(Reflect.get(a, key), Reflect.get(b, key))));
-        };
-        if (after === before || after.revision !== before.revision + 1
-          || !sameFields(before, after, ['layers', 'revision']) || after.layers.length !== before.layers.length
-          || !before.layers.every((layer, index) => {
-            const next = after.layers[index];
-            return next !== undefined && sameFields(layer, next, ['name'])
-              && next.name === (names.get(layer.id) ?? layer.name);
-          })) return before;
-        const context = setDocumentForLayerMutation(after, state, state.selectedLayerIds);
-        if (context.activeLayerId !== state.activeLayerId || !stringListsEqual(context.selectedLayerIds, state.selectedLayerIds)
-          || context.activeEditTarget?.kind !== state.activeEditTarget?.kind
-          || context.activeEditTarget?.layerId !== state.activeEditTarget?.layerId
-          || context.selectedEffectId !== state.selectedEffectId || context.effectSoloTarget !== state.effectSoloTarget
-          || context.compareEffectsEnabled !== state.compareEffectsEnabled || context.compareEffectsPeek !== state.compareEffectsPeek) return before;
-        return after;
-      });
-    },
-    setLayerColorLabel: (layerId, colorLabel, includeSelection = true) => {
-      runDocumentCommand('Set layer color label', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (!layer) {
-          return document;
-        }
-
-        const layerIds = operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'property',
-          includeSelection,
-        );
-        // updateLayerSet returns the same document when no layer changed, so an all-no-op label
-        // still pushes no command — the same guarantee the single-layer early return gives.
-        return updateLayerSet(document, layerIds, (current) => (
-          current.colorLabel === colorLabel ? current : { ...current, colorLabel }
-        ));
-      });
-    },
     flipLayer: (layerId, axis) => {
       // A pending stroke must capture its postimage before the flip changes it.
       flushPendingRasterCommit();
@@ -6022,6 +5324,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().commitCompletedResourceCommand(label, runFlip, runFlip);
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
+      flushPendingRasterCommit();
       const document = get().document;
       const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
@@ -6112,6 +5415,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     setLayerOpacity: (layerId, opacity) => {
+      flushPendingRasterCommit();
       const nextOpacity = Math.min(1, Math.max(0, opacity));
       const before = get().document;
       if (!before) return;
@@ -6247,6 +5551,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return { status: settledOpacityTokens.has(token) ? 'kept' : 'refused' };
     },
     setLayerBlendMode: (layerId, blendMode, includeSelection = true) => {
+      flushPendingRasterCommit();
       const before = get().document;
       if (!before) return;
       const layerIds = operationLayerIdsForRequestedLayer(
@@ -6410,6 +5715,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }));
     },
     addEffectToActiveLayer: (type) => {
+      flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);
 
@@ -6457,6 +5763,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return true;
     },
     applyPresetDefinition: (preset, options) => {
+      flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);
 
@@ -6531,6 +5838,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       geometryHost?.({ kind: clockwise === 'half' ? 'rotate-180' : clockwise ? 'rotate-90-cw' : 'rotate-90-ccw' });
     },
     duplicateLayerStyle: (styleId) => {
+      flushPendingRasterCommit();
       const before = get().document;
 
       if (!before) {
@@ -7283,6 +6591,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get().applySelection(selection, 'replace', 'Vector path to selection');
     },
     addAdjustmentLayer: (type) => {
+      flushPendingRasterCommit();
       const before = get().document;
 
       if (!before) {
@@ -7331,6 +6640,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
     },
     duplicateEffect: (layerId, nodeId) => {
+      flushPendingRasterCommit();
       const before = get().document;
 
       if (!before) {
@@ -7393,6 +6703,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
     },
     setEffectParam: (layerId, nodeId, paramName, value) => {
+      flushPendingRasterCommit();
       const before = get().document;
       if (!before) return;
       const after = setEffectParamValue(before, layerId, nodeId, paramName, value);
@@ -7405,6 +6716,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
     },
     resetEffectParams: (layerId, nodeId) => {
+      flushPendingRasterCommit();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
       const label = node ? 'Reset ' + getOpDefinition(node.type).label : 'Reset effect';
@@ -7413,6 +6725,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
     },
     setEffectOpacity: (layerId, nodeId, value) => {
+      flushPendingRasterCommit();
       const before = get().document;
       if (!before) return;
       const after = setEffectOpacityValue(before, layerId, nodeId, value);
@@ -7424,6 +6737,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
     },
     setEffectsOpacity: (layerId, values) => {
+      flushPendingRasterCommit();
       const before = get().document;
       if (!before || new Set(values.map(({ nodeId }) => nodeId)).size !== values.length
         || values.some(({ nodeId, opacity }) => !Number.isFinite(opacity) || !findLayerEffect(before, layerId, nodeId))) return;
@@ -7524,119 +6838,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       } catch { /* Only the live publication determines whether recovery succeeded. */ }
       return { status: settledEffectTokens.has(token) ? 'kept' : 'refused' };
     },
-    toggleGroupCollapsed: (layerId) => {
-      runDocumentCommand('Toggle group', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (layer?.type !== 'group' || !document.layers.some((candidate) => candidate.parentId === layerId)) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => ({ ...current, collapsed: !current.collapsed }));
-      });
-    },
-    setAllGroupsCollapsed: (collapsed) => {
-      runDocumentCommand(collapsed ? 'Collapse all groups' : 'Expand all groups', (document) => {
-        const parentIds = new Set(
-          document.layers
-            .map((layer) => layer.parentId)
-            .filter((parentId): parentId is string => parentId !== null),
-        );
-        let changed = false;
-        const layers = document.layers.map((layer) => {
-          if (layer.type !== 'group' || !parentIds.has(layer.id) || layer.collapsed === collapsed) {
-            return layer;
-          }
-
-          changed = true;
-          return { ...layer, collapsed };
-        });
-
-        return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
-      });
-    },
-    addLayerMask: (fill) => {
-      const before = get().document;
-      const layer = activeLayerOf(before);
-      const beforeTarget = get().activeEditTarget;
-
-      if (!before || !layer || layer.hasMask || !get().resourceBridge) {
-        return;
-      }
-
-      if ((fill === 'selection' || fill === 'selection-inverted') && !before.selection?.bounds) {
-        return;
-      }
-
-      const fillValue = fill === 'black' ? 0 : 1;
-      const after = updateLayer(before, layer.id, (current) => ({
-        ...current,
-        hasMask: true,
-        maskEnabled: true,
-        maskLinked: true,
-        maskProperties: undefined,
-      }));
-      const label = fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : fill === 'selection-inverted' ? 'Hide selection with mask' : 'Add white mask';
-
-      // A mask retains 4 B/px beside its owner (plus a dummy source for
-      // non-raster owners); admit before createMask allocates either.
-      if (!admitDocumentGrowthOrWarn(before, after)) {
-        return;
-      }
-
-      // Capture exact selection bytes once from the reviewed source document.
-      // Each history invocation deliberately resolves its bridge afresh so a
-      // post-context-restore bridge owns redo/undo rather than a stale GL host.
-      const sourceSelection = (fill === 'selection' || fill === 'selection-inverted') && before.selection
-        ? documentSelectionToSource(before.selection, layer)
-        : null;
-      if (sourceSelection && fill === 'selection-inverted') {
-        for (let index = 0; index < sourceSelection.data.length; index += 1) sourceSelection.data[index] = 1 - sourceSelection.data[index]!;
-      }
-      const releaseCreatedMask = (bridge: LayerResourceBridge): void => {
-        if (layer.type === 'raster') bridge.deleteMask(layer.id);
-        else bridge.disposeLayer(layer.id);
-      };
-      const createMaskOnLiveBridge = (): void => {
-        const bridge = get().resourceBridge;
-        if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
-        // Set this before allocation: a bridge may allocate then throw while
-        // uploading, and its resource must still be released fail-closed.
-        let allocationAttempted = false;
-        try {
-          allocationAttempted = true;
-          bridge.createMask(layer, fillValue);
-          if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
-          if (sourceSelection) (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
-          if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the mask.');
-        } catch (error) {
-          if (allocationAttempted) {
-            try { releaseCreatedMask(bridge); } catch { /* Preserve the allocation/upload failure. */ }
-          }
-          throw error;
-        }
-      };
-      const removeMaskOnLiveBridge = (): void => {
-        const bridge = get().resourceBridge;
-        if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
-        releaseCreatedMask(bridge);
-        if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while removing the mask.');
-      };
-
-      executeCommand({
-        label,
-        do: () => {
-          createMaskOnLiveBridge();
-          setDocumentFromCommand(after);
-          set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
-        },
-        undo: () => {
-          removeMaskOnLiveBridge();
-          setDocumentFromCommand(before);
-          set({ activeEditTarget: beforeTarget });
-        },
-      });
-    },
     replaceLayerBackground: (source, expectedBridge, subject, color) => {
       const state = get();
       const layer = activeLayerOf(source);
@@ -7696,170 +6897,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         },
       });
       return get().document === after;
-    },
-    deleteLayerMask: (layerId) => {
-      const document = get().document;
-      const layer = findLayerById(document?.layers, layerId) ?? null;
-
-      if (!layer?.hasMask || !get().resourceBridge) {
-        return;
-      }
-
-      const maskBackup = createId('delete-mask-backup');
-      let backupCaptured = false;
-
-      runDocumentCommand(
-        'Delete layer mask',
-        (current) => updateLayer(current, layerId, (currentLayer) => ({ ...currentLayer, hasMask: false, maskEnabled: true })),
-        () => {
-          const bridge = get().resourceBridge;
-          if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          if (!backupCaptured) {
-            bridge.copyMask(layerId, maskBackup);
-            backupCaptured = true;
-          }
-
-          bridge.deleteMask(layerId);
-        },
-        () => {
-          const bridge = get().resourceBridge;
-          if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          bridge.restoreMask(maskBackup, layerId);
-        },
-        [maskBackup],
-        // Billed at 8 B/px although `Compositor.copyMaskTexture` now allocates
-        // the backup as RGBA8 (4 B/px) through
-        // `ResourceManager.createMaskBackupTexture`. The figure matches the
-        // three sibling retained-texture bills — Delete layer, Layer crop, Apply
-        // layer mask — and `documentStats.RGBA16F_BYTES_PER_PIXEL`; over-billing
-        // is the safe direction for a trim/admission budget.
-        layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
-      );
-    },
-    toggleLayerMaskEnabled: (layerId) => {
-      const document = get().document;
-      const layer = findLayerById(document?.layers, layerId) ?? null;
-
-      if (!layer?.hasMask) {
-        return;
-      }
-
-      runDocumentCommand('Toggle layer mask', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, maskEnabled: !layer.maskEnabled })),
-      );
-    },
-    applyLayerMask: (layerId) => {
-      const { document, documentReplacementEpoch, resourceBridge } = get();
-      const layer = findLayerById(document?.layers, layerId);
-
-      if (!layer || layerMaskApplyDisabledReason(layer) || !resourceBridge) {
-        return;
-      }
-
-      const backupId = createId('mask-apply-backup');
-      const maskBackupId = createId('mask-apply-coverage-backup');
-      let hasBackup = false;
-
-      runDocumentCommand(
-        'Apply layer mask',
-        (currentDocument) => {
-          // Settling a pending stroke can publish a new document before Apply builds its command.
-          if (get().documentReplacementEpoch !== documentReplacementEpoch
-            || layerMaskApplyDisabledReason(findLayerById(currentDocument.layers, layerId))) {
-            return currentDocument;
-          }
-          return updateLayer(currentDocument, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true }));
-        },
-        () => {
-          const bridge = get().resourceBridge;
-          if (!bridge) throw new Error('The canvas backing store is unavailable for mask history.');
-          if (!hasBackup) {
-            bridge.copyLayer(layerId, backupId);
-            bridge.copyMask(layerId, maskBackupId);
-            hasBackup = true;
-          }
-
-          bridge.applyMask(layerId);
-        },
-        () => { const live = get().resourceBridge; if (!live) throw new Error('The canvas backing store is unavailable for mask history.'); live.restoreLayer(backupId, layerId); live.restoreMask(maskBackupId, layerId); },
-        [backupId, maskBackupId],
-        layerSourceSize(layer).w * layerSourceSize(layer).h * 16,
-      );
-    },
-    setLayerMaskProperties: (layerId, properties) => {
-      runDocumentCommand('Change mask properties', document => updateLayer(document, layerId, layer => {
-        if (!layer.hasMask) return layer;
-        const next = { ...layer.maskProperties, ...properties };
-        if (next.feather !== undefined) next.feather = Number.isFinite(next.feather) ? Math.max(0, Math.min(1000, next.feather)) : 0;
-        if (next.density !== undefined) next.density = Number.isFinite(next.density) ? Math.max(0, Math.min(1, next.density)) : 1;
-        return JSON.stringify(next) === JSON.stringify(layer.maskProperties) ? layer : { ...layer, maskProperties: next };
-      }));
-    },
-    toggleLayerMaskLinked: (layerId) => {
-      runDocumentCommand('Link layer mask', document => updateLayer(document, layerId, layer =>
-        layer.hasMask ? { ...layer, maskLinked: !layer.maskLinked } : layer));
-    },
-    copyLayerMaskToClipboard: (sourceId) => {
-      const before = get().document;
-      const source = findLayerById(before?.layers, sourceId);
-      const bridge = get().resourceBridge;
-      if (!before || !source?.hasMask || !bridge?.readMaskPixels) return;
-      const pixels = bridge.readMaskPixels(source);
-      if (!pixels) return;
-      const data = new Float32Array(pixels.width * pixels.height);
-      for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
-      const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
-      if (get().document !== before || get().resourceBridge !== bridge) return;
-      set({ maskClipboard: { selection, properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined, enabled: source.maskEnabled } });
-    },
-    copyLayerMask: (sourceId, targetId) => {
-      if (sourceId === targetId) return;
-      const before = get().document;
-      const source = findLayerById(before?.layers, sourceId);
-      const bridge = get().resourceBridge;
-      if (!before || !source?.hasMask || !bridge?.readMaskPixels) return;
-      const pixels = bridge.readMaskPixels(source);
-      if (!pixels) return;
-      const data = new Float32Array(pixels.width * pixels.height);
-      for (let i = 0; i < data.length; i += 1) data[i] = (pixels.data[i * 4] ?? 0) / 255;
-      const selection = sourceSelectionToDocument(createSelectionFromMask(pixels.width, pixels.height, data), maskGeometry(source), before);
-      if (get().document !== before || get().resourceBridge !== bridge) return;
-      get().pasteLayerMask(targetId, { selection, properties: source.maskProperties ? { ...source.maskProperties, offset: undefined } : undefined, enabled: source.maskEnabled });
-    },
-    pasteLayerMask: (targetId, snapshot = get().maskClipboard ?? undefined) => {
-      const before = get().document;
-      const target = findLayerById(before?.layers, targetId);
-      const bridge = get().resourceBridge;
-      if (!before || !snapshot || !target || target.locked || !bridge?.readMaskPixels) return;
-      const selection = snapshot.selection;
-      const mapped = documentSelectionToSource(selection, target);
-      const previous = target.hasMask ? bridge.readMaskPixels(target) : null;
-      if (target.hasMask && !previous) return;
-      const previousData = previous ? new Float32Array(previous.width * previous.height) : null;
-      if (previous && previousData) for (let i = 0; i < previousData.length; i += 1) previousData[i] = (previous.data[i * 4] ?? 0) / 255;
-      if (get().document !== before || get().resourceBridge !== bridge) return;
-      const after = updateLayer(before, targetId, layer => ({ ...layer, hasMask: true, maskEnabled: snapshot.enabled, maskLinked: true,
-        maskProperties: snapshot.properties ? { ...snapshot.properties } : undefined }));
-      if (!admitDocumentGrowthOrWarn(before, after)) return;
-      runDocumentCommand(snapshot === get().maskClipboard ? 'Paste layer mask' : 'Copy layer mask', () => after, () => {
-        const live = get().resourceBridge;
-        if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
-        try {
-          if (!target.hasMask) live.createMask(target, 0);
-          (live.uploadMaskTopDown ?? live.uploadMask)(targetId, mapped.width, mapped.height, mapped.data);
-          if (get().resourceBridge !== live) throw new Error('The canvas backing store changed while copying the mask.');
-        }
-        catch (error) {
-          if (previous && previousData) (live.uploadMaskTopDown ?? live.uploadMask)(targetId, previous.width, previous.height, previousData);
-          else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
-          throw error;
-        }
-      }, () => {
-        const live = get().resourceBridge;
-        if (!live) throw new Error('The canvas backing store is unavailable for mask copy.');
-        if (previous && previousData) (live.uploadMaskTopDown ?? live.uploadMask)(targetId, previous.width, previous.height, previousData);
-        else if (target.type === 'raster') live.deleteMask(targetId); else live.disposeLayer(targetId);
-      }, undefined, mapped.data.byteLength + (previousData?.byteLength ?? 0));
     },
     selectFromActiveLayerMask: (mode, signal) => selectFromLayer('mask', null, mode, signal),
     selectLuminosity: () => selectFromLayer('luminosity'),
@@ -7969,6 +7006,32 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         memoryBytes,
         options,
       ),
+    }), createLayerMaskSlice({
+      set,
+      get,
+      settlePendingStroke: flushPendingRasterCommit,
+      commitDocumentChange: (label, buildNext, resourceDo, resourceUndo, backupIds, memoryBytes) => runDocumentCommand(
+        label,
+        buildNext,
+        resourceDo,
+        resourceUndo,
+        backupIds,
+        memoryBytes,
+      ),
+      executeCommand: (command) => executeCommand(command),
+      publishCommandDocument: (document) => setDocumentFromCommand(document),
+      admitDocumentGrowthOrWarn,
+    }), createLayerStackSlice({
+      get,
+      settlePendingStroke: flushPendingRasterCommit,
+      runDocumentCommand,
+      commitLayerPropertyChange: (label, before, after, property) => runOperatorDocumentCommand(
+        label,
+        before,
+        after,
+        property ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', ...property }) : null,
+      ),
+      admitDocumentGrowthOrWarn,
     }), createViewportSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createLayerThumbnailSlice({ set, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createSavedSelectionSlice({
       set,
       get,

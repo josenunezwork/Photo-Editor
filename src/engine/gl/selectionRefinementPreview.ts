@@ -54,7 +54,11 @@ export function createSelectionRefinementPreview(canvas: HTMLCanvasElement) {
   const program = gl.createProgram();
   const texture = gl.createTexture();
   const vao = gl.createVertexArray();
-  if (!program || !texture || !vao) throw new Error('Preview allocation failed');
+  if (!program || !texture || !vao) {
+    // The delete calls accept null, so this releases whichever allocations did succeed.
+    gl.deleteProgram(program); gl.deleteTexture(texture); gl.deleteVertexArray(vao);
+    throw new Error('Preview allocation failed');
+  }
   try {
     for (const [type, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
       const shader = gl.createShader(type);

@@ -1,0 +1,210 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+
+// The quick pick (today's pick) and the on-device selector's lazy module are both stand-ins: this file covers only
+// which one answers a mark, and what the composer shows meanwhile.
+const runPointObjectWorker = vi.fn();
+vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({ runPointObjectWorker }));
+const selectAskObject = vi.fn();
+const warmAskObjectSelector = vi.fn(async () => false);
+vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({ selectAskObject, warmAskObjectSelector }));
+
+const { pickObjectAtPoint } = await import('./askAreaSegmentation');
+const { readAskAreaSelectorDownload } = await import('./askAreaSelectorDownload');
+const { resolveAskAreaBrushObject } = await import('./askAreaBrushObject');
+const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
+const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
+const { ASK_AREA_COPY } = await import('./askAreaCopy');
+const { getAskAreaRawState, resetAskAreaState, setAskAreaToolMode } = await import('./askAreaState');
+
+// Large enough that the 22 px Brush ring (at zoom 1) is a stroke, not the whole photo.
+const W = 200, H = 150;
+const quickMask = new Float32Array(W * H).fill(0.25);
+const sample = () => ({ width: W, height: H, data: new Uint8Array(W * H * 4) });
+const pick = (extra: Partial<Parameters<typeof pickObjectAtPoint>[0]> = {}) => pickObjectAtPoint({
+  sample, sampleKey: 'photo:1:1024', docWidth: W, docHeight: H, docX: 20, docY: 15, documentId: 'photo',
+  signal: new AbortController().signal, selector: { mode: 'click', points: [{ x: 20, y: 15 }] }, ...extra,
+});
+/** The object the selector finds: a box covering x 50..150, y 25..125. */
+function objectMask(): Float32Array {
+  const mask = new Float32Array(W * H);
+  for (let y = 25; y < 125; y++) mask.fill(1, y * W + 50, y * W + 150);
+  return mask;
+}
+
+/** jsdom has no PointerEvent; the overlay reads pointerId with a default, as the existing Ask tests rely on. */
+const pointer = (target: Element, type: string, x: number, y: number) =>
+  fireEvent(target, new MouseEvent(type, { button: 0, clientX: x, clientY: y, bubbles: true }));
+
+beforeEach(() => {
+  act(() => useEditorStore.setState({ viewport: { ...useEditorStore.getState().viewport, zoom: 1, panX: 0, panY: 0 } }));
+  vi.stubGlobal('Worker', class {});
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { gpu: {} }));
+  runPointObjectWorker.mockResolvedValue({ mask: quickMask, fellBack: false });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  runPointObjectWorker.mockReset();
+  selectAskObject.mockReset();
+  warmAskObjectSelector.mockClear();
+  resetAskAreaState();
+  act(() => useEditorStore.getState().setDocument(null));
+});
+
+describe('Ask Point and Brush marks on the on-device object selector', () => {
+  it('uses the selector’s mask for a Point click and never runs the quick pick', async () => {
+    const object = objectMask();
+    selectAskObject.mockResolvedValue({ ok: true, mask: object });
+    await expect(pick()).resolves.toBe(object);
+    expect(runPointObjectWorker).not.toHaveBeenCalled();
+    expect(selectAskObject).toHaveBeenCalledWith(expect.objectContaining({
+      sampleKey: 'photo:1:1024', mode: 'click', points: [{ x: 20, y: 15 }], docWidth: W, docHeight: H,
+    }));
+  });
+
+  it('falls back silently to the quick pick for every refusal, including a background click and white on white', async () => {
+    // `no-object` is what the selector answers for a click on the backdrop and for a white object on a white
+    // backdrop whose only candidate is the frame (sam2MaskSelection.ts refuses it rather than picking the wall).
+    for (const reason of ['no-object', 'cpu-only', 'offline', 'download-failed', 'cancelled', 'invalid-output', 'failed', 'not-encoded']) {
+      selectAskObject.mockResolvedValueOnce({ ok: false, reason });
+      await expect(pick()).resolves.toBe(quickMask);
+    }
+    selectAskObject.mockRejectedValueOnce(new Error('chunk failed to load'));
+    await expect(pick()).resolves.toBe(quickMask);
+    expect(runPointObjectWorker).toHaveBeenCalledTimes(9);
+  });
+
+  it('keeps subject confirmations that exclude people, supplied cutouts and browsers without WebGPU on the quick pick', async () => {
+    selectAskObject.mockResolvedValue({ ok: true, mask: objectMask() });
+    await expect(pick({ excludePeople: true })).resolves.toBe(quickMask);
+    await expect(pickObjectAtPoint({ sample, sampleKey: 'k', docWidth: W, docHeight: H, docX: 1, docY: 1, documentId: 'photo', signal: new AbortController().signal }))
+      .resolves.toBe(quickMask);
+    vi.stubGlobal('navigator', {});
+    await expect(pick()).resolves.toBe(quickMask);
+    expect(selectAskObject).not.toHaveBeenCalled();
+  });
+
+  it('shows the first-use download with a Cancel that falls straight back to the quick pick', async () => {
+    const local = new AbortController();
+    selectAskObject.mockImplementation(async ({ onProgress }: { onProgress: (p: { loaded: number; total: number }, cancel: () => void) => void }) => {
+      const cancel = () => local.abort();
+      onProgress({ loaded: 0, total: 97_250_272 }, cancel);
+      onProgress({ loaded: 40_000_000, total: 97_250_272 }, cancel);
+      await new Promise(resolve => local.signal.addEventListener('abort', resolve, { once: true }));
+      return { ok: false, reason: 'cancelled' };
+    });
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Photo')));
+    render(<AskAreaComposerBar />);
+    const pending = pick();
+    await waitFor(() => expect(screen.getByText(ASK_AREA_COPY.selectorDownload(41))).toBeTruthy());
+    expect(document.querySelector('[data-ask-area-selector-progress]')?.getAttribute('aria-valuenow')).toBe('40000000');
+    fireEvent.click(document.querySelector('[data-ask-area-selector-cancel]')!);
+    await expect(pending).resolves.toBe(quickMask);
+    expect(local.signal.aborted).toBe(true);
+    expect(readAskAreaSelectorDownload()).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-ask-area-selector-progress]')).toBeNull());
+  });
+
+  it('shows nothing for a model that is already on this device', async () => {
+    selectAskObject.mockImplementation(async ({ onProgress }: { onProgress: (p: { loaded: number; total: number }, cancel: () => void) => void }) => {
+      onProgress({ loaded: 97_250_272, total: 97_250_272 }, () => undefined);
+      expect(readAskAreaSelectorDownload()).toBeNull();
+      return { ok: true, mask: objectMask() };
+    });
+    await pick();
+    expect(selectAskObject).toHaveBeenCalledOnce();
+  });
+
+  it('a newer click aborts the older one quietly', async () => {
+    const abort = new AbortController();
+    selectAskObject.mockImplementation(async ({ signal }: { signal: AbortSignal }) => {
+      abort.abort();
+      return signal.aborted ? { ok: false, reason: 'cancelled' } : { ok: true, mask: objectMask() };
+    });
+    await expect(pick({ signal: abort.signal })).resolves.toBeNull();
+    expect(runPointObjectWorker).not.toHaveBeenCalled();
+  });
+
+  it('entering Point or Brush only warms (cached models only); a click on the photo marks the selector’s object', async () => {
+    const object = objectMask();
+    selectAskObject.mockResolvedValue({ ok: true, mask: object });
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Photo')));
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    render(<AskAreaCanvasOverlay active sampleMergedPixels={sample} />);
+    act(() => setAskAreaToolMode('point'));
+    await waitFor(() => expect(warmAskObjectSelector).toHaveBeenCalledOnce());
+    expect(selectAskObject).not.toHaveBeenCalled();
+    const surface = document.querySelector('[data-ask-area-surface]')!;
+    pointer(surface, 'pointerdown', 20, 15);
+    await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(object));
+    expect(selectAskObject.mock.calls[0]![0]).toMatchObject({ mode: 'click', points: [{ x: 20, y: 15 }] });
+    expect(runPointObjectWorker).not.toHaveBeenCalled();
+    workspace.remove();
+  });
+
+  it('resolves a Brush stroke with its sampled path, and keeps the stroke when a point ran off the object', async () => {
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Photo')));
+    const workspace = document.createElement('div');
+    workspace.id = 'canvas-workspace';
+    document.body.append(workspace);
+    render(<AskAreaCanvasOverlay active sampleMergedPixels={sample} />);
+    const brush = (points: { x: number; y: number }[]) => {
+      act(() => setAskAreaToolMode('brush'));
+      const surface = document.querySelector('[data-ask-area-surface]')!;
+      pointer(surface, 'pointerdown', points[0]!.x, points[0]!.y);
+      for (const p of points.slice(1)) pointer(surface, 'pointermove', p.x, p.y);
+      pointer(surface, 'pointerup', points.at(-1)!.x, points.at(-1)!.y);
+      return getAskAreaRawState().entry!.featheredMask;
+    };
+
+    // A stroke along the object whose last point overruns onto the backdrop: the selector drops that point (rule E)
+    // and answers with the object, which holds most of the stroke, so the object is the area.
+    const object = objectMask();
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: object });
+    const along = brush([{ x: 70, y: 75 }, { x: 100, y: 75 }, { x: 130, y: 75 }, { x: 165, y: 75 }]);
+    await expect(resolveAskAreaBrushObject(along, new AbortController().signal)).resolves.toBe(object);
+    const call = selectAskObject.mock.calls.at(-1)![0];
+    expect(call.mode).toBe('stroke');
+    expect(call.points.length).toBeGreaterThanOrEqual(3);
+
+    // A stroke across two objects: the selector answers with one small object that holds little of the stroke, so
+    // the gate (askAreaBrushObject.ts) keeps the stroke exactly as brushed.
+    const small = new Float32Array(W * H);
+    for (let y = 65; y < 85; y++) small.fill(1, y * W + 10, y * W + 40);
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: small });
+    act(() => resetAskAreaState());
+    const across = brush([{ x: 20, y: 75 }, { x: 70, y: 75 }, { x: 120, y: 75 }, { x: 180, y: 75 }]);
+    await expect(resolveAskAreaBrushObject(across, new AbortController().signal)).resolves.toBeNull();
+    expect(runPointObjectWorker).not.toHaveBeenCalled();
+
+    // A thin lamp arm: the stroke follows it, but most of the 22 px ring is wall. The model's lamp holds the stroke's
+    // centre line, so it is the area; the same mask from the quick pick still keeps the stroke (main's rule).
+    const arm = new Float32Array(W * H);
+    for (let y = 20; y < 140; y++) arm.fill(1, y * W + 97, y * W + 103);
+    const armStroke = [{ x: 100, y: 30 }, { x: 100, y: 70 }, { x: 100, y: 110 }, { x: 100, y: 130 }];
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: arm });
+    act(() => resetAskAreaState());
+    await expect(resolveAskAreaBrushObject(brush(armStroke), new AbortController().signal)).resolves.toBe(arm);
+    selectAskObject.mockResolvedValueOnce({ ok: false, reason: 'cpu-only' });
+    runPointObjectWorker.mockResolvedValueOnce({ mask: Float32Array.from(arm), fellBack: false });
+    act(() => resetAskAreaState());
+    await expect(resolveAskAreaBrushObject(brush(armStroke), new AbortController().signal)).resolves.toBeNull();
+
+    // A mug scribble whose tail runs well onto the table (about a third of its length): the model's mug holds most of
+    // the centre line, so the mug is the area, not the stroke.
+    const mug = objectMask();
+    selectAskObject.mockResolvedValueOnce({ ok: true, mask: mug });
+    act(() => resetAskAreaState());
+    const tail = brush([{ x: 60, y: 40 }, { x: 100, y: 80 }, { x: 140, y: 110 }, { x: 190, y: 140 }]);
+    await expect(resolveAskAreaBrushObject(tail, new AbortController().signal)).resolves.toBe(mug);
+    workspace.remove();
+  });
+});

@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
 stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves empty
 PROTECT_SCOPE_GUARD {"scenario":"empty","atlasReads":5,"retry":1}

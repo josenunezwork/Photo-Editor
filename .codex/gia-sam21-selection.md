@@ -4,7 +4,7 @@
 
 Read AGENTS.md, PLAN.md, ADR 0095 and the General Image Agent program schedule.
 Baseline is `e687b1c50` on main. Root integration checkout is
-`/Users/josenunez/Projects/Photo Editor-sam21`, branch `codex/sam21-local-segmentation`.
+`~/Projects/Photo Editor-sam21`, branch `codex/sam21-local-segmentation`.
 The unrelated active `codex/image-timely-steering` checkout must not be changed.
 
 ## Measured basis and goal
@@ -14,7 +14,7 @@ with the official SAM 2.1 Small checkpoint on this M5 Pro Mac. Three public demo
 images and six point/box prompts completed on MPS. Warm encode was about 94 ms;
 prompt/decode was 4.5–11.3 ms. These diagnostics do not prove broad mask accuracy
 or editor integration. Retained evidence is in the separate
-`/Users/josenunez/Projects/sam-mac-evaluation-20261031` experiment directory.
+`~/Projects/sam-mac-evaluation-20261031` experiment directory.
 
 Make the tested model usable through a paired, human-reviewed ordinary selection
 flow, or report precisely which integration/qualification gate remains unmet.

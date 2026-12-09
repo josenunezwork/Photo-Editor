@@ -1,11 +1,6 @@
-export function isSupportedImageFile(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return (
-    file.type.startsWith('image/') ||
-    name.endsWith('.png') ||
-    name.endsWith('.jpg') ||
-    name.endsWith('.jpeg') ||
-    name.endsWith('.webp')
-  );
-}
+import { hasForeignImageExtension } from './foreignImageFormat';
+import { isRasterImageFileName } from './openableImageFile';
 
+export function isSupportedImageFile(file: File): boolean {
+  return file.type.startsWith('image/') || isRasterImageFileName(file.name) || hasForeignImageExtension(file.name);
+}

@@ -366,8 +366,8 @@ briefs must not say "from origin/main"). Use the sanctioned root and **globally 
 silently overwrite each other's receipt, and `:62` truncates the last-message file on start.
 
 ```bash
-git -C "/Users/josenunez/Projects/Photo Editor" worktree add ~/.gimpshop-worktrees/ax5-brief -b ax5-brief main
-cp -Rc "/Users/josenunez/Projects/Photo Editor/node_modules" ~/.gimpshop-worktrees/ax5-brief/node_modules
+git -C "~/Projects/Photo Editor" worktree add ~/.gimpshop-worktrees/ax5-brief -b ax5-brief main
+cp -Rc "~/Projects/Photo Editor/node_modules" ~/.gimpshop-worktrees/ax5-brief/node_modules
 ~/.claude/bin/codex-handoff.sh -C ~/.gimpshop-worktrees/ax5-brief -o ~/.gimpshop-worktrees/ax-receipts -e ultra "$(cat .codex/ax5-brief-object-and-queue.md)"
 ```
 

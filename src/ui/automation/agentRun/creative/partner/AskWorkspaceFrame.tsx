@@ -115,8 +115,10 @@ export function AskWorkspaceFrame({ presentation, titleId, header, body, decisio
     data-automation-workspace-host="true"
     data-ask-document-shortcuts={presentation === 'column' && !taskWorkspaceActive && shareDocumentShortcuts ? 'true' : undefined}
     onKeyDown={onKeyDown} onKeyUp={onKeyUp} className={hidden ? 'hidden' : 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-panel'}>
-    {/* The title row keeps a 44 px floor: More Options opens inside the composer band, and without the floor it squeezes the header to nothing. */}
-    <div className="min-h-11 shrink overflow-y-auto overscroll-contain" data-ask-header-band="true">{header}</div>
+    {/* The title row is exactly 44 px and never scrolls or shrinks (E1-4): More Options is a popover that opens from
+        it over the body, so the band must not clip it, and the composer band below never moves. The task header can
+        carry an engine status, so it keeps the old floor and scrolls inside its own band. */}
+    <div className={taskWorkspaceActive ? 'min-h-11 shrink overflow-y-auto overscroll-contain' : 'relative z-20 h-11 shrink-0'} data-ask-header-band="true">{header}</div>
     {/* A short visual viewport must scroll rather than collapse status and body controls to zero. */}
     <div className={taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : `flex min-h-24 flex-1 flex-col overflow-y-auto overscroll-contain ${ASK_SHORT_CHROME.bodyFloor}`}>{body}</div>
     {!taskWorkspaceActive ? <><div className={`max-h-[45%] min-h-0 shrink-0 overflow-y-auto overscroll-contain ${ASK_SHORT_CHROME.decisionCap}`} data-ask-decision-band="true">{decision}</div>

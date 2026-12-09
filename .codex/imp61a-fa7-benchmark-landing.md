@@ -266,7 +266,7 @@ but verify it survived the rebase before running anything else, because a lost o
 produces a red `docs:check` far from its cause. Confirm `grep -n 'benchmark/' AGENTS.md` returns the
 inserted line.
 
-**Step 1 — rebase, do not merge.** From `/Users/josenunez/.gimpshop-worktrees/fa7-benchmark`, rebase
+**Step 1 — rebase, do not merge.** From `~/.gimpshop-worktrees/fa7-benchmark`, rebase
 `fa7-benchmark` onto `main`. Two commits replay. Expect at most one conflict.
 
 **Step 2 — resolve `.codex/fa7a-benchmark.md` by keeping both sides.** `main` contributes the

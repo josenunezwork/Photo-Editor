@@ -516,10 +516,13 @@ describe('hand-built methods and copy', () => {
       const PRIOR_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
       const { LOCAL_METHOD_CHECK_DESCRIPTIONS, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST } = await import('@/lib/automation/generalImage/methodLocalCatalog');
       const { LOCAL_METHOD_IMPLEMENTATION_FILES } = await import('@/lib/automation/generalImage/methodLocalCatalog');
-      const { computeImplementationDigest, readEquivalentEntries, readIdentityDeclarations } = await import('@/../scripts/methodLocalDigest/methodLocalDigest');
+      const { computeImplementationDigest, digestMismatchMessage, readEquivalentEntries, readIdentityDeclarations } = await import('@/../scripts/methodLocalDigest/methodLocalDigest');
       // The runtime digest is the one computed from the sources on disk, so an earlier-version Look is detected against current code.
       const computedDigest = await computeImplementationDigest(process.cwd(), LOCAL_METHOD_IMPLEMENTATION_FILES, await readEquivalentEntries(process.cwd()));
-      if (!(await readIdentityDeclarations(process.cwd())).length) expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).toBe(computedDigest);
+      // A mismatch is almost always a covered file changed without a declaration; the message says which file and what to add.
+      if (!(await readIdentityDeclarations(process.cwd())).length && LOCAL_METHOD_IMPLEMENTATION_DIGEST !== computedDigest) {
+        expect.fail(await digestMismatchMessage(process.cwd(), LOCAL_METHOD_IMPLEMENTATION_FILES));
+      }
       expect(computedDigest).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
       expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
 
@@ -627,8 +630,11 @@ it('uses originals to clear thumbnail misses and preserves studio refusals', asy
         expect(confirmed.subjectRefusal?.reason).toBe('more-than-one-product');
         expect(confirmed.subjectRefusal?.reason).toBe(full?.refusalReason);
       } else {
+        // The picker's quick read still cannot outline a product on a dark or coloured sweep, but the method's last
+        // on-device route (smooth backdrop) now can, so the full run admits what the picker leaves unassessed.
         expect(confirmed, kind).toEqual(UNASSESSED_PROJECT_SAMPLE);
-        expect(full?.refusalReason, kind).toContain('not-separated');
+        expect(full?.refusalReason, kind).toBeUndefined();
+        expect(full?.confidence, kind).toBeGreaterThan(0);
       }
     }
   } finally { model.mockRestore(); }

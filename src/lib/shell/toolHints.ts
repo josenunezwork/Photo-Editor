@@ -30,6 +30,13 @@ export interface ToolHintContext {
    * caller that has not been taught about it keeps its exact hint.
    */
   quickMaskActive?: boolean;
+  /**
+   * The reason the canvas would refuse a press with this tool, as its cursor
+   * and pointer readout say it (`toolPressBlock`), or null. A hint must never
+   * promise a stroke the press refuses. Optional so callers without a document
+   * view keep their exact hint.
+   */
+  pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
 }
 
@@ -119,6 +126,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
       return QUICK_MASK_REFUSAL_HINT;
     }
+  }
+
+  const pressRefusal = context.pressRefusal?.(activeTool);
+  if (pressRefusal) {
+    return pressRefusal + '.';
   }
 
   if (toolHasFamily(activeTool, 'basic-paint')) {

@@ -238,6 +238,26 @@ describe('history bookmark persistence', () => {
     });
   });
 
+  it('evicts the least recently saved documents instead of refusing the newest list when storage is full', () => {
+    const storage = memoryStorage();
+    const base = createdBookmark(historyWith(command('Add layer')));
+    const fullList = (documentIndex: number): HistoryBookmark[] => Array.from({ length: 24 }, (_, index) => ({
+      ...base,
+      id: 'd' + documentIndex.toString() + '-' + index.toString() + '-' + 'x'.repeat(200),
+      name: 'n'.repeat(MAX_HISTORY_BOOKMARK_NAME_LENGTH),
+      targetLabel: 't'.repeat(160),
+      anchor: { ...base.anchor, commandToken: 'c'.repeat(200) },
+    }));
+
+    for (let index = 0; index < 20; index += 1) {
+      expect(persistHistoryBookmarks('doc-' + index.toString(), fullList(index), storage, 1_000 + index))
+        .toEqual({ storageState: 'persistent' });
+    }
+
+    expect(loadHistoryBookmarks('doc-19', storage)).toHaveLength(24);
+    expect(loadHistoryBookmarks('doc-0', storage)).toEqual([]);
+  });
+
   it('bounds failed-storage fallback records and lets an evicted document read persistent metadata', () => {
     const storage = memoryStorage();
     const getItem = storage.getItem.bind(storage);

@@ -52,6 +52,21 @@ describe('navigatorViewRect', () => {
   });
 });
 
+describe('navigatorViewRect off the document', () => {
+  const thumb = navigatorThumb(1000, 1000, 100, 100);
+
+  it('keeps an empty rectangle on the thumbnail edge when the view is past the right or bottom', () => {
+    // The document sits wholly off the top-left of a 500px canvas: nothing of it is visible.
+    const rect = navigatorViewRect(thumb, 500, 500, { zoom: 1, panX: -3000, panY: -3000 });
+    expect(rect).toEqual({ x: thumb.x + thumb.w, y: thumb.y + thumb.h, w: 0, h: 0 });
+  });
+
+  it('keeps an empty rectangle on the thumbnail edge when the view is past the left or top', () => {
+    const rect = navigatorViewRect(thumb, 500, 500, { zoom: 1, panX: 3000, panY: 3000 });
+    expect(rect).toEqual({ x: thumb.x, y: thumb.y, w: 0, h: 0 });
+  });
+});
+
 describe('navigatorRecenterPan', () => {
   const thumb = navigatorThumb(1000, 1000, 100, 100);
 

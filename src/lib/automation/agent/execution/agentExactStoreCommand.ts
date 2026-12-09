@@ -100,21 +100,80 @@ const MAX_FINGERPRINT_NODES = 10_000;
 // 4K selection masks are ~64 MiB of Float32 data. The streaming hash keeps
 // memory constant while preserving a practical model-only command envelope.
 const MAX_FINGERPRINT_DEPTH = 128;
-interface FingerprintBudget { nodes: number; bytes: number; maximumBytes: number; }
+interface FingerprintView { readonly view: ArrayBufferView; readonly kind: string; readonly length: number; readonly hash?: string | null; }
+/** One hashed field: the byte length its hash covers, so a later sighting at another length is refused. */
+interface HashedView { readonly length: number; readonly hash: string | null; }
+interface FingerprintBudget {
+  nodes: number; bytes: number; maximumBytes: number; readonly views: FingerprintView[];
+  /** Set for a baseline: each field is hashed the moment the walk reaches it, before any later caller code runs. */
+  readonly hashed?: Map<ArrayBufferView, HashedView>;
+}
+
+// Read through the built-in accessors: an own `buffer`/`byteOffset`/`byteLength` property on a view cannot redirect the hash.
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
+function viewBytes(entry: FingerprintView): Uint8Array {
+  const field = (key: string) => Reflect.get(entry.kind === 'dv' ? DataView.prototype : typedArrayPrototype, key, entry.view) as number;
+  return new Uint8Array(field('buffer') as unknown as ArrayBuffer, field('byteOffset'), field('byteLength'));
+}
+
 function binaryViewFingerprint(value: object, budget: FingerprintBudget): string | null | undefined {
   try {
     const kind = binaryViewKind(value);
     if (!kind) return kind;
     const view = value as ArrayBufferView;
-    const buffer = view.buffer;
-    const bytes = new Uint8Array(buffer, view.byteOffset, view.byteLength);
-    budget.bytes += bytes.length;
+    const length = viewBytes({ view, kind, length: 0 }).length;
+    budget.bytes += length;
     if (budget.bytes > budget.maximumBytes) return null;
-    // Two independent 32-bit rolling hashes keep the fingerprint fixed-size;
-    // the budget bounds CPU work without allocating a byte-derived string.
-    let first = 0x811c9dc5; let second = 0x9e3779b9;
-    for (const byte of bytes) { first = Math.imul(first ^ byte, 0x01000193); second = Math.imul(second ^ byte, 0x85ebca6b); }
-    return `${kind}:${bytes.length}:${first >>> 0}:${second >>> 0}`;
+    let entry: FingerprintView = { view, kind, length };
+    if (budget.hashed) {
+      // A baseline hashes the field now. A field already hashed in this check keeps that hash only at the same length.
+      let hashed = budget.hashed.get(view);
+      if (!hashed) { hashed = { length, hash: hashBinaryView(entry) }; budget.hashed.set(view, hashed); }
+      if (hashed.length !== length) return null;
+      entry = { ...entry, hash: hashed.hash };
+    }
+    // Otherwise the bytes are hashed after every walk of this check has finished (`documentFingerprints`).
+    return `${kind}:${length}:#${budget.views.push(entry) - 1}`;
+  } catch { return null; }
+}
+
+// One step of a 32-bit lane (MurmurHash3's block mix, two constant sets). For a fixed input the step is a bijection
+// of the lane, and for a fixed lane it is injective in the input, so changing any one byte of a field always changes
+// both lanes; every input bit reaches the whole lane.
+const firstLaneStep = (lane: number, input: number): number => {
+  let k = Math.imul(input, 0xcc9e2d51); k = Math.imul((k << 15) | (k >>> 17), 0x1b873593);
+  lane ^= k; lane = (lane << 13) | (lane >>> 19);
+  return (Math.imul(lane, 5) + 0xe6546b64) | 0;
+};
+const secondLaneStep = (lane: number, input: number): number => {
+  let k = Math.imul(input, 0x85ebca6b); k = Math.imul((k << 16) | (k >>> 16), 0xc2b2ae35);
+  lane ^= k; lane = (lane << 17) | (lane >>> 15);
+  return (Math.imul(lane, 9) + 0x7f4a7c15) | 0;
+};
+
+/**
+ * Two independent 32-bit lanes over one binary field: its kind and byte length first, then every byte. Bytes are
+ * taken four at a time as words at 4-byte-aligned buffer offsets (platform byte order; the value is only ever
+ * compared within this page), and the bytes before the first and after the last aligned word one at a time. The
+ * field must still have the length the walk recorded (a resizable buffer can change it): otherwise it is refused.
+ */
+function hashBinaryView(entry: FingerprintView): string | null {
+  try {
+    const bytes = viewBytes(entry);
+    const length = bytes.length;
+    if (length !== entry.length) return null;
+    const head = Math.min(length, (4 - (bytes.byteOffset & 3)) & 3);
+    const wordCount = (length - head) >>> 2;
+    let first = 0x811c9dc5 | 0; let second = 0x9e3779b9 | 0;
+    const prefix = [...Array.from(entry.kind, character => character.charCodeAt(0)), 0, length >>> 0, Math.floor(length / 0x1_0000_0000)];
+    for (const value of prefix) { first = firstLaneStep(first, value); second = secondLaneStep(second, value); }
+    for (let index = 0; index < head; index += 1) { first = firstLaneStep(first, bytes[index]!); second = secondLaneStep(second, bytes[index]!); }
+    if (wordCount > 0) {
+      const words = new Uint32Array(bytes.buffer, bytes.byteOffset + head, wordCount);
+      for (let index = 0; index < wordCount; index += 1) { const word = words[index]!; first = firstLaneStep(first, word); second = secondLaneStep(second, word); }
+    }
+    for (let index = head + wordCount * 4; index < length; index += 1) { first = firstLaneStep(first, bytes[index]!); second = secondLaneStep(second, bytes[index]!); }
+    return `${first >>> 0}:${second >>> 0}`;
   } catch { return null; }
 }
 
@@ -122,7 +181,7 @@ function binaryViewFingerprint(value: object, budget: FingerprintBudget): string
  * A descriptor-only fingerprint catches builders that mutate the current document.
  * It deliberately never evaluates a getter, so hostile proxy/getter input fails closed.
  */
-function fingerprint(value: unknown, seen = new Map<object, number>(), budget: FingerprintBudget = { nodes: 0, bytes: 0, maximumBytes: EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES }, depth = 0): string | null {
+function fingerprint(value: unknown, seen: Map<object, number>, budget: FingerprintBudget, depth = 0): string | null {
   try {
     if (value === null) return 'null';
     switch (typeof value) {
@@ -159,6 +218,43 @@ function fingerprint(value: unknown, seen = new Map<object, number>(), budget: F
     }
     return parts.join('|');
   } catch { return null; }
+}
+
+/**
+ * Fingerprints documents that are checked at the same point. A field object shared by two of them (the selection
+ * mask an edit leaves alone) is hashed once per check, and each document keeps its own byte and node budget.
+ *
+ * - `baseline`: each binary field is hashed the moment the walk reaches it, so caller code that runs later in the
+ *   walk (a proxy trap) cannot make its own edit part of the baseline.
+ * - `final`: the structure is walked twice and the two walks must agree, then every binary field is hashed with no
+ *   caller code in between. An edit made during the first walk shows up in the second walk or in the bytes.
+ */
+function documentFingerprints(documents: readonly Document[], maximumBytes: number, mode: 'baseline' | 'final'): (string | null)[] {
+  const hashed = new Map<ArrayBufferView, HashedView>();
+  const walk = () => documents.map(document => {
+    const budget: FingerprintBudget = { nodes: 0, bytes: 0, maximumBytes, views: [], ...(mode === 'baseline' ? { hashed } : {}) };
+    return { structure: fingerprint(document, new Map(), budget), views: budget.views };
+  });
+  const walked = walk();
+  if (mode === 'final') {
+    const again = walk();
+    if (again.some((second, index) => second.structure !== walked[index]!.structure)) return documents.map(() => null);
+  }
+  return walked.map(({ structure, views }) => {
+    if (structure === null) return null;
+    const parts: string[] = [];
+    for (const entry of views) {
+      let hash = entry.hash;
+      if (hash === undefined) {
+        let prior = hashed.get(entry.view);
+        if (!prior) { prior = { length: entry.length, hash: hashBinaryView(entry) }; hashed.set(entry.view, prior); }
+        hash = prior.length === entry.length ? prior.hash : null;
+      }
+      if (hash === null) return null;
+      parts.push(hash);
+    }
+    return `${parts.length}:${parts.join(',')}|${structure}`;
+  });
 }
 
 function safeBuildResult<TReceipt extends object, TRejection extends string>(value: unknown, rejectionCodes: readonly TRejection[]): ExactAgentDocumentBuildResult<TReceipt, TRejection> | null {
@@ -245,19 +341,21 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
   if (!active(options)) return result('cancelled');
   const maximumBytes = options.maximumFingerprintBytes ?? EXACT_AGENT_DOCUMENT_FINGERPRINT_MAX_BYTES;
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) return result('plan-rejected');
-  const documentFingerprint = (document: Document) => fingerprint(document, new Map(), { nodes: 0, bytes: 0, maximumBytes });
   let before: Document | null;
   try { before = useEditorStore.getState().document; } catch { return result('commit-failed'); }
   if (!before) return result('document-missing');
   if (before !== options.expectedDocument) return result('document-changed');
   let historyBefore: ReturnType<typeof useEditorStore.getState>['history'];
   try { historyBefore = useEditorStore.getState().history; } catch { return result('commit-failed'); }
-  const beforeFingerprint = documentFingerprint(before);
-  if (beforeFingerprint === null) return result('plan-rejected');
+  const [beforeFingerprint] = documentFingerprints([before], maximumBytes, 'baseline');
+  if (!beforeFingerprint) return result('plan-rejected');
   const rejectionCodes = options.rejectionCodes ?? (['plan-rejected'] as unknown as readonly TRejection[]);
   let plan: ExactAgentDocumentBuildResult<TReceipt, TRejection> | null;
   try { plan = safeBuildResult<TReceipt, TRejection>(options.build(before), rejectionCodes); } catch { return result('plan-rejected'); }
-  if (documentFingerprint(before) !== beforeFingerprint) return result('plan-rejected');
+  // The builder has returned: `before` is re-checked and the proposed document's baseline taken at this one point.
+  const proposed = plan?.ok && plan.after !== before ? plan.after : null;
+  const [beforeRechecked, proposedFingerprint] = documentFingerprints(proposed ? [before, proposed] : [before], maximumBytes, 'baseline');
+  if (beforeRechecked !== beforeFingerprint) return result('plan-rejected');
   try {
     const state = useEditorStore.getState();
     if (state.document !== before || state.history !== historyBefore) return result('document-changed');
@@ -265,8 +363,8 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
   if (!plan) return result('plan-rejected');
   if (!plan.ok) return result(plan.code);
   if (plan.after === before) return result('no-op');
-  const afterFingerprint = documentFingerprint(plan.after);
-  if (afterFingerprint === null) return result('plan-rejected');
+  const afterFingerprint = proposedFingerprint;
+  if (!afterFingerprint) return result('plan-rejected');
   if (!(options.validateAfter ?? isCanonicalAgentDocumentAfter)(before, plan.after)) return result('plan-rejected');
   if (options.historyRecipeMintWitness && !bindHistoryRecipeMintWitnessPlanV1(options.historyRecipeMintWitness, before, plan.after)) return result('plan-rejected');
   const receipt = inertReceipt(plan.receipt, before, plan.after);
@@ -280,7 +378,8 @@ async function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends o
     if (reentered) return result('commit-failed');
     const finalState = useEditorStore.getState();
     if (finalState.document !== before || finalState.history !== historyBefore) return result('document-changed');
-    if (documentFingerprint(before) !== beforeFingerprint || documentFingerprint(plan.after) !== afterFingerprint) return result('plan-rejected');
+    const [beforeFinal, afterFinal] = documentFingerprints([before, plan.after], maximumBytes, 'final');
+    if (beforeFinal !== beforeFingerprint || afterFinal !== afterFingerprint) return result('plan-rejected');
     try {
       const mutationOptions = options.isolationToken || options.historyRecipeMintWitness || options.resourceDisposeRetainedData || options.resourceReplayRecovery
         ? {

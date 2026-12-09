@@ -3,8 +3,9 @@ import type { Document } from '@/model/Document';
 import { LAYER_STYLE_SELECTION_COMMAND_LABEL, layerStylePresetDefinitionMatches, projectLayerStyleSelection,
   resolveLayerStyleSelectionPreset, type LayerStyleSelectionChoice } from '@/lib/layer/layerStyleSelection';
 import { detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
-import { normalizeSelectedLayerIds, setDocumentForLayerMutation, type LayerMutationState } from '@/state/layerStateHelpers';
+import { normalizeSelectedLayerIds, type LayerMutationState } from '@/state/layerStateHelpers';
 import type { HistoryState } from '@/state/history';
+import { projectionKeepsLayerContext, sameIds } from '@/state/slices/layerAlignmentSlice';
 
 export interface LayerStyleSelectionRequest {
   readonly expectedDocument: Document;
@@ -34,9 +35,6 @@ export interface LayerStyleSelectionSlicePorts<State extends LayerStyleSelection
   get: () => State;
   commitDocumentChange(label: string, buildNext: (document: Document) => Document): void;
 }
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
-}
 
 /** A complete style append uses the native history port and has no pixel/resource hooks. */
 export function createLayerStyleSelectionSlice<State extends LayerStyleSelectionSliceState>({ get, commitDocumentChange }: LayerStyleSelectionSlicePorts<State>): LayerStyleSelectionSlice {
@@ -56,13 +54,7 @@ export function createLayerStyleSelectionSlice<State extends LayerStyleSelection
       commitDocumentChange(LAYER_STYLE_SELECTION_COMMAND_LABEL, (before) => {
         if (before !== document || get() !== state || !layerStylePresetDefinitionMatches(preset, definition)) return before;
         const after = projectLayerStyleSelection(before, memberIds, definition);
-        if (after === before) return before;
-        const context = setDocumentForLayerMutation(after, state, state.selectedLayerIds);
-        if (context.activeLayerId !== state.activeLayerId || !sameIds(context.selectedLayerIds, state.selectedLayerIds)
-          || context.activeEditTarget?.kind !== state.activeEditTarget?.kind || context.activeEditTarget?.layerId !== state.activeEditTarget?.layerId
-          || context.selectedEffectId !== state.selectedEffectId || context.effectSoloTarget !== state.effectSoloTarget
-          || context.compareEffectsEnabled !== state.compareEffectsEnabled || context.compareEffectsPeek !== state.compareEffectsPeek) return before;
-        return after;
+        return after !== before && projectionKeepsLayerContext(after, state) ? after : before;
       });
     },
   };

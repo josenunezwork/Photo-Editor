@@ -99,22 +99,26 @@ function translation(operation: SelectionGeometryOperation): { width: number; he
   return { width, height, offsetX: offset.x, offsetY: offset.y };
 }
 
+/** A crop that rotates or rescales resamples through the layer transform instead of translating. */
+function isResamplingCrop(operation: SelectionGeometryOperation): operation is Extract<SelectionGeometryOperation, { kind: 'crop' }> {
+  return operation.kind === 'crop' && (Boolean(operation.angle) || (operation.scale ?? 1) !== 1);
+}
+
 function outputShape(source: Selection, operation: SelectionGeometryOperation): { width: number; height: number; unchanged: boolean } {
   const shift = translation(operation);
   if (shift) {
-    const bytes = outputByteLength(shift.width, shift.height);
-    void bytes;
+    // Called for its throw: refuse an unallocatable size before any other work.
+    outputByteLength(shift.width, shift.height);
     return {
       width: shift.width,
       height: shift.height,
-      unchanged: !(operation.kind === 'crop' && (operation.angle || (operation.scale ?? 1) !== 1))
+      unchanged: !isResamplingCrop(operation)
         && shift.width === source.width && shift.height === source.height && shift.offsetX === 0 && shift.offsetY === 0,
     };
   }
 
   if (operation.kind === 'scale') {
-    const bytes = outputByteLength(operation.width, operation.height);
-    void bytes;
+    outputByteLength(operation.width, operation.height);
     if (operation.sampling !== undefined && operation.sampling !== 'bilinear' && operation.sampling !== 'nearest') {
       throw new Error('Selection scale sampling must be bilinear or nearest.');
     }
@@ -167,15 +171,13 @@ function sampleBilinear(source: Float32Array, width: number, height: number, x: 
 function materializeTranslation(plan: SelectionGeometryPlan, offsetX: number, offsetY: number): Float32Array {
   const { source, width, height } = plan;
   const output = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const sourceY = y - offsetY;
-    if (sourceY < 0 || sourceY >= source.height) continue;
-    const outputRow = y * width;
-    const sourceRow = sourceY * source.width;
-    for (let x = 0; x < width; x += 1) {
-      const sourceX = x - offsetX;
-      if (sourceX >= 0 && sourceX < source.width) output[outputRow + x] = source.data[sourceRow + sourceX] ?? 0;
-    }
+  // The columns both grids share are one run per row, copied whole.
+  const firstX = Math.max(0, offsetX);
+  const endX = Math.min(width, offsetX + source.width);
+  if (endX <= firstX) return output;
+  for (let y = Math.max(0, offsetY); y < Math.min(height, offsetY + source.height); y += 1) {
+    const sourceStart = (y - offsetY) * source.width + firstX - offsetX;
+    output.set(source.data.subarray(sourceStart, sourceStart + endX - firstX), y * width + firstX);
   }
   return output;
 }
@@ -231,7 +233,7 @@ export function materializeSelectionGeometry(plan: SelectionGeometryPlan): Selec
   const expectedBytes = outputByteLength(plan.width, plan.height);
   if (expectedBytes !== plan.outputBytes) throw new Error('Selection geometry plan byte length is inconsistent.');
 
-  if (plan.operation.kind === 'crop' && (plan.operation.angle || (plan.operation.scale ?? 1) !== 1)) {
+  if (isResamplingCrop(plan.operation)) {
     const scale = plan.operation.scale ?? 1;
     const sourceSize = { w: plan.source.width, h: plan.source.height };
     const size = { w: sourceSize.w * scale, h: sourceSize.h * scale };

@@ -4,8 +4,10 @@
 
 import { clampNumber } from '@/lib/mathUtils';
 
-export const ZOOM_SLIDER_MIN = 0.02; // 2% — matches the viewport clamp floor
-export const ZOOM_SLIDER_MAX = 64; // 6400% — matches the viewport clamp ceiling
+import { VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN } from './viewportZoom';
+
+export const ZOOM_SLIDER_MIN = VIEWPORT_ZOOM_MIN;
+export const ZOOM_SLIDER_MAX = VIEWPORT_ZOOM_MAX;
 
 const ZOOM_SLIDER_RANGE = Math.log(ZOOM_SLIDER_MAX / ZOOM_SLIDER_MIN);
 

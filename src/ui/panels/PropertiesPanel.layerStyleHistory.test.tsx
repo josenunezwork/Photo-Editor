@@ -122,7 +122,7 @@ function renderInspectorWithDropShadow(actions?: DraftActions): void {
     </CanvasActionsProvider>,
   );
 
-  fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 style' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Layer styles 1 style' }));
   act(() => {
     useEditorStore.getState().clearHistory();
   });
@@ -283,8 +283,8 @@ describe('Inspector layer-style slider history', () => {
     scrub(readout, [8, 16, 24]);
     const afterFirst = distance();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 style' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Layer Styles 1 style' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Layer styles 1 style' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Layer styles 1 style' }));
     readout = scrubReadout('Distance');
     stubPointerCapture(readout);
     scrub(readout, [8, 16, 32]);

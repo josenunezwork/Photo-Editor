@@ -16,11 +16,7 @@
  * Pure, no GPU. Alpha preserved.
  */
 
-export interface StippleImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import { REC709, type RgbaImage } from './rgbaImage';
 
 export interface StippleOptions {
   /** Max long edge of the working resolution for relaxation. Default 360. */
@@ -35,7 +31,6 @@ export interface StippleOptions {
   seed?: number;
 }
 
-const REC709 = [0.2126, 0.7152, 0.0722] as const;
 const MAX_POINTS = 6000;
 
 function mulberry32(seed: number): () => number {
@@ -53,9 +48,9 @@ function mulberry32(seed: number): () => number {
  * Stipple an image. Returns a new black-on-white image; the input is not mutated
  * and the original alpha channel is preserved (transparent pixels stay invisible).
  */
-export function stipple(img: StippleImage, options: StippleOptions = {}): StippleImage {
+export function stipple(img: RgbaImage, options: StippleOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: StippleImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const workingEdge = Math.max(16, Math.floor(options.workingEdge ?? 360));

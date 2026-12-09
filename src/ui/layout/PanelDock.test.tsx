@@ -560,9 +560,9 @@ describe('Essentials focus dock chrome', () => {
     expect(screen.getByText('Arrow keys switch panels').className).toContain('sr-only');
   });
 
-  // UX11 B4: a tab badge shows only a count above zero or a kind. "0/0" on
-  // History and Color said nothing; their accessible names keep the summary.
-  it('shows a tab badge only when it carries information, and keeps the full summary in the name', () => {
+  // E2-3: tabs are icon + label with an underline on the active one. Counts moved out of a badge into the
+  // tooltip and the accessible name, so nothing on a tab is smaller than 11px.
+  it('carries a tab count in its accessible name and never draws a badge', () => {
     useEditorStore.getState().setDocument(createBlankDocument(20, 10, 'Badges'));
     useEditorStore.setState({
       activeEssentialPanel: 'layers',
@@ -577,21 +577,23 @@ describe('Essentials focus dock chrome', () => {
       </TooltipProvider>,
     );
 
-    const badgeOf = (panel: string) => document
-      .querySelector('[data-essential-panel-tab="' + panel + '"]')
-      ?.querySelector('span[aria-hidden="true"].absolute')?.textContent ?? null;
     const tab = (panel: string) => document.querySelector('[data-essential-panel-tab="' + panel + '"]');
+    const hasBadge = (panel: string) => tab(panel)?.querySelector('span[aria-hidden="true"].absolute:not(.bottom-0)') !== null;
 
-    expect(badgeOf('layers')).toBe('1');
-    expect(badgeOf('properties')).toBe('Raster');
-    expect(badgeOf('history')).toBeNull();
-    expect(badgeOf('color')).toBeNull();
+    for (const panel of ['layers', 'properties', 'history', 'color']) {
+      expect(hasBadge(panel), panel + ' draws no badge').toBe(false);
+      expect(tab(panel)?.className, panel + ' type floor').not.toMatch(/text-\[(8|9|10)px\]/u);
+    }
+    expect(tab('layers')?.textContent).toBe('Layers');
+    expect(tab('layers')?.getAttribute('aria-label')).toMatch(/^Layers panel\. .*1/u);
+    expect(tab('properties')?.getAttribute('aria-label')).toContain('Raster');
     expect(document.body.textContent).not.toContain('0/0');
     expect(tab('history')?.getAttribute('aria-label')).toMatch(/^History panel\. 0 undo states and 0 redo states/u);
     expect(tab('color')?.getAttribute('aria-label')).toBe('Color panel. 0 saved colors and 0 recent colors');
+    expect(tab('layers')?.querySelector('span.absolute.bottom-0')?.className).toContain('group-aria-selected:bg-accent');
 
     act(() => useEditorStore.setState({ recentColors: ['#112233'] }));
-    expect(badgeOf('color')).toBe('0/1');
+    expect(tab('color')?.getAttribute('aria-label')).toContain('1 recent color');
     view.unmount();
 
     useEditorStore.getState().setDocument(null);
@@ -601,8 +603,6 @@ describe('Essentials focus dock chrome', () => {
         <PanelDock />
       </TooltipProvider>,
     );
-    expect(badgeOf('layers')).toBeNull();
-    expect(badgeOf('properties')).toBeNull();
     expect(tab('layers')?.getAttribute('aria-label')).toBe('Layers panel. No document open');
   });
 

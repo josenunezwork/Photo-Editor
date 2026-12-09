@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { isRecord } from '@/lib/guards';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
+import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -36,7 +37,8 @@ export type RoleMethodSummary = Omit<RunRoleProgramFilesResult, 'photos'> & { re
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
-const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
+/** The editor's shared single-image list, limited to what the batch decoder reads (JPEG, PNG, WebP bytes). */
+const isSupportedInput = (name: string) => isBatchCliImageFileName(name);
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
@@ -46,6 +48,12 @@ export interface MethodRunOptions {
   readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
   readonly sources?: readonly string[];
+  /**
+   * Paths relative to input that the set scans (brand marks, recurring captions, capability set) learn from in place
+   * of the run's own photos; must include every source. A release passes the whole folder so a held subset is not
+   * left with too few witnesses. Omit to learn from the run's photos.
+   */
+  readonly witnessSources?: readonly string[];
   readonly signal?: AbortSignal;
   /** A directory of agent-supplied mattes named by the original file's sha256 (`--mattes`). */
   readonly mattes?: string;
@@ -535,6 +543,8 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string, des
     throw error;
   });
   const entries = await resolveMethodSourceEntries(input, options.sources);
+  const witnesses = options.witnessSources === undefined ? entries : await resolveMethodSourceEntries(input, options.witnessSources);
+  if (witnesses !== entries && entries.some(name => !witnesses.includes(name))) throw new Error('Method witness sources must include every source.');
   const maximumBytes = invocation.method.artifact.limits.bytes;
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;
@@ -547,7 +557,7 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string, des
     : await assertNewBrandMarkSavePath(options.saveBrandMarks, [input, destination]);
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
-  return { invocation, entries, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath };
+  return { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath };
 }
 
 export async function planMethodFiles(options: MethodRunOptions) {
@@ -771,7 +781,7 @@ async function runMethodFilesWithWorkers(
   await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
-  const { invocation, entries, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
+  const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
   const target = invocation.method.artifact.targetProfile;
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
@@ -798,6 +808,7 @@ async function runMethodFilesWithWorkers(
     ...(prepared.recurringCaptions ? { recurringCaptions: prepared.recurringCaptions } : {}),
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(options.sources ? { sources: entries } : {}),
+    ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
@@ -879,12 +890,12 @@ async function runMethodFilesWithWorkers(
   // Workers start only now. The set scans (marks, captions, capability set) visit every photo, so the pool is sized to
   // the set; photo work is dispatched to no more of those workers than there are photos left to run. An explicit job
   // count caps both.
-  const scanWorkers = openWorkers(Math.max(1, Math.min(entries.length,
-    requestedJobs ?? methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, entries)))));
+  const scanWorkers = openWorkers(Math.max(1, Math.min(witnesses.length,
+    requestedJobs ?? methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses)))));
   const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
-    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, scanWorkers, options.signal);
+    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, witnesses, scanWorkers, options.signal);
   } catch (error) {
     options.signal?.throwIfAborted();
     if (!learnBrandMarks) throw error;
@@ -921,7 +932,7 @@ async function runMethodFilesWithWorkers(
   const { setRasters } = preparedSet;
   const markSet = importedMarks?.markSet ?? preparedSet.markSet;
   const recurringCaptions = learnsCaptions
-    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal, scanWorkers) : null;
+    ? await learnRecurringCatalogueCaptions(input, witnesses, maximumBytes, markSet, options.signal, scanWorkers) : null;
   const captionMethod = recurringCaptions?.setting ? { ...invocation.method,
     artifact: { ...invocation.method.artifact, marginText: recurringCaptions.setting } } : undefined;
   const brandMarksDigest = importedMarks?.digest ?? (markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet))));

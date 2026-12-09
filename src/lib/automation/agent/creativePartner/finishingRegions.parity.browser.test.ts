@@ -43,7 +43,8 @@ describe('ADR 0102: native regional finishing effects', () => {
         const maskDigest = await (0, eval)('import("/src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts")') as typeof import('@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan');
         const mapping = await (0, eval)('import("/src/lib/automation/agent/creativePartner/treatmentMapping.ts")') as typeof import('./treatmentMapping');
         const units = await (0, eval)('import("/src/lib/automation/agent/creativePartner/documentUnits.ts")') as typeof import('./documentUnits');
-        const width = dimensions.width; const height = width === 24 ? 16 : 1500;
+        const width = dimensions.width; // Only the long edge sets the document-unit scale (max(width, height) / 1500), so a 2000 x 100 strip proves the same scaling as 2000 x 1500 on 15x fewer pixels.
+        const height = width === 24 ? 16 : 100;
         const source = docs.createDocument({ id: 'cp-native-ranges', name: 'Native ranges', width, height,
           layers: [layers.createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
         const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; document.body.appendChild(canvas);
@@ -60,7 +61,7 @@ describe('ADR 0102: native regional finishing effects', () => {
           uploadMask: (id: string, w: number, h: number, data: Float32Array) => renderer.resources.uploadMaskData(id, w, h, data),
           readMaskPixels: (layer: import('@/model/Layer').Layer) => renderer.readMaskPixelsSrgb(layer),
           disposeLayer: (id: string) => renderer.disposeLayerResource(id) } as unknown as import('@/state/editorStore').LayerResourceBridge;
-        const read = () => { renderer.invalidate(); return [...renderer.readCompositePixelsSrgb(store.useEditorStore.getState().document!).data]; };
+        const read = () => { renderer.invalidate(); return Uint8Array.from(renderer.readCompositePixelsSrgb(store.useEditorStore.getState().document!).data); };
         const out: Array<Record<string, unknown>> = [];
         for (const item of cases) {
           const tonePixels = Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 255 : Math.floor(i / (width * 4)) < height / 2 ? 245 - i % 4 * 4 : 20 + i % 4 * 3);

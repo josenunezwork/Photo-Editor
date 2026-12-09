@@ -374,3 +374,315 @@ export function markCollarProtectedParts(layer: Layer, atlas: PartAtlas, grid: M
     return excluded ? 255 : 0;
   });
 }
+
+/** Per-photo outcome of growing a removal matte over the object's own fringe. */
+export interface MatteFringeGrowth {
+  readonly alpha: Uint8Array;
+  /** Pixels added outside the original matte, including the one-pixel solid margin. */
+  readonly grown: number;
+  /** Object-coloured pixels in the one-pixel ring outside the original matte. */
+  readonly ringResidueBefore: number;
+  /** The same count in the ring outside the grown matte; at most `MIN_RESIDUE_PIXELS`. */
+  readonly ringResidueAfter: number;
+}
+
+const FRINGE_CELL = 8;
+const FRINGE_TOLERANCE = 24;
+/** Contour segment size: settlement is judged per segment of the boundary. */
+const FRINGE_SEGMENT = 16;
+
+/**
+ * A detector or person matte can stop short of the object's anti-aliased edge (a white cable's fringe, a
+ * sticker's red rim), and a fill inside the matte then leaves a ring. Grow the matte one ring at a time over
+ * pixels that read as the object rather than the local backdrop until the ring outside it holds no more than
+ * `MIN_RESIDUE_PIXELS` such pixels. Growth stays inside `bound` and outside `protectedMask`, within
+ * `maxRadius` rings and three times the core's area. Each contour segment is matched against its own rim colour
+ * as well as the whole object's (a white cable meeting a silver plug, a two-coloured sticker). When the whole ring
+ * does not settle, settlement is judged per segment: a segment still advancing over object-coloured pixels when
+ * the rings run out is a same-coloured neighbour, not a fringe, and its growth is withdrawn; a segment stopped by
+ * `bound` or `protectedMask` keeps what it grew. With nothing left grown the result is null.
+ */
+export function growMatteOverFringe(input: Readonly<{
+  source: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
+  matte: Uint8Array;
+  bound?: Uint8Array | null;
+  protectedMask?: Uint8Array | null;
+  maxRadius?: number;
+  residueThreshold: number;
+}>): MatteFringeGrowth | null {
+  const { source, matte, bound, protectedMask, residueThreshold } = input;
+  const { width, height, data } = source;
+  const n = width * height;
+  if (matte.length !== n || data.length < n * 4) return null;
+  const inside = new Uint8Array(n);
+  let coreArea = 0;
+  for (let i = 0; i < n; i++) {
+    if (matte[i]! < 128) continue;
+    inside[i] = 1;
+    coreArea++;
+  }
+  if (coreArea < 16) return null;
+  // Fringe looks like the object at its edge, which can differ from its interior (a red rim around a
+  // white-centred sticker). Both the edge band's colour and the interior's count as the object.
+  const edge: [number[], number[], number[]] = [[], [], []];
+  const interior: [number[], number[], number[]] = [[], [], []];
+  for (let i = 0; i < n; i++) {
+    if (!inside[i]) continue;
+    let atEdge = false;
+    visitNeighbours(i, width, height, neighbour => { if (!inside[neighbour]) atEdge = true; });
+    const target = atEdge ? edge : interior;
+    for (let c = 0; c < 3; c++) target[c]!.push(data[i * 4 + c]!);
+  }
+  const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
+  const references = [edge, interior].filter(sample => sample[0].length)
+    .map(sample => sample.map(median) as [number, number, number]);
+  const segmentsX = Math.ceil(width / FRINGE_SEGMENT);
+  const segmentOf = (i: number) => Math.floor(Math.floor(i / width) / FRINGE_SEGMENT) * segmentsX
+    + Math.floor((i % width) / FRINGE_SEGMENT);
+  const maxRadius = input.maxRadius ?? Math.max(3, Math.min(12, Math.round(Math.sqrt(coreArea) * 0.1)));
+  const reach = maxRadius + 4;
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let i = 0; i < n; i++) {
+    if (!inside[i]) continue;
+    const x = i % width, y = (i - x) / width;
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }
+  const margin = reach + FRINGE_CELL;
+  left = Math.max(0, left - margin); top = Math.max(0, top - margin);
+  right = Math.min(width - 1, right + margin); bottom = Math.min(height - 1, bottom + margin);
+  const eachInWindow = (visit: (i: number) => void) => {
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) visit(y * width + x);
+  };
+
+  // Local backdrop: pixels a few rings beyond the furthest growth, averaged in coarse cells.
+  const distance = new Int16Array(n).fill(-1);
+  let front: number[] = [];
+  eachInWindow(i => { if (inside[i]) { distance[i] = 0; front.push(i); } });
+  // Each pixel near the matte also learns its nearest matte pixel, whose own rim colour is its local reference.
+  const nearest = new Int32Array(n).fill(-1);
+  for (const i of front) nearest[i] = i;
+  for (let d = 1; d <= reach && front.length; d++) {
+    const next: number[] = [];
+    for (const i of front) {
+      visitNeighbours(i, width, height, neighbour => {
+        if (distance[neighbour] !== -1) return;
+        distance[neighbour] = d;
+        nearest[neighbour] = nearest[i]!;
+        next.push(neighbour);
+      });
+    }
+    front = next;
+  }
+  // A local reference: the median colour of the matte pixels around the nearest matte pixel, kept only when it
+  // differs from every whole-object reference (a two-coloured object's other colour).
+  const localReference = new Map<number, readonly [number, number, number] | null>();
+  const referencesNear = (i: number): readonly (readonly [number, number, number])[] => {
+    const anchor = nearest[i]!;
+    if (anchor < 0) return references;
+    let local = localReference.get(anchor);
+    if (local === undefined) {
+      const sample: [number[], number[], number[]] = [[], [], []];
+      const ax = anchor % width, ay = (anchor - ax) / width;
+      for (let y = Math.max(0, ay - 2); y <= Math.min(height - 1, ay + 2); y++) {
+        for (let x = Math.max(0, ax - 2); x <= Math.min(width - 1, ax + 2); x++) {
+          const j = y * width + x;
+          if (matte[j]! >= 128) for (let c = 0; c < 3; c++) sample[c]!.push(data[j * 4 + c]!);
+        }
+      }
+      const candidate = sample[0].length >= 5 ? sample.map(median) as [number, number, number] : null;
+      local = candidate && !references.some(([r, g, b]) =>
+        Math.hypot(candidate[0] - r, candidate[1] - g, candidate[2] - b) < FRINGE_TOLERANCE / 2) ? candidate : null;
+      localReference.set(anchor, local);
+    }
+    return local ? [...references, local] : references;
+  };
+  const cellsX = Math.ceil(width / FRINGE_CELL), cellsY = Math.ceil(height / FRINGE_CELL);
+  const sums = new Float64Array(cellsX * cellsY * 4);
+  const global = [0, 0, 0, 0];
+  eachInWindow(i => {
+    if (distance[i]! <= maxRadius + 1 || protectedMask?.[i]) return;
+    const cell = (Math.floor(Math.floor(i / width) / FRINGE_CELL) * cellsX + Math.floor((i % width) / FRINGE_CELL)) * 4;
+    for (let c = 0; c < 3; c++) {
+      sums[cell + c] += data[i * 4 + c]!;
+      global[c] += data[i * 4 + c]!;
+    }
+    sums[cell + 3]++;
+    global[3]++;
+  });
+  if (!global[3]) return null;
+  const globalMean: [number, number, number] = [
+    global[0]! / global[3]!,
+    global[1]! / global[3]!,
+    global[2]! / global[3]!,
+  ];
+  const colourDistance = (o: number, r: number, g: number, b: number) =>
+    Math.hypot(data[o]! - r, data[o + 1]! - g, data[o + 2]! - b);
+  // The nearest-looking backdrop cell decides: a same-coloured neighbour nearby is backdrop, never fringe.
+  const nearestBackdrop = (i: number): [number, number, number] => {
+    const o = i * 4;
+    const cx = Math.floor((i % width) / FRINGE_CELL), cy = Math.floor(Math.floor(i / width) / FRINGE_CELL);
+    let best = Infinity;
+    let br = globalMean[0], bg = globalMean[1], bb = globalMean[2];
+    for (let y = Math.max(0, cy - 1); y <= Math.min(cellsY - 1, cy + 1); y++) {
+      for (let x = Math.max(0, cx - 1); x <= Math.min(cellsX - 1, cx + 1); x++) {
+        const cell = (y * cellsX + x) * 4;
+        const total = sums[cell + 3]!;
+        if (!total) continue;
+        const r = sums[cell]! / total, g = sums[cell + 1]! / total, b = sums[cell + 2]! / total;
+        const dist = colourDistance(o, r, g, b);
+        if (dist < best) {
+          best = dist;
+          br = r; bg = g; bb = b;
+        }
+      }
+    }
+    return [br, bg, bb];
+  };
+  // Project onto the (object minus backdrop) chroma and RGB axes rather than gating on a large raw RGB distance,
+  // so low-contrast rim blends (such as dark red against brown) are still recognised without absorbing shadows or grain.
+  const residue = (i: number): boolean => {
+    const [br, bg, bb] = nearestBackdrop(i);
+    const o = i * 4;
+    const pr = data[o]! - br, pg = data[o + 1]! - bg, pb = data[o + 2]! - bb;
+    const pSq = pr * pr + pg * pg + pb * pb;
+    if (pSq < 64) return false;
+    const pm = (pr + pg + pb) / 3;
+    const cpr = pr - pm, cpg = pg - pm, cpb = pb - pm;
+    const cpSq = cpr * cpr + cpg * cpg + cpb * cpb;
+    for (const [or, og, ob] of referencesNear(i)) {
+      const vr = or - br, vg = og - bg, vb = ob - bb;
+      const vSq = vr * vr + vg * vg + vb * vb;
+      if (vSq < FRINGE_TOLERANCE * FRINGE_TOLERANCE) continue;
+      const dot = pr * vr + pg * vg + pb * vb;
+      if (dot <= 0) continue;
+      const vNorm = Math.sqrt(vSq);
+      const s = dot / vNorm;
+      const t = s / vNorm;
+      const perp = Math.sqrt(Math.max(0, pSq - s * s));
+      const vm = (vr + vg + vb) / 3;
+      const cvr = vr - vm, cvg = vg - vm, cvb = vb - vm;
+      const cvSq = cvr * cvr + cvg * cvg + cvb * cvb;
+      const cDot = cpr * cvr + cpg * cvg + cpb * cvb;
+      if (cvSq >= 20 * 20) {
+        const cvNorm = Math.sqrt(cvSq);
+        const sc = cDot / cvNorm;
+        const tc = sc / cvNorm;
+        const cPerp = Math.sqrt(Math.max(0, cpSq - sc * sc));
+        if (tc >= 0.18 && sc >= 8 && cPerp <= Math.max(10, sc * 0.75)) return true;
+      }
+      if (cvSq >= 16 * 16 && cDot < 0) continue;
+      if (t >= 0.20 && s >= 10 && perp <= Math.max(12, s * 0.85)) return true;
+    }
+    return false;
+  };
+  // Any admitted weight counts: a person mask's feathered edge is still the area they marked.
+  // A pixel whose segment's growth was withdrawn is never taken again.
+  const withdrawn = new Uint8Array(n);
+  const admissible = (i: number) => !inside[i] && !withdrawn[i] && (!bound || bound[i]! > 0) && !protectedMask?.[i];
+  const ringResidue = (): number[] => {
+    const seen = new Uint8Array(n);
+    const found: number[] = [];
+    eachInWindow(i => {
+      if (!inside[i]) return;
+      visitNeighbours(i, width, height, neighbour => {
+        if (seen[neighbour] || inside[neighbour]) return;
+        seen[neighbour] = 1;
+        // A protected or out-of-bound pixel still counts: the fill cannot reach it, so the ring stays visible.
+        if (residue(neighbour)) found.push(neighbour);
+      });
+    });
+    return found;
+  };
+
+  let ring = ringResidue();
+  const ringResidueBefore = ring.length;
+  if (ringResidueBefore <= residueThreshold) return null;
+  let grown = 0;
+  // Each added pixel belongs to the contour segment of the core pixel it grew from.
+  const segment = new Int32Array(n).fill(-1);
+  const added: number[] = [];
+  for (let step = 0; step < maxRadius && ring.length > residueThreshold; step++) {
+    const additions = ring.filter(admissible);
+    if (!additions.length) break;
+    for (const i of additions) {
+      let from = -1;
+      visitNeighbours(i, width, height, neighbour => {
+        if (from === -1 && inside[neighbour]) from = segment[neighbour]! >= 0 ? segment[neighbour]! : segmentOf(neighbour);
+      });
+      segment[i] = from;
+    }
+    for (const i of additions) inside[i] = 1;
+    added.push(...additions);
+    grown += additions.length;
+    if (grown > coreArea * 3) return null;
+    ring = ringResidue();
+  }
+  if (ring.length > residueThreshold) {
+    // Per-segment settlement. A segment with admissible residue against its growth would keep advancing: it is
+    // a same-coloured neighbour, so its growth is withdrawn (and never retaken). Repeat until none advance.
+    for (let round = 0; round < 64; round++) {
+      const advancing = new Set<number>();
+      for (const i of ring) {
+        if (!admissible(i)) continue;
+        visitNeighbours(i, width, height, neighbour => { if (inside[neighbour] && segment[neighbour]! >= 0) advancing.add(segment[neighbour]!); });
+      }
+      if (!advancing.size) break;
+      for (const i of added) {
+        if (!inside[i] || !advancing.has(segment[i]!)) continue;
+        inside[i] = 0;
+        withdrawn[i] = 1;
+        grown--;
+      }
+      ring = ringResidue();
+    }
+    if (grown <= 0) return null;
+  }
+  // The grown matte is hard: alpha 255 over the object and its rim and 0 outside, so no soft tail
+  // blends rim pixels back in. Add one solid margin pixel unless a multi-pixel exterior component shares the object colour.
+  const alpha = new Uint8Array(n);
+  for (let i = 0; i < n; i++) alpha[i] = inside[i] ? 255 : 0;
+  const contrastingRefs = references.filter(([r, g, b]) =>
+    Math.hypot(r - globalMean[0], g - globalMean[1], b - globalMean[2]) >= FRINGE_TOLERANCE);
+  const marginRefs = contrastingRefs.length ? contrastingRefs : references;
+  const sharesObjectColour = (i: number): boolean => {
+    const o = i * 4;
+    for (const [r, g, b] of marginRefs) {
+      if (colourDistance(o, r, g, b) <= FRINGE_TOLERANCE) return true;
+    }
+    return false;
+  };
+  const touchesInside = (i: number): boolean => {
+    let touches = false;
+    visitNeighbours(i, width, height, neighbour => { if (inside[neighbour]) touches = true; });
+    return touches;
+  };
+  const inExteriorObjectComponent = (start: number): boolean => {
+    if (!sharesObjectColour(start)) return false;
+    const queue = [start];
+    const visited = new Set<number>(queue);
+    for (let head = 0; head < queue.length; head++) {
+      const current = queue[head]!;
+      let reachesBeyond = false;
+      visitNeighbours(current, width, height, neighbour => {
+        if (neighbour === current || inside[neighbour] || visited.has(neighbour)) return;
+        const nx = neighbour % width, ny = (neighbour - nx) / width;
+        if (nx < left || nx > right || ny < top || ny > bottom) return;
+        if (!sharesObjectColour(neighbour)) return;
+        visited.add(neighbour);
+        if (!touchesInside(neighbour)) reachesBeyond = true;
+        queue.push(neighbour);
+      });
+      if (reachesBeyond || visited.size >= 4) return true;
+    }
+    return false;
+  };
+  let solidMargin = 0;
+  eachInWindow(i => {
+    if (inside[i] || alpha[i] === 255 || !admissible(i)) return;
+    if (!touchesInside(i)) return;
+    if (inExteriorObjectComponent(i)) return;
+    alpha[i] = 255;
+    solidMargin++;
+  });
+  return { alpha, grown: grown + solidMargin, ringResidueBefore, ringResidueAfter: ring.length };
+}

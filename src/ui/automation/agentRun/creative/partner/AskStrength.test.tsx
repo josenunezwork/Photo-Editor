@@ -74,10 +74,11 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
     render(<AskExperience {...props(zero)} />);
     expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
-    const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
-    expect(keep.disabled).toBe(true);
-    const status = within(bar()).getByText(ASK_COPY.samePhoto);
-    expect(keep.getAttribute('aria-describedby')).toBe(status.id);
+    // Nothing to keep: the bar shows no Keep (its seat stays, so the bar does not reflow) and says why in plain words.
+    expect(within(bar()).queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    expect((bar().querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(within(bar()).getByText(ASK_COPY.samePhoto)).not.toBeNull();
+    expect(ASK_COPY.samePhoto).toMatch(/back to how it was/u);
     // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
     const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
     expect(document.getElementById(panel.getAttribute('aria-describedby')!)!.textContent).toBe(ASK_COPY.samePhoto);
@@ -226,6 +227,20 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
   });
 
+  it('names a second Keep in the session as its draft bar did, not by the bare graph summary', async () => {
+    const view = await drafted();
+    const earlierKept: readonly AskMessage[] = [
+      { id: 'm0', role: 'user', text: 'blur this', requestOrdinal: 1, reply: 'Blurred, 18 px.', replyDrafted: true, unkept: false },
+      { id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 2, reply: 'Warmer, +48 %', replyDrafted: true, unkept: true },
+    ];
+    const rendered = render(<AskExperience {...props(view, { messages: earlierKept })} />);
+    expect(bar().querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer, +48 %');
+    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      strength: null, announcement: { id: 'kept-second', code: 'committed' } };
+    rendered.rerender(<AskExperience {...props(kept, { messages: earlierKept, keptUndo: { available: true, onUndo: vi.fn() } })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48 %');
+  });
+
   it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {
     const view = await drafted();
     const multiDraft: CreativeAssignmentViewV1 = {
@@ -265,9 +280,9 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 600, height: 600, left: 0, right: 800, width: 800, x: 0, y: 0, toJSON: () => ({}) });
     workspace.append(stack);
     render(<AskExperience {...props(await drafted())} />);
-    expect(bar().style.top).toBe('var(--canvas-draft-top, 48px)');
+    expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
     await act(async () => { stack.remove(); await Promise.resolve(); });
-    expect(bar().style.top).toBe('var(--canvas-draft-top, 48px)');
+    expect(bar().style.bottom).toBe('var(--canvas-draft-bottom, 12px)');
     expect(bar().style.transform).toBe('');
   });
 });

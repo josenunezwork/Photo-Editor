@@ -72,6 +72,11 @@ function sameViewport(left: Viewport, right: Viewport): boolean {
   return left.zoom === right.zoom && left.panX === right.panX && left.panY === right.panY;
 }
 
+/** The current object when `next` equals it, so a repeated write wakes no `viewport` subscriber. */
+function viewportOrSame(current: Viewport, next: Viewport): Viewport {
+  return sameViewport(current, next) ? current : next;
+}
+
 function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): Viewport {
   // The observer can publish a collapsed box mid-layout (the dock swapping to a
   // sheet, the chrome remounting); the pan is expressed against the last box
@@ -153,20 +158,17 @@ export function createViewportSlice<State extends ViewportSliceState>(
     setViewport: (viewport) => {
       assertWorkspaceMutationAllowed();
       set((state) => ({
-        viewport: {
+        viewport: viewportOrSame(state.viewport, {
           ...state.viewport,
           ...viewport,
           zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
-        },
+        }),
         pendingInitialFit: false,
         viewportFollowsCanvas: false,
       }));
     },
     zoomTo: (zoom) => { assertWorkspaceMutationAllowed(); return set((state) => ({
-        viewport: {
-          ...state.viewport,
-          zoom: clampZoom(zoom),
-        },
+        viewport: viewportOrSame(state.viewport, { ...state.viewport, zoom: clampZoom(zoom) }),
         pendingInitialFit: false,
         viewportFollowsCanvas: false,
       })); },
@@ -176,11 +178,11 @@ export function createViewportSlice<State extends ViewportSliceState>(
         const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
 
         return {
-          viewport: {
+          viewport: viewportOrSame(state.viewport, {
             zoom: nextZoom,
             panX: pointX - imageX * nextZoom,
             panY: pointY - imageY * nextZoom,
-          },
+          }),
           pendingInitialFit: false,
           viewportFollowsCanvas: false,
         };
@@ -194,7 +196,7 @@ export function createViewportSlice<State extends ViewportSliceState>(
           bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
         };
         return {
-          viewport: fitViewport(document, { ...canvasSize, fitInsets }),
+          viewport: viewportOrSame(state.viewport, fitViewport(document, { ...canvasSize, fitInsets })),
           pendingInitialFit: false,
           viewportFollowsCanvas: document !== null && hasMeasuredCanvas(canvasSize),
         };
@@ -202,15 +204,15 @@ export function createViewportSlice<State extends ViewportSliceState>(
     },
     actualSize: () => { assertWorkspaceMutationAllowed(); return set((state) => {
         if (!state.document) {
-          return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false, viewportFollowsCanvas: false };
+          return { viewport: viewportOrSame(state.viewport, { ...state.viewport, zoom: 1 }), pendingInitialFit: false, viewportFollowsCanvas: false };
         }
 
         return {
-          viewport: {
+          viewport: viewportOrSame(state.viewport, {
             zoom: 1,
             panX: Math.round((state.canvasSize.width - state.document.width) / 2),
             panY: Math.round((state.canvasSize.height - state.document.height) / 2),
-          },
+          }),
           pendingInitialFit: false,
           viewportFollowsCanvas: false,
         };
@@ -239,7 +241,7 @@ export function createViewportSlice<State extends ViewportSliceState>(
 
         if (shouldFit || shouldRefit) {
           const fitted = fitViewport(state.document, canvasSize);
-          viewport = sameViewport(fitted, state.viewport) ? state.viewport : fitted;
+          viewport = viewportOrSame(state.viewport, fitted);
         } else {
           viewport = reanchorViewport(state, canvasSize);
         }

@@ -81,7 +81,7 @@ ALL LINE NUMBERS VERIFIED BY READING THE FILES AT HEAD 29b5ee3 (working tree cle
 
 ## 1. The browser path has no deadline, and nothing upstream supplies one
 
-`/Users/josenunez/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.ts`
+`~/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.ts`
 - `:308-363` `runAgentBrowserProviderTurnV1(options)` — the whole function. There is NO `setTimeout`, no `AbortController`, no `Promise.race`, no deadline of any kind in this file.
 - `:288` `readonly signal?: AbortSignal;` on `AgentBrowserProviderTurnOptionsV1` — the caller's signal is the ONLY bound.
 - `:333-338` it is threaded verbatim: `createAgentBrowserProviderResponderV1({ apiKey, fetcher: options.fetcher, provider: options.provider, signal: options.signal })`.
@@ -294,7 +294,7 @@ And it is aimed at the wrong layer regardless: `AgentRunWorkspace.tsx:5012-5031`
 
 ## Tests
 
-All new/changed tests go in ONE file: `/Users/josenunez/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.test.ts`. Follow that file's existing idiom: `it.each(['gemini','openai'] as const)` or a `for (const provider of AGENT_BROWSER_PROVIDERS_V1)` loop, the `failure(result)` helper (`:141-147` — it re-asserts membership in the closed six for free), `capturingFetcher`/`jsonResponse`/`finishResponse` helpers, and the assembled-at-runtime `API_KEY` (`:50`; never write a key-shaped literal — a build rule fails on one).
+All new/changed tests go in ONE file: `~/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.test.ts`. Follow that file's existing idiom: `it.each(['gemini','openai'] as const)` or a `for (const provider of AGENT_BROWSER_PROVIDERS_V1)` loop, the `failure(result)` helper (`:141-147` — it re-asserts membership in the closed six for free), `capturingFetcher`/`jsonResponse`/`finishResponse` helpers, and the assembled-at-runtime `API_KEY` (`:50`; never write a key-shaped literal — a build rule fails on one).
 
 ### T0 — MUST-UPDATE existing test (the trap)
 Test: "hands the caller signal to the provider fetch and collapses an abort" (`~:346-378`). Its `expect(seen).toEqual([controller.signal]);` and the comment above it ("Identity, not merely presence") must be replaced. This is NOT weakening a fail-closed test: the property it was buying — an external cancel reaches the socket — is proven behaviourally by the test body already (the injected fetcher rejects ONLY when the signal it was handed fires, and it is `controller.abort()` that fires it). Keep the fetcher mechanics byte-identical; change only the assertion block to:
@@ -512,10 +512,10 @@ None. `npm run automation:manifest` / `automation:agent-kit` are NOT needed — 
 This lane owns exactly these paths and nothing else. `PLAN.md` is **excluded** by rule 2 even where
 the scoping text below names it.
 
-- /Users/josenunez/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.ts
-- /Users/josenunez/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.test.ts
-- /Users/josenunez/Projects/Photo Editor/docs/AUTOMATION.md
-- /Users/josenunez/Projects/Photo Editor/PLAN.md
+- ~/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.ts
+- ~/Projects/Photo Editor/src/lib/automation/provider/agentBrowserProviderTurn.test.ts
+- ~/Projects/Photo Editor/docs/AUTOMATION.md
+- ~/Projects/Photo Editor/PLAN.md
 
 ### Added by the orchestrator after the first handoff attempt (2026-08-21)
 

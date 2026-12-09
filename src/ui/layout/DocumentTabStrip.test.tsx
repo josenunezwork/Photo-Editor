@@ -125,7 +125,7 @@ const GatewayPublisher = forwardRef<GatewayPublisherHandle, {
   commands: AgentCanvasGatewayCommands;
   initialState: GatewayState;
 }>(function GatewayPublisher({ commands, initialState }, ref) {
-  const { setActions } = useCanvasActionsRegistry();
+  const { setActions, publishActionsView } = useCanvasActionsRegistry();
   const [state, setState] = useState(initialState);
 
   useImperativeHandle(ref, () => ({
@@ -135,13 +135,14 @@ const GatewayPublisher = forwardRef<GatewayPublisherHandle, {
     ...state,
     commands,
     register: setActions,
+    publishView: publishActionsView,
   });
 
   return null;
 });
 
-// Keep the strip isolated from the publisher's local rerender. Context must
-// propagate a fresh identity for this sibling to paint the next gateway state.
+// Keep the strip isolated from the publisher's local rerender. The gateway's
+// view announcement must reach this sibling for it to paint the next state.
 const MemoizedDocumentTabStrip = memo(DocumentTabStrip);
 
 function gatewayTab(summary: DocumentTabSummary): DocumentTabSession {
@@ -171,6 +172,24 @@ describe('DocumentTabStrip', () => {
     fireEvent.change(search, { target: { value: 'photo (2)' } });
     expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option').getAttribute('aria-label')).toContain('photo (2)');
+  });
+
+  it('uses one dot rule (accent only when unsaved) and keeps both ends of a long name', () => {
+    const longName = 'Quarterly-Product-Photo-Final-version-2.png';
+    renderStrip(makeActions({ activeDocumentTabId: 'tab-a', documentTabs: [
+      { id: 'tab-a', title: longName, kind: 'document', dirty: false, memoryBytes: 0 },
+      { id: 'tab-b', title: 'Second draft', kind: 'document', dirty: true, memoryBytes: 0 },
+    ] }));
+    const saved = screen.getByRole('tab', { name: longName });
+    const unsaved = screen.getByRole('tab', { name: 'Second draft, unsaved changes' });
+    expect(saved.querySelector('[data-tab-unsaved-dot]')).toBeNull();
+    expect(saved.innerHTML).not.toContain('bg-muted');
+    expect(unsaved.querySelector('[data-tab-unsaved-dot]')?.className).toContain('bg-accent');
+    // The name keeps its start and its end; the full name stays in the accessible name and tooltip.
+    expect(saved.textContent).toContain('Quarterly');
+    expect(saved.textContent).toContain('on-2.png');
+    expect(saved.textContent).toContain('…');
+    expect(saved.getAttribute('title')).toContain(longName);
   });
 
   it('shows composite thumbnails, provenance and pixel sizes in the strip and finder', async () => {

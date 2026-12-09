@@ -6,7 +6,9 @@ import { assessSubjectMatteConfidenceV1, subjectMatteInteriorHoleFraction } from
 import { measureSubjectCutoutQuality, subjectCutoutNeedsEdgeCheck } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
-import { computeSubjectCutout } from './subjectCutout';
+// The local module, not './subjectCutout': this file also runs inside the subject-cutout worker, and the worker client
+// that './subjectCutout' can load would import that worker into itself. With no retained runtime both are the same call.
+import { computeSubjectCutout } from './subjectCutoutLocal';
 
 export interface PointObjectCutoutResult {
   readonly alpha: Uint8Array;
@@ -325,6 +327,48 @@ function upsampleMaskBilinear(
 }
 
 /**
+ * A detail inside an object (a label, a badge, food in a bowl) is enclosed by the object; a stripe of light, a rim,
+ * a flap or half a lamp shade reaches the object's own outline. Above this share of its outline on the silhouette,
+ * a coloured part is a piece of the object's surface, and the click means the whole object.
+ */
+const DETAIL_MAX_SILHOUETTE_CONTACT = 0.12;
+/**
+ * An enclosed detail must also differ clearly in colour from the object around it (RGB distance across its edge):
+ * a printed label or food in a bowl does, a band of shading or a reflection on glass does not.
+ */
+const DETAIL_MIN_SEPARATION = 60;
+
+/** Share of `part`'s outline pixels that lie within 2 px of the object silhouette (`objectAlpha` < 48) or the frame. */
+export function silhouetteContactFraction(part: Float32Array, objectAlpha: Uint8Array, width: number, height: number): number {
+  let outline = 0;
+  let contact = 0;
+  const outside = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height || objectAlpha[y * width + x]! < 48;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (part[i]! < 0.5) continue;
+      const edge = x === 0 || y === 0 || x === width - 1 || y === height - 1
+        || part[i - 1]! < 0.5 || part[i + 1]! < 0.5 || part[i - width]! < 0.5 || part[i + width]! < 0.5;
+      if (!edge) continue;
+      outline += 1;
+      let touches = false;
+      for (let dy = -2; dy <= 2 && !touches; dy += 1) {
+        for (let dx = -2; dx <= 2 && !touches; dx += 1) touches = outside(x + dx, y + dy);
+      }
+      if (touches) contact += 1;
+    }
+  }
+  return outline > 0 ? contact / outline : 1;
+}
+
+/** Keeps a point-prompted object outline only when it is object-sized: not a speck, and not most of the photo. */
+function objectSizedMask(mask: Float32Array | null, width: number, height: number): Float32Array | null {
+  if (!mask) return null;
+  const stats = measureBinaryMask(mask, width, height);
+  return stats.coverage >= 0.002 && stats.coverage <= 0.6 && stats.borderTouches <= 2 ? mask : null;
+}
+
+/**
  * Color grouping can connect a shirt to a product and treat the trousers as background. Separate
  * the clicked component from the portrait before deciding whether to include the person.
  */
@@ -494,7 +538,8 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
             && subjectShare >= 0.008
             && subjectShare <= 0.65
             && stats.compactness <= 26
-            && sep >= Math.max(26, cand.threshold * 1.15)
+            && sep >= Math.max(DETAIL_MIN_SEPARATION, cand.threshold * 1.15)
+            && silhouetteContactFraction(closedComp, cutout.alpha, work.width, work.height) <= DETAIL_MAX_SILHOUETTE_CONTACT
           ) {
             const score = sep * 1.15 - stats.compactness * 1.3;
             if (score > bestSubScore) {
@@ -518,6 +563,10 @@ export async function isolatePointedObjectMask(options: IsolatePointedObjectOpti
   }
 
   if (!chosenWorkMask && options.preferWholeSubject) chosenWorkMask = readBusyPointMask();
+  // No subject matte (a busy table, several things in view): the point-prompted segmenter outlines the object under
+  // the click. A colour flood is only the fallback, because on a shaded or textured object it stops at the first
+  // change of light and returns a stripe of it.
+  if (!chosenWorkMask && !cutout) chosenWorkMask = objectSizedMask(readBusyPointMask(), work.width, work.height);
 
   if (!chosenWorkMask) {
     let best: (typeof fuzzyCandidates)[number] | null = null;

@@ -70,7 +70,7 @@ function encodeTransformedCarrierJpeg(
 
 async function runEdit(width: number, height: number, source: Uint8Array, mask: Uint8Array, prompt: string, replyBytes: Buffer) {
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => (init?.method === 'POST' ? output(replyBytes) : catalog()));
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+  const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
   const identity = await adapter.status(signal());
   const request: GeneralImageServiceRequest = {
     version: GENERAL_IMAGE_PROTOCOL,
@@ -209,13 +209,13 @@ describe('Gemini carrier global registration and resampled alignment reference',
     const rotatedReply = encodeTransformedCarrierJpeg(targetEdited, plan.focus!.width, plan.focus!.height, plan.mapping, 0, 0, 1.0, 4, 85);
     await expect(runEdit(w, h, source, mask, 'LOCAL EDIT: Make the glass interior look real.', rotatedReply)).rejects.toMatchObject({
       reason: 'misaligned-candidate',
-      message: 'The result did not line up with your photo.',
+      message: expect.stringMatching(/^The result did not line up with your photo\. \[check [a-z-]+: [a-zA-Z]+=-?[\d.]+(, [a-zA-Z]+=-?[\d.]+)*\]$/),
     });
 
     const zoomedReply = encodeTransformedCarrierJpeg(targetEdited, plan.focus!.width, plan.focus!.height, plan.mapping, 0, 0, 1.08, 0, 85);
     await expect(runEdit(w, h, source, mask, 'LOCAL EDIT: Make the glass interior look real.', zoomedReply)).rejects.toMatchObject({
       reason: 'misaligned-candidate',
-      message: 'The result did not line up with your photo.',
+      message: expect.stringMatching(/^The result did not line up with your photo\. \[check [a-z-]+: [a-zA-Z]+=-?[\d.]+(, [a-zA-Z]+=-?[\d.]+)*\]$/),
     });
   }, 30000);
 

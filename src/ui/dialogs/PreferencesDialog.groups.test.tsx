@@ -172,3 +172,30 @@ describe('PreferencesDialog groups', () => {
     expect(within(appearance).queryByRole('button', { name: 'Reset Workspace' })).toBeNull();
   });
 });
+
+describe('PreferencesDialog form pattern (E2-6)', () => {
+  it('sets group labels in sentence case at Meta size, not as uppercase 10px labels', () => {
+    renderPreferences();
+
+    for (const name of ['Workspace experience', 'Appearance', 'Workspace', 'Colors']) {
+      const heading = screen.getByText(name, { selector: 'div' });
+      expect(heading.className).not.toMatch(/\buppercase\b/);
+      expect(heading.className).not.toMatch(/text-\[10px\]/);
+    }
+  });
+
+  it('keeps the workspace choice from drawing a focus box through its heading', () => {
+    renderPreferences();
+
+    const experience = screen.getByRole('region', { name: 'Workspace experience' });
+    expect(experience.className).toMatch(/\boutline-none\b/);
+  });
+
+  it('draws the workspace checkboxes as plain rows with the box at the left', () => {
+    renderPreferences();
+
+    const rulers = screen.getByRole('checkbox', { name: 'Show rulers' }).closest('label');
+    expect(rulers?.firstElementChild?.getAttribute('type')).toBe('checkbox');
+    expect(rulers?.className).not.toMatch(/\bbg-input\b/);
+  });
+});

@@ -21,6 +21,15 @@ describe('Activity controlled navigation', () => {
     expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.stop} (attention|current|parked|completed)$`) })).toBeNull();
     expect(screen.getByText(COPY.history)).toBeTruthy();
   });
+  it('drops its own title and inset inside Ask, which already shows the Activity heading', () => {
+    const rendered = render(<ActivityPanel embedded cards={[card('parked')]} onOpenReview={vi.fn()} />);
+    const title = screen.getByRole('heading', { level: 2, name: COPY.title });
+    expect(title.className).toBe('sr-only');
+    expect(title.closest('section')!.className).not.toContain('p-3');
+    rendered.rerender(<ActivityPanel cards={[card('parked')]} onOpenReview={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 2, name: COPY.title }).className).not.toContain('sr-only');
+    expect(screen.getByRole('heading', { level: 2, name: COPY.title }).closest('section')!.className).toContain('p-3');
+  });
   it('offers Stop only with an explicit live action and preserves an honest empty state', () => {
     const onStop = vi.fn();
     const rendered = render(<ActivityPanel cards={[{ ...card('current'), origin: 'live', canStop: true }]} onOpenReview={vi.fn()} onStop={onStop} />);

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { planEvalQueueItems } from './evalPlan';
 import { judgeCacheIdentity } from './judgeCache';
@@ -11,6 +10,7 @@ import { EVAL_TASK_SETS } from './types';
 import { loadEvalTaskSelection } from './tasks';
 import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeCheckVerdict } from './types';
 import type { RgbaImage } from './imageIo';
+import { isEntryModule } from '../lib/isEntryModule';
 
 export interface CatalogueJudgeComparison {
   readonly runKey: string;
@@ -180,7 +180,7 @@ async function cataloguePairs(aRoot: string, bRoot: string, runTags: readonly st
   };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void (async () => {
     const { values } = parseArgs({ options: {
       a: { type: 'string' },

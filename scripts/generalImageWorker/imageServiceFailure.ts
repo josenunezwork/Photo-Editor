@@ -3,8 +3,10 @@ import { isGeneralImageServiceFailureReason, type GeneralImageImageResponseDiagn
 /** A trusted adapter reports only fixed failure categories and dispatch certainty. */
 export type ImageFailureKind = 'billing' | 'auth' | 'model-unavailable' | 'input' | 'rate' | 'content' | 'invalid' | 'unknown';
 export type ImageDispatchState = 'sent' | 'notSent' | 'unknown';
+/** The generic message a failure carries when its adapter gave none; it says nothing a client needs. */
+export const DEFAULT_IMAGE_FAILURE_MESSAGE = 'The image service request failed.';
 export class ImageServiceFailure extends Error {
-  constructor(readonly kind: ImageFailureKind, readonly dispatch: ImageDispatchState, message = 'The image service request failed.', readonly diagnostic?: GeneralImageImageResponseDiagnostic, readonly reason?: GeneralImageServiceFailureReason, readonly receipt?: GeneralImageImageReceipt, readonly receipts?: readonly GeneralImageImageReceipt[]) {
+  constructor(readonly kind: ImageFailureKind, readonly dispatch: ImageDispatchState, message = DEFAULT_IMAGE_FAILURE_MESSAGE, readonly diagnostic?: GeneralImageImageResponseDiagnostic, readonly reason?: GeneralImageServiceFailureReason, readonly receipt?: GeneralImageImageReceipt, readonly receipts?: readonly GeneralImageImageReceipt[]) {
     super(message); this.name = 'ImageServiceFailure';
     if (reason !== undefined && !isGeneralImageServiceFailureReason(reason)) throw new TypeError('Invalid image service failure reason.');
   }

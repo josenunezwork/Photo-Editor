@@ -1,7 +1,7 @@
 import { downloadBlob } from '@/lib/export/encode';
 import { FOLDER_EXPORT_LOCK, FolderConflictWriteError, folderNameKey, writeFolderFile } from '@/lib/export/folderConflictWriter';
 import { batchExportPrepareWindow } from '@/lib/export/exportEncodePool';
-import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
+import { batchExportBaseName, reserveExportFileName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
   batchExportConflictPolicy,
@@ -62,19 +62,12 @@ function reserveUniqueName(
   reservedNames?: ReadonlySet<string>,
 ): string {
   const dot = requestedName.lastIndexOf('.');
-  const stem = dot >= 0 ? requestedName.slice(0, dot) : requestedName;
-  const extension = dot >= 0 ? requestedName.slice(dot) : '';
-  let candidate = requestedName;
-  for (let suffix = 2; ; suffix += 1) {
-    const key = nameKey(candidate);
-    const collidesWithReserved =
-      candidate !== requestedName && Boolean(reservedNames?.has(key));
-    if (!seenNames.has(key) && !collidesWithReserved) {
-      seenNames.add(key);
-      return candidate;
-    }
-    candidate = `${stem} (${suffix.toString()})${extension}`;
-  }
+  return reserveExportFileName(
+    dot >= 0 ? requestedName.slice(0, dot) : requestedName,
+    dot >= 0 ? requestedName.slice(dot) : '',
+    seenNames,
+    reservedNames,
+  );
 }
 
 export interface DownloadsDeliverer {

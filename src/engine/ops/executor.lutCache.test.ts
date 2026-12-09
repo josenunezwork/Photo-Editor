@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OpExecutor } from './executor';
+import { createAdjustmentNode } from './registry';
 
 type LutEntry = { kind: 'curve' | 'gradient-ramp'; key: string; texture: { destroy: () => void } };
 type LutExecutor = { lutCache: Map<string, LutEntry> };
@@ -47,5 +48,40 @@ describe('OpExecutor LUT cache retirement', () => {
     remember.call(executor, 'shared-node', { kind: 'curve', key: 'same-param-hash', texture: curveReplacement });
     expect(gradient.destroy).toHaveBeenCalledOnce();
     expect(cached.call(lookup, 'shared-node', 'same-param-hash', 'curve')).toBe(curveReplacement);
+  });
+});
+
+describe('OpExecutor LUT upload faults', () => {
+  type LutTexture = { uploadPixels: () => void; destroy: () => void };
+  type UploadExecutor = {
+    gl: Record<string, number>;
+    lutCache: Map<string, { kind: 'curve' | 'gradient-ramp'; key: string; texture: LutTexture }>;
+    cachedLut: () => null;
+    rememberLut: (nodeId: string, entry: { kind: 'curve' | 'gradient-ramp'; key: string; texture: LutTexture }) => void;
+    invalidateEffectCache: (nodeId: string) => void;
+  };
+  const prototype = OpExecutor.prototype as unknown as {
+    curveLut: (this: UploadExecutor, node: unknown) => LutTexture;
+    gradientRampLut: (this: UploadExecutor, node: unknown) => LutTexture;
+    rememberLut: UploadExecutor['rememberLut'];
+    invalidateEffectCache: UploadExecutor['invalidateEffectCache'];
+  };
+  const executor = (): UploadExecutor => ({
+    gl: {}, lutCache: new Map(), cachedLut: () => null,
+    rememberLut: prototype.rememberLut, invalidateEffectCache: prototype.invalidateEffectCache,
+  });
+
+  it.each([
+    ['curve', 'curveLut', createAdjustmentNode('curves')],
+    ['gradient-ramp', 'gradientRampLut', createAdjustmentNode('gradient-map')],
+  ] as const)('drops a reused %s texture whose re-upload faulted instead of keeping it under its old key', (kind, method, node) => {
+    const texture = { destroy: vi.fn(), uploadPixels: vi.fn(() => { throw new Error('upload failed'); }) };
+    const stub = executor();
+    stub.lutCache.set(node.id, { kind, key: 'previous-params', texture });
+
+    expect(() => prototype[method].call(stub, node)).toThrow('upload failed');
+    // The texture may hold a partial upload; a later return to the old parameters must rebuild it.
+    expect(stub.lutCache.has(node.id)).toBe(false);
+    expect(texture.destroy).toHaveBeenCalledOnce();
   });
 });

@@ -6,7 +6,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './launcherBackend';
-import { archivePaidProviderResponse, withPaidResponseArchive } from './paidResponseArchive';
+import { archivePaidProviderResponse, paidCarrierDiagnostics, withPaidResponseArchive } from './paidResponseArchive';
 import { createOpenAIImageService } from './openAIImageService';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import jpeg from 'jpeg-js';
@@ -17,7 +17,7 @@ afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { rec
 const request: GeneralImageServiceRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'fixture-task', intentEpoch: 0,
   source: { id: 'source', role: 'source', name: 'Photo', ...encodeGeneralImagePixels(2, 1, Uint8Array.of(12, 21, 43, 255, 48, 49, 50, 255))! },
-  mask: null, prompt: 'SECRET REQUEST TEXT', maxCostMicros: 500_000,
+  mask: null, prompt: 'fixture request prompt', maxCostMicros: 500_000,
 };
 
 it('archives an exact paid image before the adapter rejects its dimensions, without response text or credentials', async () => {
@@ -42,10 +42,13 @@ it('archives an exact paid image before the adapter rejects its dimensions, with
     images: [{ file: 'response-0-0.png', format: 'png', width: 3, height: 2, bytes: raw.length, nonOpaquePixels: 0, minAlpha: 255 }] });
   expect(await readFile(join(dir, 'response-0-0.png'))).toEqual(raw);
   expect(receiptText).not.toContain('SECRET');
+  expect(receiptText).not.toContain(request.prompt);
   const files = await readdir(dir);
   const contents = await Promise.all(files.map(file => readFile(join(dir, file))));
   expect(contents.some(bytes => bytes.includes(Buffer.from('SECRET')))).toBe(false);
-  expect((await readdir(dir)).sort()).toEqual(['input-0.png', 'receipt.json', 'response-0-0.png']);
+  // The engine's own prompt is filed only in the replay request (a $0 replay needs it), never in the receipt.
+  expect(files.filter((_, index) => contents[index]!.includes(Buffer.from(request.prompt)))).toEqual(['replay-request.json']);
+  expect((await readdir(dir)).sort()).toEqual(['input-0.png', 'receipt.json', 'replay-request.json', 'replay-source.png', 'response-0-0.png']);
 });
 
 it.each([false, true])('preserves accepted adapter output and outbound bytes with streaming=%s', async streaming => {
@@ -117,7 +120,7 @@ it('captures a real Gemini adapter refusal after the paid response and input are
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method !== 'POST'
     ? Response.json({ models: [{ name: `models/${model}` }] })
     : Response.json({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: raw.toString('base64') }] }] }));
-  const base = createGeminiImageService({ apiKey: 'fixture', maxCostMicrosPerCall: 1_500_000, fetcher });
+  const base = createGeminiImageService({ model, apiKey: 'fixture', maxCostMicrosPerCall: 1_500_000, fetcher });
   const imageService = await base.status(new AbortController().signal);
   await expect(withPaidResponseArchive(base, root, 'gemini').imageEdit({ ...request, imageService, maxCostMicros: 1_500_000 }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'sent' });
   expect(fetcher).toHaveBeenCalledTimes(2);
@@ -158,4 +161,24 @@ it('records alpha on exact archived PNG bytes, including masks, without losing m
   const receipt = JSON.parse(await readFile(join(root, call!, 'receipt.json'), 'utf8'));
   expect(receipt.images).toMatchObject([{ nonOpaquePixels: 2, minAlpha: 0 }, { nonOpaquePixels: null, minAlpha: null }]);
   expect(await readFile(join(root, call!, 'response-0-0.png'))).toEqual(raw);
+});
+
+it('files carrier planes and check measurements beside the paid response, and does nothing outside an archive', async () => {
+  expect(paidCarrierDiagnostics()).toBeNull();
+  const root = await mkdtemp(join(tmpdir(), 'paid-archive-')); roots.push(root);
+  const plane = Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 255);
+  const service = withPaidResponseArchive({ status: async () => ({ available: true }), imageEdit: async () => {
+    const diagnostics = paidCarrierDiagnostics()!;
+    diagnostics.plane('frame', 2, 1, plane);
+    plane.fill(0); // the composition zeroes its frame after the copy is taken
+    diagnostics.checks({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
+    await diagnostics.flush();
+    throw new Error('refused');
+  } } as never, root, 'gemini');
+  await expect(service.imageEdit(request, new AbortController().signal)).rejects.toThrow('refused');
+  const [call] = await readdir(root);
+  const dir = join(root, call!);
+  expect((await readdir(dir)).sort()).toEqual(['checks-0.json', 'plane-frame.png', 'receipt.json', 'replay-request.json', 'replay-source.png']);
+  expect(JSON.parse(await readFile(join(dir, 'checks-0.json'), 'utf8'))).toEqual({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
+  expect(Array.from((await decodePngPixels(await readFile(join(dir, 'plane-frame.png')))).data)).toEqual([1, 2, 3, 255, 4, 5, 6, 255]);
 });

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { expect } from 'vitest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { downsamplePixelBuffer } from '@/lib/library/projectDocuments';
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
   buildLocalMethodMarkEvidence,
@@ -136,9 +136,8 @@ export async function verifySetParity(
   label: string,
   items: readonly { readonly name: string; readonly raster: BrandMarkRaster }[],
   replacementMark: GeneralImageMethodReplacementMark,
-  /** Run only every `count`th item's look checks (starting at `index`). The learned mark set and its parity checks
-   * still cover every item, so each shard asserts the same set; the union of all shards is the whole run. */
-  shard?: { readonly index: number; readonly count: number },
+  /** A part file runs the look comparisons for its slice only; the learned mark set always sees every item. */
+  slice?: { readonly start: number; readonly end: number },
 ) {
   const mainLearner = createBrandMarkLearner();
   const curLearner = createBrandMarkLearner();
@@ -176,8 +175,7 @@ export async function verifySetParity(
     marginText: 'check',
   });
 
-  for (const [itemIndex, item] of items.entries()) {
-    if (shard && itemIndex % shard.count !== shard.index) continue;
+  for (const item of slice ? items.slice(slice.start, slice.end) : items) {
     const baseSource: LocalMethodSource = {
       width: item.raster.width,
       height: item.raster.height,

@@ -45,7 +45,7 @@ describe('MenuBar dialog margins', () => {
 
   it('keeps shortcut-help data with the lazy dialog instead of MenuBar boot', () => {
     expect(menuBarSource).not.toContain('KEYBOARD_SHORTCUT_SECTIONS');
-    expect(shortcutsSource).toContain('KEYBOARD_SHORTCUT_SECTIONS');
+    expect(shortcutsSource).toContain('shortcutSectionsForContext');
   });
 
   it('mounts the store-owned Color Range host with only its load-retry props', () => {

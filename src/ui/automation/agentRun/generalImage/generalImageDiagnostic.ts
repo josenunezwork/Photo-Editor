@@ -31,6 +31,27 @@ export function generalImageDiagnostic(view: GeneralImageTaskView) {
       costStatus: receipt.costStatus,
       httpStatus: receipt.upstreamFailure?.httpStatus ?? null,
     })),
+    // Regional paid repair: each gate decision, including the paid-vs-local comparison (stage 'comparison', admitted =
+    // the paid draft was kept). Layer ids, reasons, witnesses and summaries are left out: they can quote the request.
+    regionalRepairTrace: (view.regionalRepairTrace ?? []).map(event => ({
+      route: event.route,
+      admitted: event.admitted,
+      gate: event.gate,
+      stage: event.stage ?? null,
+    })),
+    workerSourceOutcomes: (view.workerSourceOutcomes ?? []).map(outcome => ({
+      kind: outcome.kind,
+      refused: outcome.refused,
+      ...(outcome.removalMethod === undefined ? {} : { removalMethod: outcome.removalMethod }),
+      ...(outcome.textureTiles === undefined ? {} : { textureTiles: outcome.textureTiles }),
+    })),
+    fringeGrowthCount: (view.fringeGrowth ?? []).length,
+    programAttempts: (view.layerProgram?.attempts ?? []).map(attempt => ({
+      rung: attempt.rung,
+      sourceKind: attempt.sourceKind,
+      outcome: attempt.outcome,
+      costMicros: attempt.costMicros ?? null,
+    })),
   };
 }
 

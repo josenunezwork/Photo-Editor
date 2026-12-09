@@ -21,7 +21,6 @@ export function withSimulatedWholePhotoClick(controller: GeneralImageTaskControl
   const origResume = controller.resume.bind(controller);
   const origProceed = controller.proceed.bind(controller);
   const origContinue = controller.continueAssignment.bind(controller);
-  const origTryThreeMore = controller.tryThreeMore?.bind(controller);
   const origRetryFailed = controller.retryFailedOption?.bind(controller);
   const origSteer = controller.steer.bind(controller);
 
@@ -52,12 +51,6 @@ export function withSimulatedWholePhotoClick(controller: GeneralImageTaskControl
     await origContinue(direction);
     await clickIfScopePaused();
   };
-  if (origTryThreeMore) {
-    mutable.tryThreeMore = async () => {
-      await origTryThreeMore();
-      await clickIfScopePaused();
-    };
-  }
   if (origRetryFailed) {
     mutable.retryFailedOption = async option => {
       await origRetryFailed(option);

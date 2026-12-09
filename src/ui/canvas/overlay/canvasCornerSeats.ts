@@ -1,38 +1,27 @@
 /**
- * The canvas's bottom-right corner, as arithmetic instead of prose.
+ * The canvas's floating chrome, as arithmetic instead of prose.
  *
- * Corner ownership (keep new widgets a deliberate choice). The bottom-right is
- * a FOUR-seat stack, and every seat is the one below it plus a control and its
- * air — so a widget added without a seat lands on another one. Declaring a
- * seat's value anywhere but here is what `canvasCornerSeats.test.ts` refuses:
- * four values that relate to each other only in prose collide at some
- * viewport, and that test's own doc records the two occasions they did. The
- * coarse tiers exist because the bar's and the bell's controls take the 44 px
- * floor on a touch pointer, which makes every seat above them taller too.
+ * E2-1 (one floating stack). On a desktop viewport (`sm` and wider) the bottom
+ * of the canvas is ONE row, 0.75 rem above the canvas edge, and each seat in it
+ * holds one thing:
  *
- * Seat 1 — `VIEW_BAR_BOTTOM_INSET_STYLE`, 0.75 rem: the zoom/view bar
- *   (`CanvasViewBar`), one row at every width.
- * Seat 2 — `NOTIFICATION_TRIGGER_INSET_CLASS`, 3.5 rem fine / 4.5 rem coarse:
- *   the notification bell (`NotificationCenter`).
- * Seat 3 — `AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS`, 6.5 rem fine / 8.25 rem
- *   coarse: the Jobs launcher, which renders OUTSIDE `.app-chrome`
- *   (`automationRuntime/AutomationWorkspaceHost`) and so adds AppShell's
- *   published `--editor-bottom-gutter` to its own seat. It imports the two
- *   class strings from here rather than restating their `calc()` bodies, which
- *   is why the classes — not the bodies — are the literals below.
- * Seat 4 — `CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS`, 11.5 rem on the phone tier:
- *   the contextual suggestion strip (`ContextualActionBar`). At `sm` and wider
- *   the strip moves out of the stack into its own row beside the bell, where it
- *   takes `bottom-14` on a fine pointer and the bell's own coarse tier on a
- *   coarse one. Neither tier may be a single `bottom-12`: 3 rem sits INSIDE the
- *   3.375 rem coarse bar (the census counted that overlap on six surfaces at
- *   1024×768 coarse) and 2 px inside the 2.375 rem fine one.
+ * - bottom-right, the view bar (`CanvasViewBar`), with the notification bell
+ *   (`NotificationCenter`) joined to its left end;
+ * - bottom-centre, one action bar: the contextual suggestions
+ *   (`ContextualActionBar`) or, while it shows, the instant-effect pill
+ *   (`InstantEffectPill`), which REPLACES the suggestions instead of stacking
+ *   above them.
  *
- * The bottom-LEFT corner is a separate stack, and its one positioned member is
- * described here too — `SELECTION_HUD_BOTTOM_INSET_CLASS`, below seat 4. It is
- * not a seat in the right-hand stack (nothing sits on top of it), but it clears
- * the SAME view bar, which is why its arithmetic belongs beside the bar's
- * height rather than beside the HUD's markup.
+ * Every member of the row is a 36 px floating bar on a fine pointer (`p-1`
+ * around a 28 px control), so their bottoms and tops line up. The bell needs to
+ * know where the bar's left end is, and the action bar where the bell's is; the
+ * bar publishes its own measured width as {@link VIEW_BAR_WIDTH_VARIABLE} for
+ * exactly that, so neither is a guess about how many controls the bar holds.
+ *
+ * Below `sm` (a phone) the old vertical stack stays: the bar scrolls across the
+ * whole width there, so the bell, the Jobs launcher and the strip sit above it.
+ * The Jobs launcher is stacked there too; at `sm` and wider on a fine pointer
+ * it is a 36 px capsule that joins the row left of the bell.
  *
  * Every class string below is written as a literal on purpose: Tailwind scans
  * this file (`content: ['./src/**\/*.{ts,tsx}']`) for the arbitrary-value
@@ -56,19 +45,38 @@ export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVA
 
 /**
  * The view bar's own height, in the two pointer tiers, as the parts it is made
- * of: `p-1` twice, one control, and the two 1 px borders. Seat 2 and the
- * strip's wide-viewport tier are this plus air, and the seats test is what
- * keeps that true.
+ * of: `p-1` twice and one control. Its hairline is an inset ring, which takes
+ * no height, so a fine bar is the 36 px every floating bar on the canvas is.
  */
 export const VIEW_BAR_HEIGHT_REM = {
   /** `[@media(pointer:coarse)]:h-11` — the product's 44 px floor. */
-  coarse: 0.5 + 2.75 + 0.125,
+  coarse: 0.5 + 2.75,
   /** `size="sm"` — the 28 px fine-pointer step. */
-  fine: 0.5 + 1.75 + 0.125,
+  fine: 0.5 + 1.75,
 } as const;
 
-/** Seat 2 — the notification bell's trigger, one control and its air above the bar. */
-export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
+/**
+ * The CSS custom property the view bar publishes on the root element: its own
+ * border-box width in px, measured, `0px` while it is not laid out. The bell
+ * and the bottom-centre action bar read it to stand clear of the bar's LEFT
+ * end, which moves with the zoom field's notice and the guide controls.
+ */
+export const VIEW_BAR_WIDTH_VARIABLE = '--canvas-view-bar-w';
+
+/**
+ * The notification bell's seat.
+ *
+ * On a phone it is seat 2 of the vertical stack: one control and its air above
+ * the bar in each pointer tier. At `sm` and wider it joins the bar's row at the
+ * bar's left end: the same 0.75 rem inset as the bar on a fine pointer (the
+ * bell is the bar's 36 px height), and centred on the 52 px coarse bar on a
+ * coarse one (a 44 px bell, 0.25 rem higher). Its right edge is the bar's left
+ * edge plus 0.375 rem of air.
+ */
+export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))] sm:bottom-[calc(0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:coarse)]:bottom-[calc(1rem+var(--agent-canvas-reply-peek-inset,0px))] sm:right-[calc(0.75rem+var(--canvas-view-bar-w,0px)+0.375rem)]';
+
+/** The bell's own width at `sm` and wider on a fine pointer: the 36 px floating capsule. */
+export const NOTIFICATION_TRIGGER_WIDTH_REM = 2.25;
 
 /**
  * Seat 3 — the Jobs launcher's whole `bottom-[…]` class in each tier.
@@ -83,6 +91,19 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS = {
   coarse: '[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]',
   fine: 'bottom-[calc(var(--editor-bottom-gutter,0px)+6.5rem+var(--agent-canvas-reply-peek-inset,0px))]',
 } as const;
+
+/**
+ * Seat 3 on the row — at `sm` and wider on a fine pointer the Jobs launcher is
+ * a 36 px capsule IN the bottom row, not a 44 px square above it. It shares
+ * the view bar's inset and stands left of the bell: the bar's measured width,
+ * 0.375 rem of air, the bell's 2.25 rem, and 0.375 rem more. On a coarse
+ * pointer it keeps the stacked seat and its 44 px floor. The strip's right
+ * reserve ({@link JOBS_LAUNCHER_ROW_RESERVE_REM}) clears the capsule.
+ */
+export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:fine)]:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+0.375rem+2.25rem+0.375rem)] sm:[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
+
+/** Room the action bar leaves for the launcher capsule: its air plus the widest capsule (icon and count badge). */
+export const JOBS_LAUNCHER_ROW_RESERVE_REM = 4.5;
 
 /** The `calc()` body of a `bottom-[calc(…)]` class token, without its wrapper. */
 function calcBody(classToken: string): string {
@@ -100,77 +121,52 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
 } as const;
 
 /**
- * Seat 4 — where the contextual suggestion strip sits, in both disclosure
- * states.
+ * The bottom-centre action seat: where the contextual suggestion strip sits,
+ * in both disclosure states, and where the instant-effect pill takes its place.
  *
- * The right inset rides AppShell's published `--editor-right-gutter`, which
- * mirrors the stage's grid template branch for branch. A private
- * `panelWidth + 16` computed in MenuBar knows about the panel dock and nothing
- * else, so it runs the strip underneath the Ask column whenever Ask is in
- * column presentation; `gutter + 0.75rem` is the same arithmetic for the dock
- * (the gutter is `panelWidth + 4`) and right for every other branch. The extra
- * 3.25rem on top of that reserves the bell's and the Jobs launcher's column —
- * without it the bell is painted on the bar's "Hide" at 1024. It is the coarse
- * column on BOTH pointers: the launcher is 44 px wide on a fine
- * pointer too, and a fine-only 3.25 rem tier ran the strip 4 px under it at
- * 1024×768 with the dock open (strip x 64–680, Jobs x 676–720). The strip also
- * stays one control row high (no rationale line), so its top sits below the
- * launcher's seat and clears it even when a count badge widens the launcher.
+ * At `sm` and wider it is the canvas's bottom row, 0.75 rem above the edge like
+ * the view bar, in the span between the tool column and the bell: the left
+ * edge is the toolbar plus 12 px, and the right inset is the editor's published
+ * right gutter, the bar's 0.75 rem, the bar's measured width, the bell's
+ * 2.25 rem with 0.375 rem of air either side, and 0.5 rem more so the strip
+ * never touches the bell. `--editor-right-gutter` mirrors the stage's grid
+ * template branch for branch, so this is right with the dock open, closed or
+ * with Ask in column presentation. Both pointer tiers share the row: the strip
+ * and the bar are both `p-1` around a control of the tier's height.
  *
- * The phone tier is the fourth seat of the canvas's bottom-right stack: the
- * view bar at 0.75rem, the bell at 4.5rem, the Jobs launcher at 8.25rem, this
- * at 11.5rem — each the one below it plus a 44 px control and its air.
+ * The strip hides itself while the pill's seat is in the same portal
+ * (`[:has(>[data-instant-effect-pill-seat])>&]:hidden`): the later one
+ * replaces the earlier and they never stack. Fit stops measuring a hidden seat,
+ * and the pill is measured as a transient seat on the same row instead.
  *
- * The `sm:` pair is the wide-viewport tier, where the strip leaves the stack
- * and sits beside the bell instead. Neither tier may be `sm:bottom-12`: on a
- * coarse pointer 3 rem is INSIDE the view bar (3.375 rem tall there, over a
- * 0.75 rem inset), which the census counted as a `bar×viewBar` overlap on six
- * surfaces at 1024×768, so the coarse tier takes the bell's own 4.5 rem, clear
- * of the bar's top.
- *
- * On a FINE pointer the bar's top is 0.75 + 2.375 = 3.125 rem over the same
- * edge, so a 3 rem tier puts the strip's bottom 2 px INSIDE it (measured
- * 1440×900, strip bottom 825, bar top 823, both boxes bottoming out at the same
- * 873). Those 2 px are the difference between a 3 rem tier and a 3.125 rem bar
- * top and nothing else — the portal `#contextual-action-bar-portal` is
- * `absolute inset-0` over the same stage the bar measures from, so the two
- * containers' bottom edges coincide and the two insets are directly
- * comparable. The fine tier is `bottom-14` (3.5 rem): the smallest quarter-rem
- * step that clears the fine bar by 6 px, which is the same 0.375 rem of air the
- * bell takes above the bar in both tiers.
+ * The phone tier is unchanged: the fourth seat of the canvas's vertical stack,
+ * above the view bar at 0.75rem, the bell at 4.5rem and the Jobs launcher at
+ * 8.25rem, lifted by the phone peek inset like the seats below it.
  *
  * Both disclosure states MUST carry the identical string; a test pins that,
  * because the strip visibly jumps when they drift.
  *
- * UX10 F1 — Ask's manual card (the "needs your answer / Open Ask" card shown
- * with the editor panels) takes this strip's place rather than sharing the
+ * UX10 F1 — Ask's manual card takes this strip's place rather than sharing the
  * corner with it: AppShell hides the strip's portal while the card is up, and
- * the strip returns here, unmoved, when the card goes. The card lifts seats 1–3
- * by the peek inset whenever it reaches under the view bar; on the phone tier
- * seat 4 lifts by the same inset (the sheet's peek strip spans the width there),
- * so the lifted Jobs launcher never rises into this strip.
+ * the strip returns here, unmoved, when the card goes.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex min-h-11 items-end justify-center sm:absolute sm:bottom-14 sm:[@media(pointer:coarse)]:bottom-[4.5rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
 
 /**
- * The strip's own height, at most: one row of chips (`p-1.5`, a `py-1.5`
- * chip, two borders) measured 43 px (2.69 rem) at 1440×900 and 1280×720, and
- * the collapsed disclosure takes the 44 px (2.75 rem) floor on a coarse
- * pointer. Anything seated above the strip clears this plus air.
+ * The action row's own height on a fine pointer: `p-1` around a 28 px control,
+ * the same 36 px as the view bar beside it, so the two share one top edge.
  */
-export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.75;
+export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.25;
 
 /**
- * MAGIC2 I3 — the instant-effect pill (`InstantEffectPill`), the seat directly
- * ABOVE seat 4. It shares the strip's portal (so it is hidden with it while
- * Ask's manual card is up) and the strip's horizontal span, which already
- * leaves the bell's and the Jobs launcher's column free, and centres in it.
- * Vertically each tier is the strip's tier plus {@link CONTEXTUAL_ACTION_BAR_ROW_REM}
- * plus at least 0.25 rem of air: 3.5 → 6.75 rem fine, 4.5 → 7.75 rem coarse,
- * 11.5 → 14.75 rem on the phone tier. Measured at 1440×900: pill 732–765,
- * strip 774–817, Jobs launcher x 1092 (pill right edge 717).
+ * MAGIC2 I3 / E2-1 — the instant-effect pill (`InstantEffectPill`) takes the
+ * bottom-centre action seat itself, not a seat above it: the same portal (so it
+ * is hidden with the strip while Ask's manual card is up), the same span and
+ * the same row in every tier. While it shows, the strip hides (see
+ * {@link CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}); when it retires, the strip
+ * is back where it was.
  */
-export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+14.75rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-[6.75rem] sm:[@media(pointer:coarse)]:bottom-[7.75rem] sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]';
+export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
 
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
@@ -203,10 +199,9 @@ export function askCardStandsOnCanvasCorner(
  * (`CanvasView`), which renders in the SAME containing block as the view bar
  * (`#canvas-workspace`) and so clears the same two bar heights.
  *
- * Same arithmetic as seat 2, and for the same reason: 0.75 rem of inset, the
- * bar's height in this pointer tier, and 0.375 rem of air. Fine is
- * 0.75 + 2.375 + 0.375 = 3.5 rem, which is what the HUD already had as an
- * inline `style`; coarse is 0.75 + 3.375 + 0.375 = 4.5 rem. With the fine tier
+ * Same arithmetic as the phone bell seat: 0.75 rem of inset, the bar's height
+ * in this pointer tier, and 0.5 rem of air. Fine is 0.75 + 2.25 + 0.5 = 3.5 rem;
+ * coarse is 0.75 + 3.25 + 0.5 = 4.5 rem. With the fine tier
  * only, the HUD's bottom sits 10 px inside the coarse bar at 1024×768 (measured:
  * HUD bottom 685, bar top 675). An inline style cannot carry a media query, so
  * the seat is a class pair like seat 2's.

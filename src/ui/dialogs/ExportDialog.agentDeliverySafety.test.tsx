@@ -305,7 +305,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('strips authored metadata from every delivered target without clearing the form', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async (_submission: ExportSubmission) => undefined);
     renderExportDialog({ onSubmit });
     await user.click(screen.getByRole('button', { name: /Metadata/ }));
@@ -320,7 +320,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
   });
 
   it('excludes retained metadata from WebP delivery and restores it when returning to PNG', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
@@ -342,7 +342,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
   });
 
   it('submits selection bounds and metadata with native-size 16-bit TIFF', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions(true);
     vi.mocked(actions.snapshotComposite).mockImplementation(async (options) => options?.scope === 'selection'
       ? { ...createSnapshot(), width: 320, height: 240, sourceWidth: 320, sourceHeight: 240 }
@@ -361,7 +361,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
   });
 
   it('discards a late encoding and revokes the previous preview when settings change', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createUrl = vi.fn().mockReturnValueOnce('blob:first').mockReturnValueOnce('blob:latest');
     const revokeUrl = vi.fn();
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }));
@@ -383,7 +383,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
   });
 
   it('revises quality only for never-requested files after a partial delivery', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
       if (onSubmit.mock.calls.length === 1) {
         controls.onDelivery(0, { status: 'download-requested', fileName: request.targets[0]!.fileName });
@@ -409,7 +409,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
   });
 
   it('retries only undelivered queue entries after a partial failure', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
       if (onSubmit.mock.calls.length === 1) {
         controls.onDelivery(0, { status: 'download-requested', fileName: request.targets[0]!.fileName });

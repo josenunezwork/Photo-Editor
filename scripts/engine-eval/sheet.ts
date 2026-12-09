@@ -12,6 +12,7 @@ import {
 } from './imageIo';
 import { loadEvalTasks } from './tasks';
 import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 // Minimal 5x7 uppercase/ASCII bitmap font for self-contained PNG labels without external font dependencies.
 const FONT_5X7: Readonly<Record<string, readonly number[]>> = {
@@ -487,6 +488,6 @@ async function main(): Promise<void> {
   process.stdout.write(`Built ${rows.length} contact sheets and summary under ${join(resolve(outRoot), 'sheets')}\n`);
 }
 
-if (!process.env.VITEST && process.argv[1]?.endsWith('sheet.ts')) {
+if (!process.env.VITEST && isEntryModule(import.meta.url)) {
   void main();
 }

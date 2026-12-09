@@ -1,0 +1,141 @@
+import { useLayoutEffect, useSyncExternalStore, type CSSProperties } from 'react';
+
+import { energyIsLit, type EnergyTints, type EnergyView } from './energy';
+
+/** While a request runs, the photo's tone is also published here so chrome outside the canvas can borrow it. */
+const PHOTO_TONE = '--energy-photo-a';
+
+/**
+ * Publishes (or clears) the photo's leading tone on the document root. One style write per request, no React
+ * state: the composer reads it through `src/theme/energy.css`. Returns the undo, for an effect's cleanup.
+ */
+export function publishEnergyPhotoTone(tone: string | null): () => void {
+  if (typeof document === 'undefined' || !tone) return () => {};
+  const root = document.documentElement;
+  root.style.setProperty(PHOTO_TONE, tone);
+  return () => { root.style.removeProperty(PHOTO_TONE); };
+}
+
+/**
+ * How many lit edges and marks are mounted. Chrome that must know "Ask is working right now" (the top-bar
+ * button, the composer) reads this instead of guessing from the DOM; nothing but mounting a lit primitive
+ * can raise it, so it cannot say more than what is on screen.
+ */
+let liveCount = 0;
+const liveListeners = new Set<() => void>();
+const subscribeLive = (listener: () => void) => { liveListeners.add(listener); return () => { liveListeners.delete(listener); }; };
+const isLive = () => liveCount > 0;
+
+function useEnergyPresence(lit: boolean): void {
+  useLayoutEffect(() => {
+    if (!lit) return undefined;
+    liveCount += 1;
+    if (liveCount === 1) for (const listener of [...liveListeners]) listener();
+    return () => {
+      liveCount -= 1;
+      if (liveCount === 0) for (const listener of [...liveListeners]) listener();
+    };
+  }, [lit]);
+}
+
+/** True while any lit energy primitive is mounted. */
+export function useEnergyLive(): boolean {
+  return useSyncExternalStore(subscribeLive, isLive, isLive);
+}
+
+/**
+ * After Keep: one light travels from `from` to the middle of `to`, and `to` is lit once as it lands.
+ * Two fixed overlay elements, positioned once and removed when their single animation ends (or after a
+ * timeout where animations do not run). Returns false, and does nothing, without a target on screen.
+ */
+export function playEnergyDrain(from: Readonly<{ x: number; y: number }>, to: Element | null): boolean {
+  if (typeof document === 'undefined' || !to) return false;
+  const target = to.getBoundingClientRect();
+  if (!(target.width > 0 && target.height > 0)) return false;
+  const make = (className: string, style: Record<string, string>) => {
+    const element = document.createElement('span');
+    element.className = className;
+    element.setAttribute('aria-hidden', 'true');
+    for (const [name, value] of Object.entries(style)) element.style.setProperty(name, value);
+    const remove = () => { element.remove(); };
+    element.addEventListener('animationend', remove);
+    element.addEventListener('animationcancel', remove);
+    window.setTimeout(remove, 4000);
+    document.body.append(element);
+  };
+  const px = (value: number) => `${String(Math.round(value))}px`;
+  make('energy-drain', { left: px(from.x), top: px(from.y), '--energy-dx': px(target.left + target.width / 2 - from.x), '--energy-dy': px(target.top + target.height / 2 - from.y) });
+  make('energy-landing', { left: px(target.left), top: px(target.top), width: px(target.width), height: px(target.height) });
+  return true;
+}
+
+/** How much of the edge an unknown-progress light covers: longer as the phase advances, never a full turn. */
+export function energyArc(view: EnergyView): number {
+  return view.progress ?? 0.12 + 0.33 * view.level;
+}
+
+/** The inline custom properties one lit edge needs. Photo tones override the theme's; an absent tone leaves it. */
+export function energyEdgeStyle(view: EnergyView, tints: EnergyTints | null): CSSProperties {
+  const style: Record<string, string> = { '--energy-level': String(view.level), '--energy-arc': String(energyArc(view)) };
+  if (tints?.a) style['--energy-a'] = tints.a;
+  if (tints?.b) style['--energy-b'] = tints.b;
+  if (tints) style['--energy-key'] = tints.key;
+  return style as CSSProperties;
+}
+
+export interface EnergyEdgeProps {
+  readonly view: EnergyView;
+  /** Null keeps the theme's tones and its neutral line. */
+  readonly tints?: EnergyTints | null;
+  /**
+   * `photo`: the frame is the whole photo, so the light and its halo fall on the canvas surround.
+   * `area`: the frame is inside the photo, so there is no halo to haze the pixels beside it; a two-tone
+   * hairline is the frame, and the light carries its own dark casing so it reads on any picture.
+   */
+  readonly on?: 'photo' | 'area';
+  /** `round` cuts the bands as circles (give the edge a full border radius). */
+  readonly shape?: 'frame' | 'round';
+  /** A `url(...)` image of a marked shape's outline (`energyOutline`): the light follows it instead of the frame. */
+  readonly outline?: string | null;
+  /** `small`: a thumbnail-sized frame (a photo tile), so the band and halo stay inside the gap around it. */
+  readonly size?: 'full' | 'small';
+  /**
+   * False for work that is not Ask's (a Look run on a tile, a model download): it is lit the same way but
+   * does not count toward `useEnergyLive`, so the Ask button is not lit by a batch.
+   */
+  readonly ask?: boolean;
+  readonly className?: string;
+  /** Position inside the positioned parent; the edge fills it by default. */
+  readonly style?: CSSProperties;
+}
+
+/**
+ * Light around a frame while Ask works on what is inside it. It is drawn outside the frame, lays no colour
+ * on the frame's pixels, takes no pointer input and is not mounted at all at rest or when drained, so nothing
+ * animates unless work is running. Position it inside a `position: relative|absolute` parent.
+ */
+export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', outline = null, size = 'full', ask = true, className, style }: EnergyEdgeProps) {
+  const lit = energyIsLit(view);
+  useEnergyPresence(lit && ask);
+  if (!lit) return null;
+  const outlined = outline ? { '--energy-outline': outline } as CSSProperties : null;
+  return <span aria-hidden="true" data-energy={view.state} data-energy-live="true" data-energy-progress={view.progress === null ? 'unknown' : 'known'}
+    data-energy-tone={tints?.source ?? 'accent'} data-energy-on={on} data-energy-shape={outline ? 'outline' : shape} data-energy-size={size === 'small' ? 'small' : undefined}
+    className={className ? `energy-edge ${className}` : 'energy-edge'} style={{ ...style, ...energyEdgeStyle(view, tints), ...outlined }}>
+    <span className="energy-edge-halo" />
+    <span className="energy-edge-ring" data-energy-ring="bloom"><span className="energy-edge-light" /></span>
+    <span className="energy-edge-ring" data-energy-ring="core"><span className="energy-edge-light" /></span>
+  </span>;
+}
+
+/**
+ * The 14px mark beside a line of words: travelling while work runs, a still grey ring when paused or drained.
+ * With a measured fraction it is a still ring that fills clockwise instead. `ask` as on `EnergyEdge`.
+ */
+export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; ask?: boolean }>) {
+  const lit = energyIsLit(view);
+  useEnergyPresence(lit && ask);
+  const known = lit && view.progress !== null;
+  return <span aria-hidden="true" data-energy-mark={view.state} data-energy={lit ? view.state : 'drained'} className="energy-mark"
+    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(view.progress) } as CSSProperties : undefined} />;
+}

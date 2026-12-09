@@ -20,8 +20,10 @@ export function createBrushTipLibrarySlice<State extends BrushTipSliceState>(por
     customBrushTips: load(), decodedBrushTips: {},
     addCustomBrushTip: (stored, tip) => {
       const current = ports.get().customBrushTips;
-      if (current.length >= MAX_CUSTOM_BRUSH_TIPS) return 'full';
-      const next = [...current.filter((entry) => entry.id !== stored.id), stored];
+      const retained = current.filter((entry) => entry.id !== stored.id);
+      // Re-adding a stored id replaces it, so only a tip that grows the library can be refused.
+      if (retained.length >= MAX_CUSTOM_BRUSH_TIPS) return 'full';
+      const next = [...retained, stored];
       if (!persist(next)) return 'storage-error';
       ports.set((state) => ({ customBrushTips: next, decodedBrushTips: { ...state.decodedBrushTips, [tip.id]: tip } }));
       return 'added';

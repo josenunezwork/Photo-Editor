@@ -36,10 +36,6 @@ import { GENERAL_IMAGE_FOLLOWUP_COPY as FOLLOWUP_COPY } from '@/automationRuntim
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
-// The original-reference intake binds real pixels to a real capability; here it reports only whether it was asked.
-const referenceIntake = vi.hoisted(() => ({ sentinel: Object.freeze({ sourceAssetId: 'source' }), calls: [] as boolean[] }));
-vi.mock('./generalImageOriginalReferenceIntake', () => ({ generalImageOriginalReferenceIntake: async (_source: unknown, status: { imageService?: unknown } | null, allowed: boolean) => {
-  referenceIntake.calls.push(allowed); return allowed && status?.imageService ? referenceIntake.sentinel : null; } }));
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -177,6 +173,27 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.start).not.toHaveBeenCalled();
   });
 
+  it('takes only its own choices at the whole-photo stop, with the hold beside the send alone', async () => {
+    const options = [PIXEL_LOCK_COPY.wholePhotoHoldOption, PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption];
+    const view = { ...idle, taskId: 'task', phase: 'needs-input' as const, goal: 'Generate an apple here', question: { text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline, detail: PIXEL_LOCK_COPY.wholePhotoHoldBody, options }, summary: '', unmet: [] };
+    const task = controller(view);
+    await pairTask(task, 'Generate an apple here', serviceWorker);
+    await waitFor(() => expect(screen.getByRole('button', { name: PIXEL_LOCK_COPY.wholePhotoHoldOption })).toBeTruthy());
+    // No way to type an answer or to send the original words as one.
+    expect(screen.queryByRole('button', { name: RECOVERY_COPY.useOriginal })).toBeNull();
+    expect(screen.queryByText(RECOVERY_COPY.draftMeaning)).toBeNull();
+    expect(screen.queryByLabelText(COPY.answer)).toBeNull();
+    // The one paid line sits in the send's row; the choice that sends nothing carries none.
+    const send = document.querySelector('[data-general-image-whole-photo-stop="send"]')!;
+    const noSend = document.querySelector('[data-general-image-whole-photo-stop="no-send"]')!;
+    expect(send.textContent).toMatch(/Send the whole photo.*held/u);
+    expect(noSend.textContent).toBe(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption);
+    expect(send.textContent!.match(/ held/gu)).toHaveLength(1);
+    expect(send.closest('section')!.textContent!.endsWith(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption }));
+    await waitFor(() => expect(task.answer).toHaveBeenCalledWith(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption));
+  });
+
   it('fills the submitted request as an answer draft without answering or changing task authority', async () => {
     const view = { ...idle, taskId: 'task', phase: 'needs-input' as const, goal: 'Keep the blue lettering', question: { text: 'Which lettering should stay?', options: [] }, summary: 'Waiting for direction', unmet: ['Lettering is unclear'] };
     const task = controller(view);
@@ -208,7 +225,7 @@ describe('GeneralImageTaskPanel', () => {
     });
     await pairTask(task);
     expect(screen.getAllByRole('status').filter(status => status.textContent === note)).toHaveLength(1);
-    expect(screen.queryByText(RESULT_COPY.checkingDraft)).toBeNull();
+    expect(screen.queryByText(RESULT_COPY.draftChecking(1))).toBeNull();
     expect(screen.queryByText(RESULT_COPY.criticNotSatisfied(retained.reviewSummary))).toBeNull();
     const keep = screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
     expect(keep.disabled).toBe(false);
@@ -942,7 +959,8 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.submit(draft.closest('form')!);
     await waitFor(() => expect(liveStatus().textContent).toContain(COPY.directionExpired));
     expect((screen.getByLabelText(COPY.continuationDirection) as HTMLInputElement).value).toBe('Keep the lettering crisp');
-    expect(screen.getByRole('button', { name: COPY.continueAssignment })).toBeTruthy();
+    // The kept draft is a direction, so the box's one button continues in it (ENGINEPANEL).
+    expect(screen.getByRole('button', { name: ACTION_COPY.continueWithDirection })).toBeTruthy();
     cleanup();
 
     const exhausted = liveController({ ...idle, taskId: 'task-2', phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls });
@@ -997,7 +1015,7 @@ describe('GeneralImageTaskPanel', () => {
     try {
       const pairWorker = await pairTask(task);
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(within(recovery).getByRole('status').textContent).toBe(RECOVERY_COPY.guidance.workerDisconnected);
+      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(RECOVERY_COPY.guidance.workerDisconnected);
       expect(within(recovery).queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
       fireEvent.click(within(recovery).getByRole('button', { name: COPY.pairAgain }));
       await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
@@ -1018,8 +1036,8 @@ describe('GeneralImageTaskPanel', () => {
     const download = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
     try {
       await pairTask(task);
-      const action = screen.getByRole('button', { name: FAILURE_COPY.download });
-      expect(action.closest('details')).toBeNull();
+      const action = screen.getByRole('button', { name: FAILURE_COPY.download, hidden: true });
+      expect(action.closest('details')?.open).toBe(false);
       expect(download).not.toHaveBeenCalled();
       fireEvent.click(action);
       expect(download).toHaveBeenCalledTimes(1);
@@ -1042,13 +1060,14 @@ describe('GeneralImageTaskPanel', () => {
     ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
     ['expired', 'expired', RESULT_COPY.timeExpired],
     ['unsupported', 'planner-unsupported', RESULT_COPY.unsupportedWithoutImageService],
-    ['unsupported with the image service', 'planner-unsupported', RESULT_COPY.unsupported],
+    // The fixture's engine allows $0.25 per image, below what a whole-photo call needs: the line says so.
+    ['unsupported with the image service', 'planner-unsupported', PIXEL_LOCK_COPY.wholePhotoEngineLimit('$1.50', '$0.25')],
   ] as const)('explains a %s request above Details', async (label, terminalReason, cause) => {
     const phase = label === 'unsupported with the image service' ? 'unsupported' : label;
     const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });
     await pairTask(task, 'Replace the sign', label === 'unsupported with the image service' ? serviceWorker : worker);
     const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-    expect(within(recovery).getByRole('status').textContent).toBe(cause);
+    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(cause);
     expect(within(recovery).getByRole('button', { name: 'Change the Request' }).closest('details')).toBeNull();
     expect(screen.queryByText('RAW_WORKER_ERROR')).toBeNull();
   });
@@ -1252,7 +1271,9 @@ describe('GeneralImageTaskPanel', () => {
       expect(progress.querySelector('[data-general-image-spend="true"]')).toBeNull();
       expect(details.open).toBe(false);
       // Review advice stays beside the photo while the task status remains inside Details.
-      expect([...body.children].filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
+      // The result parts and their check lines are layout-transparent wrappers (display: contents).
+      const blocks = (element: Element): Element[] => element.classList.contains('contents') ? [...element.children].flatMap(blocks) : [element];
+      expect([...body.children].flatMap(blocks).filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
       expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       // The Keep description target and Stop stay where they were.
@@ -1704,7 +1725,9 @@ describe('GeneralImageTaskPanel', () => {
         expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
         expect((screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement).value).toBe('2');
       });
-      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000, originalReferenceSharing: referenceIntake.sentinel }));
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 2_000_000 }));
+      // The original-reference path was retired with the paid best-of-N; a paid start never shares the original.
+      expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
       await waitFor(() => expect(generalImageSessionSetup.get()).toEqual(expect.objectContaining({ allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / image-model' })));
     });
 
@@ -1723,7 +1746,6 @@ describe('GeneralImageTaskPanel', () => {
 
     it('opens the disclosed Send card from Ask when the remembered setup is paid, and starts only after clicking Send on the card', async () => {
       generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_500_000, imageServiceName: 'gemini / image-model' });
-      referenceIntake.calls.length = 0;
       const task = controller();
       express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
       // Must open the Send card with the paid hold disclosure instead of auto-dispatching on the Ask click.
@@ -1734,24 +1756,22 @@ describe('GeneralImageTaskPanel', () => {
       });
       expect(task.start).not.toHaveBeenCalled();
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
-      // Clicking the disclosed Send button on the card starts with the remembered paid setup through the same intake.
+      // Clicking the disclosed Send button on the card starts with the remembered paid setup.
       const sendWithoutPhoto = screen.getByRole('button', { name: SEND_COPY.sendWithoutPhoto });
       await waitFor(() => expect(sendWithoutPhoto).toHaveProperty('disabled', false));
       fireEvent.click(sendWithoutPhoto);
       await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
-      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_500_000, originalReferenceSharing: referenceIntake.sentinel, maxModelCostMicros: 900_000 }));
-      expect(referenceIntake.calls).toEqual([true]);
+      expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 1_500_000, maxModelCostMicros: 900_000 }));
+      expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
     });
 
     it('starts from Ask with no image service when the remembered choice is off, even if the engine offers one', async () => {
       generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: false, maxModelCostMicros: 900_000, pace: 'until-accepted', ...off });
-      referenceIntake.calls.length = 0;
       const task = controller();
       express(vi.fn(async () => ({ controller: task, status: serviceWorker })));
       await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
       expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxImageCostMicros: 0 }));
       expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('originalReferenceSharing');
-      expect(referenceIntake.calls).toEqual([]);
     });
 
     it('hands the choice back to the form when the engine now names a different image service', async () => {
@@ -2389,7 +2409,7 @@ describe('a layer-program draft', () => {
     it('keeps the partial sentence, Keep and both Keep-and-Finish buttons in view and tucks only the diagnostic away', () => withDocument(async () => {
       await pairTask(controller(partial()));
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(within(recovery).getByRole('status').textContent).toBe(LAYER_PROGRAM_COPY.partialDraftUnfinished);
+      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(LAYER_PROGRAM_COPY.partialDraftUnfinished);
       for (const label of [FAILURE_COPY.keepAndHeal, FAILURE_COPY.keepAndClone]) expect(within(recovery).getByRole('button', { name: label }).closest('details')).toBeNull();
       expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false);
       const disclosure = recovery.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure="true"]');
@@ -2404,11 +2424,44 @@ describe('a layer-program draft', () => {
       ['a task error', { error: 'worker error' }, {}],
       ['failed hard checks', {}, { hardChecks: 'failed' as const }],
       ['no layer program', { layerProgram: undefined }, {}],
-    ] as const)('leaves Download Diagnostic in view with %s', (_label, overrides, selectedOverrides) => withDocument(async () => {
+    ] as const)('keeps Download Diagnostic behind its disclosure with %s', (_label, overrides, selectedOverrides) => withDocument(async () => {
       await pairTask(controller(partial(overrides, selectedOverrides)));
       const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(within(recovery).getByRole('button', { name: FAILURE_COPY.download }).closest('details')).toBeNull();
-      expect(recovery.querySelector('[data-general-image-diagnostic-disclosure]')).toBeNull();
+      const disclosure = recovery.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure="true"]');
+      expect(disclosure?.open).toBe(false);
+      expect(within(disclosure!).getByRole('button', { name: FAILURE_COPY.download, hidden: true })).toBeTruthy();
     }));
+  });
+});
+
+describe('which draft Keep invites', () => {
+  const checked: GeneralImageCandidate = { ...candidate, id: 'candidate-1', review: 'accepted', reviewRevision: 0, reviewSummary: 'The result adds a warm glow.' };
+  const checking: GeneralImageCandidate = { ...candidate, id: 'candidate-2', review: 'pending', reviewRevision: null };
+
+  it('keeps Keep plain, names the draft in view and offers the checked draft while a newer one is being checked', async () => {
+    const task = controller({ ...idle, taskId: 'task', phase: 'ready', source, candidates: [checked, checking], selectedCandidateId: checking.id });
+    await pairTask(task);
+    const keep = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.keep });
+    expect(keep.dataset.keepEmphasis).toBe('plain');
+    expect(keep.disabled).toBe(false);
+    expect(screen.getByText(RESULT_COPY.draftChecking(2))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: RESULT_COPY.showCheckedDraft(1) }));
+    expect(task.selectCandidate).toHaveBeenCalledExactlyOnceWith(checked.id);
+    expect(task.keep).not.toHaveBeenCalled();
+  });
+
+  it('gives Keep the accent once the draft in view has passed its check', async () => {
+    await pairTask(controller({ ...idle, taskId: 'task', phase: 'ready', source, candidates: [checked], selectedCandidateId: checked.id }));
+    expect((await screen.findByRole<HTMLButtonElement>('button', { name: COPY.keep })).dataset.keepEmphasis).toBe('primary');
+    expect(screen.queryByRole('button', { name: RESULT_COPY.showCheckedDraft(1) })).toBeNull();
+  });
+
+  it('lists at most two plain things to check and leaves measurement wording out', async () => {
+    const noted: GeneralImageCandidate = { ...checked, verificationNotes: ['Small person region checked without erosion using overall relative colour shift.', 'Check the edge of the lid.', 'Check the label.', 'Check the shadow.'] };
+    await pairTask(controller({ ...idle, taskId: 'task', phase: 'ready', source, candidates: [noted], selectedCandidateId: noted.id }));
+    await screen.findByRole('button', { name: COPY.keep });
+    const notes = [...document.querySelectorAll('[data-general-image-verification-note="true"]')].map(note => note.textContent);
+    expect(notes).toEqual(['Check the edge of the lid.', 'Check the label.']);
+    expect(screen.queryByText(/without erosion/)).toBeNull();
   });
 });

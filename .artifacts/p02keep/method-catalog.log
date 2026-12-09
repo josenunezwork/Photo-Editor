@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
  ✓ src/lib/automation/generalImage/methodLocalCatalog.test.ts (10 tests) 26ms
 

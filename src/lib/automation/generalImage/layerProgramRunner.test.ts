@@ -1283,14 +1283,25 @@ describe('native detail on a grounded removal footprint', () => {
   const halo = { x: 95, y: 80, width: 60, height: 40 };
   const footprint = rectMask(workWidth, workHeight, mark);
 
-  async function keep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
+  // Identical inputs render identical native output, so tests that share a case share one render.
+  const kept = new Map<string, Promise<Uint8Array>>();
+  function keep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
+    const key = JSON.stringify([source, goal, intent]);
+    let output = kept.get(key);
+    if (!output) kept.set(key, output = renderKeep(source, goal, intent));
+    return output;
+  }
+
+  async function renderKeep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
     const data = new Uint8Array(width * height * 4);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const marked = footprint[Math.floor(y / 4) * workWidth + Math.floor(x / 4)] !== 0;
         const texture = (x + y) % 2 === 0 ? 16 : -16;
         const value = 160 + (marked ? texture * 2 : texture);
-        data.set([value, value, value, 255], (y * width + x) * 4);
+        const p = (y * width + x) * 4;
+        data[p] = data[p + 1] = data[p + 2] = value;
+        data[p + 3] = 255;
       }
     }
     const native = { width, height, data };
@@ -1518,14 +1529,16 @@ it('samples outside a spatial adjustment ROI in preview and native Keep without 
   const [keptLayer] = publication.layers;
   if (keptLayer?.kind !== 'adjust' || !keptLayer.adjustment.mask) throw new Error('Missing native adjustment mask');
 
+  // The node's radii are native pixels: the preview draws them at working over native size.
+  const workingScale = Math.min(working.width / native.width, working.height / native.height);
   const matrices = [
-    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 27 },
-    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 55 },
+    { source: working, result: preview.raster, matte: preview.retainedAdjustments[0]!.mask, neighbour: 27, scale: workingScale },
+    { source: native, result: publication.after, matte: keptLayer.adjustment.mask, neighbour: 55, scale: 1 },
   ];
   const fullFrameDeltas: number[] = [];
-  for (const { source, result, matte, neighbour } of matrices) {
+  for (const { source, result, matte, neighbour, scale } of matrices) {
     const fullFrame = { x: 0, y: 0, width: source.width, height: source.height };
-    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node);
+    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node, undefined, undefined, scale);
     expect(result.data).not.toEqual(source.data);
     expect(matte[10 * source.width + neighbour]).toBe(0);
     expect(matte[10 * source.width + neighbour + 1]).toBeGreaterThan(0);

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import * as Popover from '@radix-ui/react-popover';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineImageServiceOff } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineHostMismatch, engineImageServiceOff } from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 
 export interface GeneralImageConnectionStatusProps {
@@ -56,6 +56,8 @@ export function GeneralImageConnectionStatus({
     && (phase === 'connected' || phase === 'working')
     ? generalImageSessionAddress() : null;
 
+  const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
+
   const check = async (connect = false) => {
     statusRef.current?.focus();
     setChecking(true);
@@ -85,6 +87,7 @@ export function GeneralImageConnectionStatus({
       {!compact && !setupVisible ? dismissButton : null}
     </div>
     {!compact ? <>
+      {hostMismatch ? <p data-engine-host-mismatch="true">{hostMismatch.sentence} <a className="focus-ring text-primary underline" href={hostMismatch.href}>{hostMismatch.linkText}</a>.</p> : null}
       {info.next === 'connect' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check(true)}>{COPY.connect}</button> : null}
       {unavailable && onUseOnDevice ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
         setOpen(false);

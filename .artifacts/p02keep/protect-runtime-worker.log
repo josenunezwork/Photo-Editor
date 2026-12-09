@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
  ✓ scripts/generalImageWorker/collateralGate.test.ts (34 tests) 1431ms
    ✓ collateral gate s_smear (texture loss) and g_edge_shift (measurement only) > ignores a changed component below 0.1% of the frame and down-weights one with under 2000 textured pixels  479ms

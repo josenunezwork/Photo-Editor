@@ -1,6 +1,6 @@
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import {
@@ -54,7 +54,10 @@ import {
   type ToolbarColorTarget,
 } from '@/lib/shell/toolbarColors';
 import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
+import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
+import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
+import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { TOOLBAR_COPY } from './toolbarCopy';
 
 interface ToolbarEntry {
@@ -200,6 +203,7 @@ export function Toolbar() {
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
+  const cloneSourceArmed = useEditorStore((state) => state.toolOptions.cloneSourceArmed);
   const hintContext = {
     transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
@@ -207,6 +211,7 @@ export function Toolbar() {
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true }),
   };
   const directTools = experienceMode === 'pro' ? tools : essentialsTools;
   const activeMoreTool = experienceMode === 'essentials'
@@ -267,6 +272,13 @@ export function Toolbar() {
   const footRef = useRef<HTMLDivElement | null>(null);
   const [overflow, setOverflow] = useState<ToolbarOverflow>(NO_TOOLBAR_OVERFLOW);
   const toolViewportRef = useRef<HTMLDivElement | null>(null);
+  const activeMarkRef = useRef<HTMLSpanElement | null>(null);
+  useGlidingMark(
+    toolViewportRef,
+    activeMarkRef,
+    document && directTools.some((tool) => tool.id === activeTool) ? activeTool : null,
+    columns + ':' + experienceMode + ':' + directTools.map((tool) => tool.id).join(','),
+  );
 
   useLayoutEffect(() => {
     const rail = railRef.current;
@@ -387,13 +399,23 @@ export function Toolbar() {
     ? focusedStopKey
     : activeStopKey;
 
-  const registerStop = (key: string) => (node: HTMLButtonElement | null) => {
-    if (node) {
-      stopRefs.current.set(key, node);
-    } else {
-      stopRefs.current.delete(key);
+  // One ref callback per stop for the rail's life, so a memoised tool button
+  // keeps equal props across renders and skips a tool switch it is not part of.
+  const stopRefCallbacks = useRef(new Map<string, (node: HTMLButtonElement | null) => void>());
+  const registerStop = useCallback((key: string) => {
+    let callback = stopRefCallbacks.current.get(key);
+    if (!callback) {
+      callback = (node: HTMLButtonElement | null) => {
+        if (node) {
+          stopRefs.current.set(key, node);
+        } else {
+          stopRefs.current.delete(key);
+        }
+      };
+      stopRefCallbacks.current.set(key, callback);
     }
-  };
+    return callback;
+  }, []);
 
   const handleToolbarBlur = (event: React.FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
@@ -415,10 +437,10 @@ export function Toolbar() {
     setFocusedStopKey(null);
   };
 
-  const handleStopFocus = (key: string, button: HTMLButtonElement) => {
+  const handleStopFocus = useCallback((key: string, button: HTMLButtonElement) => {
     setFocusedStopKey(key);
     revealToolbarStop(toolViewportRef.current, button, 'auto');
-  };
+  }, []);
 
   const handleToolbarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -526,7 +548,7 @@ export function Toolbar() {
         aria-label="Editor tools"
         aria-orientation="vertical"
         className={clsx(
-          'flex-1 overflow-y-auto px-1',
+          'relative flex-1 overflow-y-auto px-1',
           columns === 2 ? 'grid grid-flow-col content-start justify-center gap-x-1 gap-y-0.5' : 'flex flex-col items-center',
           columns === 1 && (experienceMode === 'essentials' ? 'gap-0.5' : 'gap-1'),
           // The cut edge fades, so a tool sliced by it reads as "more below" beside the chevron.
@@ -539,38 +561,32 @@ export function Toolbar() {
         role="toolbar"
         style={columns === 2 ? { gridTemplateRows: 'repeat(' + Math.ceil(directTools.length / 2).toString() + ', max-content)' } : undefined}
       >
+        {/* The active tool's fill; `useGlidingMark` moves it between the buttons below. */}
+        <span
+          aria-hidden="true"
+          className={clsx('pointer-events-none absolute left-0 top-0 rounded border opacity-0 transition-transform duration-[var(--motion-glide)] ease-pro', ACTIVE_MARK_CLASS_NAME)}
+          data-tool-rail-mark=""
+          ref={activeMarkRef}
+        />
         {directTools.map((tool) => {
-          const Icon = tool.icon;
           const meta = toolTooltipMeta(tool.id, hintContext);
-          const ariaShortcut = ariaKeyShortcut(meta.shortcut);
 
           return (
-            <Tooltip
-              content={
-                <span className="block max-w-[230px]">
-                  <span className="flex min-w-28 items-center justify-between gap-5">
-                    <span>{meta.label}</span>
-                    <span className="numeric text-secondary">{meta.shortcut}</span>
-                  </span>
-                  <span className="mt-1 block leading-4 text-secondary">{meta.hint}</span>
-                </span>
-              }
+            <ToolRailButton
+              active={document !== null && activeTool === tool.id}
+              ariaLabel={meta.ariaLabel}
+              hasDocument={document !== null}
+              hint={meta.hint}
+              icon={tool.icon}
+              id={tool.id}
               key={tool.id}
-            >
-              <IconButton
-                active={document !== null && activeTool === tool.id}
-                aria-disabled={document === null}
-                aria-keyshortcuts={ariaShortcut}
-                className={clsx(document === null && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
-                label={document ? meta.ariaLabel : meta.ariaLabel + '. Open or create a document to use this tool.'}
-                onClick={document ? () => setActiveTool(tool.id) : undefined}
-                onFocus={(event) => handleStopFocus(tool.id, event.currentTarget)}
-                ref={registerStop(tool.id)}
-                tabIndex={tabbableStopKey === tool.id ? 0 : -1}
-              >
-                <Icon aria-hidden="true" className="h-4 w-4" />
-              </IconButton>
-            </Tooltip>
+              label={meta.label}
+              onFocusStop={handleStopFocus}
+              onSelect={setActiveTool}
+              registerStop={registerStop}
+              shortcut={meta.shortcut}
+              tabbable={tabbableStopKey === tool.id}
+            />
           );
         })}
         {/*
@@ -690,7 +706,69 @@ export function Toolbar() {
   );
 }
 
-function ToolbarColorSwatch({
+/**
+ * One direct tool. Memoised on plain props so a tool switch re-renders only the
+ * two buttons whose pressed state changes, not every tool's tooltip tree.
+ */
+const ToolRailButton = memo(function ToolRailButton({
+  active,
+  ariaLabel,
+  hasDocument,
+  hint,
+  icon: Icon,
+  id,
+  label,
+  onFocusStop,
+  onSelect,
+  registerStop,
+  shortcut,
+  tabbable,
+}: {
+  active: boolean;
+  ariaLabel: string;
+  hasDocument: boolean;
+  hint: string;
+  icon: LucideIcon;
+  id: ToolId;
+  label: string;
+  onFocusStop: (key: string, button: HTMLButtonElement) => void;
+  onSelect: (tool: ToolId) => void;
+  registerStop: (key: string) => (node: HTMLButtonElement | null) => void;
+  shortcut: string;
+  tabbable: boolean;
+}) {
+  return (
+    <Tooltip
+      content={
+        <span className="block max-w-[230px]">
+          <span className="flex min-w-28 items-center justify-between gap-5">
+            <span>{label}</span>
+            <span className="numeric text-secondary">{shortcut}</span>
+          </span>
+          <span className="mt-1 block leading-4 text-secondary">{hint}</span>
+        </span>
+      }
+    >
+      <IconButton
+        active={active}
+        activeMarkOutside
+        aria-disabled={!hasDocument}
+        aria-keyshortcuts={ariaKeyShortcut(shortcut)}
+        className={clsx('relative', !hasDocument && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+        {...{ [GLIDE_TARGET_ATTRIBUTE]: id }}
+        label={hasDocument ? ariaLabel : ariaLabel + '. Open or create a document to use this tool.'}
+        onClick={hasDocument ? () => onSelect(id) : undefined}
+        onFocus={(event) => onFocusStop(id, event.currentTarget)}
+        ref={registerStop(id)}
+        tabIndex={tabbable ? 0 : -1}
+      >
+        <Icon aria-hidden="true" className="h-4 w-4" />
+      </IconButton>
+    </Tooltip>
+  );
+});
+
+const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   className,
   color,
   onChange,
@@ -720,4 +798,4 @@ function ToolbarColorSwatch({
       </label>
     </Tooltip>
   );
-}
+});

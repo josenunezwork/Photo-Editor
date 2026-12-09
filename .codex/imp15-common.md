@@ -17,7 +17,7 @@ technically correct but boundary-sloppy is a failed lane.
 ## Environment setup (do this first, in your worktree)
 
 ```
-ln -s "/Users/josenunez/Projects/Photo Editor/node_modules" node_modules
+ln -s "~/Projects/Photo Editor/node_modules" node_modules
 git checkout -b <your lane's branch name>
 ```
 

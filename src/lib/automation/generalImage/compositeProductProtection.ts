@@ -1,3 +1,4 @@
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { collectMatteRefs, computeHolesOf, projectWriteScope } from './matteExpr';
@@ -142,6 +143,35 @@ export function resolveCompositeProduct(
 
 export type CompositeProductInterior = ProductMask;
 
+/** Pixels of the anti-aliased rim that may be unmixed; everything deeper stays byte-identical. */
+const COMPOSITE_RIM_PX = 2;
+
+function erodeRows(mask: Uint8Array, width: number, height: number, radius: number, vertical: boolean): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  const [lines, length] = vertical ? [width, height] : [height, width];
+  const at = (line: number, k: number) => vertical ? k * width + line : line * width + k;
+  for (let line = 0; line < lines; line++) {
+    // Distance to the previous empty sample; the image border counts as product.
+    let run = 0;
+    const left = new Int32Array(length);
+    for (let k = 0; k < length; k++) { run = mask[at(line, k)] ? run + 1 : 0; left[k] = run; }
+    run = 0;
+    for (let k = length - 1; k >= 0; k--) {
+      run = mask[at(line, k)] ? run + 1 : 0;
+      const reachLeft = left[k]! > radius || left[k] === k + 1;
+      const reachRight = run > radius || run === length - k;
+      if (reachLeft && reachRight) out[at(line, k)] = 255;
+    }
+  }
+  return out;
+}
+
+/** The locked product core: the silhouette eroded by the rim width (square neighbourhood). */
+export function compositeProductCore(alpha: Uint8Array, size: Size, radius = COMPOSITE_RIM_PX): Uint8Array {
+  if (alpha.length !== size.width * size.height) throw new Error('Composite product grid changed.');
+  return erodeRows(erodeRows(alpha, size.width, size.height, radius, false), size.width, size.height, radius, true);
+}
+
 function pixelMatches(a: Uint8Array, b: Uint8Array, offset: number): boolean {
   return a[offset] === b[offset] && a[offset + 1] === b[offset + 1]
     && a[offset + 2] === b[offset + 2] && a[offset + 3] === b[offset + 3];
@@ -154,22 +184,99 @@ export function assertCompositeProductBytes(source: Uint8Array, result: Uint8Arr
   }
 }
 
-/** Restore exact source samples after native reconstruction, including alpha and hidden RGB. */
+const RIM_WINDOW_PX = 3;
+const RIM_MIN_SEPARATION = 0.015;
+const RIM_MAX_BACKGROUND_SHARE = 0.97;
+const RIM_MIN_BACKGROUND_SHARE = 0.02;
+/** The old background must be flat across the window: a mixed backdrop makes product of one of its colours look like a mix. */
+const RIM_MAX_BACKDROP_SPREAD = 0.02;
+/** A rim pixel must read as more background than any nearby core texel, or it is product texture. */
+const RIM_CORE_TEXTURE_MARGIN = 0.05;
+
+/**
+ * Re-composites one anti-aliased rim pixel over the new ground. The source pixel is
+ * read as a mix of the nearby product core and the nearby old background; only the
+ * background share moves to the new background. Ambiguous pixels keep their source bytes.
+ */
+function defringeRimPixel(
+  source: Uint8Array, result: Uint8Array, solid: Uint8Array, core: Uint8Array, size: Size,
+  x: number, y: number, out: Uint8Array, offset: number,
+): void {
+  const { width, height } = size;
+  const f = [0, 0, 0], old = [0, 0, 0], next = [0, 0, 0];
+  let coreCount = 0, groundCount = 0;
+  for (let yy = Math.max(0, y - RIM_WINDOW_PX); yy <= Math.min(height - 1, y + RIM_WINDOW_PX); yy++) {
+    for (let xx = Math.max(0, x - RIM_WINDOW_PX); xx <= Math.min(width - 1, x + RIM_WINDOW_PX); xx++) {
+      const i = yy * width + xx, o = i * 4;
+      if (core[i]) {
+        if (source[o + 3] !== 255) return;
+        for (let c = 0; c < 3; c++) f[c] += SRGB8_TO_LINEAR[source[o + c]!]!;
+        coreCount++;
+      } else if (!solid[i]) {
+        if (source[o + 3] !== 255 || result[o + 3] !== 255) return;
+        for (let c = 0; c < 3; c++) {
+          old[c] += SRGB8_TO_LINEAR[source[o + c]!]!;
+          next[c] += SRGB8_TO_LINEAR[result[o + c]!]!;
+        }
+        groundCount++;
+      }
+    }
+  }
+  if (!coreCount || !groundCount || old.every((value, c) => value === next[c])) return;
+  let separation = 0, along = 0, residual = 0;
+  const pixel = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    f[c] /= coreCount; old[c] /= groundCount; next[c] /= groundCount;
+    pixel[c] = SRGB8_TO_LINEAR[source[offset + c]!]!;
+    const d = old[c]! - f[c]!;
+    separation += d * d;
+    along += (pixel[c]! - f[c]!) * d;
+  }
+  if (separation < RIM_MIN_SEPARATION) return;
+  const share = along / separation;
+  // A pixel matching the old background may be product of the same colour, so it stays.
+  if (share <= RIM_MIN_BACKGROUND_SHARE || share >= RIM_MAX_BACKGROUND_SHARE) return;
+  for (let yy = Math.max(0, y - RIM_WINDOW_PX); yy <= Math.min(height - 1, y + RIM_WINDOW_PX); yy++) {
+    for (let xx = Math.max(0, x - RIM_WINDOW_PX); xx <= Math.min(width - 1, x + RIM_WINDOW_PX); xx++) {
+      const i = yy * width + xx;
+      if (!core[i] && solid[i]) continue;
+      let spread = 0, coreShare = 0;
+      for (let c = 0; c < 3; c++) {
+        const value = SRGB8_TO_LINEAR[source[i * 4 + c]!]!;
+        spread += (value - old[c]!) ** 2;
+        coreShare += (value - f[c]!) * (old[c]! - f[c]!);
+      }
+      if (core[i] ? coreShare / separation > share - RIM_CORE_TEXTURE_MARGIN : spread > RIM_MAX_BACKDROP_SPREAD * separation) return;
+    }
+  }
+  for (let c = 0; c < 3; c++) {
+    const e = pixel[c]! - f[c]! - share * (old[c]! - f[c]!);
+    residual += e * e;
+  }
+  if (residual > Math.max(0.004, 0.14 * separation)) return;
+  for (let c = 0; c < 3; c++) out[offset + c] = encodeLinear(pixel[c]! + share * (next[c]! - old[c]!));
+}
+
+/**
+ * Restore exact source samples on the eroded product core, including alpha and hidden RGB.
+ * The 2 px rim keeps its source bytes unless it unmixes cleanly against the new ground.
+ * The output depends only on the source and the result outside the silhouette, so a
+ * preview and its native Keep agree and repeated restores are stable.
+ */
 export function restoreCompositeProduct(source: RgbaImage, result: RgbaImage, interior: CompositeProductInterior): RgbaImage {
   if (source.width !== interior.size.width || source.height !== interior.size.height
     || result.width !== source.width || result.height !== source.height) throw new Error('Composite product grid changed.');
-  let data = result.data;
-  for (let i = 0; i < interior.alpha.length; i += 1) {
+  const { size, alpha } = interior;
+  const core = compositeProductCore(alpha, size);
+  const data = result.data.slice();
+  for (let i = 0; i < alpha.length; i += 1) {
+    if (!alpha[i]) continue;
     const offset = i * 4;
-    if (!interior.alpha[i] || pixelMatches(source.data, data, offset)) continue;
-    if (data === result.data) data = data.slice();
-    data[offset] = source.data[offset]!;
-    data[offset + 1] = source.data[offset + 1]!;
-    data[offset + 2] = source.data[offset + 2]!;
-    data[offset + 3] = source.data[offset + 3]!;
+    data.set(source.data.subarray(offset, offset + 4), offset);
+    if (!core[i]) defringeRimPixel(source.data, result.data, alpha, core, size, i % size.width, Math.floor(i / size.width), data, offset);
   }
-  assertCompositeProductBytes(source.data, data, interior.alpha);
-  return data === result.data ? result : { ...result, data };
+  assertCompositeProductBytes(source.data, data, core);
+  return data.every((value, i) => value === result.data[i]) ? result : { ...result, data };
 }
 
 const previewInteriors = new WeakMap<GeneralImagePixels, CompositeProductInterior>();

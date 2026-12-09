@@ -206,7 +206,7 @@ describe('identity gate', () => {
     const smearResult = evaluateIdentityGate({ source: base, candidate: smeared, width: pw, height: ph, instances: inst });
     expect(smearResult.pass).toBe(false);
     expect(smearResult.failures).toContain('person-identity');
-    expect(smearResult.reasons).toContain('edges smeared into the subject');
+    expect(smearResult.reasons).toContain(IDENTITY_GATE_REASONS.edgesSmeared);
 
     // 5. Facial feature geometry change (shifted/wiped eyes & mouth) -> MUST FAIL with 'facial features shifted'
     const shiftedFace = clone();
@@ -220,7 +220,7 @@ describe('identity gate', () => {
     const geomResult = evaluateIdentityGate({ source: base, candidate: shiftedFace, width: pw, height: ph, instances: inst });
     expect(geomResult.pass).toBe(false);
     expect(geomResult.failures).toContain('person-identity');
-    expect(geomResult.reasons).toContain('facial features shifted');
+    expect(geomResult.reasons).toContain(IDENTITY_GATE_REASONS.facialFeaturesShifted);
   });
 
   it('gives the exact same verdict across six complexions (very dark to very pale), grayscale, and blue-tinted sources without classifying skin by colour', () => {
@@ -376,7 +376,7 @@ describe('identity gate', () => {
     const seamRes = evaluateIdentityGate({ source: base, candidate: jawSeam, width: pw, height: ph, instances: inst });
     expect(seamRes.pass).toBe(false);
     expect(seamRes.failures).toContain('person-identity');
-    expect(seamRes.reasons.some(r => r.includes('seam'))).toBe(true);
+    expect(seamRes.reasons.some(r => r === IDENTITY_GATE_REASONS.personSeam)).toBe(true);
 
     // 5. Truly subtle, smoothly feathered shift well inside combined budget -> MUST PASS.
     const subtle = new Uint8Array(base);
@@ -816,7 +816,7 @@ describe('identity gate', () => {
     const hairRes = evaluateIdentityGate({ source: hSrc, candidate: hairline, width: hw, height: hh, instances: [{ kind: 'person', mask: hMask }] });
     expect(hairRes.pass, 'hairline +110 bright outline must fail').toBe(false);
     expect(hairRes.failures).toContain('person-identity');
-    expect(hairRes.reasons).toContain('edges damaged');
+    expect(hairRes.reasons).toContain(IDENTITY_GATE_REASONS.edgesDamaged);
 
     // 2. Off-axis chromatic outline (+70 green, -50 red/blue) within 2 px of silhouette -> MUST FAIL as 'edges damaged'.
     const offAxis = new Uint8Array(hSrc);
@@ -831,7 +831,7 @@ describe('identity gate', () => {
     }
     const offRes = evaluateIdentityGate({ source: hSrc, candidate: offAxis, width: hw, height: hh, instances: [{ kind: 'person', mask: hMask }] });
     expect(offRes.pass, 'off-axis outer edge damage must fail').toBe(false);
-    expect(offRes.reasons).toContain('edges damaged');
+    expect(offRes.reasons).toContain(IDENTITY_GATE_REASONS.edgesDamaged);
 
     // 3. Correct 2-px defringe on a pale-fringed cut-out AND 4. Uniform 5-px matte rim removal -> BOTH MUST PASS.
     for (const rimWidth of [2, 5]) {

@@ -236,6 +236,16 @@ function findPngChunk(source: Uint8Array, type: string): { end: number; start: n
   return null;
 }
 
+function pngDensityChunk(dpi: number): Uint8Array {
+  const pixelsPerMeter = pixelsPerMeterFromDpi(dpi);
+  const data = new Uint8Array(9);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, pixelsPerMeter, false);
+  view.setUint32(4, pixelsPerMeter, false);
+  data[8] = 1;
+  return pngChunk('pHYs', data);
+}
+
 /**
  * Write the physical pixel density into a `pHYs` chunk (unit 1 = metre, the only
  * unit PNG defines). An unusable density leaves the file untouched rather than
@@ -249,18 +259,19 @@ export function embedPngPixelDensity(source: Uint8Array, resolution: number | un
   }
 
   assertPngHeader(source, 'the pixel density');
-  const pixelsPerMeter = pixelsPerMeterFromDpi(dpi);
-  const data = new Uint8Array(9);
-  const view = new DataView(data.buffer);
-  view.setUint32(0, pixelsPerMeter, false);
-  view.setUint32(4, pixelsPerMeter, false);
-  data[8] = 1;
-
-  const chunk = pngChunk('pHYs', data);
+  const chunk = pngDensityChunk(dpi);
   const existing = findPngChunk(source, 'pHYs');
   return existing
     ? concatenate([source.subarray(0, existing.start), chunk, source.subarray(existing.end)])
     : concatenate([source.subarray(0, PNG_HEADER_BYTES), chunk, source.subarray(PNG_HEADER_BYTES)]);
+}
+
+function pngMetadataChunks(metadata: NormalizedExportMetadata): Uint8Array[] {
+  const chunks: Uint8Array[] = [];
+  if (metadata.author) chunks.push(pngTextChunk('Author', metadata.author));
+  if (metadata.copyright) chunks.push(pngTextChunk('Copyright', metadata.copyright));
+  if (metadata.description) chunks.push(pngTextChunk('Description', metadata.description));
+  return chunks;
 }
 
 /** Splice uncompressed UTF-8 iTXt chunks immediately after a valid PNG IHDR. */
@@ -273,10 +284,7 @@ export function embedPngExportMetadata(
   }
   assertPngHeader(source, 'metadata');
 
-  const chunks: Uint8Array[] = [];
-  if (metadata.author) chunks.push(pngTextChunk('Author', metadata.author));
-  if (metadata.copyright) chunks.push(pngTextChunk('Copyright', metadata.copyright));
-  if (metadata.description) chunks.push(pngTextChunk('Description', metadata.description));
+  const chunks = pngMetadataChunks(metadata);
   return concatenate([source.subarray(0, PNG_HEADER_BYTES), ...chunks, source.subarray(PNG_HEADER_BYTES)]);
 }
 
@@ -328,6 +336,10 @@ export function embedJpegPixelDensity(source: Uint8Array, resolution: number | u
   view.setUint16(12, density, false);
   view.setUint16(14, density, false);
   return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
+}
+
+function view16(source: Uint8Array, offset: number): number {
+  return ((source[offset] ?? 0) << 8) | (source[offset + 1] ?? 0);
 }
 
 /** Offset of the JFIF APP0 payload (its `JFIF\0` identifier), or null. */
@@ -464,9 +476,37 @@ function withoutJpegIccProfiles(source: Uint8Array): Uint8Array {
 
 /** Attach an ICC profile to a newly encoded PNG without changing its pixel data. */
 export async function embedPngIccProfile(source: Uint8Array, profile: Uint8Array, profileName: 'sRGB' | 'Source ICC'): Promise<Uint8Array> {
+  return concatenate([source.subarray(0, 33), await pngIccChunk(profile, profileName), source.subarray(33)]);
+}
+
+async function pngIccChunk(profile: Uint8Array, profileName: 'sRGB' | 'Source ICC'): Promise<Uint8Array> {
   const { zlibSync } = await import('fflate');
-  const payload = concatenate([textEncoder.encode(profileName + '\0\0'), zlibSync(profile)]);
-  return concatenate([source.subarray(0, 33), pngChunk('iCCP', payload), source.subarray(33)]);
+  return pngChunk('iCCP', concatenate([textEncoder.encode(profileName + '\0\0'), zlibSync(profile)]));
+}
+
+/**
+ * The pieces of a freshly written PNG with its density, metadata and sRGB profile in place, as
+ * parts a Blob can take directly: the finished file is copied once, by the Blob, instead of once per
+ * embed step. The chunks land in the order the chained embeds leave them (iCCP, iTXt, pHYs, then the
+ * rest). Returns null unless the file is the writer's own shape (IHDR followed straight by IDAT, so
+ * there is no existing pHYs to replace); the caller then takes the chained embeds.
+ */
+export async function pngExportBlobParts(
+  source: Uint8Array,
+  options: { resolution: number | undefined; metadata: NormalizedExportMetadata | null; profile: boolean },
+): Promise<Uint8Array[] | null> {
+  assertPngHeader(source, 'the export tags');
+  const idatAt = PNG_HEADER_BYTES + 4;
+  if (source.byteLength < idatAt + 4 || !bytesStartWith(source, [0x49, 0x44, 0x41, 0x54], idatAt)) return null;
+  const inserted: Uint8Array[] = [];
+  if (options.profile) {
+    const { srgbIccProfile } = await import('./srgbProfile');
+    inserted.push(await pngIccChunk(srgbIccProfile(), 'sRGB'));
+  }
+  if (options.metadata) inserted.push(...pngMetadataChunks(options.metadata));
+  const dpi = normalizeImageDpi(options.resolution);
+  if (dpi !== null) inserted.push(pngDensityChunk(dpi));
+  return [source.subarray(0, PNG_HEADER_BYTES), ...inserted, source.subarray(PNG_HEADER_BYTES)];
 }
 
 /** Attach the fixed output profile, independently of the person's metadata policy. */
@@ -481,7 +521,9 @@ export async function embedExportSrgbProfile(source: Uint8Array, format: 'jpeg' 
     new DataView(segment.buffer).setUint16(2, segment.length - 2, false);
     segment.set(textEncoder.encode('ICC_PROFILE\0'), 4);
     segment[16] = 1; segment[17] = 1; segment.set(profile, 18);
-    return concatenate([source.subarray(0, 2), segment, source.subarray(2)]);
+    // JFIF requires its APP0 to follow SOI directly, so the profile goes after it.
+    const at = findJfifApp0(source) === 6 ? 4 + view16(source, 4) : 2;
+    return concatenate([source.subarray(0, at), segment, source.subarray(at)]);
   }
   if (format === 'png') {
     return embedPngIccProfile(source, profile, 'sRGB');
@@ -507,6 +549,11 @@ function simpleWebpFrame(source: Uint8Array, view: DataView): { width: number; h
 }
 
 function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Array {
+  return concatenate(webpSrgbProfileParts(source, profile));
+}
+
+/** The tagged WebP as pieces a Blob can take directly, so the finished file is copied once. */
+export function webpSrgbProfileParts(source: Uint8Array, profile: Uint8Array): Uint8Array[] {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   if (source.length < 20 || !bytesStartWith(source, textEncoder.encode('RIFF'))
     || !bytesStartWith(source, textEncoder.encode('WEBP'), 8)
@@ -539,7 +586,8 @@ function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Arr
   extended[8]! |= 0x20;
 
   // A reader may pick the first duplicate ICCP. Replace the browser's tag so every reader sees one profile.
-  const chunks = [source.subarray(0, 12), extended, iccp];
+  const head = source.slice(0, 12);
+  const chunks = [head, extended, iccp];
   while (offset < source.length) {
     if (offset + 8 > source.length) throw new Error('Invalid WebP export chunk.');
     const length = view.getUint32(offset + 4, true);
@@ -548,7 +596,51 @@ function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Arr
     if (!bytesStartWith(source, profileType, offset)) chunks.push(source.subarray(offset, end));
     offset = end;
   }
-  const result = concatenate(chunks);
-  new DataView(result.buffer).setUint32(4, result.length - 8, true);
-  return result;
+  new DataView(head.buffer).setUint32(4, chunks.reduce((total, chunk) => total + chunk.length, 0) - 8, true);
+  return chunks;
+}
+
+/**
+ * Apply byte-level JPEG tagging to a finished JPEG without reading or copying its scan data.
+ * Every tag edit happens in the marker segments before the first SOS, so the edits run on those
+ * segments (closed with a stand-in EOI) and the real scan is appended as a lazy Blob slice. Returns
+ * null for any file this cannot prove clean (odd markers, truncation, no trailing EOI); the caller
+ * then runs the same edits over the whole file.
+ */
+export async function spliceJpegHeader(
+  blob: Blob,
+  type: string,
+  tag: (header: Uint8Array) => Promise<Uint8Array>,
+): Promise<Blob | null> {
+  const size = blob.size;
+  if (size < 6) return null;
+  const end = new Uint8Array(await blob.slice(size - 2).arrayBuffer());
+  if (end[0] !== 0xff || end[1] !== 0xd9) return null;
+  for (let window = Math.min(size, 65_536); ; window = Math.min(size, window * 4)) {
+    const bytes = new Uint8Array(await blob.slice(0, window).arrayBuffer());
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+    let offset = 2;
+    let scanStart = -1;
+    let needMore = false;
+    while (true) {
+      if (offset + 4 > bytes.length) { needMore = true; break; }
+      if (bytes[offset] !== 0xff) return null;
+      const marker = bytes[offset + 1]!;
+      if (marker === 0xda) { scanStart = offset; break; }
+      if (marker === 0xff || marker === 0xd9 || marker === 0xd8 || marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) return null;
+      const length = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
+      if (length < 2 || offset + 2 + length > size) return null;
+      offset += 2 + length;
+    }
+    if (scanStart < 0) {
+      if (needMore && window < size) continue;
+      return null;
+    }
+    const small = new Uint8Array(scanStart + 2);
+    small.set(bytes.subarray(0, scanStart));
+    small[scanStart] = 0xff; small[scanStart + 1] = 0xd9;
+    const tagged = await tag(small);
+    if (tagged.length < 4 || tagged[tagged.length - 2] !== 0xff || tagged[tagged.length - 1] !== 0xd9) return null;
+    return new Blob([tagged.subarray(0, tagged.length - 2) as BlobPart, blob.slice(scanStart)], { type });
+  }
 }

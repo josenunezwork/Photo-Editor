@@ -24,7 +24,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { KEYBOARD_SHORTCUT_SECTIONS, SHORTCUTS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
+import { SHORTCUTS, TOOL_SHORTCUTS, shortcutGlyphLabel, shortcutSectionsForContext } from '@/lib/shell/keymap';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -37,7 +37,7 @@ afterEach(cleanup);
 function renderShortcuts(): HTMLElement {
   render(
     <TooltipProvider>
-      <ShortcutsDialog onOpenChange={vi.fn()} open />
+      <ShortcutsDialog context="editor" onOpenChange={vi.fn()} open />
     </TooltipProvider>,
   );
 
@@ -148,12 +148,12 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
   it('renders every SHORTCUTS and TOOL_SHORTCUTS entry from KEYBOARD_SHORTCUT_SECTIONS without drift', () => {
     const dialog = renderShortcuts();
     const renderedKbds = [...dialog.querySelectorAll('kbd')].map((node) => node.textContent);
-    const sectionShortcuts = KEYBOARD_SHORTCUT_SECTIONS.flatMap((section) => section.rows.map((row) => row.shortcut));
+    const sectionShortcuts = shortcutSectionsForContext('editor').flatMap((section) => section.rows.map((row) => shortcutGlyphLabel(row.shortcut)));
 
     expect(renderedKbds.filter(chord => chord !== TRANSFORM_SHORTCUT_HELP.finishDrag.shortcut)).toEqual(sectionShortcuts);
 
     for (const shortcut of [...Object.values(SHORTCUTS), ...Object.values(TOOL_SHORTCUTS)]) {
-      expect(renderedKbds, shortcut).toContain(shortcut);
+      expect(renderedKbds, shortcut).toContain(shortcutGlyphLabel(shortcut));
     }
   });
 });

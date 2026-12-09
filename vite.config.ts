@@ -1,6 +1,7 @@
 import { sharedCodecWorkers, sharedCodecWorkersInWorkerPass, isSharedCodecWorkerEntry, sharedPhotoWorkerOutputRoot } from './scripts/shared-codec-workers';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve, sep } from 'node:path';
@@ -428,6 +429,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMattePreparation.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/subjectMask.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
+  // Ask Point picks run in the subject-cutout worker; prefix rules would place these in marketplace-batch / agent-run (UI).
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/areaMaskFeather.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
@@ -447,6 +453,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/objectSegmentationPort.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/salientObjectModel.ts' },
   { chunk: 'objectSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/objectSegmentation.worker.ts' },
+  // Ask's promptable object selector (Point and Brush marks): its own worker, reached only from the Ask mark path.
+  // Its three model files are fetched on the first mark and never ship in the build.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentationClient.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentationRuntime.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentationMath.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/askObjectSelector.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/promptObjectModel.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2PromptEncode.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2MaskSelection.ts' },
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ZoomSelection.ts' },
+  { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
@@ -514,6 +531,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Pure, UI-free image kernels split out of agent-image-task so both chunks stay well under the 425 kB per-chunk ceiling without cycles.
   ...([
     'src/lib/automation/generalImage/compositeGenerativeGrounding.ts',
+    // logoPlacement's cylinder wrap; unpinned it lands in agent-image-task and the kernels import the task back.
+    'src/lib/automation/generalImage/cylinderSurface.ts',
     'src/lib/automation/generalImage/damageDetectors.ts',
     'src/lib/automation/generalImage/detailTransfer.ts',
     'src/lib/automation/generalImage/framingRaster.ts',
@@ -557,12 +576,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
-  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it.
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
-  { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
+  // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it. They sit
+  // in project-method, not project-methods: the image task reads them statically, and project-methods would pull the
+  // whole Project Methods UI (and its export dialog) into the image task's first-use closure.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrary.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLibrarySidecar.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLearning.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodQualification.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodUnavailable.ts' },
   // Set review's Compare view and the set measurements behind it download on the first switch to Compare.
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetCompare.ts' },
@@ -898,6 +919,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },
@@ -914,6 +936,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // chunk that then statically imports the first-use project-method root.
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodUndoAll.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/useProjectMethodCoverage.ts' },
+  // The project page's catalogue surfaces open through `import()` and are built on the Look dialog's review, run and
+  // proposal code. Unpinned, each became an install-precached chunk that statically imports this first-use root.
+  ...[
+    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
+    'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
+    'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
+  ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
@@ -1134,9 +1163,35 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerMarkRemoval.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts' },
+  // Keep-only: the candidate adapter imports these on demand at Keep. Unpinned, Rollup puts them in a
+  // precached chunk that statically imports agent-run; in agent-run every Ask open pays for them.
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeepCommits.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerKeptProof.ts' },
+  { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts' },
+  // The project Context body (lazy in CreativePartnerWorkspaceHost) and the modules only it reaches. Exact, not a
+  // `context/` prefix: contextCopy, the return card and open questions stay in agent-run for their eager callers.
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectContextHandoffReview.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectContextSelectionControls.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SavedContextDraftAction.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/SavedContextWordsReview.tsx' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/contextSelectionCopy.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/projectContextController.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/projectContextSelectionReviewModel.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/savedContextWordsCopy.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts' },
+  { chunk: 'agent-ask-context', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts' },
   // Ask's colour words; the batch fill does not read them.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/selection/subjectBackgroundColours.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/automation/shared/correctPhotoTone.ts' },
@@ -1216,6 +1271,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The existing sheet import runs only when a person chooses Apply to Other Photos.
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx' },
   { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts' },
+  // The series review screens and their controller load when a person opens a series; the controller
+  // registry, contact sheet and saved-review cards stay with Ask.
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesComparisonReview.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesGroupReview.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesKeepReview.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx' },
+  { chunk: 'agent-ask-replay', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts' },
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
@@ -1234,6 +1297,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/automation/agentRun/generalImage/generalImageCopy.ts',
     'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts',
     'src/ui/automation/agentRun/generalImage/generalImageMoney.ts',
+    'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
@@ -1242,6 +1306,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/glassContentsIntent.ts',
     'src/lib/automation/generalImage/localFrameRequest.ts',
     'src/lib/automation/generalImage/money.ts',
+    // The route offer's two pure rules: Ask reads them before any image task exists.
+    'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
+    'src/automationRuntime/generalImage/imageRouteAvailability.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
@@ -1318,7 +1385,83 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ] as const).map((path): ManualChunkSourcePin => ({
     chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
   })),
+  // The request/reply protocol the method contracts above parse with, and every module it reads at
+  // load. Left on the generalImage/ prefix they join agent-image-task, and the contracts chunk (read
+  // statically by Project Methods) would pull the whole image task into the Project Methods closure.
+  ...([
+    'src/lib/automation/generalImage/approvedReferences.ts',
+    'src/lib/automation/generalImage/backgroundReviewMeasurements.ts',
+    'src/lib/automation/generalImage/blendSpec.ts',
+    'src/lib/automation/generalImage/boundedVerification.ts',
+    'src/lib/automation/generalImage/capabilityAuthoringLimits.ts',
+    'src/lib/automation/generalImage/collection/collectionExecuteProtocol.ts',
+    'src/lib/automation/generalImage/collection/collectionExecuteTypes.ts',
+    'src/lib/automation/generalImage/collection/collectionGuards.ts',
+    'src/lib/automation/generalImage/collection/collectionReceiptProtocol.ts',
+    'src/lib/automation/generalImage/collection/collectionReferenceProtocol.ts',
+    'src/lib/automation/generalImage/collection/collectionReferenceTypes.ts',
+    'src/lib/automation/generalImage/collection/collectionSelectionProtocol.ts',
+    'src/lib/automation/generalImage/collection/collectionSelectionTypes.ts',
+    'src/lib/automation/generalImage/collection/collectionTypes.ts',
+    'src/lib/automation/generalImage/continuationAdmission.ts',
+    'src/lib/automation/generalImage/continuationReviewProtocol.ts',
+    'src/lib/automation/generalImage/continuationReviewTypes.ts',
+    'src/lib/automation/generalImage/currentRegionInputProtocol.ts',
+    'src/lib/automation/generalImage/currentRegionInputTypes.ts',
+    'src/lib/automation/generalImage/deliveryGateCopy.ts',
+    'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts',
+    'src/lib/automation/generalImage/diagnosticCandidateTypes.ts',
+    'src/lib/automation/generalImage/diagnosticRasterProtocol.ts',
+    'src/lib/automation/generalImage/diagnosticRasterTypes.ts',
+    'src/lib/automation/generalImage/editScope.ts',
+    'src/lib/automation/generalImage/errors.ts',
+    'src/lib/automation/generalImage/featureCapabilities.ts',
+    'src/lib/automation/generalImage/findingScopedFootprint.ts',
+    'src/lib/automation/generalImage/frameExtensionMatte.ts',
+    'src/lib/automation/generalImage/imageProviderRefusal.ts',
+    'src/lib/automation/generalImage/imageReceipt.ts',
+    'src/lib/automation/generalImage/imageVariantProtocol.ts',
+    'src/lib/automation/generalImage/imageVariantTypes.ts',
+    'src/lib/automation/generalImage/layerProgramContract.ts',
+    'src/lib/automation/generalImage/localCriticProtocol.ts',
+    'src/lib/automation/generalImage/localCriticTypes.ts',
+    'src/lib/automation/generalImage/localFrameSubject.ts',
+    'src/lib/automation/generalImage/localRepairInputProtocol.ts',
+    'src/lib/automation/generalImage/localRepairInputTypes.ts',
+    'src/lib/automation/generalImage/measuredVerification.ts',
+    'src/lib/automation/generalImage/nativeAdjustmentStepProtocol.ts',
+    'src/lib/automation/generalImage/nativeAdjustmentStepTypes.ts',
+    'src/lib/automation/generalImage/operationRegistry.ts',
+    'src/lib/automation/generalImage/operationSkillCards.ts',
+    'src/lib/automation/generalImage/originalReferenceProtocol.ts',
+    'src/lib/automation/generalImage/originalReferenceTypes.ts',
+    'src/lib/automation/generalImage/pixelDigest.ts',
+    'src/lib/automation/generalImage/productReviewCopy.ts',
+    'src/lib/automation/generalImage/productReviewMeasurements.ts',
+    'src/lib/automation/generalImage/productReviewRanking.ts',
+    'src/lib/automation/generalImage/proposalDiagnostic.ts',
+    'src/lib/automation/generalImage/protocol.ts',
+    'src/lib/automation/generalImage/qualityEvidenceProtocol.ts',
+    'src/lib/automation/generalImage/qualityEvidenceTypes.ts',
+    'src/lib/automation/generalImage/recolorMaterial.ts',
+    'src/lib/automation/generalImage/regionProtocol.ts',
+    'src/lib/automation/generalImage/regionTypes.ts',
+    'src/lib/automation/generalImage/repairInputProtocol.ts',
+    'src/lib/automation/generalImage/repairInputTypes.ts',
+    'src/lib/automation/generalImage/reviewContract.ts',
+    'src/lib/automation/generalImage/sceneModelAnalysis.ts',
+    'src/lib/automation/generalImage/selectiveCrop.ts',
+    'src/lib/automation/generalImage/spendLedgerProtocol.ts',
+    'src/lib/automation/generalImage/workingInputProtocol.ts',
+    'src/lib/automation/generalImage/workingInputTypes.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({
+    chunk: 'project-method-contracts', match: 'exact', modes: ['standalone', 'hosted'], path,
+  })),
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodOutputs.ts' },
+  // The local method runner summarises a set with these two pure modules; on the generalImage/ prefix
+  // they would tie project-method (and Project Methods) statically to agent-image-task.
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/catalogueSetSummary.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodEscalation.ts' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/lib/automation/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/automationRuntime/generalImage/' },
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/canvas/agent/generalImage/' },
@@ -1610,11 +1753,52 @@ export const STABLE_SHARED_CHUNK_NAMES = [
   { name: 'engine', anchor: 'src/engine/ops/executor.ts' },
 ] as const;
 
+const LIBHEIF_BUNDLE_SPECIFIER = 'libheif-js/libheif-wasm/libheif-bundle.mjs';
+const LIBHEIF_BUNDLE_SOURCE = resolve(import.meta.dirname, 'node_modules', LIBHEIF_BUNDLE_SPECIFIER);
+
+/**
+ * The HEIC decoder's page-build file, named from the package bytes rather than Rollup's output hash
+ * because the separate worker build runs before page chunks are named and must know this URL. A worker
+ * imports this one precached file at run time instead of inlining its own ~650 kB copy (worker builds
+ * are IIFE, which inlines every `import()`).
+ */
+let libheifPageChunkFile: string | null = null;
+/** Read on first use, not at config load: tools that only load this config (vite-node eval scripts, vitest) must not need the decoder package installed. */
+export function libheifPageChunkFileName(): string {
+  libheifPageChunkFile ??= `assets/libheif-bundle-${createHash('sha256').update(readFileSync(LIBHEIF_BUNDLE_SOURCE)).digest('hex').slice(0, 8)}.js`;
+  return libheifPageChunkFile;
+}
+
+/** Worker-build rewrite of `foreignImageDecode.ts`'s decoder import to the page file; any other libheif import in a worker fails the build. */
+export function libheifFromPageChunk(): Plugin {
+  const literal = `import('${LIBHEIF_BUNDLE_SPECIFIER}')`;
+  return {
+    name: 'libheif-from-page-chunk:worker-pass',
+    apply: 'build',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.endsWith('/src/lib/image/foreignImageDecode.ts')) return null;
+      if (!source.includes(literal)) this.error(`foreignImageDecode.ts no longer contains ${literal}; update the worker-build rewrite with it.`);
+      // Every worker-build output root is one directory below the app root (`workerOutputFileName`, `workerEntryFileName`).
+      const pageFile = `import(/* @vite-ignore */ new URL('../${libheifPageChunkFileName()}', self.location.href).href)`;
+      return { code: source.replace(literal, pageFile), map: null };
+    },
+    resolveId(source, importer) {
+      if (source.includes('libheif-js')) this.error(`${importer ?? 'A worker module'} imports ${source}; a worker must load the HEIC decoder through foreignImageDecode.ts.`);
+      return null;
+    },
+  };
+}
+
 export function sharedChunkFileName(chunk: {
   readonly name: string;
   readonly facadeModuleId: string | null;
   readonly moduleIds: readonly string[];
 }): string {
+  if (chunk.facadeModuleId?.endsWith(`/node_modules/${LIBHEIF_BUNDLE_SPECIFIER}`)) {
+    if (chunk.moduleIds.length !== 1) throw new Error(`The HEIC decoder chunk must hold only ${LIBHEIF_BUNDLE_SPECIFIER}; it holds ${chunk.moduleIds.join(', ')}.`);
+    return libheifPageChunkFileName();
+  }
   const original = emittedChunkFileName(chunk.name);
   if (chunk.facadeModuleId !== null) return original;
   for (const { name, anchor } of STABLE_SHARED_CHUNK_NAMES) {
@@ -1707,6 +1891,10 @@ export default defineConfig(({ command }) => {
           // Compression belongs to image and project I/O, each reached through an explicit first use.
           if (id.includes('node_modules/fflate/')) return 'image-compression';
           if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
+          // The HEIC decoder (~700 kB gzip, WebAssembly inlined) is reached only through the
+          // dynamic import in foreignImageDecode.ts; the generic `vendor` arm would make it boot JS.
+          // Workers import the same file (`libheifFromPageChunk`).
+          if (id.includes('node_modules/libheif-js/')) return undefined;
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')
@@ -1769,7 +1957,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname))],
+    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk()],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently

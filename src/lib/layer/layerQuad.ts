@@ -163,7 +163,7 @@ export function layerMovedToOffset<T extends { offset: Point; quad?: LayerQuad; 
   } : {}) };
 
   return layer.quad
-    ? { ...moved, quad: translateLayerQuad(layer.quad, offset.x - layer.offset.x, offset.y - layer.offset.y) }
+    ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) }
     : moved;
 }
 
@@ -181,7 +181,7 @@ export function layerMovedToPosition(layer: Layer, axis: keyof Point, value: num
   const hasQuad = quadTransform(layer) !== null;
   const offset = hasQuad
     ? { ...layer.offset, [axis]: layer.offset[axis] + (value - layerTransformPosition(layer)[axis]) }
-    : { x: Math.round(axis === 'x' ? value : layer.offset.x), y: Math.round(axis === 'y' ? value : layer.offset.y) };
+    : { x: axis === 'x' ? Math.round(value) : layer.offset.x, y: axis === 'y' ? Math.round(value) : layer.offset.y };
   if (layer.offset.x === offset.x && layer.offset.y === offset.y) return layer;
   const moved = layerMovedToOffset(layer, offset);
   return hasQuad && !quadTransform(moved) ? layer : moved;

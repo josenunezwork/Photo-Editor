@@ -1,13 +1,11 @@
 /** Purpose and next action for the editor's empty panels. */
 export const FIRST_RUN_EMPTY_COPY = Object.freeze({
   openPhoto: 'Open Photo…',
-  projectEmptyTitle: 'Keep related photos and editable work together in this project.',
-  projectEmptyBody: 'Add photos or drop them here. Your original files stay where they are.',
   addPhotos: 'Add Photos…',
   addingPhotos: 'Finish adding files before adding more',
   editorStarting: 'Wait for the editor to finish opening',
   propertiesPhotoTitle: 'Choose a photo',
-  propertiesPhotoBody: 'Open a photo or try a sample to adjust its light, colour and effects.',
+  propertiesPhotoBody: 'Open a photo or try a sample to adjust its light, color and effects.',
   propertiesLayerTitle: 'Choose a layer',
   propertiesLayerBody: 'Select a layer in Layers to see its settings, or add one below.',
   layersPhotoBody: 'Open a photo to see its layers. Layers let you edit parts of an image separately.',

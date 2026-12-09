@@ -1,4 +1,4 @@
-import { subjectSelectionMode } from '@/lib/selection/subjectSelectionMode';
+import { resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
@@ -25,6 +25,7 @@ import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter, type ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
@@ -91,7 +92,7 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
-import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
@@ -155,9 +156,10 @@ export function ToolOptionsBar() {
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
-  // Narrowed to `.zoom`: the pan path replaces the viewport object on every
-  // pointermove, and this bar only ever reads the zoom factor.
-  const zoom = useEditorStore((state) => state.viewport.zoom);
+  // Narrowed to `.zoom`, and only while the Zoom or Hand controls show it: the
+  // pan path replaces the viewport object on every pointermove, and a zoom step
+  // with any other tool re-rendered the whole bar for a value it does not draw.
+  const zoom = useEditorStore((state) => (state.activeTool === 'zoom' || state.activeTool === 'hand' ? state.viewport.zoom : 0));
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore(paintForegroundColor);
@@ -195,6 +197,7 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed) }),
   });
 
   // A tool switch starts its row at the left edge: a person's own scroll (touch
@@ -354,7 +357,7 @@ export function ToolOptionsBar() {
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <button className="focus-ring shrink-0 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary"
+        <button className={GHOST_OPTION_BUTTON_CLASS}
           onClick={() => useEditorStore.getState().swapColors()} type="button"
           title={toolOptionsBarCopy.maskSwap}>
           {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
@@ -371,7 +374,7 @@ export function ToolOptionsBar() {
           />
           {(['subject', 'background'] as const).map(target => (
             <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
-              <button className="focus-ring min-h-7 shrink-0 rounded border border-border px-2 text-[11px] hover:bg-hover aria-disabled:opacity-50" aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, subjectSelectionMode(event, options.selectionMode)); }} type="button">
+              <button className={GHOST_OPTION_BUTTON_CLASS} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, resolveModifierCombineMode(event, options.selectionMode)); }} type="button">
                 {SUBJECT_SELECTION_COPY[target]}
               </button>
             </Tooltip>
@@ -738,7 +741,7 @@ export function ToolOptionsBar() {
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
           {activeTool === 'brush' ? group('paint-pressure', (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-[11px] text-muted [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
               <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}
                 value={options.brushPressure ?? 'size-and-flow'}
@@ -1066,7 +1069,7 @@ export function ToolOptionsBar() {
           <Tooltip content={actions?.startCropPreview ? toolOptionsBarCopy.cropStartCanvasHint : toolOptionsBarCopy.cropEntryUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview}
-              className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              className={GHOST_OPTION_BUTTON_CLASS}
               onClick={(event) => { actions?.startCropPreview?.('canvas', event.currentTarget); }}
               type="button"
             >
@@ -1076,7 +1079,7 @@ export function ToolOptionsBar() {
           <Tooltip content={!actions?.startCropPreview ? toolOptionsBarCopy.cropEntryUnavailableHint : document?.selection?.bounds ? toolOptionsBarCopy.cropStartSelectionHint : toolOptionsBarCopy.cropSelectionUnavailableHint} side="bottom">
             <button
               aria-disabled={!actions?.startCropPreview || !document?.selection?.bounds}
-              className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+              className={GHOST_OPTION_BUTTON_CLASS}
               onClick={(event) => {
                 if (document?.selection?.bounds) actions?.startCropPreview?.('selection', event.currentTarget);
               }}
@@ -1203,7 +1206,7 @@ export function ToolOptionsBar() {
         className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         ref={optionsViewportRef}
       >
-        <div className="flex min-w-max items-center gap-2 pr-2" ref={optionsContentRef}>
+        <div className="flex min-w-max items-center gap-4 pr-2" ref={optionsContentRef}>
           <OptionsOverflowContext.Provider value={overflowedGroups}>{row}</OptionsOverflowContext.Provider>
         </div>
       </div>
@@ -1223,7 +1226,7 @@ export function ToolOptionsBar() {
           <Popover.Trigger asChild>
             <button
               aria-label={toolOptionsBarCopy.more}
-              className="focus-ring ml-2 flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover data-[state=open]:bg-active"
+              className={GHOST_OPTION_BUTTON_CLASS + ' ml-2 flex items-center gap-1 data-[state=open]:bg-active data-[state=open]:text-primary'}
               data-options-more=""
               ref={moreButtonRef}
               type="button"
@@ -1286,9 +1289,10 @@ function OptionsGroupSlot({ children, id }: { children: ReactNode; id: ToolOptio
 }
 
 /**
- * Measures the row after every commit that can change its fit and moves one
- * group at a time between the bar and More (see `nextOverflow`). Frozen while
- * More is open, so a control a person is using never jumps away.
+ * Measures the row after every commit that can change its fit and moves groups
+ * between the bar and More in `nextOverflow`'s order, as many as the measured
+ * widths call for in one commit. Frozen while More is open, so a control a
+ * person is using never jumps away.
  */
 function OptionsOverflowMeter({
   contentRef,
@@ -1313,6 +1317,8 @@ function OptionsOverflowMeter({
 }) {
   const onOverflowRef = useRef(onOverflow);
   const portalGroupRef = useRef<ToolOptionsGroupId | null>(null);
+  /** The More button's width and margin, last time it was shown (0 before). */
+  const moreWidthRef = useRef(0);
 
   useLayoutEffect(() => {
     onOverflowRef.current = onOverflow;
@@ -1351,35 +1357,65 @@ function OptionsOverflowMeter({
     const movable = movableKey === '' ? [] : movableKey.split(' ') as ToolOptionsGroupId[];
     const overflowed = overflowKey === '' ? [] : overflowKey.split(' ') as ToolOptionsGroupId[];
     const pinned = new Set(pinnedKey === '' ? [] : pinnedKey.split(' ') as ToolOptionsGroupId[]);
+    // The sizes the last evaluation read; a ResizeObserver callback that reports
+    // the same sizes (its first callback always does) changes nothing.
+    let measured = { content: -1, viewport: -1 };
     const evaluate = () => {
       for (const element of content.querySelectorAll<HTMLElement>('[data-options-group]')) {
         widths.set(element.dataset.optionsGroup as ToolOptionsGroupId, element.getBoundingClientRect().width);
       }
 
       const more = moreButtonRef.current;
-      const next = nextOverflow(movable, overflowed, {
-        available: viewport.clientWidth,
-        gap: Number.parseFloat(getComputedStyle(content).columnGap) || 0,
-        isPinned: (id) => {
-          if (pinned.has(id) || portalGroupRef.current === id) return true;
-          const groupElement = content.querySelector(`[data-options-group="${id}"]`);
-          return Boolean(
-            groupElement?.contains(globalThis.document.activeElement)
-              || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
-          );
-        },
-        moreWidth: more ? more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0) : 0,
-        needed: content.getBoundingClientRect().width,
-        widthOf: (id) => widths.get(id),
-      });
+      if (more) moreWidthRef.current = more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0);
+      const gap = Number.parseFloat(getComputedStyle(content).columnGap) || 0;
+      const isPinned = (id: ToolOptionsGroupId) => {
+        if (pinned.has(id) || portalGroupRef.current === id) return true;
+        const groupElement = content.querySelector(`[data-options-group="${id}"]`);
+        return Boolean(
+          groupElement?.contains(globalThis.document.activeElement)
+            || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
+        );
+      };
+      const widthOf = (id: ToolOptionsGroupId) => widths.get(id);
+      let needed = content.getBoundingClientRect().width;
+      let available = viewport.clientWidth;
+      measured = { content: needed, viewport: available };
+      let moreShown = more !== null;
+      // Steps `nextOverflow` forward on the measured widths, so a tool switch
+      // that needs several groups moved commits once instead of once per group.
+      // The steps estimate (a group's own width plus one gap; the More button's
+      // last measured width); the next measurement corrects any miss.
+      let current: readonly ToolOptionsGroupId[] = overflowed;
+      let direction = 0;
+      for (let step = 0; step <= movable.length; step += 1) {
+        const next = nextOverflow(movable, current, {
+          available, gap, isPinned, moreWidth: moreShown ? moreWidthRef.current : 0, needed, widthOf,
+        });
+        const stepDirection = Math.sign(next.length - current.length);
+        if (stepDirection === 0 || (direction !== 0 && stepDirection !== direction)) break;
+        direction = stepDirection;
+        if (stepDirection > 0) {
+          needed -= (widths.get(next[next.length - 1]) ?? 0) + gap;
+          if (!moreShown) { available -= moreWidthRef.current; moreShown = true; }
+        } else {
+          needed += (widths.get(current[current.length - 1]) ?? 0) + gap;
+          if (next.length === 0 && moreShown) { available += moreWidthRef.current; moreShown = false; }
+        }
+        current = next;
+      }
 
-      if (next.join(' ') !== overflowKey) {
-        onOverflowRef.current(next);
+      if (current.join(' ') !== overflowKey) {
+        onOverflowRef.current(current);
       }
     };
 
     evaluate();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(evaluate);
+    // Layout is already current when a ResizeObserver calls back, so these
+    // reads are cheap; the full evaluation (every group, styles) is not.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (viewport.clientWidth === measured.viewport && content.getBoundingClientRect().width === measured.content) return;
+      evaluate();
+    });
     observer?.observe(viewport);
     observer?.observe(content);
 
@@ -1473,7 +1509,7 @@ function GradientRampEditor({
           <div className="mb-2 flex items-center justify-between gap-2">
             <div>
               <div className="text-[12px] font-semibold text-primary">Custom gradient</div>
-              <div className="text-[10px] text-muted">Color, opacity, and exact stop position</div>
+              <div className="text-[11px] text-muted">Color, opacity, and exact stop position</div>
             </div>
             <button
               aria-label="Reset custom gradient"
@@ -1491,7 +1527,7 @@ function GradientRampEditor({
 
               return (
                 <button
-                  className="focus-ring flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary hover:bg-hover hover:text-primary"
+                  className="focus-ring flex items-center gap-2 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover hover:text-primary"
                   key={preset.id}
                   onClick={() => onChange(instantiateGradientPreset(preset))}
                   type="button"
@@ -1506,7 +1542,7 @@ function GradientRampEditor({
           </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {normalized.map((stop, index) => (
-              <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-1.5" key={stop.id}>
+              <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-2" key={stop.id}>
                 <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
                 <input
                   aria-label={toolOptionsBarCopy.gradientStopColor(index + 1)}
@@ -1526,7 +1562,7 @@ function GradientRampEditor({
                 />
                 <DraftNumberInput
                   aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
-                  className="!h-6 !border-border !px-1 !text-[10px]"
+                  className="!h-6 !border-border !px-1 !text-[11px]"
                   label=""
                   max={100}
                   min={0}
@@ -1828,6 +1864,8 @@ function ViewportZoomControls({
           onCompositionStart={zoomDraft.onCompositionStart}
           onFocus={zoomDraft.onFocus}
           onKeyDown={zoomDraft.onKeyDown}
+          // The zoom draft commits once on blur and Escape reverts it, so a label drag is one zoom.
+          scrub
           step={1}
           tooltip={zoomInputMeta.tooltip}
           value={zoomDraft.value}
@@ -1908,7 +1946,7 @@ function ViewportTextButton({
     <Tooltip content={tooltip} side="bottom">
       <button
         aria-label={label}
-        className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        className={GHOST_OPTION_BUTTON_CLASS}
         onClick={onClick}
         type="button"
       >
@@ -2097,7 +2135,7 @@ function BrushTipPicker({
           <Popover.Content align="start" className="z-50 w-[286px] rounded border border-border bg-panel p-2 shadow-xl shadow-black/30" sideOffset={6}>
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-medium text-primary">Brush Tips</span>
-              <span className="text-[10px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
+              <span className="text-[11px] text-muted">{customTips.length}/{MAX_CUSTOM_BRUSH_TIPS} custom</span>
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto">
               <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[11px] hover:bg-hover', activeId === null ? 'bg-active text-primary' : 'text-secondary')} onClick={() => void selectTip(null)} type="button">
@@ -2119,10 +2157,10 @@ function BrushTipPicker({
                 </div>
               ))}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className="focus-ring mt-2 flex h-7 w-full items-center justify-center gap-2 rounded border border-border bg-input text-[11px] text-secondary hover:bg-hover hover:text-primary" disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
-            {brushTipLibraryFull ? <p className="mt-1 text-[10px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
+            {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
             <Popover.Arrow className="fill-border" />
           </Popover.Content>
@@ -2397,7 +2435,7 @@ function VectorColorPill({
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Inspector.'} side="bottom">
-      <div className="flex items-center gap-1.5 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+      <div className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
@@ -2500,7 +2538,7 @@ function CompactNumber({
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
 
   return (
-    <div className="flex min-w-[96px] items-center gap-1.5">
+    <div className="flex min-w-[96px] items-center gap-2">
       {/*
         Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
         undo-tracked). The grip shows the label while the input owns the figure,

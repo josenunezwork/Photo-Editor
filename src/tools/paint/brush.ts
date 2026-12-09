@@ -8,6 +8,9 @@ import { selectionValueAt, type Selection } from '@/model/Selection';
 import type { BrushPressureMode } from '@/model/EditorValueTypes';
 import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import { followDirectionAngle, sampleTip, type BrushTip } from './brushTip';
+import { dabRectTouchesSelection, forEachClippedDabTexel, selectionClipTexelShift, type StrokeSelectionClip } from './strokeSelectionClip';
+
+export { selectionClipTexelShift, type StrokeSelectionClip };
 
 const SPARSE_COVERAGE_TILE_SHIFT = 8;
 const SPARSE_COVERAGE_TILE_SIZE = 1 << SPARSE_COVERAGE_TILE_SHIFT;
@@ -51,6 +54,8 @@ interface StrokeCoverageBacking {
   readonly pendingDabs: BrushDab[];
   deferredDabCursor: number;
   readonly subtileBounds: Map<number, SubtileBounds>;
+  /** Set at stroke start; every deferred dab of the stroke is clipped by it. */
+  selectionClip: StrokeSelectionClip | null;
 }
 
 const strokeCoverageBackings = new WeakMap<BrushStroke, StrokeCoverageBacking>();
@@ -73,6 +78,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
       pendingDabs: [],
       deferredDabCursor: 0,
       subtileBounds: new Map<number, SubtileBounds>(),
+      selectionClip: null,
     };
   }
   return {
@@ -89,6 +95,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
     pendingDabs: [],
     deferredDabCursor: 0,
     subtileBounds: new Map<number, SubtileBounds>(),
+    selectionClip: null,
   };
 }
 
@@ -325,6 +332,8 @@ export function beginBrushStroke(
       }
     : rotationOrGeometry;
   const backing = createStrokeCoverageBacking(width, height);
+  const clipShift = selection ? selectionClipTexelShift({ ...geometry, offset: documentOffset }, width, height) : null;
+  backing.selectionClip = selection && clipShift ? { selection, ...clipShift } : null;
   const stroke: BrushStroke = {
     width,
     height,
@@ -420,17 +429,20 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
   const displayDy = dy * stroke.displaySize.h / Math.max(1, stroke.height);
   const distance = Math.hypot(displayDx, displayDy);
   const directionAngle = followDirectionAngle(displayDx, displayDy);
-  const pitch = Math.max(0.5, options.size * Math.max(1, options.spacing) / 100);
 
   if (distance <= 0.0001) {
     return;
   }
 
-  let next = pitch - stroke.distanceSinceLastDab;
-
-  while (next <= distance) {
-    const t = next / distance;
-    stampDab(
+  const mode = options.pressureMode ?? 'size-and-flow';
+  const pressureScalesSize = mode !== 'flow' && mode !== 'off';
+  stroke.distanceSinceLastDab = walkDabPositions(
+    distance,
+    stroke.distanceSinceLastDab,
+    stroke.last.pressure,
+    sample.pressure,
+    (pressure) => dabPitch(options.size, options.spacing, pressureScalesSize ? pressure : 1),
+    (t) => stampDab(
       stroke,
       {
         x: stroke.last.x + dx * t,
@@ -440,12 +452,72 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
       options,
       selection,
       directionAngle,
-    );
-    next += pitch;
+    ),
+  );
+  stroke.last = sample;
+}
+
+/** The pressure a dab is sized by: a missing reading is full pressure, and 5% is the floor. */
+export function dabPressure(pressure: number): number {
+  return Math.min(1, Math.max(0.05, pressure || 1));
+}
+
+/**
+ * Distance between dab centres, in displayed pixels. Spacing is a share of the dab
+ * actually stamped, so a pen pressing lightly (a small dab) steps proportionally
+ * less. Measured against the nominal size instead, a 4 px dab from a 40 px brush
+ * stepped 10 px and the stroke came out as a row of dots.
+ */
+export function dabPitch(size: number, spacing: number, pressure: number): number {
+  return Math.max(0.5, size * dabPressure(pressure) * Math.max(1, spacing) / 100);
+}
+
+/**
+ * Place dabs along one segment of `distance` displayed pixels, calling `stamp` with
+ * each dab's position as a 0..1 fraction of the segment, and return the distance
+ * left over since the last dab. `distanceSinceLastDab` carries in from the previous
+ * segment, so dab density does not depend on how often the pointer reports.
+ *
+ * While the pitch is constant the dabs fall exactly one pitch apart. When pressure
+ * changes it along the segment, each step is the smaller of the pitch where the
+ * previous dab sits and the pitch where the next one lands, so neighbouring dabs
+ * always overlap by the set spacing. A dab is never placed behind the segment: a
+ * pitch that just shrank below the carried distance stamps at the segment start.
+ */
+export function walkDabPositions(
+  distance: number,
+  distanceSinceLastDab: number,
+  pressureStart: number,
+  pressureEnd: number,
+  pitchForPressure: (pressure: number) => number,
+  stamp: (t: number) => void,
+): number {
+  const pitch = pitchForPressure(pressureStart);
+  if (pitch === pitchForPressure(pressureEnd) && distanceSinceLastDab < pitch) {
+    let next = pitch - distanceSinceLastDab;
+    while (next <= distance) {
+      stamp(next / distance);
+      next += pitch;
+    }
+    return (distanceSinceLastDab + distance) % pitch;
   }
 
-  stroke.distanceSinceLastDab = (stroke.distanceSinceLastDab + distance) % pitch;
-  stroke.last = sample;
+  const pressureAt = (position: number) => pressureStart + (pressureEnd - pressureStart) * (position / distance);
+  let position = 0;
+  let since = distanceSinceLastDab;
+  for (;;) {
+    const here = pitchForPressure(pressureAt(position));
+    // A pitch that is not a positive number cannot advance the walk.
+    if (!(here > 0)) break;
+    let step = Math.max(0, here - since);
+    if (position + step > distance) break;
+    const there = pitchForPressure(pressureAt(position + step));
+    if (there > 0 && there < here) step = Math.max(0, there - since);
+    position += step;
+    stamp(position / distance);
+    since = 0;
+  }
+  return since + (distance - position);
 }
 
 export function coverageToTextureBytes(coverage: Float32Array): Uint8Array {
@@ -570,6 +642,12 @@ export function consumePendingStrokeDabs(strokes: readonly BrushStroke[]): Brush
   const dabs = backing.pendingDabs.slice();
   backing.pendingDabs.length = 0;
   return dabs;
+}
+
+/** The selection a deferred stroke's GPU flush must bind; null for an unclipped stroke. */
+export function strokeSelectionClip(strokes: readonly BrushStroke[]): StrokeSelectionClip | null {
+  const primary = strokes[0];
+  return (primary ? strokeCoverageBackings.get(primary)?.selectionClip : null) ?? null;
 }
 
 /** Return the full stroke dab sequence for full-stroke restyles, clearing pending dabs. */
@@ -902,8 +980,12 @@ function recordDeferredStandardDab(backing: StrokeCoverageBacking, stroke: Brush
       extendPendingBounds(stroke, dabX0, dabY0);
       extendPendingBounds(stroke, dabX1, dabY1);
       if (backing.subtileBoundsAuthoritative) {
-        backing.hasNonZero = true;
-        recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+        // A dab wholly outside the selection's bounds changes nothing; a stroke made only
+        // of such dabs must still read as empty so pointer-up discards it.
+        if (!backing.selectionClip || dabRectTouchesSelection(backing.selectionClip, dabX0, dabY0, dabX1, dabY1)) {
+          backing.hasNonZero = true;
+          recordPaddedDabSubtileBounds(backing, stroke, dab, dabY0, dabY1);
+        }
       }
     }
   }
@@ -1171,13 +1253,32 @@ function flushDeferredCpuDabs(backing: StrokeCoverageBacking): void {
     return;
   }
   backing.deferredDabCursor = backing.allDabs.length;
+  const clip = backing.selectionClip;
   for (let i = start; i < backing.allDabs.length; i += 1) {
-    rasterizeStandardDabToBacking(backing, backing.allDabs[i]!);
+    if (clip) rasterizeClippedDabToBacking(backing, backing.allDabs[i]!, clip);
+    else rasterizeStandardDabToBacking(backing, backing.allDabs[i]!);
   }
 }
 
+function rasterizeClippedDabToBacking(backing: StrokeCoverageBacking, dab: BrushDab, clip: StrokeSelectionClip): void {
+  forEachClippedDabTexel(dab, clip, backing.width, backing.height, brushValue, (x, y, amount) => {
+    let target = backing.flat;
+    let index = y * backing.width + x;
+    if (!target && backing.tiles) {
+      const tileKey = (y >>> SPARSE_COVERAGE_TILE_SHIFT) * backing.tilesX + (x >>> SPARSE_COVERAGE_TILE_SHIFT);
+      target = backing.tiles.get(tileKey) ?? null;
+      if (!target) backing.tiles.set(tileKey, target = new Float32Array(SPARSE_COVERAGE_TILE_AREA));
+      index = ((y & SPARSE_COVERAGE_TILE_MASK) << SPARSE_COVERAGE_TILE_SHIFT) + (x & SPARSE_COVERAGE_TILE_MASK);
+    }
+    if (!target) return;
+    const current = target[index] ?? 0;
+    if (dab.flow > current) target[index] = Math.min(dab.flow, current + (dab.flow - current) * amount);
+    if ((target[index] ?? 0) > 0) backing.hasNonZero = true;
+  });
+}
+
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
-  const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
+  const pressure = dabPressure(sample.pressure);
   const mode = options.pressureMode ?? 'size-and-flow';
   const sizePressure = mode === 'flow' || mode === 'off' ? 1 : pressure;
   const flowPressure = mode === 'size' || mode === 'off' ? 1 : pressure;
@@ -1195,7 +1296,13 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   const pencil = options.kind === 'pencil';
   const backing = strokeCoverageBackings.get(stroke);
 
-  if (!tip && !selection && backing && !backing.externalFlatRead) {
+  // Under a selection only a deferred stroke with a translation-only clip takes the dab
+  // list: the GPU multiplies each dab by the selection texel. Everything else is stamped
+  // per pixel below.
+  const clippedDeferred = selection !== null
+    && options.deferCpuRaster === true
+    && backing?.selectionClip?.selection === selection;
+  if (!tip && (!selection || clippedDeferred) && backing && !backing.externalFlatRead) {
     const dabDesc: BrushDab = {
       x: sample.x,
       y: sample.y,

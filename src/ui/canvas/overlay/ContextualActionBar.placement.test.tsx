@@ -64,11 +64,12 @@ describe('contextual action bar placement', () => {
   it('takes its right inset from the stage gutter, not from a private panel width', () => {
     const expanded = placementSeat(false).className;
 
-    // UX11 D1: one column for the bell and the 44px Jobs launcher on BOTH
-    // pointers. The fine-only 3.25rem tier ran the strip 4px under the
-    // launcher at 1024x768 with the dock open.
-    expect(expanded).toContain('sm:right-[calc(var(--editor-right-gutter,0px)+4rem)]');
-    expect(expanded).not.toContain('+3.25rem)]');
+    // E2-1: the strip is the bottom-centre seat of the view bar's own row, so
+    // its right inset is the gutter, the bar's inset, the bar's MEASURED width
+    // and the bell's and Jobs capsule's columns; one expression for both pointers.
+    expect(expanded).toContain('sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]');
+    expect(expanded).toContain('sm:bottom-3');
+    expect(expanded).not.toContain('+4rem)]');
     expect(expanded).not.toContain('(pointer:coarse)]:right-[');
     // MenuBar's private offset and the custom property it fed are both gone.
     expect(expanded).not.toContain('--contextual-action-right');
@@ -129,6 +130,51 @@ describe('contextual action bar placement', () => {
 
     expect(chip?.textContent).toBe('Undo the last step');
     expect(chip?.getAttribute('aria-label')).toBe('Run Undo the last step. You just painted a stroke.');
+  });
+
+  it('E2-1: gives way to the instant-effect pill instead of stacking under it', () => {
+    // The pill renders its seat into the same portal; while it is there the
+    // strip's seat hides, so the bottom-centre seat holds one bar at a time.
+    expect(placementSeat(false).classList.contains('[:has(>[data-instant-effect-pill-seat])>&]:hidden')).toBe(true);
+  });
+
+  it('E2-1: draws ghost buttons sized to their labels, one coral Ask and an icon close', () => {
+    const { container } = render(
+      <TooltipProvider>
+        <ContextualActionBar
+          ask={{ ariaLabel: 'Ask… Open Ask', label: 'Ask…', tooltip: 'Open Ask' }}
+          collapsed={false}
+          commandCount={12}
+          onAsk={vi.fn()}
+          onCollapsedChange={vi.fn()}
+          onMoreActions={vi.fn()}
+          onRun={vi.fn()}
+          suggestions={suggestionsOf(2)}
+        />
+      </TooltipProvider>,
+    );
+    const section = container.querySelector<HTMLElement>('[data-contextual-action-bar]')!;
+    const chips = [...container.querySelectorAll<HTMLElement>('[data-contextual-action]')];
+    const ask = container.querySelector<HTMLElement>('[data-contextual-action-ask]')!;
+    const close = container.querySelector<HTMLElement>('button[aria-expanded="true"]')!;
+
+    // One floating bar, as wide as what it holds: no slab chips, no flex growth.
+    expect(section.classList.contains('floating-material')).toBe(true);
+    expect(section.classList.contains('flex-1')).toBe(false);
+    for (const chip of chips) {
+      expect(chip.classList.contains('h-7')).toBe(true);
+      expect([...chip.classList].some((name) => name.startsWith('flex-') || name.startsWith('bg-') || name === 'border')).toBe(false);
+    }
+    // The first suggestion leads in primary text; the rest are secondary.
+    expect(chips[0]!.classList.contains('text-primary')).toBe(true);
+    expect(chips[1]!.classList.contains('text-secondary')).toBe(true);
+    // Ask is the one coral item, and only its text is coral.
+    expect(ask.classList.contains('text-ask')).toBe(true);
+    expect(container.querySelectorAll('.text-ask')).toHaveLength(1);
+    expect([...ask.classList].some((name) => name.startsWith('bg-') || name.startsWith('border'))).toBe(false);
+    // The close keeps its name and state; it is an icon now, not the word.
+    expect(close.getAttribute('aria-label')).toBe('Hide contextual actions');
+    expect(close.textContent).toBe('');
   });
 
   it('keeps no muted text on the accent wash', () => {

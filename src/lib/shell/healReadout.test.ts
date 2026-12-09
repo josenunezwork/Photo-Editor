@@ -8,6 +8,7 @@ import {
   HEAL_MAX_DIAMETER,
   HEAL_MAX_RADIUS,
   healEffectiveDiameter,
+  healMaxDiameter,
 } from './healReadout';
 
 // The whole point of this module is that two pure chrome modules can state
@@ -30,5 +31,10 @@ describe('healReadout', () => {
     expect(healEffectiveDiameter(HEAL_MAX_DIAMETER)).toBe(HEAL_MAX_DIAMETER);
     expect(healEffectiveDiameter(256)).toBe(HEAL_MAX_DIAMETER);
     expect(healEffectiveDiameter(0)).toBe(1);
+  });
+
+  it('names the cap for each mode', () => {
+    expect(healMaxDiameter()).toBe(HEAL_MAX_DIAMETER);
+    expect(healMaxDiameter(true)).toBe(HEAL_AUTOMATIC_MAX_DIAMETER);
   });
 });

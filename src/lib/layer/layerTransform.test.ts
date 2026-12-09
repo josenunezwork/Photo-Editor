@@ -7,6 +7,7 @@ import {
   documentToLayerPoint,
   documentSelectionToSource,
   documentToSourcePoint,
+  integerSourceToDocumentOffset,
   layerContainsDocumentPoint,
   layerDocumentBounds,
   layerDocumentCorners,
@@ -419,5 +420,16 @@ describe('integer-translated and identity selection mapping fast paths', () => {
         expect(v).toBeCloseTo(docBackQuad.data[idx] ?? 0, 5);
       });
     }
+  });
+});
+
+describe('integerSourceToDocumentOffset', () => {
+  it('returns a copy, so a caller cannot move the layer by editing it', () => {
+    const layer = { offset: { x: 3, y: 4 }, rotation: 0, size: { w: 10, h: 10 }, sourceSize: { w: 10, h: 10 } };
+    const offset = integerSourceToDocumentOffset(layer)!;
+
+    expect(offset).toEqual({ x: 3, y: 4 });
+    offset.x = 99;
+    expect(layer.offset.x).toBe(3);
   });
 });

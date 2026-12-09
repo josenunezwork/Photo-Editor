@@ -1,16 +1,16 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { useEditorStore } from '@/state/editorStore';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
+import { ASK_COPY } from './askCopy';
+import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
+import { askReducedMotion } from './AskBeforePreview';
 import type { AskKeepControl } from './useAskKeep';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 
 /** The canvas area the engine's result layer also uses; DOM over the photo, never part of it. */
 const CANVAS_AREA_ID = 'canvas-workspace';
-/** Matches `RulerOverlay`'s `w-7` vertical strip so the centered draft bar clears the left ruler. */
-const VERTICAL_RULER_WIDTH_PX = 28;
 function useCanvasArea(): HTMLElement | null {
   const [host, setHost] = useState<HTMLElement | null>(() =>
     typeof globalThis.document !== 'undefined' ? globalThis.document.getElementById(CANVAS_AREA_ID) : null,
@@ -21,28 +21,68 @@ function useCanvasArea(): HTMLElement | null {
   return host;
 }
 
-/** Compact the chrome from the canvas width, which changes independently of the window. */
+/** Compact the chrome from the bar's own width (at most 640 px, narrower beside the bottom-row controls). */
 export function askDraftBarLayout(width: number) {
   return {
-    stacked: width < 760,
-    shortBefore: width < 800,
-    percent: width >= 740,
-    slider: width >= 700 ? 128 : 96,
+    stacked: width < 440,
+    percent: width >= 560,
+    slider: width >= 600 ? 112 : 88,
   };
 }
+
+/** The bar's own padding, border and column gap around its two columns. */
+const BAR_CHROME_PX = 28;
+/** About ten characters of the draft's name; with less room the name takes its own row. */
+const BAR_NAME_FLOOR_PX = 72;
+
+/** One row leaves the name too little room: `controls` is the right-hand group, `beside` what shares the name's row. */
+export function askDraftBarNameSqueezed(bar: number, controls: number, beside: number): boolean {
+  return bar > 0 && controls > 0 && bar - controls - BAR_CHROME_PX - beside < BAR_NAME_FLOOR_PX;
+}
+
+/** The bar's ghost actions and its one filled control: 28 px, 8 px radius; 44 px on a coarse pointer. */
+const BAR_BUTTON_BASE = 'focus-ring inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+export const ASK_DRAFT_BAR_GHOST_CLASS = `${BAR_BUTTON_BASE} text-secondary hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`;
+export const ASK_DRAFT_BAR_KEEP_CLASS = `${BAR_BUTTON_BASE} ask-focus-ring min-w-16 bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover`;
+/** The draft bar rises 8 px into its seat as the draft arrives. */
+export const ASK_DRAFT_BAR_ARRIVE_MS = 240;
 
 export function stripDraftBarTrailingPeriod(name: string): string {
   return name.trim().replace(/(?<!\.\.)\.$/u, '');
 }
 
+/**
+ * An amount on its own ("24 px", "45 px blocks", "+6 %", "−0.5 EV", "+2.1°"). Ask names one edit as
+ * "Pixelated, 45 px blocks", so the comma before an amount is inside that edit's name, not between edits.
+ */
+const DRAFT_BAR_AMOUNT = /^[+−-]?\d+(?:\.\d+)?\s*(?:px blocks|px|%|EV|°)$/u;
+/** One edit whose amount ends in a word after its unit ("Pixelated, 96 px blocks"): short of room, the word goes first. */
+const DRAFT_BAR_AMOUNT_NOUN = /^(.+,\s*[+−-]?\d+(?:\.\d+)?\s*(?:px|%|EV|°))\s+[^\s,;]+$/u;
+
 export function askDraftBarReply(name: string, overflow: boolean): string {
   const clean = stripDraftBarTrailingPeriod(name);
   if (!overflow) return clean;
-  const clauses = clean.split(/[,;]\s*/u).filter(Boolean);
-  return clauses.length > 1 ? `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}` : clean;
+  const clauses: string[] = [];
+  for (const part of clean.split(/[,;]\s*/u).filter(Boolean)) {
+    if (clauses.length > 0 && DRAFT_BAR_AMOUNT.test(part)) clauses[clauses.length - 1] += `, ${part}`;
+    else clauses.push(part);
+  }
+  if (clauses.length > 1) return `${clauses[0]} ${ASK_COPY.draftMoreParts(clauses.length - 1)}`;
+  // Keep the number and its unit: "Pixelated, 96 px" reads right where "Pixelated, 96 …" lost the size.
+  return DRAFT_BAR_AMOUNT_NOUN.exec(clean)?.[1] ?? clean;
 }
 
-function useCanvasWidth(host: HTMLElement | null): number {
+/** Past this many characters a Keep's History step takes the bar's short form; the full name is its tooltip. */
+const HISTORY_NAME_MAX = 40;
+
+/** A Keep's History label and its full form, from the bar's name for the draft it keeps. */
+export function askKeepHistoryName(name: string): Readonly<{ label: string; full: string }> {
+  const clean = stripDraftBarTrailingPeriod(name);
+  return { label: ASK_DRAFT_BAR_COPY.historyLabel(clean.length > HISTORY_NAME_MAX ? askDraftBarReply(clean, true) : clean),
+    full: ASK_DRAFT_BAR_COPY.historyLabel(clean) };
+}
+
+function useElementWidth(host: HTMLElement | null): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     if (!host) return undefined;
@@ -97,7 +137,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
   const effectiveView = holding ? 'before' : view;
   const showBefore = effectiveView === 'before';
   return <>
-    <button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={`${ASK_CONTROL_CLASS} justify-self-end`}
+    <button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={ASK_DRAFT_BAR_GHOST_CLASS}
       aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id} title={ASK_COPY.seamLoupe}
       onClick={() => {
         if (!open && result === null) setResult(undefined);
@@ -112,7 +152,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
       }}>{ASK_COPY.seamLoupeShort}</button>
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
     <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
-      className={`absolute left-3 top-full z-[12] mt-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
+      className={`absolute bottom-full left-3 z-[12] mb-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -186,38 +226,72 @@ export interface AskDraftBarProps {
 }
 
 /**
- * MAGIC1 A1 — the bar over the photo while a draft is on it: what it is, Hold to See Before, Discard and Keep. Chrome,
- * not part of the photo: it sits at a fixed place in the canvas area, below the canvas's own preview chip and clear of
- * the view bar, the bell, Jobs and the Next strip (all at the bottom). Keep is `useAskKeep`'s, the panel's own.
+ * MAGIC1 A1 — the bar over the photo while a draft is on it: what it is, its strength, Before (press and hold),
+ * Discard and Keep. Chrome, not part of the photo: it floats in the canvas's bottom-centre seat, which
+ * `useCanvasFitInsets` places beside or just above the view bar and the bell and reserves only when the bar would
+ * otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own, and the bar's only filled control.
  */
 export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
   const displayName = stripDraftBarTrailingPeriod(name);
   const host = useCanvasArea();
-  const showRulers = useEditorStore(state => Boolean(state.document && state.showRulers));
-  const rulerInsetPx = showRulers ? VERTICAL_RULER_WIDTH_PX : 0;
-  const layout = askDraftBarLayout(Math.max(0, useCanvasWidth(host) - rulerInsetPx));
+  const [section, setSection] = useState<HTMLElement | null>(null);
+  const barRefLatest = useRef(barRef);
+  barRefLatest.current = barRef;
+  const sectionRef = useCallback((node: HTMLElement | null) => {
+    setSection(node);
+    const ref = barRefLatest.current;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) (ref as MutableRefObject<HTMLElement | null>).current = node;
+  }, []);
+  const widthLayout = askDraftBarLayout(useElementWidth(section));
+  const [controls, setControls] = useState<HTMLElement | null>(null);
+  const [nameSqueezed, setNameSqueezed] = useState(false);
+  const settling = useRef(false);
+  settling.current = keep.pending || holding;
+  const layout = nameSqueezed ? { ...widthLayout, stacked: true } : widthLayout;
   const statusId = useId();
-  const hasSpotlight = spotlight !== undefined;
-  const fullNameRef = useRef<HTMLParagraphElement | null>(null);
+  const visibleNameRef = useRef<HTMLParagraphElement | null>(null);
+  const fullNameRef = useRef<HTMLSpanElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
   useLayoutEffect(() => {
-    const label = fullNameRef.current;
-    if (!label) return undefined;
-    const name = label.nextElementSibling;
+    const full = fullNameRef.current;
+    const visible = visibleNameRef.current;
+    if (!full || !visible) return undefined;
+    // One line: the full reply, unwrapped, against the room the visible name has.
+    const measure = () => setNameOverflow(visible.clientWidth > 0 && full.scrollWidth > visible.clientWidth);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(visible);
+    observer?.observe(full);
+    return () => observer?.disconnect();
+  }, [host, section, displayName, layout.stacked, layout.slider, layout.percent]);
+  // A long Keep label (a partial draft keeps "the supported changes") or the 1:1 loupe can leave a one-row bar no room
+  // for the draft's name, which then read as a single letter. The room is worked out from the fixed-size parts, which
+  // do not change when the bar stacks (the stacked controls keep their own width), so the layouts cannot chase each other.
+  useLayoutEffect(() => {
+    const visible = visibleNameRef.current;
+    if (!section || !controls || !visible) return undefined;
     const measure = () => {
-      if (hasSpotlight && name instanceof HTMLElement && name.clientWidth > 0) {
-        label.style.width = `${name.clientWidth}px`;
-      } else {
-        label.style.width = '';
-      }
-      setNameOverflow(label.scrollHeight > 32);
+      // A Keep settling, or Before held, changes what the bar says for a moment. Restacking for that made the bar
+      // taller and re-zoomed the photo as it was being kept or compared; the bar holds the rows it had.
+      if (settling.current) return;
+      let beside = 0;
+      for (const child of Array.from(visible.parentElement?.children ?? [])) if (child !== visible) beside += (child as HTMLElement).offsetWidth + 8;
+      setNameSqueezed(askDraftBarNameSqueezed(section.getBoundingClientRect().width, controls.offsetWidth, beside));
     };
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    observer?.observe(label);
-    if (hasSpotlight && name) observer?.observe(name);
+    observer?.observe(section);
+    observer?.observe(controls);
     return () => observer?.disconnect();
-  }, [host, displayName, layout.stacked, layout.slider, layout.percent, hasSpotlight]);
+  }, [section, controls, keepLabel, spotlight, widthLayout.slider, widthLayout.percent]);
+  // The bar rises 8 px into its seat as the draft arrives; reduced motion shows it in place.
+  useLayoutEffect(() => {
+    if (!section || typeof section.animate !== 'function' || askReducedMotion()) return undefined;
+    const animation = section.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }],
+      { duration: ASK_DRAFT_BAR_ARRIVE_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    return () => animation.cancel();
+  }, [section]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
   const keepHoverRef = useRef(false);
@@ -237,9 +311,12 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     }
   }, [onHoldChange]);
   if (!host) return null;
+  // A Keep in flight holds the draft's frame on the canvas and replaces the photo when it lands, so a Before shown then
+  // would compare against a photo that is about to change; Before waits for the Keep to settle.
+  const beforeShowable = beforeAvailable && !keep.pending;
   const release = () => { if (holdingRef.current) onHoldChange(false); };
   const press = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button > 0 || !beforeAvailable) return;
+    if (event.button > 0 || !beforeShowable) return;
     event.preventDefault();
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture; release still ends the hold. */ }
     onHoldChange(true);
@@ -247,59 +324,69 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
-    if (!event.repeat && beforeAvailable) onHoldChange(true);
+    if (!event.repeat && beforeShowable) onHoldChange(true);
   };
   const keyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault(); release();
   };
-  const status = keep.pending ? ASK_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
-    : keep.samePhoto ? ASK_COPY.samePhoto : ASK_COPY.draftBar;
-  const statusKind = keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
-  const actionFit = ' shrink-0 whitespace-nowrap';
+  const status = keep.pending ? ASK_DRAFT_BAR_COPY.keeping : keep.checking ? ASK_COPY.checking : holding ? ASK_COPY.beforeShown
+    : keep.samePhoto ? ASK_COPY.samePhoto : ASK_DRAFT_BAR_COPY.draft;
+  const statusKind = keep.pending ? 'keeping' : keep.checking ? 'checking' : holding ? 'before' : keep.samePhoto ? 'same-photo' : 'draft';
+  const strengthWidth = layout.slider + 56 + (layout.percent ? 40 : 0);
   // Ask's own chrome over the photo, so the editor's keymap leaves its keys to Ask (H is not the Hand tool here).
-  return createPortal(<section ref={barRef} tabIndex={-1} aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" data-automation-workspace-host="true"
-    style={{ top: 'var(--canvas-draft-top, 48px)',
-      ...(rulerInsetPx > 0 ? { left: `calc(50% + ${rulerInsetPx / 2}px)` } : {}),
-      width: `calc(100% - ${32 + rulerInsetPx}px)`, maxWidth: 960,
+  return createPortal(<section ref={sectionRef} tabIndex={-1} aria-label={ASK_COPY.draftBar} data-ask-draft-bar="true" data-automation-workspace-host="true"
+    style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)',
+      width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640,
       '--ask-strength-slider-width': `${layout.slider}px`,
       '--ask-strength-value-display': layout.percent ? 'block' : 'none',
     } as CSSProperties}
-    className={`pointer-events-auto absolute left-1/2 z-[9] grid focus-ring -translate-x-1/2 items-center gap-2 rounded-lg border border-border bg-panel-raised py-1.5 pl-3 pr-1.5 shadow-xl ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
-    <div className={`relative grid min-w-0 items-center gap-x-2 leading-4 ${spotlight ? 'grid-cols-[minmax(0,1fr)_auto]' : ''}`} data-ask-name-truncated={nameOverflow || undefined}>
-      <p ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
-        className="pointer-events-none invisible absolute inset-x-0 top-0 break-words text-[12px] font-medium leading-4">{displayName}</p>
-      <p className="col-start-1 line-clamp-2 break-words text-[12px] font-medium text-primary" data-ask-draft-name="true" title={displayName}>
+    className={`group/askbar pointer-events-auto absolute z-[9] grid min-h-10 focus-ring -translate-x-1/2 items-center gap-x-2 gap-y-1 rounded-floating border border-border floating-material py-1.5 pl-3 pr-1.5 shadow-xl shadow-black/30 ${layout.stacked ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'}`}>
+    <div className="flex min-w-0 items-center gap-2" data-ask-name-truncated={nameOverflow || undefined}>
+      <p ref={visibleNameRef} className="relative min-w-0 truncate text-[12px] font-medium leading-4 text-primary" data-ask-draft-name="true" title={displayName}>
+        <span ref={fullNameRef} aria-hidden="true" data-ask-full-draft-name="true"
+          className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap">{displayName}</span>
         <span aria-hidden={nameOverflow || undefined}>{askDraftBarReply(displayName, nameOverflow)}</span>
         {nameOverflow ? <span className="sr-only">{displayName}</span> : null}
       </p>
-      {spotlight ? <div className="col-start-2 row-span-2 row-start-1">
+      <p id={statusId} className="shrink-0 whitespace-nowrap text-[11px] leading-4 text-secondary" data-ask-draft-status={statusKind}>{status}</p>
+      {/* While a Keep settles there is nothing to inspect at 1:1; its room goes to the draft's name. */}
+      {spotlight && !keep.pending ? <div className="ml-auto shrink-0">
         <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} />
       </div> : null}
-      <p id={statusId} className={statusKind === 'draft' && !keep.pending ? 'w-fit rounded border border-ask bg-ask-muted px-1 text-[11px] text-primary' : 'truncate text-[11px] text-secondary'} data-ask-draft-status={statusKind}>{status}</p>
     </div>
-    <div className="flex shrink-0 items-center gap-2" data-ask-draft-controls="true">
-    <div data-ask-strength-seat="true" className="flex h-11 shrink-0 items-center" style={{ width: layout.slider + 82 + (layout.percent ? 50 : 0) }}>{strength}</div>
-    <button type="button" className={`${ASK_CONTROL_CLASS}${actionFit}`} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
+    <div ref={setControls} className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
+    <div data-ask-strength-seat="true" className="mr-1 flex h-7 shrink-0 items-center" style={{ width: strengthWidth }}>{strength}</div>
+    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeShowable}
       title={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-      onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{layout.shortBefore ? ASK_COPY.before : ASK_COPY.holdBefore}</button>
-    <button type="button" className={`${ASK_CONTROL_CLASS}${actionFit}`} disabled={discardDisabled} onClick={onDiscard}
+      onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.before}</button>
+    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} disabled={discardDisabled} onClick={onDiscard}
       title={askKeyTitle(ASK_COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{ASK_COPY.discard}</button>
     {/* Spaced from Discard so a misplaced click cannot take its neighbour (CP1 §3). Its label never changes, so its
-        place never moves; the line under the name says when it is checking or keeping. */}
-    <button type="button" className={`${ASK_PRIMARY_CLASS} ml-2 min-w-20${actionFit}`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
-      aria-describedby={keep.samePhoto ? statusId : undefined} disabled={!keep.canKeep} onClick={keep.keep}
+        place never moves; the line beside the name says when it is checking or keeping. */}
+    {/* A draft that left the photo as it was ("Undo that", strength at 0 %) has nothing to keep. Keep is then not shown,
+        rather than sitting disabled, and the line beside the name says why; it keeps its seat so the bar does not reflow
+        as the strength slider passes through 0. */}
+    <button type="button" className={`${ASK_DRAFT_BAR_KEEP_CLASS} ml-1.5`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
+      disabled={!keep.canKeep} onClick={keep.keep} style={keep.samePhoto ? { visibility: 'hidden' } : undefined}
       onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
       onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
       onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
       onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
       title={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button>
     </div>
+    {/* The review keys work from the bar, not from the Ask box (K there is a letter). Said while the keyboard is on the
+        bar, which is where Esc from the box lands; it floats over the bar so the bar, and the photo's fit, keep their size. */}
+    <p aria-hidden="true" data-ask-draft-keys="true" className="pointer-events-none absolute bottom-full left-3 z-[10] mb-1.5 hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md group-focus-within/askbar:flex">
+      {keep.samePhoto ? null : <><kbd className="font-sans text-primary">{ASK_ARIA_KEYS.keep}</kbd> {ASK_COPY.keep}<span aria-hidden="true">·</span></>}
+      <kbd className="font-sans text-primary">{ASK_COPY.draftKeysEscape}</kbd> {ASK_COPY.discard}<span aria-hidden="true">·</span>
+      {ASK_COPY.draftKeysHold} <kbd className="font-sans text-primary">{ASK_ARIA_KEYS.before}</kbd> {ASK_COPY.before}
+    </p>
     {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
       <div
         data-ask-draft-meta="true"
-        className="absolute left-1/2 top-full z-[10] mt-1.5 flex w-max max-w-full -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-md"
+        className="absolute bottom-full left-1/2 z-[10] mb-1.5 flex w-max max-w-full -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-md"
       >
         {draftComparison ? (
           <div

@@ -66,6 +66,7 @@ const FAMILY_PINS: ReadonlyArray<readonly [ToolFamily, readonly ToolId[]]> = [
   ['quick-mask-paused', ['bucket', 'gradient', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
   ['channel-restricted', ['brush', 'pencil', 'eraser', 'bucket', 'dodgeBurn', 'sponge']],
   ['channel-unrestricted', ['gradient', 'clone', 'heal', 'blurSharpen', 'smudge', 'liquify']],
+  ['layer-pixels-only', ['heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify']],
 ];
 
 function keyShortcut(id: ToolId): { key: string; shift: boolean; exactShift: boolean } | null {

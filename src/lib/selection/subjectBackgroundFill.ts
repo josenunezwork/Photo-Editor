@@ -1,12 +1,13 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
-import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { sampleStudioSweepAt, sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
-import { erfApprox, supportReachLimits, traceComponentBaseSupports } from './groundedContactShadow';
+import { buildRebuiltShadowField } from './groundedContactShadow';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
+export { buildRebuiltShadowField, type RebuiltShadowStats } from './groundedContactShadow';
 export { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from './subjectMattePreparation';
 
 export type ContactShadowPolicy = 'keep' | 'rebuild' | 'none';
@@ -42,6 +43,13 @@ export interface SubjectBackgroundFillOptions {
    * callers keep their exact background-replacement pixels and shadow footprints.
    */
   readonly filterStudioShadowStrokes?: boolean;
+  /**
+   * Opt-in for the on-device look runner: read a product's body as clear glass showing the backdrop only when the
+   * photo was recognised as glass (`refractiveTrimap`). Without it an opaque product the colour of its backdrop (a white
+   * vase on white, a cream lamp on beige) had parts of its body repainted as backdrop, in blocks the size of the sweep
+   * model's cells. Defaults to false so Ask and other callers keep their exact pixels.
+   */
+  readonly glassBodyOnlyWhenRecognised?: boolean;
 }
 
 export interface SubjectBackgroundFillResult {
@@ -57,6 +65,8 @@ export interface SubjectBackgroundFillResult {
   readonly shadowFootprint: Uint8Array;
   /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
   readonly shadowStrokeDetected?: boolean;
+  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
+  readonly bodyAltered?: boolean;
 }
 
 export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
@@ -79,6 +89,8 @@ export interface FramedSubjectResult {
   readonly shadowFootprint: Uint8Array;
   /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
   readonly shadowStrokeDetected?: boolean;
+  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
+  readonly bodyAltered?: boolean;
   readonly resampledSource: Uint8Array;
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
@@ -86,6 +98,15 @@ export interface FramedSubjectResult {
 }
 
 const ALPHA_SNAP = 1e-6;
+/** Squared linear-light distance the local product and backdrop colours must differ by before a rim pixel is re-measured. */
+const RIM_MIN_CONTRAST = 0.025;
+/** Largest squared linear-light distance from the product-to-backdrop mix line at which a rim pixel still reads as a mix. */
+const RIM_MAX_RESIDUAL = 0.004;
+/**
+ * Squared linear-light distance between the old backdrop and the new background below which leftover
+ * backdrop on a rim is invisible: a neutral backdrop of about sRGB 246 or lighter under a white background.
+ */
+const RIM_MIN_BACKDROP_CHANGE = 0.02;
 const SHADOW_FOOTPRINT_MIN = 0.005;
 
 function smoothstep(edge0: number, edge1: number, value: number): number {
@@ -105,15 +126,116 @@ export function parseHexBackgroundColor(hex: string): [number, number, number] {
   ];
 }
 
+type Rgb8 = readonly [number, number, number];
+const WHITE: Rgb8 = [255, 255, 255];
+
+function linearBackground(background: Rgb8): readonly [number, number, number] {
+  return [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!];
+}
+
 /**
- * Unmixes background colour spill across soft cutout edges in linear light and normalizes
- * pure backdrop transmission inside clear glass when a studio-sweep model is available.
+ * Byte coverage as `0..1`. A plain loop: `Float32Array.from(bytes, fn)` goes through the iterator
+ * protocol and measured about 50 times slower on a 12 MP matte.
  */
+function unitCoverage(coverage8: Uint8Array): Float32Array {
+  const out = new Float32Array(coverage8.length);
+  for (let i = 0; i < out.length; i += 1) out[i] = coverage8[i]! / 255;
+  return out;
+}
+
+/**
+ * How a source pixel compares with the modelled sweep behind it. Writes the summed linear-light
+ * ratio, then the smallest and largest sRGB ratio across the three channels, into `out`.
+ */
+function measureAgainstSweep(rgba: Uint8Array, p: number, bPix: Float64Array, out: Float64Array): void {
+  let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
+  for (let c = 0; c < 3; c += 1) {
+    const sRatio = rgba[p + c]! / Math.max(1, bPix[c]!);
+    rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
+    const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
+    ratioSum += SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
+  }
+  out[0] = ratioSum; out[1] = rMin; out[2] = rMax;
+}
+
+/** Luma the pixel lost against the sweep (sRGB units, `0` when it is not darker). */
+function lumaDropAgainstSweep(rgba: Uint8Array, p: number, bPix: Float64Array): number {
+  const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
+  const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
+  return bLum > pLum ? bLum - pLum : 0;
+}
+
+/**
+ * Depth, in source pixels, of the rim band whose coverage is re-measured from colour. Mattes are
+ * made on a working grid of at most 768 px a side and upsampled, so the band is about one and a
+ * half working pixels: the matte's positional slack. On eight 1 MP shop photos a band of 2 px left
+ * less backdrop and changed fewer product pixels than 3 px.
+ */
+function subjectRimDepth(width: number, height: number): number {
+  return Math.max(2, Math.min(8, Math.min(width, height) / 500));
+}
+
+/**
+ * Squared distance from each pixel inside the matte's half-coverage outline to the nearest pixel
+ * outside it: `0` outside, `255` deeper than `rimDepth`. Only the band is visited, so a 12 MP matte
+ * costs a scan and not a full distance transform.
+ */
+function subjectRimDepthSq(width: number, height: number, subjectAlpha: Uint8Array, rimDepth: number): Uint8Array {
+  const depthSq = new Uint8Array(width * height);
+  for (let i = 0; i < depthSq.length; i += 1) if (subjectAlpha[i]! >= 128) depthSq[i] = 255;
+  const radius = Math.floor(rimDepth), limitSq = rimDepth * rimDepth;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (depthSq[i] !== 0) continue;
+      const beside = (x > 0 && subjectAlpha[i - 1]! >= 128) || (x + 1 < width && subjectAlpha[i + 1]! >= 128)
+        || (y > 0 && subjectAlpha[i - width]! >= 128) || (y + 1 < height && subjectAlpha[i + width]! >= 128);
+      if (!beside) continue;
+      const y0 = Math.max(0, y - radius), y1 = Math.min(height - 1, y + radius);
+      const x0 = Math.max(0, x - radius), x1 = Math.min(width - 1, x + radius);
+      for (let ny = y0; ny <= y1; ny += 1) {
+        for (let nx = x0; nx <= x1; nx += 1) {
+          const d = (nx - x) * (nx - x) + (ny - y) * (ny - y), j = ny * width + nx;
+          if (d <= limitSq && d < depthSq[j]!) depthSq[j] = d;
+        }
+      }
+    }
+  }
+  return depthSq;
+}
+
+/** Largest linear-light gain over the backdrop that still reads as a sharpening halo rather than a highlight. */
+const RIM_HALO_MAX_GAIN = 1.35;
+/** Largest spread of the per-channel gain: a halo brightens the backdrop's own colour. */
+const RIM_HALO_MAX_SPREAD = 0.1;
+/**
+ * Squared linear-light backdrop-to-background distance from which a halo is visible: an off-white backdrop of
+ * about sRGB 239 under white leaves a halo at the new background's own colour, a grey one a pale line.
+ */
+const RIM_HALO_MIN_BACKDROP_CHANGE = 0.1;
+
+/** True when an sRGB8 pixel is the linear backdrop brightened in its own colour, as a sharpening halo is. */
+function isBackdropHalo(rgba: Uint8Array, p: number, bgLin: Float64Array): boolean {
+  let gMin = Infinity, gMax = -Infinity;
+  for (let c = 0; c < 3; c += 1) {
+    const gain = SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.02, bgLin[c]!);
+    gMin = Math.min(gMin, gain); gMax = Math.max(gMax, gain);
+  }
+  return gMin >= 0.99 && gMax <= RIM_HALO_MAX_GAIN && gMax - gMin <= RIM_HALO_MAX_SPREAD;
+}
+
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
   [-1, -1], [1, -1], [-1, 1], [1, 1],
 ] as const;
 
+/** A body pixel moved at least this many levels in a channel, over more than this share of the body, was repainted. */
+const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
+
+/**
+ * Unmixes background colour spill across soft cutout edges in linear light and normalizes
+ * pure backdrop transmission inside clear glass when a studio-sweep model is available.
+ */
 export function decontaminateSubjectForeground(input: {
   readonly width: number;
   readonly height: number;
@@ -126,16 +248,16 @@ export function decontaminateSubjectForeground(input: {
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
   readonly sourceHasStraightAlpha?: boolean;
   readonly preserveOpaqueInterior?: boolean;
-}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
+  readonly glassBodyOnlyWhenRecognised?: boolean;
+}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
-  const bg = input.background ?? [255, 255, 255];
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
     throw new RangeError('Source RGBA and subjectAlpha dimensions do not match.');
   }
   if (input.sourceAlphaCutout) {
     const foreground = rgba.slice();
-    const alpha = Float32Array.from(subjectAlpha, coverage => coverage / 255);
+    const alpha = unitCoverage(subjectAlpha);
     if (toneLuts) {
       for (let i = 0; i < foreground.length; i += 4) {
         foreground[i] = toneLuts[0][foreground[i]!]!;
@@ -145,7 +267,7 @@ export function decontaminateSubjectForeground(input: {
     }
     return { foreground, alpha };
   }
-  const targetLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
+  const targetLin = linearBackground(input.background ?? WHITE);
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
   const normalizeGlass = sweep && !input.preserveOpaqueInterior;
@@ -163,9 +285,13 @@ export function decontaminateSubjectForeground(input: {
   }
 
   const search = Math.max(3, Math.min(10, Math.round(Math.min(width, height) / 450)));
-  const bPix = new Float64Array(3);
-  const interiorMatte = input.preserveOpaqueInterior
-    ? squaredDistanceTransform(Uint8Array.from(subjectAlpha, a => Number(a < 128)), width, height) : null;
+  const bPix = new Float64Array(3), bgArr = new Float64Array(3);
+  let interiorMatte: Float64Array | null = null;
+  if (input.preserveOpaqueInterior) {
+    const outside = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 128) outside[i] = 1;
+    interiorMatte = squaredDistanceTransform(outside, width, height);
+  }
   const edgeWidth = Math.max(2, Math.min(10, Math.round(Math.min(width, height) / 400)));
   if (interiorMatte) {
     for (let i = 0; i < n; i++) if (interiorMatte[i]! > edgeWidth * edgeWidth) alpha[i] = 1;
@@ -173,6 +299,8 @@ export function decontaminateSubjectForeground(input: {
 
   // Normalize neutral backdrop transmission inside clear-glass containers when a verified sweep exists,
   // while leaving opaque labels, caps, dark refractive rims and coloured surfaces untouched.
+  const enclosedBackdrop = sweep && glassFactor && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
+    ? findEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth) }) : null;
   if (sweep && glassFactor && glassModified) {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
     const rim = refractiveTrimap ? measureRefractiveRimProfiles(width, height, subjectAlpha) : null;
@@ -211,7 +339,7 @@ export function decontaminateSubjectForeground(input: {
           }
           glassFactor[i] = 1;
           glassModified[i] = 1;
-        } else if (sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
+        } else if ((refractiveTrimap || !input.glassBodyOnlyWhenRecognised || enclosedBackdrop?.[i]) && sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
             * (1 - smoothstep(0.04, 0.075, relChroma));
           if (glassBlend > 0.015) {
@@ -229,11 +357,113 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
+  // A matte is placed on a coarser grid than the photo, so its outline can sit a pixel or two outside
+  // the real edge. Those pixels are opaque in the matte yet hold backdrop: unseen where the new
+  // background matches the old one, a pale stepped rim where it does not (a grey backdrop made white).
+  // There, coverage in the rim band is re-measured from colour before the unmix. It is only ever
+  // lowered, so a shadow or reflection outside the matte cannot be pulled in.
+  let reach = search;
+  let rimLowered: Uint8Array | null = null;
+  if (!interiorMatte && !refractiveTrimap) {
+    const rimDepth = subjectRimDepth(width, height), rimLimitSq = rimDepth * rimDepth;
+    reach = search + Math.ceil(rimDepth);
+    const depthSq = subjectRimDepthSq(width, height, subjectAlpha, rimDepth);
+    const rim: number[] = [], measured: number[] = [];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        if (subjectAlpha[i] === 0 || depthSq[i]! > rimLimitSq) continue;
+        if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
+        // Clear glass keeps its rim; only a halo, which reads as glass to the sweep normalisation above, is re-measured.
+        const glass = glassFactor !== null && glassFactor[i]! > 0;
+        const slot = rim.push(i) - 1;
+        measured[slot] = alpha[i]!;
+        // The product colour comes from behind the band and the backdrop colour from outside the matte.
+        let core = -1, bestCore = Infinity, bg = -1, bestBg = Infinity, bgDir = 0;
+        for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
+          const [ux, uy] = COMPASS_DIRS[dIdx]!;
+          const stepSq = ux * ux + uy * uy;
+          for (let step = 1; step <= reach; step += 1) {
+            const d = step * step * stepSq;
+            if (d >= bestCore && d >= bestBg) break;
+            const nx = x + ux * step, ny = y + uy * step;
+            if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+            const j = ny * width + nx, sa = subjectAlpha[j]!;
+            if (sa === 255 && depthSq[j]! > rimLimitSq) { if (d < bestCore) { bestCore = d; core = j; } }
+            else if (sa === 0 && d < bestBg) { bestBg = d; bg = j; bgDir = dIdx; }
+          }
+        }
+        if (core < 0 || (bg < 0 && !sweep)) continue;
+        // The first pixel outside a matte is often itself a blend; read the backdrop up to two pixels further out.
+        for (let extra = 0; bg >= 0 && extra < 2; extra += 1) {
+          const nx = bg % width + COMPASS_DIRS[bgDir]![0], ny = Math.floor(bg / width) + COMPASS_DIRS[bgDir]![1];
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height || subjectAlpha[ny * width + nx] !== 0) break;
+          bg = ny * width + nx;
+        }
+        if (sweep) {
+          const wx = Math.min(sweep.width - 1, Math.floor((x + 0.5) * sweep.width / width));
+          const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
+          sampleStudioSweepAt(sweep, wx, wy, bPix);
+          for (let c = 0; c < 3; c += 1) bgArr[c] = SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(bPix[c]!)))]!;
+        } else {
+          for (let c = 0; c < 3; c += 1) bgArr[c] = SRGB8_TO_LINEAR[rgba[bg * 4 + c]!]!;
+        }
+        let projection = 0, contrast = 0, residual = 0, visible = 0;
+        for (let c = 0; c < 3; c += 1) {
+          const direction = SRGB8_TO_LINEAR[rgba[core * 4 + c]!]! - bgArr[c]!;
+          const observed = SRGB8_TO_LINEAR[rgba[i * 4 + c]!]! - bgArr[c]!;
+          contrast += direction * direction;
+          projection += observed * direction;
+          residual += observed * observed;
+          visible += (bgArr[c]! - targetLin[c]!) ** 2;
+        }
+        // Backdrop left on a rim cannot be seen against a new background of the same colour, and
+        // those photos keep the matte's coverage exactly.
+        if (visible <= RIM_MIN_BACKDROP_CHANGE) continue;
+        // A sharpened photo rings: just outside a dark product the backdrop is brighter than itself.
+        // That halo is the backdrop, so it gets no coverage, however far it sits off the mix line.
+        if (visible >= RIM_HALO_MIN_BACKDROP_CHANGE && contrast > RIM_MIN_CONTRAST && projection < 0 && isBackdropHalo(rgba, i * 4, bgArr)) {
+          measured[slot] = 0;
+          continue;
+        }
+        if (glass) continue;
+        // Only a pixel that reads as a mix of the local product and backdrop colours is re-measured;
+        // a rim with a colour of its own (a highlight, a label edge) keeps the matte's coverage.
+        if (contrast <= RIM_MIN_CONTRAST || residual - projection * projection / contrast >= RIM_MAX_RESIDUAL) continue;
+        measured[slot] = Math.min(measured[slot]!, Math.max(0, Math.min(1, projection / contrast)));
+      }
+    }
+    // From the outside in: a pixel inside the outline may be as clear as its clearest neighbour nearer
+    // the backdrop and no clearer, so a light bevel behind an opaque edge is never read as backdrop.
+    const order = rim.map((_, slot) => slot).sort((a, b) => depthSq[rim[a]!]! - depthSq[rim[b]!]!);
+    for (const slot of order) {
+      const i = rim[slot]!, depth = depthSq[i]!;
+      let floor = 0;
+      if (depth > 0) {
+        floor = 1;
+        const x = i % width, y = (i - x) / width;
+        for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
+          const nx = x + COMPASS_DIRS[dIdx]![0], ny = y + COMPASS_DIRS[dIdx]![1];
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const j = ny * width + nx;
+          // A neighbour the matte itself drew soft says nothing about backdrop; one outside the outline or re-measured does.
+          if (depthSq[j]! < depth && alpha[j]! < floor && (depthSq[j] === 0 || (rimLowered !== null && rimLowered[j] === 1))) floor = alpha[j]!;
+        }
+      }
+      const a = Math.max(measured[slot]!, floor);
+      if (a < alpha[i]!) {
+        alpha[i] = a < ALPHA_SNAP ? 0 : a;
+        (rimLowered ??= new Uint8Array(n))[i] = 1;
+      }
+    }
+  }
+
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
-      if (saCenter === 0 || (interiorMatte ? interiorMatte[i]! > edgeWidth * edgeWidth : saCenter === 255)) continue;
+      const lowered = rimLowered !== null && rimLowered[i] === 1;
+      if (saCenter === 0 || (interiorMatte ? interiorMatte[i]! > edgeWidth * edgeWidth : saCenter === 255 && !lowered)) continue;
       if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
       if (refractiveTrimap && glassFactor?.[i] === 1) continue;
       let a = alpha[i]!;
@@ -243,13 +473,14 @@ export function decontaminateSubjectForeground(input: {
       for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
         const [ux, uy] = COMPASS_DIRS[dIdx]!;
         const stepSq = ux * ux + uy * uy;
-        for (let step = 1; step <= search; step += 1) {
+        // A re-measured rim pixel sits deeper in the matte, so its backdrop sample is further away.
+        for (let step = 1, steps = lowered ? reach : search; step <= steps; step += 1) {
           const d = step * step * stepSq;
           if (d >= bestCoreDist && d >= bestBgDist) break;
           const nx = x + ux * step, ny = y + uy * step;
           if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
           const j = ny * width + nx, sa = subjectAlpha[j]!;
-          if ((interiorMatte ? interiorMatte[j]! > edgeWidth * edgeWidth : sa === 255) && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
+          if ((interiorMatte ? interiorMatte[j]! > edgeWidth * edgeWidth : sa === 255 && !(rimLowered !== null && rimLowered[j] === 1)) && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
           else if (sa === 0 && d < bestBgDist) { bestBgDist = d; nearestBg = j; }
         }
       }
@@ -268,7 +499,7 @@ export function decontaminateSubjectForeground(input: {
         bgLin2 = SRGB8_TO_LINEAR[rgba[bp + 2]!]!;
       }
       const p = i * 4;
-      const bgArr = [bgLin0, bgLin1, bgLin2];
+      bgArr[0] = bgLin0; bgArr[1] = bgLin1; bgArr[2] = bgLin2;
       if (interiorMatte && nearestCore >= 0 && nearestBg >= 0) {
         let projection = 0, contrast = 0, residual = 0;
         for (let c = 0; c < 3; c++) {
@@ -320,123 +551,26 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
-  return { foreground, alpha, glassModified };
-}
-
-export interface RebuiltShadowStats {
-  multiSupportComponents: number;
-}
-
-export function buildRebuiltShadowField(
-  alpha: Float32Array,
-  width: number,
-  height: number,
-  shadowStrength = 1,
-  allowNearBottom = false,
-  stats?: RebuiltShadowStats,
-): Float32Array {
-  if (stats) stats.multiSupportComponents = 0;
-  const peak = Math.max(0.05, Math.min(0.65, 0.26 * (Number.isFinite(shadowStrength) ? shadowStrength : 1)));
-  const n = width * height;
-  const half = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (alpha[i]! >= 0.5) half[i] = 1;
-  const { labels, components } = labelComponents(half, width, height, 8);
-  const darkening = new Float32Array(n);
-  if (components.length === 0) return darkening;
-  const maxPixels = components.reduce((best, part) => Math.max(best, part.pixels), 0);
-  const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
-  const bottomSkipBand = allowNearBottom ? Math.min(borderBand, 4) : borderBand;
-
-  for (const part of components) {
-    if (part.pixels < maxPixels * 0.02) continue;
-    const bottom = part.box.y + part.box.height - 1;
-    if (bottom >= height - bottomSkipBand) continue;
-    const trace = traceComponentBaseSupports(labels, part.id, part.box, width);
-    if (trace.multiSupport) {
-      if (stats) stats.multiSupportComponents++;
-      const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
-      const sigmaX = soft;
-      const invDenom = 1 / (Math.SQRT2 * sigmaX);
-      const reachX = Math.ceil(sigmaX * 2.8), reachY = Math.ceil(soft * 2.2);
-      const sigmaUp = Math.min(1.5, soft * 0.2), upMargin = Math.ceil(sigmaUp * 2);
-      const yMax = height - 1 - (allowNearBottom ? 0 : borderBand);
-      const segments = trace.segments;
-      const bx0 = Math.max(borderBand, segments[0]!.start - reachX);
-      const bx1 = Math.min(width - 1 - borderBand, segments[segments.length - 1]!.end - 1 + reachX);
-      let by0 = height, by1 = -1;
-      for (const segment of segments) {
-        for (const floor of segment.columns) by0 = Math.min(by0, floor - upMargin);
-        by1 = Math.max(by1, segment.bottom + reachY);
-      }
-      by0 = Math.max(borderBand, by0);
-      by1 = Math.min(yMax, by1);
-      if (bx1 < bx0 || by1 < by0) continue;
-      const boxWidth = bx1 - bx0 + 1;
-      // The feet of one silhouette add up; the silhouette then meets other components by maximum, as a
-      // single-support shadow does, so a detached part keeps exactly the shadow it had.
-      const own = new Float32Array(boxWidth * (by1 - by0 + 1));
-      segments.forEach((segment, index) => {
-        const limit = supportReachLimits(segments, index);
-        const x0 = Math.max(bx0, segment.start - Math.min(reachX, limit.left));
-        const x1 = Math.min(bx1, segment.end - 1 + Math.min(reachX, limit.right));
-        for (let x = x0; x <= x1; x++) {
-          const coverage = 0.5 * (erfApprox((x + 0.5 - segment.start) * invDenom) - erfApprox((x + 0.5 - segment.end) * invDenom));
-          if (coverage <= 1e-4) continue;
-          // Beside a foot the shadow lies on the floor at the foot's lowest contact, never up its side.
-          const floor = x >= segment.start && x < segment.end ? segment.columns[x - segment.start]! : segment.bottom;
-          const y0 = Math.max(by0, Math.floor(floor - upMargin));
-          const y1 = Math.min(by1, floor + reachY);
-          for (let y = y0; y <= y1; y++) {
-            const i = y * width + x;
-            if (alpha[i]! >= 0.5) continue;
-            const dy = (y - floor) / (y < floor ? sigmaUp : soft);
-            const climb = y < floor ? Math.max(0, 1 + (y - floor) / (sigmaUp * 2)) : 1;
-            const j = (y - by0) * boxWidth + (x - bx0);
-            own[j] = Math.min(peak, own[j]! + peak * coverage * Math.exp(-0.5 * dy * dy) * climb * (1 - alpha[i]!));
-          }
-        }
-      });
-      for (let y = by0; y <= by1; y++) {
-        for (let x = bx0; x <= bx1; x++) {
-          const value = own[(y - by0) * boxWidth + (x - bx0)]!;
-          const i = y * width + x;
-          if (value > darkening[i]!) darkening[i] = value;
-        }
-      }
-      continue;
-    }
-    const slabHeight = Math.max(3, Math.round(part.box.height * 0.035));
-    const slabTop = Math.max(part.box.y, bottom - slabHeight);
-    let minCol = width, maxCol = -1;
-    for (let y = slabTop; y <= bottom; y += 1) {
-      for (let x = part.box.x; x < part.box.x + part.box.width; x += 1) {
-        if (labels[y * width + x] === part.id) {
-          if (x < minCol) minCol = x;
-          if (x > maxCol) maxCol = x;
-        }
+  // Whatever the cause, an opaque product's body must leave this step as it entered: the same pixels, through the
+  // tone curves at most. Measured only for the look runner, well inside the matte so edge unmixing does not count.
+  let bodyAltered = false;
+  if (input.glassBodyOnlyWhenRecognised && !refractiveTrimap) {
+    const outside = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 250) outside[i] = 1;
+    const depth = squaredDistanceTransform(outside, width, height);
+    const reach = Math.max(6, 2 * edgeWidth) ** 2;
+    let body = 0, altered = 0;
+    for (let i = 0; i < n; i += 1) {
+      if (depth[i]! <= reach || enclosedBackdrop?.[i]) continue;
+      body += 1;
+      for (let c = 0; c < 3; c += 1) {
+        const expected = toneLuts ? toneLuts[c]![rgba[i * 4 + c]!]! : rgba[i * 4 + c]!;
+        if (Math.abs(foreground[i * 4 + c]! - expected) >= BODY_ALTERED_LEVELS) { altered += 1; break; }
       }
     }
-    if (maxCol < minCol) continue;
-    const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
-    const reachX = Math.ceil(soft * 3.2), reachY = Math.ceil(soft * 2.2);
-    const y0 = Math.max(borderBand, Math.floor(slabTop - soft));
-    const y1 = Math.min(height - 1 - (allowNearBottom ? 0 : borderBand), bottom + reachY);
-    const x0 = Math.max(borderBand, minCol - reachX), x1 = Math.min(width - 1 - borderBand, maxCol + reachX);
-    const cx = (minCol + maxCol) / 2, halfSpan = Math.max(2, (maxCol - minCol) / 2);
-    for (let y = y0; y <= y1; y += 1) {
-      const climb = y < slabTop ? Math.max(0, 1 - (slabTop - y) / soft) : 1;
-      const dy = (y - bottom) / soft;
-      for (let x = x0; x <= x1; x += 1) {
-        const i = y * width + x;
-        if (alpha[i]! >= 0.5) continue;
-        const dx = Math.max(0, Math.abs(x - cx) - halfSpan * 0.85) / (soft * 1.6);
-        const d2 = dx * dx + dy * dy;
-        const val = peak * Math.exp(-0.5 * d2) * climb * (1 - alpha[i]!);
-        if (val > darkening[i]!) darkening[i] = val;
-      }
-    }
+    bodyAltered = body > 0 && altered > body * BODY_ALTERED_SHARE;
   }
-  return darkening;
+  return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}) };
 }
 
 /**
@@ -650,6 +784,59 @@ function filterKeptStudioShadowField(input: {
   return { shadowStrokeDetected };
 }
 
+/**
+ * How much of a kept pixel's darkening is shade. The on-device look runner (which opts in with the stroke
+ * filter) takes tinted and bounce-lit shade softly; every other caller keeps the hard neutral test and its
+ * exact pixels.
+ */
+function keptShadeWeight(rgba: Uint8Array, p: number, bPix: Float64Array, rMin: number, rMax: number, soft: boolean): number {
+  if (soft) return sweepShadowWeight(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, bPix);
+  return rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055 ? 0 : 1;
+}
+
+/** Passes of one pixel each: the soft band of a framed matte is one to two output pixels deep. */
+const SOFT_EDGE_SHADE_PASSES = 2;
+/** Squared distance from the half-coverage outline within which the outline's own pixels are filled. */
+const SOFT_EDGE_SHADE_BAND_SQ = 6.25;
+/** Pixels outward along one direction that must all be shaded: a real shadow is wider than the edge's mix ring. */
+const SOFT_EDGE_SHADE_REACH = 4;
+
+/**
+ * A kept shadow is measured from the photo, and the pixels along the matte's outline mix product into
+ * the backdrop, so they never read as shade: with the soft edge and any rim coverage lowered to show
+ * the new background, a light, torn line where the product meets its shadow. Carry the shade from the
+ * outside in across that band, one pixel per pass, never from a pixel the matte covers more.
+ */
+function carryShadeUnderSoftEdge(darkening: Float32Array, alpha: Float32Array, distSq: Float64Array | Float32Array,
+  width: number, height: number): void {
+  for (let pass = 0; pass < SOFT_EDGE_SHADE_PASSES; pass += 1) {
+    const before = darkening.slice();
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x, a = alpha[i]!;
+        if (a >= 0.999 || distSq[i]! > SOFT_EDGE_SHADE_BAND_SQ) continue;
+        let shade = before[i]!;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const nx = x + dx, j = ny * width + nx;
+            if (nx < 0 || nx >= width || alpha[j]! > a) continue;
+            // Only shade that reaches on outward, not the one- or two-pixel ring where the product's own edge mixes in.
+            let reach = before[j]!;
+            for (let step = 2; step <= SOFT_EDGE_SHADE_REACH && reach > shade; step += 1) {
+              const fx = x + dx * step, fy = y + dy * step;
+              reach = fx < 0 || fx >= width || fy < 0 || fy >= height ? 0 : Math.min(reach, before[fy * width + fx]!);
+            }
+            if (reach > shade) shade = reach;
+          }
+        }
+        darkening[i] = shade;
+      }
+    }
+  }
+}
+
 function applyShadowToBackground(
   rgba: Uint8Array,
   alpha: Float32Array,
@@ -663,7 +850,7 @@ function applyShadowToBackground(
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
-  const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
+  const bgLin = linearBackground(background);
   const borderFade = Math.max(8, Math.round(Math.min(width, height) * 0.045));
 
   for (let y = 0; y < height; y += 1) {
@@ -695,8 +882,7 @@ function applyShadowToBackground(
 export function addSubjectContactShadow(
   width: number, height: number, rgba: Uint8Array, subjectAlpha: Uint8Array, strength: number,
 ): Uint8Array {
-  const alpha = Float32Array.from(subjectAlpha, value => value / 255);
-  const darkening = buildRebuiltShadowField(alpha, width, height, strength, true);
+  const darkening = buildRebuiltShadowField(unitCoverage(subjectAlpha), width, height, strength, true);
   const output = rgba.slice();
   for (let i = 0; i < darkening.length; i += 1) {
     const dark = darkening[i]!;
@@ -709,18 +895,100 @@ export function addSubjectContactShadow(
   return output;
 }
 
+/** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
+const ENCLOSED_BACKDROP_CONTRAST = 0.75;
+/** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
+const ENCLOSED_BACKDROP_OPEN = 0.1;
+
+/**
+ * Finds backdrop seen through a gap the outline closed over: a mug's handle, the loop of a strap. Such a patch
+ * matches the measured backdrop closely and is ringed by product that plainly does not. A pale product on a pale
+ * backdrop fails the second test (its surround is nearly the backdrop colour too), so its body is never marked.
+ */
+function findEnclosedBackdrop(input: {
+  readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray;
+  readonly subjectAlpha: Uint8Array; readonly sweep: StudioSweepField; readonly reach: number;
+}): Uint8Array | null {
+  const { width, height, rgba, subjectAlpha, sweep, reach } = input;
+  const n = width * height;
+  const diff = new Uint8Array(n), label = new Int32Array(n), dist = new Uint8Array(n).fill(255);
+  const bPix = new Float64Array(3);
+  const sxScale = sweep.width / width, syScale = sweep.height / height;
+  const queue = new Int32Array(n);
+  let tail = 0;
+  for (let y = 0; y < height; y += 1) {
+    const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * syScale));
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (subjectAlpha[i]! < 200) { diff[i] = 255; continue; }
+      sampleStudioSweepAt(sweep, Math.min(sweep.width - 1, Math.floor((x + 0.5) * sxScale)), wy, bPix);
+      let d = 0;
+      for (let c = 0; c < 3; c += 1) d = Math.max(d, Math.abs(rgba[i * 4 + c]! - bPix[c]!));
+      diff[i] = Math.min(254, Math.round(d));
+    }
+  }
+  // Label each close-matching patch, then walk outward `reach` pixels carrying the label, past the soft edge.
+  let labels = 0;
+  const stack: number[] = [];
+  for (let seed = 0; seed < n; seed += 1) {
+    if (label[seed] || diff[seed]! > sweep.sweepThreshold) continue;
+    labels += 1;
+    label[seed] = labels;
+    stack.push(seed);
+    while (stack.length) {
+      const i = stack.pop()!;
+      dist[i] = 0;
+      queue[tail++] = i;
+      const x = i % width;
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+        if (j < 0 || j >= n || label[j] || diff[j]! > sweep.sweepThreshold) continue;
+        label[j] = labels;
+        stack.push(j);
+      }
+    }
+  }
+  if (!labels) return null;
+  const ring = new Uint32Array(labels + 1), open = new Uint32Array(labels + 1), product = new Uint32Array(labels + 1);
+  for (let head = 0; head < tail; head += 1) {
+    const i = queue[head]!, step = dist[i]!;
+    if (step === reach) {
+      ring[label[i]!]! += 1;
+      if (diff[i] === 255) open[label[i]!]! += 1;
+      else if (diff[i]! > sweep.sweepThreshold + 24) product[label[i]!]! += 1;
+      continue;
+    }
+    const x = i % width;
+    for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      if (j < 0 || j >= n || dist[j] !== 255) continue;
+      dist[j] = step + 1;
+      label[j] = label[i]!;
+      queue[tail++] = j;
+    }
+  }
+  const enclosed = new Uint8Array(n);
+  let any = false;
+  for (let i = 0; i < n; i += 1) {
+    const l = label[i]!;
+    if (!l || dist[i] === 255 || !ring[l]) continue;
+    if (open[l]! > ring[l]! * ENCLOSED_BACKDROP_OPEN || product[l]! < ring[l]! * ENCLOSED_BACKDROP_CONTRAST) continue;
+    enclosed[i] = 1;
+    any = true;
+  }
+  return any ? enclosed : null;
+}
+
 /**
  * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
  * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
  */
 export function replaceSubjectBackground(options: SubjectBackgroundFillOptions): SubjectBackgroundFillResult {
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
-  const background = options.background ?? [255, 255, 255];
+  const background = options.background ?? WHITE;
   const n = width * height;
-  const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
+  const { foreground, alpha, bodyAltered } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
     refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha,
-    sourceAlphaCutout: options.sourceAlphaCutout });
-  const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
+    sourceAlphaCutout: options.sourceAlphaCutout, glassBodyOnlyWhenRecognised: options.glassBodyOnlyWhenRecognised });
+  const bgLin = linearBackground(background);
   const out = new Uint8Array(n * 4);
 
   for (let i = 0; i < n; i += 1) {
@@ -751,7 +1019,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     const maxReach = bbox ? Math.max(8, Math.round(Math.max(bbox.width, bbox.height) * 0.065)) : 24;
     const darkening = new Float32Array(n);
     const srgbDrop = filterStrokes ? new Float32Array(n) : null;
-    const bPix = new Float64Array(3);
+    const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
     for (let y = 0; y < height; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
@@ -765,24 +1033,19 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         if (!filterStrokes && !sweep.sweepShadow[wi]) continue;
         sampleStudioSweepAt(sweep, wx, wy, bPix);
         const p = i * 4;
-        let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
-        for (let c = 0; c < 3; c += 1) {
-          const sRatio = rgba[p + c]! / Math.max(1, bPix[c]!);
-          rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
-          const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
-          ratioSum += SRGB8_TO_LINEAR[rgba[p + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
-        }
-        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) {
-          const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
-          const pLum = 0.299 * rgba[p]! + 0.587 * rgba[p + 1]! + 0.114 * rgba[p + 2]!;
-          if (bLum > pLum) srgbDrop[i] = bLum - pLum;
-        }
-        if (!sweep.sweepShadow[wi]) continue;
-        if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
+        measureAgainstSweep(rgba, p, bPix, measured);
+        const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
+        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[i] = lumaDropAgainstSweep(rgba, p, bPix);
+        // The look runner also keeps shade outside the neutral sweep-shadow region (a tinted floor's deeper hue,
+        // bounce light off the product); its stroke filter keeps only shade connected to the product.
+        if (!sweep.sweepShadow[wi] && !filterStrokes) continue;
+        // Shade keeps only its darkening: a tinted floor's deeper hue is never carried onto the new background.
+        const shade = keptShadeWeight(rgba, p, bPix, rMin, rMax, filterStrokes);
+        if (shade === 0) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
-        darkening[i] = rawDrop * reachFade * cleanFade * (1 - alpha[i]!);
+        darkening[i] = rawDrop * reachFade * cleanFade * (1 - alpha[i]!) * shade;
       }
     }
     if (srgbDrop) {
@@ -800,6 +1063,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
+    if (filterStrokes) carryShadeUnderSoftEdge(darkening, alpha, distSq, width, height);
     footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
   }
   return {
@@ -810,6 +1074,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     foreground,
     shadowFootprint: footprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+    ...(bodyAltered ? { bodyAltered: true } : {}),
   };
 }
 
@@ -843,7 +1108,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
 export function frameSubjectOnBackground(input: FramedSubjectInput): FramedSubjectResult;
 export function frameSubjectOnBackground(input: FramedSubjectInput, includeResampledSource = true): Omit<FramedSubjectResult, 'resampledSource'> & Partial<Pick<FramedSubjectResult, 'resampledSource'>> {
   const { width: sw, height: sh, rgba, subjectAlpha, targetSize, shadow = 'keep', sweep = null } = input;
-  const background = input.background ?? [255, 255, 255];
+  const background = input.background ?? WHITE;
   const targetFill = input.targetFill ?? 0.85;
   const sourceSize = { width: sw, height: sh };
   const sourceBbox = wholeProductBounds(subjectAlpha, sourceSize);
@@ -856,12 +1121,13 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     { mode: 'centre', canvas: targetSize, targetFill },
   );
 
-  const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
+  const { foreground: sourceFg, alpha: sourceAlpha, glassModified, bodyAltered } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
     sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     sourceAlphaCutout: input.sourceAlphaCutout,
     refractiveTrimap: input.refractiveTrimap,
     preserveOpaqueInterior: input.preserveFramingDetail,
+    glassBodyOnlyWhenRecognised: input.glassBodyOnlyWhenRecognised,
   });
 
   const { width: dw, height: dh } = targetSize;
@@ -874,15 +1140,10 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     outRgba[i * 4 + 3] = 255;
   }
   const outAlpha = new Float32Array(dn);
-  const outFg = new Uint8Array(dn * 4);
-  for (let i = 0; i < dn; i += 1) {
-    outFg[i * 4] = background[0];
-    outFg[i * 4 + 1] = background[1];
-    outFg[i * 4 + 2] = background[2];
-    outFg[i * 4 + 3] = 255;
-  }
+  // Both planes start as the opaque backdrop.
+  const outFg = outRgba.slice();
 
-  const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
+  const bgLin = linearBackground(background);
   const xw = resampleAxisWeights(dw, sw, transform.scale, transform.translateX, input.preserveFramingDetail);
   const yw = resampleAxisWeights(dh, sh, transform.scale, transform.translateY, input.preserveFramingDetail);
 
@@ -960,7 +1221,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const cast = input.castShadow;
     const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
-    const bPix = new Float64Array(3);
+    const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
     if (cast) bPix.set(cast.backdrop);
 
@@ -989,18 +1250,9 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         if (!filterStrokes && !isSweepShadow && !castCoverage) continue;
         if (sweep) sampleStudioSweepAt(sweep, wx, wy, bPix);
         const sp = (sy * sw + sx) * 4;
-        let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
-        for (let c = 0; c < 3; c += 1) {
-          const sRatio = rgba[sp + c]! / Math.max(1, bPix[c]!);
-          rMin = Math.min(rMin, sRatio); rMax = Math.max(rMax, sRatio);
-          const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
-          ratioSum += SRGB8_TO_LINEAR[rgba[sp + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
-        }
-        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) {
-          const bLum = 0.299 * bPix[0]! + 0.587 * bPix[1]! + 0.114 * bPix[2]!;
-          const pLum = 0.299 * rgba[sp]! + 0.587 * rgba[sp + 1]! + 0.114 * rgba[sp + 2]!;
-          if (bLum > pLum) srgbDrop[di] = bLum - pLum;
-        }
+        measureAgainstSweep(rgba, sp, bPix, measured);
+        const ratioSum = measured[0]!, rMin = measured[1]!, rMax = measured[2]!;
+        if (srgbDrop && rMax <= 1.02 && rMax - rMin <= 0.08) srgbDrop[di] = lumaDropAgainstSweep(rgba, sp, bPix);
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
         if (castDarkening && castCoverage) {
@@ -1010,9 +1262,11 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
             castDarkening[di * 3 + c] = Math.round(255 * Math.max(0, 1 - transmission) * cleanFade * castCoverage);
           }
         }
-        if (outAlpha[di]! >= 0.5 || !isSweepShadow || rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
+        if (outAlpha[di]! >= 0.5 || (!isSweepShadow && !filterStrokes)) continue;
+        const shade = keptShadeWeight(rgba, sp, bPix, rMin, rMax, filterStrokes);
+        if (shade === 0) continue;
         const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
-        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
+        darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!) * shade;
       }
     }
     if (srgbDrop) {
@@ -1030,6 +1284,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
+    if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false, castDarkening ?? undefined);
   }
 
@@ -1040,6 +1295,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     alpha: outAlpha,
     shadowFootprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+    ...(bodyAltered ? { bodyAltered: true } : {}),
     transform,
     sourceBbox,
   };

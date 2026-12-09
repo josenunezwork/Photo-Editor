@@ -45,7 +45,7 @@ import {
   type PerfStats,
 } from '@/lib/platform/perfStats';
 
-import { getBlendModeDefinition } from './blendModes';
+import { getBlendModeDefinition, paintBlendModeIndex } from './blendModes';
 import {
   planIncrementalComposite,
   unionDirtyState,
@@ -55,7 +55,8 @@ import {
 import { CompositorReadback, type ReadbackPixels, type ReadbackPixels16 } from './CompositorReadback';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
-import { histogramFromPixels, paintBlendModeIndex } from './histogram';
+import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
+import { histogramFromPixels } from './histogram';
 import {
   ResourceManager,
   type LayerResourceSnapshot,
@@ -64,6 +65,7 @@ import {
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
+import { GRADIENT_FILL_MAX_STOPS, GradientFillPrograms, type GradientFillSpec } from './gl/gradientFill';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { beginDrawableDifference, drawableDifferenceFragmentShader, type PendingDrawableDifference } from './gl/drawableDifference';
@@ -105,24 +107,39 @@ import {
 import type { GpuPaintEvaluator } from './gpuPaint';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { effectsHash } from './ops/registry';
-import { blendModeGLSL } from './shaders/blend';
 import {
-  blendIfGLSL,
-  blendIfUniformsGLSL,
-  colorManagementGLSL,
-  fullscreenVertexShader,
-  premultipliedMixGLSL,
-  utilityGLSL,
-} from './shaders/common';
+  convertFragmentShader,
+  copyFragmentShader,
+  warpFragmentShader,
+  flipFragmentShader,
+  rotateFragmentShader,
+  blendCompositeFragmentShader,
+  applyMaskFragmentShader,
+  presentFragmentShader,
+  comparisonOverlayFragmentShader,
+  adjustmentMixFragmentShader,
+  histogramFragmentShader,
+  paintCoverageFragmentShader,
+  paintImageFragmentShader,
+  replaceImageFragmentShader,
+  resampleFragmentShader,
+} from './Compositor.shaders';
+import { fullscreenVertexShader } from './shaders/common';
+import {
+  blitLazyBackupTileRuns,
+  createLazyBackupEntry,
+  forEachLazyBackupTile,
+  type LazyBackupEntry,
+} from './Compositor.lazyBackupTiles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Readback Exports and Shader Library — Compositor-specific GLSL stays beside the programs and readback types that consume it.
+//   1. Readback Exports                    — Readback pixel types and the draft thumbnail sampler contract callers import from here.
 //   2. Drawable Contracts and Blend Uniforms — Drawable variants and Blend If uploads define the class's render inputs.
 //   3. GPU Compositor                      — Resource ownership, mutation, compositing, presentation, readback, and cleanup share one GL lifecycle.
 // Search for "── N." to jump. Readers that parse this file as text: Compositor.agentTextResource.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── 1. Readback Exports and Shader Library ────────────────────────────────────
+// ── 1. Readback Exports ────────────────────────────────────────────────────────
 
 export type { ReadbackPixels, ReadbackPixels16 } from './CompositorReadback';
 
@@ -136,603 +153,10 @@ export interface DraftThumbnailSampler {
   dispose(): void;
 }
 
-const convertFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-out vec4 outColor;
-
-${colorManagementGLSL}
-
-void main() {
-  vec4 srgb = texture(uSource, vec2(vUv.x, 1.0 - vUv.y));
-  outColor = vec4(srgb_to_linear(clamp(srgb.rgb, 0.0, 1.0)), srgb.a);
-}
-`;
-
-const copyFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-out vec4 outColor;
-
-void main() {
-  outColor = texture(uSource, vUv);
-}
-`;
-
-// Liquify warp: resample the source through a coarse RG32F displacement grid.
-// The grid stores a per-cell backward offset in grid pixels; the shader reads it
-// with manual bilinear interpolation (texelFetch — works on float textures with
-// no linear-filter extension) and samples the source at `uv + offset/gridSize`.
-//
-// Orientation: the grid is built on the CPU top-down (row 0 is the image top,
-// +y points down) and uploaded without a flip, but layer textures are stored
-// bottom-up (vUv.y = 0 is the image bottom; see convertFragmentShader). The grid
-// is therefore read at the flipped row and its y offset negated; without that,
-// a dab warps the rows mirrored about the horizontal centre line. A texel with
-// no displacement is copied exactly, so the warp leaves everything outside the
-// field's footprint bit-identical and Liquify history can keep only the tiles
-// that footprint covers (`liquifyFieldPixelBounds`).
-const warpFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-uniform sampler2D uDisplacement;
-uniform vec2 uGridSize;
-out vec4 outColor;
-
-ivec2 clampCoord(ivec2 coord, ivec2 maxCoord) {
-  return ivec2(clamp(coord.x, 0, maxCoord.x), clamp(coord.y, 0, maxCoord.y));
-}
-
-vec2 sampleDisplacement(vec2 uv) {
-  vec2 grid = uv * uGridSize - 0.5;
-  vec2 base = floor(grid);
-  vec2 frac = grid - base;
-  ivec2 origin = ivec2(base);
-  ivec2 maxCoord = ivec2(uGridSize) - ivec2(1);
-  vec2 d00 = texelFetch(uDisplacement, clampCoord(origin + ivec2(0, 0), maxCoord), 0).xy;
-  vec2 d10 = texelFetch(uDisplacement, clampCoord(origin + ivec2(1, 0), maxCoord), 0).xy;
-  vec2 d01 = texelFetch(uDisplacement, clampCoord(origin + ivec2(0, 1), maxCoord), 0).xy;
-  vec2 d11 = texelFetch(uDisplacement, clampCoord(origin + ivec2(1, 1), maxCoord), 0).xy;
-  return mix(mix(d00, d10, frac.x), mix(d01, d11, frac.x), frac.y);
-}
-
-void main() {
-  vec2 offset = sampleDisplacement(vec2(vUv.x, 1.0 - vUv.y));
-  if (offset == vec2(0.0)) {
-    outColor = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0);
-    return;
-  }
-  vec2 uv = clamp(vUv + vec2(offset.x, -offset.y) / uGridSize, vec2(0.0), vec2(1.0));
-  outColor = texture(uSource, uv);
-}
-`;
-
-const flipFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-uniform int uFlipH;
-uniform int uFlipV;
-out vec4 outColor;
-
-void main() {
-  vec2 uv = vUv;
-  if (uFlipH == 1) uv.x = 1.0 - uv.x;
-  if (uFlipV == 1) uv.y = 1.0 - uv.y;
-  outColor = texture(uSource, uv);
-}
-`;
-
-const rotateFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-uniform int uClockwise;
-out vec4 outColor;
-
-void main() {
-  vec2 uv = (uClockwise == 1) ? vec2(1.0 - vUv.y, vUv.x) : vec2(vUv.y, 1.0 - vUv.x);
-  outColor = texture(uSource, uv);
-}
-`;
-
-// Layer styles: extract a (possibly offset) alpha-only coverage from the layer, for shadow/glow generation.
-const blendCompositeFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uBase;
-uniform sampler2D uLayer;
-uniform sampler2D uMask;
-uniform sampler2D uClipBase;
-uniform vec2 uDocumentSize;
-uniform vec2 uLayerOffset;
-uniform vec2 uLayerSize;
-uniform float uLayerRotation;
-// Optional perspective quad (docs/adr/0012-layer-quad-transform.md): document px →
-// layer px. Read only when uUseHomography is 1; rotation-only layers keep the
-// cheaper branch below untouched.
-uniform mat3 uInverseHomography;
-uniform int uUseHomography;
-uniform float uOpacity;
-uniform int uHasMask;
-uniform int uHasClipBase;
-uniform int uLayerIsDocument;
-uniform int uFIndex;
-uniform int uBlendSpace;
-uniform int uCompositeAtop;
-uniform int uLegacyComposite;
-uniform int uClampBlend;
-// Blend If (Photoshop "Blending Options"). Stops arrive pre-divided by 255 and pre-sorted
-// ascending as (blackFull, blackFade, whiteFade, whiteFull); see src/model/Layer.ts.
-${blendIfUniformsGLSL}
-out vec4 outColor;
-
-${colorManagementGLSL}
-${blendModeGLSL}
-
-${blendIfGLSL}
-
-vec2 rotatePoint(vec2 p, float angle) {
-  float s = sin(angle);
-  float c = cos(angle);
-  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-}
-
-void main() {
-  vec4 base = texture(uBase, vUv);
-  vec2 docPx = vec2(vUv.x * uDocumentSize.x, (1.0 - vUv.y) * uDocumentSize.y);
-  vec2 layerUv;
-
-  if (uLayerIsDocument == 1) {
-    layerUv = vUv;
-  } else {
-    vec2 layerPx;
-
-    if (uUseHomography == 1) {
-      vec3 h = uInverseHomography * vec3(docPx, 1.0);
-
-      if (h.z <= 1e-6) {
-        // On or beyond the w = 0 horizon: this document pixel is not on the layer.
-        outColor = base;
-        return;
-      }
-
-      layerPx = h.xy / h.z;
-    } else {
-      vec2 layerCenter = uLayerOffset + uLayerSize * 0.5;
-      layerPx = rotatePoint(docPx - layerCenter, -uLayerRotation) + uLayerSize * 0.5;
-    }
-
-    if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
-      outColor = base;
-      return;
-    }
-
-    layerUv = vec2(layerPx.x / uLayerSize.x, 1.0 - layerPx.y / uLayerSize.y);
-  }
-
-  vec4 layer = texture(uLayer, layerUv);
-  float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
-  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
-  // Blend If changes COVERAGE, never colour, so it folds into the same term as opacity/mask/clip
-  // base. That is what makes every blend mode honour it — including the structural modes (erase,
-  // merge, split, anti-erase, colour erase) that return before the ordinary blend path.
-  // Where base.a is 0 the backdrop colour is undefined and reads as black; inert under the default.
-  float blendIf = blend_if_factor(uHasBlendIf, uBlendIfChannel, uBlendIfThis, uBlendIfUnder, layer.rgb, base.rgb);
-  outColor = blend_rgba(
-    base,
-    layer,
-    clamp(uOpacity * mask * clipBase * blendIf, 0.0, 1.0),
-    uFIndex,
-    uBlendSpace,
-    uCompositeAtop,
-    uLegacyComposite,
-    uClampBlend,
-    docPx
-  );
-}
-`;
-
-const applyMaskFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-uniform sampler2D uMask;
-out vec4 outColor;
-
-void main() {
-  vec4 source = texture(uSource, vUv);
-  float mask = texture(uMask, vUv).r;
-  outColor = vec4(source.rgb, source.a * mask);
-}
-`;
-
-const presentFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uAccumulator;
-uniform vec2 uCanvasSize;
-uniform vec2 uDocumentSize;
-uniform vec2 uPan;
-uniform float uZoom;
-uniform float uDevicePixelRatio;
-uniform vec3 uBackdropSrgb;
-uniform sampler2D uInspectMask;
-uniform int uMaskView;
-uniform mat3 uDocumentToMask;
-uniform vec2 uMaskSize;
-// Channel view (IMP51). 0 = ordinary composite, 1 = one colour channel as grey, 2 = a colour subset
-// with the hidden components zeroed, 3 = alpha as grey. Purely a VIEW: the accumulator, the
-// readback, the histogram, and every export are untouched.
-uniform int uChannelMode;
-uniform vec3 uChannelMask;
-out vec4 outColor;
-
-${colorManagementGLSL}
-${utilityGLSL}
-
-void main() {
-  vec2 screenPx = vec2(gl_FragCoord.x, uCanvasSize.y * uDevicePixelRatio - gl_FragCoord.y) / uDevicePixelRatio;
-  vec2 imagePx = (screenPx - uPan) / uZoom;
-
-  if (imagePx.x < 0.0 || imagePx.y < 0.0 || imagePx.x >= uDocumentSize.x || imagePx.y >= uDocumentSize.y) {
-    outColor = vec4(uBackdropSrgb, 1.0);
-    return;
-  }
-
-  vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
-  vec4 linearColor = texture(uAccumulator, imageUv);
-
-  if (uMaskView != 0) {
-    vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);
-    vec2 px = mapped.xy / mapped.z;
-    bool inside = mapped.z > 0.0 && all(greaterThanEqual(px, vec2(0.0))) && all(lessThan(px, uMaskSize));
-    float coverage = inside ? texture(uInspectMask, vec2(px.x / uMaskSize.x, 1.0 - px.y / uMaskSize.y)).r : 0.0;
-    if (uMaskView == 1) { outColor = vec4(vec3(coverage), 1.0); return; }
-    vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
-    vec3 display = linear_to_srgb(mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0)));
-    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.12), (1.0 - coverage) * 0.5), 1.0);
-    return;
-  }
-
-  if (uChannelMode != 0) {
-    // A channel is inspected in DISPLAY values — the same space the Histogram plots and the same
-    // numbers Photoshop shows — so the encode happens before the component is picked. Channels are
-    // presented opaque on their own, without the transparency checker, exactly as Photoshop does.
-    vec3 srgb = linear_to_srgb(clamp(linearColor.rgb, 0.0, 1.0));
-
-    if (uChannelMode == 3) {
-      outColor = vec4(vec3(clamp(linearColor.a, 0.0, 1.0)), 1.0);
-      return;
-    }
-
-    if (uChannelMode == 1) {
-      outColor = vec4(vec3(dot(srgb, uChannelMask)), 1.0);
-      return;
-    }
-
-    outColor = vec4(srgb * uChannelMask, 1.0);
-    return;
-  }
-
-  vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
-  vec3 checkerLinear = srgb_to_linear(checkerSrgb);
-  vec3 compositedLinear = mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0));
-  outColor = vec4(linear_to_srgb(compositedLinear), 1.0);
-}
-`;
-
-// Repaint the captured, display-referred Before frame only on the left side of
-// the document split. The full After frame is presented first; discarded
-// fragments therefore leave its pixels untouched. Keeping this snapshot at
-// drawing-buffer resolution avoids retaining another document-sized RGBA16F
-// target just to support an on-screen comparison affordance.
-const comparisonOverlayFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uBeforeScreen;
-uniform vec2 uCanvasSize;
-uniform vec2 uDocumentSize;
-uniform vec2 uPan;
-uniform float uZoom;
-uniform float uDevicePixelRatio;
-uniform float uSplit;
-out vec4 outColor;
-
-void main() {
-  vec2 screenPx = vec2(gl_FragCoord.x, uCanvasSize.y * uDevicePixelRatio - gl_FragCoord.y) / uDevicePixelRatio;
-  vec2 imagePx = (screenPx - uPan) / uZoom;
-  bool outsideDocument = imagePx.x < 0.0 || imagePx.y < 0.0 || imagePx.x >= uDocumentSize.x || imagePx.y >= uDocumentSize.y;
-
-  if (outsideDocument || imagePx.x >= uDocumentSize.x * uSplit) {
-    discard;
-  }
-
-  outColor = texture(uBeforeScreen, vUv);
-}
-`;
-
-const adjustmentMixFragmentShader = [
-  '#version 300 es',
-  'precision highp float;',
-  'precision highp sampler2D;',
-  'in vec2 vUv;',
-  'uniform sampler2D uBase;',
-  'uniform sampler2D uAdjusted;',
-  'uniform sampler2D uMask;',
-  'uniform sampler2D uClipBase;',
-  'uniform float uOpacity;',
-  'uniform int uHasMask;',
-  'uniform int uPrecomposedMask;',
-  'uniform int uCutoutColorFill;',
-  'uniform int uHasClipBase;',
-  blendIfUniformsGLSL,
-  'out vec4 outColor;',
-  colorManagementGLSL,
-  blendIfGLSL,
-  premultipliedMixGLSL,
-  'void main() {',
-  '  vec4 base = texture(uBase, vUv);',
-  '  vec4 adjusted = texture(uAdjusted, vUv);',
-  '  float mask = (uPrecomposedMask == 1) ? 1.0 : ((uHasMask == 1) ? texture(uMask, vUv).r : 1.0);',
-  '  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;',
-  // An adjustment layer's "This Layer" band tests its own adjusted result and "Underlying Layer"
-  // the backdrop it sits on, matching what Photoshop tests for an adjustment layer. This program
-  // does not go through blend_rgba, so the factor is folded in here by hand.
-  '  float blendIf = blend_if_factor(uHasBlendIf, uBlendIfChannel, uBlendIfThis, uBlendIfUnder, adjusted.rgb, base.rgb);',
-  // Mask the completed stack once, in document space. Exact endpoints also retain native
-  // negative/HDR values without cancellation from evaluating an unnecessary interpolation.
-  '  float coverage = clamp(uOpacity * clipBase * blendIf * mask, 0.0, 1.0);',
-  '  if (coverage == 0.0) { outColor = base; return; }',
-  '  if (uCutoutColorFill == 1 && base.a < 0.9995) { outColor = adjusted; return; }',
-  '  if (coverage == 1.0) { outColor = adjusted; return; }',
-  // A straight-alpha mix here would reveal the hidden RGB of whichever operand is more
-  // transparent (an alpha-changing effect such as Gradient Map makes them differ), so the
-  // fractional case interpolates premultiplied and un-premultiplies once.
-  '  outColor = mix_straight_alpha(base, adjusted, coverage);',
-  '}',
-].join('\n');
-
-const histogramFragmentShader = [
-  '#version 300 es',
-  'precision highp float;',
-  'precision highp sampler2D;',
-  'in vec2 vUv;',
-  'uniform sampler2D uSource;',
-  'out vec4 outColor;',
-  colorManagementGLSL,
-  'void main() {',
-  '  vec4 source = texture(uSource, vUv);',
-  '  outColor = vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);',
-  '}',
-].join('\n');
-
-const paintCoverageFragmentShader = [
-  '#version 300 es',
-  'precision highp float;',
-  'precision highp sampler2D;',
-  'in vec2 vUv;',
-  'uniform sampler2D uSource;',
-  'uniform sampler2D uCoverage;',
-  'uniform vec2 uCoverageOrigin;',
-  'uniform int uSolidCoverage;',
-  'uniform vec4 uColor;',
-  'uniform float uOpacity;',
-  'uniform int uMode;',
-  'uniform int uBlendMode;',
-  'uniform float uExposure;',
-  'uniform int uTransferRange;',
-  'uniform int uSpongeMode;',
-  'uniform float uSpongeRate;',
-  // Per-component write mask, 1 = this component may change. All ones is the ordinary stroke.
-  'uniform vec4 uChannelWrite;',
-  'out vec4 outColor;',
-  colorManagementGLSL,
-  'const float EPSILON = 1e-6;',
-  'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
-  '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
-  '  float outA = srcA + dst.a * (1.0 - srcA);',
-  '  vec3 premul = src.rgb * srcA + dst.rgb * dst.a * (1.0 - srcA);',
-  '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
-  '  return vec4(rgb, outA);',
-  '}',
-  'vec3 paintBlend(vec4 dst, vec4 src) {',
-  '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
-  '  if (uBlendMode == 1) return dst.rgb * src.rgb;',
-  '  if (uBlendMode == 2) return 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
-  '  return src.rgb;',
-  '}',
-  'vec3 rgb2hsl(vec3 c) {',
-  '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',
-  '  float lightness = (mx + mn) * 0.5; float hue = 0.0; float saturation = 0.0; float delta = mx - mn;',
-  '  if (delta > EPSILON) {',
-  '    float sum = mx + mn; saturation = lightness > 0.5 ? delta / (2.0 - sum) : delta / sum;',
-  '    if (mx == c.r) hue = (c.g - c.b) / delta + (c.g < c.b ? 6.0 : 0.0);',
-  '    else if (mx == c.g) hue = (c.b - c.r) / delta + 2.0;',
-  '    else hue = (c.r - c.g) / delta + 4.0;',
-  '    hue /= 6.0;',
-  '  }',
-  '  return vec3(hue, saturation, lightness);',
-  '}',
-  'float hue2cpn(float p, float q, float hue) {',
-  '  if (hue < 0.0) hue += 1.0; if (hue > 1.0) hue -= 1.0;',
-  '  if (hue < 1.0 / 6.0) return p + (q - p) * 6.0 * hue;',
-  '  if (hue < 0.5) return q;',
-  '  if (hue < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - hue) * 6.0;',
-  '  return p;',
-  '}',
-  'vec3 hsl2rgb(vec3 hsl) {',
-  '  if (hsl.y < 1e-7) return vec3(hsl.z);',
-  '  float q = hsl.z < 0.5 ? hsl.z * (1.0 + hsl.y) : hsl.z + hsl.y - hsl.z * hsl.y;',
-  '  float p = 2.0 * hsl.z - q;',
-  '  return vec3(hue2cpn(p, q, hsl.x + 1.0 / 3.0), hue2cpn(p, q, hsl.x), hue2cpn(p, q, hsl.x - 1.0 / 3.0));',
-  '}',
-  'vec3 dodgeBurn(vec3 value) {',
-  '  float factor;',
-  '  if (uTransferRange == 2) { factor = 1.0 + uExposure * 0.333333; return value * factor; }',
-  '  if (uTransferRange == 1) { factor = uExposure < 0.0 ? 1.0 - uExposure * 0.333333 : 1.0 / (1.0 + uExposure); return pow(value, vec3(factor)); }',
-  '  if (uExposure >= 0.0) { factor = 0.333333 * uExposure; return vec3(factor) + value - factor * value; }',
-  '  factor = -0.333333 * uExposure;',
-  '  return vec3(value.r < factor ? 0.0 : (value.r - factor) / (1.0 - factor), value.g < factor ? 0.0 : (value.g - factor) / (1.0 - factor), value.b < factor ? 0.0 : (value.b - factor) / (1.0 - factor));',
-  '}',
-  'void main() {',
-  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
-  '  ivec2 texSize = textureSize(uSource, 0);',
-  '  vec4 dst = texelFetch(uSource, fragPx, 0);',
-  // Exact texel lookup and zero-coverage early exit keep uncovered pixels inside a
-  // scissored or whole-drawable pass bit-identical to the backup texture, so tightened
-  // stroke undo tiles never miss bilinear coverage bleed or zero-alpha srcOver rounding.
-  '  ivec2 coveragePx = ivec2(fragPx.x, texSize.y - 1 - fragPx.y) - ivec2(uCoverageOrigin);',
-  '  float cov = (uSolidCoverage == 1 ? 1.0 : texelFetch(uCoverage, coveragePx, 0).r) * clamp(uOpacity, 0.0, 1.0);',
-  '  if (cov <= 0.0) {',
-  '    outColor = dst;',
-  '    return;',
-  '  }',
-  '  if (uMode == 1) {',
-  '    outColor = vec4(dst.rgb, dst.a * (1.0 - cov));',
-  '  } else if (uMode == 2) {',
-  '    float value = mix(dst.r, uColor.r, cov);',
-  '    outColor = vec4(vec3(value), 1.0);',
-  '  } else if (uMode == 3) {',
-  '    vec3 encoded = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));',
-  '    vec3 adjusted = clamp(dodgeBurn(encoded), 0.0, 1.0);',
-  '    outColor = vec4(mix(dst.rgb, srgb_to_linear(adjusted), cov), dst.a);',
-  '  } else if (uMode == 4) {',
-  '    vec3 encoded = linear_to_srgb(clamp(dst.rgb, 0.0, 1.0));',
-  '    vec3 hsl = rgb2hsl(encoded);',
-  '    hsl.y = uSpongeMode == 0 ? clamp(hsl.y * (1.0 + 0.333333 * uSpongeRate), 0.0, 1.0) : hsl.y * (1.0 - 0.333333 * uSpongeRate);',
-  '    outColor = vec4(mix(dst.rgb, srgb_to_linear(clamp(hsl2rgb(hsl), 0.0, 1.0)), cov), dst.a);',
-  '  } else {',
-  '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
-  '  }',
-  // Channel restriction (IMP51). Deliberately NOT gl.colorMask: the caller draws into a POOLED
-  // framebuffer and then copies the whole thing back over the destination, so masked components
-  // would be written from pool garbage rather than preserved. Selecting `dst` directly for
-  // disabled components is exact, local, and leaks no GL state into later draws.
-  '  outColor = vec4(',
-  '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',
-  '    uChannelWrite.g > 0.5 ? outColor.g : dst.g,',
-  '    uChannelWrite.b > 0.5 ? outColor.b : dst.b,',
-  '    uChannelWrite.a > 0.5 ? outColor.a : dst.a',
-  '  );',
-  '}',
-].join('\n');
+// ── 2. Drawable Contracts and Blend Uniforms ──────────────────────────────────
 
 /** The first-use GPU dab evaluator module, shared by every Compositor once any of them has fetched it. */
 let loadedGpuPaintModule: typeof import('./gpuPaint') | null = null;
-
-const paintImageFragmentShader = [
-  '#version 300 es',
-  'precision highp float;',
-  'precision highp sampler2D;',
-  'in vec2 vUv;',
-  'uniform sampler2D uSource;',
-  'uniform sampler2D uPaint;',
-  // Integer top-left origin of the uploaded paint sub-rectangle in drawable space.
-  'uniform int uPaintOriginX;',
-  'uniform int uPaintOriginY;',
-  'uniform float uOpacity;',
-  'uniform int uMode;',
-  'out vec4 outColor;',
-  colorManagementGLSL,
-  'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
-  '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
-  '  float outA = srcA + dst.a * (1.0 - srcA);',
-  '  vec3 premul = src.rgb * srcA + dst.rgb * dst.a * (1.0 - srcA);',
-  '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
-  '  return vec4(rgb, outA);',
-  '}',
-  'void main() {',
-  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
-  '  int targetHeight = textureSize(uSource, 0).y;',
-  '  vec4 dst = texelFetch(uSource, fragPx, 0);',
-  '  ivec2 paintPx = ivec2(fragPx.x - uPaintOriginX, (targetHeight - 1 - fragPx.y) - uPaintOriginY);',
-  '  vec4 paint = texelFetch(uPaint, paintPx, 0);',
-  '  if (uMode == 3) {',
-  '    outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
-  '  } else if (uMode == 2) {',
-  '    float alpha = paint.a * clamp(uOpacity, 0.0, 1.0);',
-  '    if (alpha <= 0.0) {',
-  '      outColor = dst;',
-  '      return;',
-  '    }',
-  '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), alpha);',
-  '    outColor = vec4(vec3(value), 1.0);',
-  '  } else {',
-  '    float alpha = clamp(uOpacity, 0.0, 1.0);',
-  '    if (paint.a * alpha <= 0.0) {',
-  '      outColor = dst;',
-  '      return;',
-  '    }',
-  '    outColor = srcOver(dst, paint, alpha);',
-  '  }',
-  '}',
-].join('\n');
-
-/** Replace-only paint path. It has no destination sampler, so attaching the
- * destination texture cannot form an illegal WebGL feedback loop. */
-const replaceImageFragmentShader = [
-  '#version 300 es',
-  'precision highp float;',
-  'precision highp sampler2D;',
-  'in vec2 vUv;',
-  'uniform sampler2D uPaint;',
-  'uniform int uPaintOriginX;',
-  'uniform int uPaintOriginY;',
-  'uniform int uTargetHeight;',
-  'out vec4 outColor;',
-  colorManagementGLSL,
-  'void main() {',
-  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
-  '  ivec2 paintPx = ivec2(fragPx.x - uPaintOriginX, (uTargetHeight - 1 - fragPx.y) - uPaintOriginY);',
-  '  vec4 paint = texelFetch(uPaint, paintPx, 0);',
-  '  outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
-  '}',
-].join('\n');
-
-const resampleFragmentShader = [
-  '#version 300 es',
-  'precision highp float;',
-  'precision highp sampler2D;',
-  'in vec2 vUv;',
-  'uniform sampler2D uSource;',
-  'uniform vec2 uSourceSize;',
-  'uniform vec4 uSourceRect;',
-  'out vec4 outColor;',
-  'void main() {',
-  '  vec2 targetPx = vec2(vUv.x * uSourceRect.z, (1.0 - vUv.y) * uSourceRect.w);',
-  '  vec2 sourcePx = uSourceRect.xy + targetPx;',
-  '  if (sourcePx.x < 0.0 || sourcePx.y < 0.0 || sourcePx.x >= uSourceSize.x || sourcePx.y >= uSourceSize.y) {',
-  '    outColor = vec4(0.0);',
-  '    return;',
-  '  }',
-  '  vec2 sourceUv = vec2(sourcePx.x / uSourceSize.x, 1.0 - sourcePx.y / uSourceSize.y);',
-  '  outColor = texture(uSource, sourceUv);',
-  '}',
-].join('\n');
-
-// ── 2. Drawable Contracts and Blend Uniforms ──────────────────────────────────
 
 export type DrawableKind = 'layer' | 'mask';
 
@@ -812,6 +236,7 @@ export class Compositor {
   private readonly paintCoverageProgram: Program;
   private readonly drawableDifferenceProgram: Program;
   private readonly paintImageProgram: Program;
+  private gradientFill: GradientFillPrograms | null = null;
   private readonly replaceImageProgram: Program;
   private readonly resampleProgram: Program;
   private readonly ops: OpExecutor;
@@ -920,16 +345,10 @@ export class Compositor {
   private readonly maskBackupOrigins = new Map<string, string>();
   private gpuPaint: GpuPaintEvaluator | null = null;
   private gpuPaintLoading: Promise<boolean> | null = null;
-  private readonly lazyLayerBackups = new Map<string, {
-    sourceId: string;
-    kind: DrawableKind;
-    width: number;
-    height: number;
-    tilesX: number;
-    tilesY: number;
-    copiedTiles: Uint8Array;
-    dirtyTiles: Uint8Array;
-  }>();
+  private readonly lazyLayerBackups = new Map<string, LazyBackupEntry>();
+  private readonly residentCheckpoint = new IncrementalResourceCheckpoint();
+  /** What the last completed {@link captureResidentResourceSnapshotAsync} read back; null before the first. */
+  lastResidentCheckpointStats: IncrementalCheckpointStats | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
@@ -1028,15 +447,7 @@ export class Compositor {
     this.materializeLazyBackupsForSource(layerId);
     this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
-    const temp = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    const temp = this.createRgba8Texture(width, height);
     temp.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
     const target = new Framebuffer(this.gl, destination, false);
@@ -1062,34 +473,13 @@ export class Compositor {
     if (this.disposed || this.isContextLost() || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
       return false;
     }
+    this.materializeLazyBackupsForSource(layerId);
     this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
-    const temp = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    const temp = this.createRgba8Texture(width, height);
     try {
       temp.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
-      this.withGlState(() => {
-        this.gl.disable(this.gl.SCISSOR_TEST);
-        const target = new Framebuffer(this.gl, destination, false);
-        try {
-          target.bind();
-          this.gl.clearColor(0, 0, 0, 0);
-          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-          this.convertProgram.use();
-          temp.bind(0);
-          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-          this.quad.drawFullscreen(this.convertProgram);
-        } finally {
-          target.destroy();
-        }
-      });
+      this.convertRgba8UploadInto(temp, destination, false);
       this.bumpLayerSourceRevision(layerId);
       const installed = this.resources.getTexture(layerId);
       if (this.gl.isContextLost() || !installed || installed !== destination
@@ -1104,6 +494,43 @@ export class Compositor {
     } finally {
       temp.destroy();
     }
+  }
+
+  /** Nearest-filtered, edge-clamped RGBA8 texture: upload staging, stroke coverage, the comparison snapshot. The caller owns it. */
+  private createRgba8Texture(width: number, height: number): Texture {
+    return new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+  }
+
+  /**
+   * Converts an uploaded sRGB RGBA8 texture into `destination`'s native linear storage,
+   * replacing every texel. Runs with the scissor off and the caller's GL state restored,
+   * so it is safe between the awaits of an async install. `checked` throws on a GL error.
+   */
+  private convertRgba8UploadInto(upload: Texture, destination: Texture, checked: boolean): void {
+    this.withGlState(() => {
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      const target = new Framebuffer(this.gl, destination, false);
+      try {
+        target.bind();
+        this.gl.clearColor(0, 0, 0, 0);
+        this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+        this.convertProgram.use();
+        upload.bind(0);
+        this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.quad.drawFullscreen(this.convertProgram);
+        if (checked && this.gl.getError() !== this.gl.NO_ERROR) throw new Error('conversion-failed');
+      } finally {
+        target.destroy();
+      }
+    });
   }
 
   /**
@@ -1126,15 +553,7 @@ export class Compositor {
       || width <= 0 || height <= 0 || pixels.byteLength !== width * height * 4) {
       return false;
     }
-    const upload = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    const upload = this.createRgba8Texture(width, height);
     let succeeded = false;
     try {
       const bandRows = Math.max(1, Math.floor((8 * 1024 * 1024) / (width * 4)));
@@ -1161,24 +580,7 @@ export class Compositor {
       }
 
       const finalTexture = this.resources.ensureLayerTexture(finalId, width, height);
-      this.withGlState(() => {
-        this.gl.disable(this.gl.SCISSOR_TEST);
-        const target = new Framebuffer(this.gl, finalTexture, false);
-        try {
-          target.bind();
-          this.gl.clearColor(0, 0, 0, 0);
-          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-          this.convertProgram.use();
-          upload.bind(0);
-          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-          this.quad.drawFullscreen(this.convertProgram);
-          if (this.gl.getError() !== this.gl.NO_ERROR) {
-            throw new Error('conversion-failed');
-          }
-        } finally {
-          target.destroy();
-        }
-      });
+      this.convertRgba8UploadInto(upload, finalTexture, true);
       this.bumpLayerSourceRevision(finalId);
 
       const verified = typeof this.gl.fenceSync === 'function' && typeof this.gl.getBufferSubData === 'function'
@@ -1230,6 +632,7 @@ export class Compositor {
     if (!preparedTexture || preparedTexture.width !== width || preparedTexture.height !== height) {
       return false;
     }
+    this.materializeLazyBackupsForSource(layerId);
     this.previewTargetSizes.delete(layerId);
     const destination = this.resources.ensureLayerTexture(layerId, width, height);
     if (!this.copyTextureChecked(preparedTexture, destination, true)) {
@@ -1505,22 +908,8 @@ export class Compositor {
   private releaseAskDraftResources(): void {
     const child = this.askDraftRenderer;
     if (child) {
-      child.ops.setDocumentCoordFrame(null);
-      child.resources.disposeAll();
-      child.ops.releaseDocumentResources();
-      child.pool.releaseIdle();
-      child.accumulatorA?.destroy();
-      child.accumulatorB?.destroy();
-      child.accumulatorA = null;
-      child.accumulatorB = null;
-      child.cachedComposite = null;
-      child.cachedRootScopeKey = null;
-      child.cachedRootEntryKeys = null;
-      child.penultimateComposite = null;
-      child.penultimateEntryKeys = null;
-      child.syncedSelectionId = null;
+      child.releaseBorrowedDocument();
       child.pendingSelectionSync = null;
-      child.invalidate();
     }
     this.askDraftLayerCache.clear();
     this.askDraftSelectionCache.current = null;
@@ -1528,6 +917,34 @@ export class Compositor {
     this.askDraftWindow = null;
     this.askDraftDocument = null;
     this.askDraftSourceDocument = null;
+  }
+
+  /**
+   * For a child compositor that renders scaled copies of its parent's document: frees every
+   * texture and render target the last document left behind. The child keeps its compiled
+   * programs and quad geometry, so the next draft or thumbnail set pays no link time.
+   */
+  private releaseBorrowedDocument(): void {
+    this.ops.setDocumentCoordFrame(null);
+    this.resources.disposeAll();
+    this.ops.releaseDocumentResources();
+    this.pool.releaseIdle();
+    this.destroyCompositeTargets();
+    this.syncedSelectionId = null;
+    this.invalidate();
+  }
+
+  /** Destroys both accumulators and forgets every cache entry that pointed into them. */
+  private destroyCompositeTargets(): void {
+    this.accumulatorA?.destroy();
+    this.accumulatorB?.destroy();
+    this.accumulatorA = null;
+    this.accumulatorB = null;
+    this.cachedComposite = null;
+    this.cachedRootScopeKey = null;
+    this.cachedRootEntryKeys = null;
+    this.penultimateComposite = null;
+    this.penultimateEntryKeys = null;
   }
 
   /**
@@ -1741,19 +1158,7 @@ export class Compositor {
         child.dispose();
         return;
       }
-      child.ops.setDocumentCoordFrame(null);
-      child.resources.disposeAll();
-      child.ops.releaseDocumentResources();
-      // The reused child keeps its compiled programs and quad geometry; every
-      // render target it pooled for this sampler is returned to the driver.
-      child.pool.releaseIdle();
-      child.accumulatorA?.destroy();
-      child.accumulatorB?.destroy();
-      child.accumulatorA = null;
-      child.accumulatorB = null;
-      child.cachedComposite = null;
-      child.syncedSelectionId = null;
-      child.invalidate();
+      child.releaseBorrowedDocument();
       this.thumbnailSamplerInUse = false;
     };
     child.setBackdrop(this.backdrop);
@@ -2433,15 +1838,7 @@ export class Compositor {
     }
     if (releaseAllTransient) {
       this.releaseStrokeStagingTextures();
-      this.accumulatorA?.destroy();
-      this.accumulatorB?.destroy();
-      this.accumulatorA = null;
-      this.accumulatorB = null;
-      this.cachedComposite = null;
-      this.cachedRootScopeKey = null;
-      this.cachedRootEntryKeys = null;
-      this.penultimateComposite = null;
-      this.penultimateEntryKeys = null;
+      this.destroyCompositeTargets();
       this.cachedWidth = 0;
       this.cachedHeight = 0;
       this.pendingDirty = null;
@@ -2556,11 +1953,7 @@ export class Compositor {
     this.processedMasks.clear();
     this.resources.disposeAll();
     this.pool.dispose();
-    this.accumulatorA?.destroy();
-    this.accumulatorB?.destroy();
-    this.accumulatorA = null; this.accumulatorB = null; this.cachedComposite = null;
-    this.cachedRootScopeKey = null; this.cachedRootEntryKeys = null;
-    this.penultimateComposite = null; this.penultimateEntryKeys = null;
+    this.destroyCompositeTargets();
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.warpProgram.destroy();
@@ -2583,6 +1976,7 @@ export class Compositor {
     this.paintCoverageProgram.destroy();
     this.drawableDifferenceProgram.destroy();
     this.gpuPaint?.destroyPrograms();
+    this.gradientFill?.destroy();
     this.paintImageProgram.destroy();
     this.replaceImageProgram.destroy();
     this.resampleProgram.destroy();
@@ -2600,12 +1994,14 @@ export class Compositor {
   }
 
   restoreLayerResourceSnapshot(snapshot: LayerResourceSnapshot, maxBytes: number): void {
+    this.materializeLazyBackupsForSource(snapshot.id);
     this.resources.restoreLayerResourceSnapshot(snapshot, maxBytes);
     this.bumpLayerSourceRevision(snapshot.id);
   }
 
   /** Restore and read back an agent resource transaction before publishing it. */
   restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): void {
+    this.materializeLazyBackupsForSource(snapshot.id);
     const layerId = this.resources.restoreLayerResourceSnapshotChecked(snapshot, maxBytes);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -2623,6 +2019,8 @@ export class Compositor {
     factory: (gl: WebGL2RenderingContext, formats: GLTextureFormats, resources: ResourceManager) => T,
   ): T {
     if (this.disposed || this.isContextLost()) throw new Error('The raster renderer is unavailable.');
+    // The geometry object rewrites sources through ResourceManager, past every per-layer seam here.
+    this.materializeAllLazyBackups();
     return factory(this.gl, this.formats, this.resources);
   }
 
@@ -2654,6 +2052,7 @@ export class Compositor {
     bundle: AgentDocumentGeometryResourceBundle,
     maxBytes: number,
   ): void {
+    for (const entry of plan) this.materializeLazyBackupsForSource(entry.layerId);
     const layerIds = this.resources.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, maxBytes);
     for (const layerId of layerIds) {
       this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
@@ -2678,16 +2077,31 @@ export class Compositor {
     return this.resources.captureSnapshot(maxBytes, { residentOnly: true });
   }
 
-  /** Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot} for background autosaves. */
+  /**
+   * Non-blocking PBO + fenceSync sibling of {@link captureResidentResourceSnapshot}
+   * for background autosaves. Incremental: a texture unchanged since the last
+   * call is not read again, and one changed only by region edits has just that
+   * region read. The result shares its pixel arrays with the next call, which
+   * rewrites them in place, so drop an earlier result before calling again.
+   */
   async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
     this.materializeAllLazyBackups();
-    return this.resources.captureSnapshotAsync(maxBytes, { residentOnly: true, signal });
+    const { snapshot, stats } = await this.residentCheckpoint.capture(
+      this.gl,
+      () => this.resources.residentCheckpointTargets(maxBytes),
+      (id) => this.getSourceRevision(id),
+      maxBytes,
+      signal,
+    );
+    this.lastResidentCheckpointStats = stats;
+    return snapshot;
   }
 
   /** Restore a complete raw checkpoint after constructing a fresh context. */
   restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
     this.resources.restoreSnapshot(snapshot, maxBytes);
     this.sourceRevisions.clear();
+    this.residentCheckpoint?.clear();
     this.ops.invalidateAll();
 
     for (const resource of snapshot.resources) {
@@ -2811,6 +2225,7 @@ export class Compositor {
     this.previewTargetSizes?.delete(layerId);
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
+    this.residentCheckpoint?.forget(layerId);
     this.ops.invalidateLayer(layerId);
     if (this.isRenderedLayerId(layerId)) {
       this.invalidate();
@@ -2915,15 +2330,7 @@ export class Compositor {
       const destination = this.resources.createLayerSourceTexture(layer);
       if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('allocation-failed');
 
-      const upload = new Texture(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      const upload = this.createRgba8Texture(width, height);
       try {
         upload.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
         if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-failed');
@@ -2968,7 +2375,9 @@ export class Compositor {
     if (!this.installLayerPixelsChecked(stage, width, height, pixels)) return false;
     let transferred = false;
     try {
+      this.materializeLazyBackupsForSource(layer.id, 'layer');
       this.sourceRevisions.delete(stageId);
+      this.residentCheckpoint?.forget(stageId);
       this.bumpLayerSourceRevision(layer.id);
       if (!this.resources.replaceLayerSourceFromStage(layer.id, stageId)) return false;
       transferred = true;
@@ -2993,7 +2402,6 @@ export class Compositor {
       && this.gl.getError() === this.gl.NO_ERROR;
   }
 
-  /** Captures identity only; the opaque proof cannot read or mutate the texture. */
   /** Native full-resolution evidence; callers must admit allocation before capture. */
   captureCreativeNativeSnapshot(document: Document, sourceLayerId?: string, samplingMaskOnlyLayerId?: string) {
     if (this.isContextLost()) return null;
@@ -3266,7 +2674,8 @@ export class Compositor {
     beforeTicket: CreativePartnerNativeCaptureV1,
     afterTicket: CreativePartnerNativeCaptureV1,
     coverageValues: Uint8Array | Float32Array,
-    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean }>,
+    input: Readonly<{ signal: AbortSignal; isCurrent: () => boolean; allowMaskedAlphaReduction?: boolean;
+      allowMaskedAlphaIncrease?: boolean; allowMaskedAlphaRange?: boolean }>,
   ): Promise<boolean> {
     const { createCreativePartnerGpuProofV1 } = await import('./gl/creativePartnerGpuProof');
     const check = () => {
@@ -3291,6 +2700,8 @@ export class Compositor {
           signal: input.signal,
           isCurrent: check,
           allowMaskedAlphaReduction: input.allowMaskedAlphaReduction,
+          allowMaskedAlphaIncrease: input.allowMaskedAlphaIncrease,
+          allowMaskedAlphaRange: input.allowMaskedAlphaRange,
         });
         return holder.current !== null;
       }) ?? false,
@@ -3354,7 +2765,7 @@ export class Compositor {
       estimatedMainTextureBytes: resources.estimatedTextureBytes + pool.estimatedTextureBytes + captures.retainedBytes + accumulatorBytes + effectCacheBytes + stagingBytes });
   }
 
-
+  /** Captures identity only; the opaque proof cannot read or mutate the texture. */
   captureLayerResourceWitness(layerId: string, width: number, height: number): LayerResourceResidencyWitnessV1 | null {
     const texture = this.resources.getTexture(layerId);
     const mask = this.resources.getMask(layerId);
@@ -3572,21 +2983,14 @@ export class Compositor {
     }
 
     const stripRows = Math.max(64, Math.floor(options?.stripRows ?? 1024));
+    let destination: Texture | null = null;
     try {
-      const destination = this.resources.createLayerSourceTexture(layer);
+      destination = this.resources.createLayerSourceTexture(layer);
       if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) {
         throw new Error('allocation-failed');
       }
 
-      const upload = new Texture(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      const upload = this.createRgba8Texture(width, height);
       try {
         if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-alloc-failed');
         const rowBytes = width * 4;
@@ -3614,22 +3018,7 @@ export class Compositor {
           throw new Error('conversion-aborted');
         }
 
-        this.withGlState(() => {
-          this.gl.disable(this.gl.SCISSOR_TEST);
-          const target = new Framebuffer(this.gl, destination, false);
-          try {
-            target.bind();
-            this.gl.clearColor(0, 0, 0, 0);
-            this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-            this.convertProgram.use();
-            upload.bind(0);
-            this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-            this.quad.drawFullscreen(this.convertProgram);
-            if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('conversion-failed');
-          } finally {
-            target.destroy();
-          }
-        });
+        this.convertRgba8UploadInto(upload, destination, true);
         options?.onProgress?.(0.8);
 
         const installed = this.resources.getTexture(layer.id);
@@ -3656,12 +3045,16 @@ export class Compositor {
       options?.onProgress?.(1);
       return true;
     } catch {
-      this.disposeLayerResource(layer.id);
+      // Every await above lets another owner dispose this id and install its own source;
+      // only the allocation this call made is partial work to clean up.
+      const current = this.resources.getTexture(layer.id);
+      if (!destination || current === null || current === destination) this.disposeLayerResource(layer.id);
       return false;
     }
   }
 
   createMask(layer: Layer, fill: number): void {
+    this.materializeLazyBackupsForSource(layer.id, 'mask');
     const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
     const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
     const target = new Framebuffer(this.gl, mask, false);
@@ -3728,9 +3121,11 @@ export class Compositor {
     const hadLayerTexture = this.resources.getTexture(layer.id) !== null;
     const stripRows = Math.max(1, Math.floor(options?.stripRows ?? 512));
     const littleEndian = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+    let ownedSource: Texture | null = null;
+    let ownedMask: Texture | null = null;
     try {
-      const source = this.resources.ensureLayerSourceTexture(layer);
-      const destination = this.resources.createMaskTexture(layer.id, width, height);
+      const source = ownedSource = this.resources.ensureLayerSourceTexture(layer);
+      const destination = ownedMask = this.resources.createMaskTexture(layer.id, width, height);
       if (
         source.width !== width
         || source.height !== height
@@ -3845,10 +3240,16 @@ export class Compositor {
       this.invalidate();
       return true;
     } catch {
-      if (hadLayerTexture) {
-        this.deleteMaskResource(layer.id);
-      } else {
+      // Same ownership rule as installLayerPixelsCheckedAsync: a mask or owner entry that
+      // replaced this call's allocation during an await belongs to whoever installed it.
+      const currentMask = this.resources.getMask(layer.id);
+      const maskIsOurs = !ownedMask || currentMask === null || currentMask === ownedMask;
+      const currentSource = this.resources.getTexture(layer.id);
+      const sourceIsOurs = !ownedSource || currentSource === null || currentSource === ownedSource;
+      if (!hadLayerTexture && sourceIsOurs && maskIsOurs) {
         this.disposeLayerResource(layer.id);
+      } else if (maskIsOurs) {
+        this.deleteMaskResource(layer.id);
       }
       return false;
     }
@@ -4056,18 +3457,7 @@ export class Compositor {
           this.resources.createLayerTexture(targetId, source.width, source.height);
         }
       }
-      const tilesX = Math.max(1, Math.ceil(source.width / 256));
-      const tilesY = Math.max(1, Math.ceil(source.height / 256));
-      this.lazyLayerBackups.set(targetId, {
-        sourceId,
-        kind: 'layer',
-        width: source.width,
-        height: source.height,
-        tilesX,
-        tilesY,
-        copiedTiles: new Uint8Array(tilesX * tilesY),
-        dirtyTiles: new Uint8Array(tilesX * tilesY),
-      });
+      this.lazyLayerBackups.set(targetId, createLazyBackupEntry(sourceId, 'layer', source.width, source.height));
       this.bumpLayerSourceRevision(targetId);
       return true;
     } catch {
@@ -4119,18 +3509,7 @@ export class Compositor {
           this.resources.createMaskBackupTexture(targetId, source.width, source.height);
         }
       }
-      const tilesX = Math.max(1, Math.ceil(source.width / 256));
-      const tilesY = Math.max(1, Math.ceil(source.height / 256));
-      this.lazyLayerBackups.set(targetId, {
-        sourceId: layerId,
-        kind: 'mask',
-        width: source.width,
-        height: source.height,
-        tilesX,
-        tilesY,
-        copiedTiles: new Uint8Array(tilesX * tilesY),
-        dirtyTiles: new Uint8Array(tilesX * tilesY),
-      });
+      this.lazyLayerBackups.set(targetId, createLazyBackupEntry(layerId, 'mask', source.width, source.height));
       this.maskBackupOrigins?.set(targetId, layerId);
       this.bumpLayerSourceRevision(targetId);
       return true;
@@ -4361,15 +3740,7 @@ export class Compositor {
       return;
     }
 
-    const coverageTexture = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    const coverageTexture = this.createRgba8Texture(width, height);
     coverageTexture.uploadPixels(coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
     const temp = this.pool.acquire(width, height);
@@ -4440,15 +3811,7 @@ export class Compositor {
     let coverageTexture = this.coverageStrokeTexture;
 
     if (!coverageTexture) {
-      coverageTexture = new Texture(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
-        filter: this.gl.NEAREST,
-        wrap: this.gl.CLAMP_TO_EDGE,
-      });
+      coverageTexture = this.createRgba8Texture(width, height);
       this.coverageStrokeTexture = coverageTexture;
     } else if (coverageTexture.width !== width || coverageTexture.height !== height) {
       coverageTexture.resize(width, height);
@@ -4597,15 +3960,7 @@ export class Compositor {
       return;
     }
 
-    const paintTexture = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    const paintTexture = this.createRgba8Texture(width, height);
     paintTexture.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
 
     const temp = this.pool.acquire(width, height);
@@ -4633,6 +3988,41 @@ export class Compositor {
     this.pool.release(temp);
     paintTexture.destroy();
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  /**
+   * The Gradient tool's fill, evaluated per fragment instead of uploaded as a
+   * drawable-sized RGBA8 buffer. `selection` is given only when the drawable
+   * maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the CPU fill.
+   */
+  applyGradientToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: NonNullable<Document['selection']>; readonly shiftX: number; readonly shiftY: number } | null,
+  ): boolean {
+    if (this.disposed || this.isContextLost() || spec.stopCount < 2 || spec.stopCount > GRADIENT_FILL_MAX_STOPS) return false;
+    this.materializeLazyBackupsForSource(layerId, kind);
+    const destination = this.drawableTexture(layerId, kind);
+    if (!destination || destination.width !== width || destination.height !== height) return false;
+    const selectionTexture = selection ? this.selectionTextureFor(selection.selection) : null;
+    if (selection && !selectionTexture) return false;
+    const programs = this.gradientFill ??= new GradientFillPrograms(this.gl, fullscreenVertexShader);
+    const temp = this.pool.acquire(width, height);
+    try {
+      temp.bind();
+      programs.draw(this.quad, destination, spec, opacity, kind === 'mask',
+        selection && selectionTexture ? { texture: selectionTexture, shiftX: selection.shiftX, shiftY: selection.shiftY } : null);
+      this.copyTexture(temp.texture, destination);
+    } finally {
+      this.pool.release(temp);
+    }
+    this.bumpLayerSourceRevision(layerId);
+    return true;
   }
 
   /**
@@ -4799,6 +4189,7 @@ export class Compositor {
         captureMergedWitness: (document) => this.captureCompositeReadbackWitness(document),
         mergedWitnessMatches: (witness, document) => this.compositeReadbackWitnessMatches(witness, document),
         copyTexture: (source, destination) => this.copyTexture(source, destination),
+        selectionTexture: (selection) => this.selectionTextureFor(selection),
       });
     }
     return this.gpuPaint;
@@ -5686,7 +5077,7 @@ export class Compositor {
     maxSampleEdge = 192,
     signal?: AbortSignal,
   ): Promise<HistogramData | null> {
-    if (signal?.aborted || layer.type !== 'raster') {
+    if (signal?.aborted || this.disposed || this.isContextLost() || layer.type !== 'raster') {
       return null;
     }
 
@@ -6640,6 +6031,21 @@ export class Compositor {
     }
   }
 
+  /**
+   * The selection texture, made current for `selection`. `syncSelection` defers the
+   * upload while no effect reads the texture; a GPU paint stroke reads it at once.
+   */
+  private selectionTextureFor(selection: NonNullable<Document['selection']>): Texture | null {
+    if (selection.id !== this.syncedSelectionId) {
+      this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+      this.syncedSelectionId = selection.id;
+    }
+    if (this.pendingSelectionSync?.selection?.id === selection.id) {
+      this.pendingSelectionSync = null;
+    }
+    return this.resources.getSelectionTexture();
+  }
+
   private syncSelection(document: Document): void {
     const selection = document.selection;
 
@@ -6682,15 +6088,7 @@ export class Compositor {
       return this.comparisonSnapshot;
     }
 
-    this.comparisonSnapshot = new Texture(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    this.comparisonSnapshot = this.createRgba8Texture(width, height);
     this.invalidateComparisonCapture();
     return this.comparisonSnapshot;
   }
@@ -6778,7 +6176,9 @@ export class Compositor {
    */
   private bumpLayerSourceRevisionRegion(layerId: string, kind: DrawableKind, rect: RegionRect): void {
     this.creativeCaptures?.revokeAll();
-    this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+    const revisionBefore = this.sourceRevisions.get(layerId) ?? 0;
+    this.residentCheckpoint?.noteRegion(layerId, kind, rect, revisionBefore);
+    this.sourceRevisions.set(layerId, revisionBefore + 1);
     this.ops.markLayerStale(layerId);
     this.contentGeneration += 1;
 
@@ -6787,6 +6187,7 @@ export class Compositor {
     }
   }
 
+  /** Kept as a method so the fake-GL suites can substitute the copy; the GL work is in `blitLazyBackupTileRuns`. */
   private blitLazyBackupTiles(
     source: Texture,
     destination: Texture,
@@ -6797,54 +6198,20 @@ export class Compositor {
     mask: Uint8Array,
     matchValue: number,
   ): void {
-    const gl = this.gl;
-    let anyMatch = false;
-    for (let i = 0; i < mask.length; i += 1) {
-      if (mask[i] === matchValue) {
-        anyMatch = true;
-        break;
-      }
-    }
-    if (!anyMatch) return;
+    if (!mask.includes(matchValue)) return;
     this.withGlState(() => {
-      gl.disable(gl.SCISSOR_TEST);
-      const readFbo = gl.createFramebuffer();
-      const drawFbo = gl.createFramebuffer();
-      if (!readFbo || !drawFbo) {
-        if (readFbo) gl.deleteFramebuffer(readFbo);
-        if (drawFbo) gl.deleteFramebuffer(drawFbo);
-        throw new Error('Unable to allocate framebuffers for lazy stroke backup.');
-      }
-      try {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo);
-        gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, source.handle, 0);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo);
-        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, destination.handle, 0);
-        for (let ty = 0; ty < tilesY; ty += 1) {
-          const rowBase = ty * tilesX;
-          const y0 = ty * 256;
-          const th = Math.min(256, height - y0);
-          const glY = height - (y0 + th);
-          let tx = 0;
-          while (tx < tilesX) {
-            if (mask[rowBase + tx] !== matchValue) {
-              tx += 1;
-              continue;
-            }
-            const startTx = tx;
-            while (tx < tilesX && mask[rowBase + tx] === matchValue) {
-              tx += 1;
-            }
-            const x0 = startTx * 256;
-            const x1 = Math.min(width, tx * 256);
-            gl.blitFramebuffer(x0, glY, x1, glY + th, x0, glY, x1, glY + th, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-          }
-        }
-      } finally {
-        gl.deleteFramebuffer(readFbo);
-        gl.deleteFramebuffer(drawFbo);
-      }
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      blitLazyBackupTileRuns(this.gl, source, destination, width, height, tilesX, tilesY, mask, matchValue);
     });
+  }
+
+  /** Pages in the not-yet-copied tiles marked 1 in `toCopy`, then records them as copied. */
+  private copyLazyBackupTiles(lazy: LazyBackupEntry, source: Texture, backup: Texture, toCopy: Uint8Array): void {
+    if (!toCopy.includes(1)) return;
+    this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, toCopy, 1);
+    for (let i = 0; i < toCopy.length; i += 1) {
+      if (toCopy[i] === 1) lazy.copiedTiles[i] = 1;
+    }
   }
 
   private ensureLazyBackupBeforeRegionWrite(
@@ -6872,57 +6239,19 @@ export class Compositor {
     if (!source || !backup) return;
 
     const toCopy = new Uint8Array(lazy.copiedTiles.length);
-    let needCopy = false;
     const markForCopy = (rect: { x: number; y: number; w: number; h: number }) => {
-      const x0 = Math.max(0, Math.floor(rect.x));
-      const y0 = Math.max(0, Math.floor(rect.y));
-      const x1 = Math.min(lazy.width, Math.ceil(rect.x + rect.w));
-      const y1 = Math.min(lazy.height, Math.ceil(rect.y + rect.h));
-      if (x1 <= x0 || y1 <= y0) return;
-      const tx0 = x0 >>> 8;
-      const tx1 = (x1 - 1) >>> 8;
-      const ty0 = y0 >>> 8;
-      const ty1 = (y1 - 1) >>> 8;
-      for (let ty = ty0; ty <= ty1; ty += 1) {
-        const row = ty * lazy.tilesX;
-        for (let tx = tx0; tx <= tx1; tx += 1) {
-          const idx = row + tx;
-          if (lazy.copiedTiles[idx] === 0 && toCopy[idx] === 0) {
-            toCopy[idx] = 1;
-            needCopy = true;
-          }
-        }
-      }
+      forEachLazyBackupTile(lazy, rect.x, rect.y, rect.w, rect.h, (index) => {
+        if (lazy.copiedTiles[index] === 0) toCopy[index] = 1;
+      });
     };
-
     markForCopy(writeRect);
     if (extraReadRect) {
       markForCopy(extraReadRect);
     }
-
-    if (needCopy) {
-      this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, toCopy, 1);
-      for (let i = 0; i < toCopy.length; i += 1) {
-        if (toCopy[i] === 1) lazy.copiedTiles[i] = 1;
-      }
-    }
-
-    const wx0 = Math.max(0, Math.floor(writeRect.x));
-    const wy0 = Math.max(0, Math.floor(writeRect.y));
-    const wx1 = Math.min(lazy.width, Math.ceil(writeRect.x + writeRect.w));
-    const wy1 = Math.min(lazy.height, Math.ceil(writeRect.y + writeRect.h));
-    if (wx1 > wx0 && wy1 > wy0) {
-      const tx0 = wx0 >>> 8;
-      const tx1 = (wx1 - 1) >>> 8;
-      const ty0 = wy0 >>> 8;
-      const ty1 = (wy1 - 1) >>> 8;
-      for (let ty = ty0; ty <= ty1; ty += 1) {
-        const row = ty * lazy.tilesX;
-        for (let tx = tx0; tx <= tx1; tx += 1) {
-          lazy.dirtyTiles[row + tx] = 1;
-        }
-      }
-    }
+    this.copyLazyBackupTiles(lazy, source, backup, toCopy);
+    forEachLazyBackupTile(lazy, writeRect.x, writeRect.y, writeRect.w, writeRect.h, (index) => {
+      lazy.dirtyTiles[index] = 1;
+    });
   }
 
   private ensureLazyBackupForRead(
@@ -6936,35 +6265,13 @@ export class Compositor {
     if (!source || !backup) return;
 
     const toCopy = new Uint8Array(lazy.copiedTiles.length);
-    let needCopy = false;
     for (const rect of rects) {
-      const x0 = Math.max(0, Math.floor(rect.x));
-      const y0 = Math.max(0, Math.floor(rect.y));
-      const x1 = Math.min(lazy.width, Math.ceil(rect.x + rect.width));
-      const y1 = Math.min(lazy.height, Math.ceil(rect.y + rect.height));
-      if (x1 <= x0 || y1 <= y0) continue;
-      const tx0 = x0 >>> 8;
-      const tx1 = (x1 - 1) >>> 8;
-      const ty0 = y0 >>> 8;
-      const ty1 = (y1 - 1) >>> 8;
-      for (let ty = ty0; ty <= ty1; ty += 1) {
-        const row = ty * lazy.tilesX;
-        for (let tx = tx0; tx <= tx1; tx += 1) {
-          const idx = row + tx;
-          if (lazy.copiedTiles[idx] === 0 && lazy.dirtyTiles[idx] === 0 && toCopy[idx] === 0) {
-            toCopy[idx] = 1;
-            needCopy = true;
-          }
-        }
-      }
+      forEachLazyBackupTile(lazy, rect.x, rect.y, rect.width, rect.height, (index) => {
+        // A dirty tile no longer holds what the backup stands for; only a pre-write copy may fill it.
+        if (lazy.copiedTiles[index] === 0 && lazy.dirtyTiles[index] === 0) toCopy[index] = 1;
+      });
     }
-
-    if (needCopy) {
-      this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, toCopy, 1);
-      for (let i = 0; i < toCopy.length; i += 1) {
-        if (toCopy[i] === 1) lazy.copiedTiles[i] = 1;
-      }
-    }
+    this.copyLazyBackupTiles(lazy, source, backup, toCopy);
   }
 
   private materializeLazyBackup(backupId: string): void {
@@ -6974,14 +6281,7 @@ export class Compositor {
     const source = lazy.kind === 'mask' ? this.resources.getMask(lazy.sourceId) : this.resources.getTexture(lazy.sourceId);
     const backup = this.resources.getTexture(backupId);
     if (!source || !backup) return;
-    let hadUncopied = false;
-    for (let i = 0; i < lazy.copiedTiles.length; i += 1) {
-      if (lazy.copiedTiles[i] === 0) {
-        hadUncopied = true;
-        break;
-      }
-    }
-    if (!hadUncopied) return;
+    if (!lazy.copiedTiles.includes(0)) return;
     this.blitLazyBackupTiles(source, backup, lazy.width, lazy.height, lazy.tilesX, lazy.tilesY, lazy.copiedTiles, 0);
     lazy.copiedTiles.fill(1);
     this.sourceRevisions?.set(backupId, (this.sourceRevisions.get(backupId) ?? 0) + 1);

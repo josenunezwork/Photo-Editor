@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -35,7 +36,7 @@ vi.setConfig({ testTimeout: 120_000 });
 
 const SMB_ROOT = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-  '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb',
+  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
 ].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 function canvas(width: number, height: number, rgb: readonly [number, number, number] = [255, 255, 255], alpha = 255): BrandMarkRaster {
@@ -1390,7 +1391,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     if (logoName === 'synthetic-padded-243x59') logos.push({ name: logoName, width: synthW, height: synthH, rgba: synthRgba });
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
     ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')) && existsSync(join(dir, 'lockers-logo-2026-transparent.png')));
     if (refDir) {
       for (const file of [logoName].filter(n => n.endsWith('.png'))) {

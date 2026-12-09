@@ -6,8 +6,11 @@ export interface ViewportZoomInputMeta {
   tooltip: string;
 }
 
-const MIN_ZOOM = 0.02;
-const MAX_ZOOM = 64;
+// The camera's zoom range. viewportSlice clamps every stored viewport to the same pair
+// (its own copy); a shell helper that proposes a zoom outside it would be clamped there
+// and lose its anchor.
+export const VIEWPORT_ZOOM_MIN = 0.02;
+export const VIEWPORT_ZOOM_MAX = 64;
 const ZOOM_STEP_FACTOR = 1.2;
 const ZOOM_ACTIONS: Record<ViewportZoomAction, { label: string; disabledVerb: string }> = {
   'actual-size': {
@@ -32,14 +35,14 @@ function shortcutSuffix(shortcut?: string): string {
   return shortcut ? ' (' + shortcut + ')' : '';
 }
 
-function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+export function clampViewportZoom(zoom: number): number {
+  return Math.min(VIEWPORT_ZOOM_MAX, Math.max(VIEWPORT_ZOOM_MIN, zoom));
 }
 
 export function clampZoomPercent(percent: number): number {
   const safePercent = Number.isFinite(percent) ? percent : 100;
 
-  return Math.round(clampZoom(safePercent / 100) * 100);
+  return Math.round(clampViewportZoom(safePercent / 100) * 100);
 }
 
 export function formatZoomPercent(zoom: number): string {
@@ -67,8 +70,14 @@ export function nextZoomPercent(currentZoom: number, direction: ZoomStepDirectio
   const nextZoom = direction === 'in'
     ? safeZoom * ZOOM_STEP_FACTOR
     : safeZoom / ZOOM_STEP_FACTOR;
+  const stepped = clampZoomPercent(nextZoom * 100);
+  // Below 5% a 1.2× step rounds back to the percent it started from (2% in, 3% out), so a step
+  // always crosses to the next whole percent. The clamp still ends it at either limit.
+  const currentPercent = Number((safeZoom * 100).toFixed(6));
 
-  return clampZoomPercent(nextZoom * 100);
+  return direction === 'in'
+    ? clampZoomPercent(Math.max(stepped, Math.floor(currentPercent) + 1))
+    : clampZoomPercent(Math.min(stepped, Math.ceil(currentPercent) - 1));
 }
 
 export function viewportZoomActionLabel(action: ViewportZoomAction, hasDocument: boolean): string {

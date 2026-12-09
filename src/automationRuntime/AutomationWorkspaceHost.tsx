@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
+import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobDisplayName, automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
@@ -19,7 +19,7 @@ import { ACTIVITY_COPY } from '@/ui/automation/jobs/automationJobsCopy';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 
-export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
+export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
 /**
  * The launcher sits in the EDITOR STAGE's bottom-right corner, not the raw
@@ -53,7 +53,7 @@ export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean,
   }
   return aiTreatmentVisible
     ? 'right-[calc(var(--editor-right-gutter,0px)+0.75rem)] top-[calc(var(--topbar-h)+var(--optionsbar-h)+0.75rem)]'
-    : `${AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine} right-[calc(var(--editor-right-gutter,0px)+0.75rem)] ${AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse}`;
+    : `${AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.fine} right-[calc(var(--editor-right-gutter,0px)+0.75rem)] ${AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS.coarse} ${AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS}`;
 }
 
 export interface AutomationJobsLauncherSummary {

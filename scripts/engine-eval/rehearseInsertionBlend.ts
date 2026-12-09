@@ -1,9 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { lstat, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
@@ -51,7 +49,7 @@ const legacyFamilies = ['surface-graphic-add', 'mark-replace', 'cutout-composite
 const defaultRouteFamilies = ['surface-graphic-add', 'mark-replace', 'flat-control'] as const;
 const families = [...legacyFamilies, perspective, 'flat-control'] as const;
 type Family = typeof families[number];
-type Route = 'assetSource' | typeof perspective | 'ground-composite' | 'studio-shadow' | 'match-reference-look' | 'masked-tone' | 'ask-default' | 'catalogue-default';
+type Route = 'assetSource' | typeof perspective | 'ground-composite' | 'studio-shadow' | 'match-reference-look' | 'masked-tone' | 'harmonize-appearance' | 'ask-default' | 'catalogue-default';
 type Split = 'fit' | 'test';
 type Point = readonly [number, number];
 type Span = readonly [number, number];
@@ -252,10 +250,11 @@ json.dump({
     "report": {"summary": result["summary"], "measurements": {k: float(v) for k, v in result["measurements"].items()}},
 }, sys.stdout, allow_nan=False)
 `;
+import { isEntryModule } from '../lib/isEntryModule';
 
 const routeCalls = {
   assetSource: 0, workerRequests: 0, workerPrograms: 0, workerGroundApplied: 0,
-  studioShadow: 0, studioLook: 0, toneReferenceReads: 0, maskedTone: 0,
+  studioShadow: 0, studioLook: 0, toneReferenceReads: 0, maskedTone: 0, harmonize: 0,
 };
 const perspectiveCalls = { preview: 0, coldNative: 0, surfacePreview: 0, surfaceColdNative: 0,
   retainedNative: 0, removeOldPreview: 0, removeOldNative: 0 };
@@ -1017,8 +1016,9 @@ function observeDefaultRoutePlacement(input: {
     const oldBox = activeOld > 0 ? maskBoundingBox(effectiveOld, crop.width, crop.height, 1) : null;
     const oldQuad = oldBox ? logoPlacement.measureSurfacePanel?.(cleanPlate, effectiveOld, oldBox) ?? null : null;
     const fallbackSlot = oldQuad ?? logoPlacement.brandMarkBoxCorners(box);
+    const nameplate = panel && activeOld > 0 ? logoPlacement.oldMarkSubQuad(panel, effectiveOld, crop.width, crop.height) : null;
     const corners = panel
-      ? logoPlacement.fitSurfaceArtwork?.(asset, panel, 2) ?? null
+      ? (nameplate ? logoPlacement.fitSurfaceArtwork?.(asset, nameplate, 0) : logoPlacement.fitSurfaceArtwork?.(asset, panel, 2)) ?? null
       : logoPlacement.fitSurfaceArtwork?.(asset, fallbackSlot, 0) ?? null;
     if (corners) {
       const exteriorRing = cropBand.some(Boolean) ? cropBand : computeRing(cropAlpha, crop.width, crop.height, 12);
@@ -1427,6 +1427,15 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
       routeCalls.maskedTone++;
       return runSource(src, crop, alpha, ring, stage);
     };
+  } else if (route === 'harmonize-appearance') {
+    // The planner's default call: wb-and-tone at 0.75 on the pasted object; the solver reads only the observed input.
+    operation = { op: 'harmonize-appearance', params: { mode: 'wb-and-tone', strength: 0.75 } };
+    if (floor) where = { part: 'product' };
+    // As in Ask, the op reads the scene ring from the stage raster around its tight crop.
+    run = (src, crop, alpha, ring, stage) => {
+      routeCalls.harmonize++;
+      return runSourceWithContext(src, crop, alpha, ring, stage ? { fullPhoto: stage.raster } : {});
+    };
   } else {
     operation = { op: 'match-reference-look', params: {} };
     where = { part: 'whole-photo' };
@@ -1626,8 +1635,8 @@ async function main() {
     const packet = openPacket(bytes, item, size);
     const caseRoutes: Route[] = isDefaultRouteBank
       ? ['ask-default', 'catalogue-default']
-      : item.family === 'cutout-composite-blend' ? ['ground-composite', 'studio-shadow']
-        : item.family === 'layer-paste-harmonize' ? ['match-reference-look', 'masked-tone']
+      : item.family === 'cutout-composite-blend' ? ['ground-composite', 'studio-shadow', 'harmonize-appearance']
+        : item.family === 'layer-paste-harmonize' ? ['match-reference-look', 'masked-tone', 'harmonize-appearance']
           : item.family === perspective ? [perspective] : ['assetSource'];
     const { id, family, split, regime, sourceSha256 } = item;
     for (const route of caseRoutes) {
@@ -1652,18 +1661,7 @@ async function main() {
   }, null, 2) + '\n', { flag: 'wx' });
 }
 
-function isCliEntrypoint(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(resolve(entry))).href
-      || import.meta.url === pathToFileURL(resolve(entry)).href;
-  } catch {
-    return import.meta.url === pathToFileURL(resolve(entry)).href;
-  }
-}
-
-if (isCliEntrypoint()) {
+if (isEntryModule(import.meta.url)) {
   try {
     await main();
   } catch (error) {
