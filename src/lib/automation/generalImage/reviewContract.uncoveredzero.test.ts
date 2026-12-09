@@ -90,16 +90,14 @@ describe('a flagged spot the draft left unchanged is named in the review text', 
     expect(lines.some(line => line?.startsWith('Changed regions'))).toBe(true);
   });
 
-  it('a hotspot wider than the difference window, all of its change shown across views, is still named as a flagged spot', () => {
+  it('a hotspot wider than the difference window, all of it shown across views, is not named as a flagged spot', () => {
     const before = flat(1024, 512), after = flat(1024, 512);
     const edit: PixelRect = { x: 280, y: 160, width: 440, height: 180 };
     fillRect(after, edit, [150, 160, 170]);
     const ranked = rankCropsWithOptions(before, after, [], 3, { hotspots: [{ box: edit }], amplifiedDifference: true });
     const { uncovered } = coverReviewChangesWithRemainder(before, after, ranked, 4, 'edit');
-    expect(uncovered).toHaveLength(1);
-    expect(uncovered[0]!.changedPixels).toBe(0);
-    const line = uncoveredChangesLine(overviewOf(before, after, uncovered))!;
-    expect(line).toBe(`Flagged spots no attached crop shows at 1:1, unchanged outside the crops (check them on overview-after): ${boxText(uncovered[0]!.roi, 1024, 512)}.`);
+    expect(uncovered).toEqual([]);
+    expect(uncoveredChangesLine(overviewOf(before, after, uncovered))).toBeNull();
   });
 });
 
