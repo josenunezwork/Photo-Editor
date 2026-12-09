@@ -324,12 +324,14 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     const history: readonly AskMessage[] = [
       { id: 'm1', role: 'user', text: 'Make it brighter', reply: 'Brighter, +0.35 EV.', replyDrafted: true, requestOrdinal: 1 },
       { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 2 },
-      { id: 'm3', role: 'user', text: 'Undo that', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, replyDrafted: true, requestOrdinal: 3 },
+      // After a Keep, “Undo that” answers “Back to what you kept.” (j-askundo).
+      { id: 'm3', role: 'user', text: 'Undo that', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept, replyDrafted: true, requestOrdinal: 3 },
       { id: 'm4', role: 'user', text: 'undo', requestOrdinal: 4 },
     ];
     render(<AskExperience {...props(restoredView, { messages: history })} />);
     const summary = describeCreativeAssignmentGraphSummaryV1(checked.currentDraft!.graph, { maxItems: 4, capitalise: true })!;
     expect(summary).toBeTruthy();
+    expect(within(bar()!).queryByTitle('Back to what you kept')).toBeNull();
     expect(within(bar()!).queryByTitle('Back to your photo')).toBeNull();
     expect(within(bar()!).getByTitle(summary.replace(/[.!?]+$/u, ''))).not.toBeNull();
   });
