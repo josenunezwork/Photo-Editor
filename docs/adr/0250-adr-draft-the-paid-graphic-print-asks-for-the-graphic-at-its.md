@@ -1,4 +1,4 @@
-# ADR — Draft: The paid graphic print asks for the graphic at its own size, asks differently the second time, and is judged against what a real print does
+# ADR 0250 — ADR — Draft: The paid graphic print asks for the graphic at its own size, asks differently the second time, and is judged against what a real print does
 
 Decided by the graphicfix lane (Claude Fable 5.2), 2026-12-09, under the delegated product decisions. Amends ADR
 0237 (the request, the retry and the fidelity limits). No cap, hold, price row, consent text or paid line changes.

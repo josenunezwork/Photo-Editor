@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5992e99aba80240511c64eef3e7ca70bf5b4974c",
-  "editorRevision": "5992e99aba80240511c64eef3e7ca70bf5b4974c",
+  "qualifiedBase": "ad3b55218f99d586ecd81c4b57e3e0b4ded5dd37",
+  "editorRevision": "ad3b55218f99d586ecd81c4b57e3e0b4ded5dd37",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "0f006da31a755bfa81fdcb3cfa2b6425e5188f3d6d8e28e06316e37029b5ff5d",
-      "bytes": 117932
+      "sha256": "54239ef5a6e54ddfd3e610093d9b797d73d5e246a5013b2bdbbfb02a71189e3d",
+      "bytes": 117948
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -2861,8 +2861,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageSpendLedger.ts",
-      "sha256": "1d248922dbb7b3ce806db224f33968caf4a719f98597a268f33915e68dfc0618",
-      "bytes": 56897
+      "sha256": "70d1ed2943fee0f11d9989a2d2ade35b8515947262603521199eb674fe3f7013",
+      "bytes": 57423
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskAdmission.ts",
@@ -5541,13 +5541,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/graphicFidelity.ts",
-      "sha256": "b2d07cad003b4a51ce48890073985b1028e4d05f41b574a0b2b78a08a185a70f",
-      "bytes": 40066
+      "sha256": "5f1fd5c540d3ef75ce67b73a979300dc952b6c9dc731d19adbb35d8ad4c5f1e9",
+      "bytes": 41721
     },
     {
       "path": "src/lib/automation/generalImage/graphicPrintRoute.ts",
-      "sha256": "a26b3b6a56fb37debe3d606f4728ebd3fb4ae8d7754f7165fa5f8b05193d8255",
-      "bytes": 10231
+      "sha256": "97e600221e09096c6de5070b2f82c2125907a8ad4aa3a0091244876c64336386",
+      "bytes": 14360
     },
     {
       "path": "src/lib/automation/generalImage/graphicPrintServiceShape.ts",
@@ -5561,8 +5561,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/graphicSurfaceReference.ts",
-      "sha256": "e47380cdc565da1b349a45a2fee248d0bc5603f8d17edfc54283289d37160019",
-      "bytes": 13151
+      "sha256": "457c101a8b8ddce806d2632e59dd8613880d2c69255bcde44c4c68e7dbd9aadb",
+      "bytes": 13225
     },
     {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
@@ -6561,8 +6561,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/graphicPrintSource.ts",
-      "sha256": "f529f86ac02206b883df28ac8c43a65e26365ecfaab889968b4274fd86751e1a",
-      "bytes": 11554
+      "sha256": "10889c07cdfedaf7534c48dc0ef57221894cebcc16b8d2047818b0b7d155e079",
+      "bytes": 14033
     },
     {
       "path": "src/lib/automation/generalImage/sources/guidedPatchFill.ts",
@@ -6661,8 +6661,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/types.ts",
-      "sha256": "32b0749a5e3d72dbf91e19972c7014bc5e7f5c978a6501ebc378e51c3c5eca24",
-      "bytes": 12540
+      "sha256": "299eb8b7586956af92d085f6dac8c894005772fffae652387736ed987f9fc54e",
+      "bytes": 12842
     },
     {
       "path": "src/lib/automation/generalImage/sources/unmaskedSiblings.ts",

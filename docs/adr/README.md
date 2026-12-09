@@ -256,3 +256,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0247 | [ADR — Draft: The paid graphic print is on by default; only a turn that can send a graphic declares its retry](0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md) |
 | 0248 | [Draft ADR: a kept Ask look is not clipped by a marquee drawn later](0248-draft-adr-a-kept-ask-look-is-not-clipped-by-a-marquee-drawn.md) |
 | 0249 | [ADR draft (w7-nearmiss): a near-miss paid removal may get one focused second regional call](0249-adr-draft-w7-nearmiss-a-near-miss-paid-removal-may-get-one.md) |
+| 0250 | [ADR — Draft: The paid graphic print asks for the graphic at its own size, asks differently the second time, and is judged against what a real print does](0250-adr-draft-the-paid-graphic-print-asks-for-the-graphic-at-its.md) |
