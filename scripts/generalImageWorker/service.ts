@@ -677,6 +677,35 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 // ── 2. Service state and lifecycle ──────────────────────────────────────────
 
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
+/**
+ * Runs `work` with an experiment that opens the sandbox session on its first call and holds it until `work` ends, so a
+ * request whose every step runs natively never takes the Docker slot. An error opening or closing the session reaches
+ * the caller as it does when the session wraps the whole request; `work`'s own error wins over a close error.
+ */
+async function runWithLazySession<T>(
+  open: <S>(work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<S>) => Promise<S>,
+  work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<T>,
+): Promise<T> {
+  let session = null as Promise<void> | null;
+  let sessionExperiment = null as Promise<GeneralImageComputeRunner['experiment']> | null;
+  let finish!: () => void;
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  const experiment: GeneralImageComputeRunner['experiment'] = async (input, signal) => {
+    sessionExperiment ??= new Promise((resolve, reject) => {
+      const opened = open(async run => { resolve(run); await finished; });
+      opened.catch(reject);
+      session = opened;
+    });
+    return await (await sessionExperiment)(input, signal);
+  };
+  let result: T;
+  try { result = await work(experiment); }
+  catch (error) { finish(); await (session as Promise<void> | null)?.catch(() => undefined); throw error; }
+  finish();
+  await (session as Promise<void> | null);
+  return result;
+}
+
 export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const maxActiveTasks = rawOptions.maxActiveTasks ?? MAX_TASKS;
   if (!Number.isSafeInteger(maxActiveTasks) || maxActiveTasks < 1 || maxActiveTasks > MAX_TASKS) {
@@ -1852,10 +1881,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               return outcome;
             },
           }, controller.signal, options.lamaNative ? { nativeLama: options.lamaNative } : {});
-        const result = rawRunner.withLayerSourceSession
-          ? await runSandbox(controller.signal, () => pool.run('docker', controller.signal,
-            () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, runSource))))
-          : await runSource(options.runner.experiment);
+        const openSession = rawRunner.withLayerSourceSession && (<T,>(work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<T>) =>
+          runSandbox(controller.signal, () => pool.run('docker', controller.signal,
+            () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, work)))));
+        // Native LaMa tiles run outside the Docker slot. LamaNativeRunner keeps one child and one tile at a time, so
+        // native work in flight stays at one tile whatever the request count; a tile that falls back opens the session.
+        const result = !openSession ? await runSource(options.runner.experiment)
+          : parsed.kind === 'lama' && options.lamaNative ? await runWithLazySession(openSession, runSource)
+            : await openSession(runSource);
         try {
           if (beforeDeadline()) {
             if (grant && parsed.kind === 'remove-mark' && result.kind === 'pixels') grant.localRemovalEvidence = recordLocalRemovalEvidence(grant.localRemovalEvidence, result.measurements);
