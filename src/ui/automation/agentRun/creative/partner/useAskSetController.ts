@@ -16,7 +16,6 @@ import {
   resolveSetFollowUp,
   undoNewestSetFollowUp,
   undoNewestSetFollowUpFor,
-  withdrawSetFollowUpWords,
   wordsFor,
   type AskSetTileDescriptor,
   type SetFollowUpConversationState,
@@ -560,7 +559,8 @@ function toneAgainstFrozenSet(
   const bounds = { matchWhiteBalance: intent.toneMatch === 'full', scope: intent.toneScope };
   if (intent.toneScope !== 'whole-set') {
     const reference = frozen.find(item => item.id === sample.id);
-    const tagged = { ...sample, productGroup: reference?.productGroup, excludeFromTargets: true };
+    // A photo that failed before analysis has no frozen sample: it keeps its own group, as a never-failed photo would.
+    const tagged = { ...sample, productGroup: reference ? reference.productGroup : sample.productGroup, excludeFromTargets: true };
     // Keep the original sample in the references while measuring the repaired foreground against them.
     const replacementId = sample.id + ':repair';
     const adjusted = planSetToneMatch([...frozen, { ...tagged, id: replacementId }], bounds).adjustments.get(replacementId);
@@ -783,6 +783,9 @@ export function useAskSetController(options: {
     const tile = tilesRef.current.find(item => item.id === tileId);
     return Boolean(tile && (tile.status === 'kept' || tile.busyAction === 'keeping' || tile.busyAction === 'undoing'));
   }, []);
+  /** A photo whose preparation failed: it takes the words in effect when its Retry lands. */
+  const isAwaitingRetry = useCallback((tile: AskSetTileView): boolean =>
+    Boolean(internalMapRef.current.get(tile.id)?.prepFailed) && (tile.status === 'error' || tile.status === 'preparing'), []);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   const prepAbortRef = useRef<AbortController | null>(null);
@@ -1871,7 +1874,8 @@ export function useAskSetController(options: {
           cutout: null,
           toneSample: null,
           toneAdjustment: null,
-          sharpnessScore: 100,
+          // Not measured yet: NaN stays out of the set's sharpness median until analysis gives the real score.
+          sharpnessScore: Number.NaN,
           operations: [],
           undoDraftStack: [],
           steerWords: [],
@@ -3322,7 +3326,7 @@ export function useAskSetController(options: {
 
   // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
 
-  const handleFollowUp = useCallback(
+  const runFollowUp = useCallback(
     async (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
       if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return false;
       if (isAskKeepConfirmation(text)) {
@@ -3421,15 +3425,23 @@ export function useAskSetController(options: {
       if (resolved.kind === 'whole-set-adjust') {
         followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
         // The words go on the log before the first render, so a Retry landing while the siblings render drafts
-        // with them. Kept photos never take them. Words that changed no photo are withdrawn when the loop ends.
+        // with them. Kept photos never take them. A logged entry stays in effect until Undo marks it: what the
+        // renders showed never withdraws it, so a failed photo takes the words when its Retry lands.
         const { words } = resolved;
         const keptOrdinals = tilesRef.current.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        const entry = appendSetFollowUpWords(log, 'all', words, keptOrdinals);
+        if (keptOrdinals.length === tilesRef.current.length) {
+          reply?.(COPY.replyKeptUnchanged(keptOrdinals), false);
+          return true;
+        }
+        appendSetFollowUpWords(log, 'all', words, keptOrdinals);
+        // "undo that" next takes these words back from every photo they apply to and that is still in the set.
+        const appliedOrdinals = tilesRef.current.filter(tile => !keptOrdinals.includes(tile.ordinal) && !tile.skipped).map(tile => tile.ordinal);
+        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
+        const failedOrdinals = tilesRef.current.filter(tile => !tile.skipped && isAwaitingRetry(tile)).map(tile => tile.ordinal);
         const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
         if (reviewRevisionRef.current !== activeReviewRevision) return true;
-        if (changed.length === 0) withdrawSetFollowUpWords(entry);
-        const updatedOrdinals = changed.filter(tile => !tile.skipped).map(tile => tile.ordinal);
-        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
+        const updatedOrdinals = [...new Set([...changed.filter(tile => !tile.skipped).map(tile => tile.ordinal), ...failedOrdinals])]
+          .sort((a, b) => a - b);
         reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : COPY.replyNoAdjustments,
           updatedOrdinals.length > 0);
         return true;
@@ -3515,9 +3527,11 @@ export function useAskSetController(options: {
         // A photo whose preview failed takes the words through the log; its Retry drafts with them.
         const failedOrdinals = openTiles.filter(tile => {
           const live = tilesRef.current.find(item => item.id === tile.id);
-          return internalMapRef.current.get(tile.id)?.prepFailed && (live?.status === 'error' || live?.status === 'preparing');
+          return live !== undefined && isAwaitingRetry(live);
         }).map(tile => tile.ordinal);
+        // Words that apply to no open photo are never logged; logged words stay in effect until Undo marks them.
         const entry = openTiles.length > 0 ? appendSetFollowUpWords(log, openTiles.map(tile => tile.ordinal), words) : null;
+        if (entry) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: openTiles.map(tile => tile.ordinal) };
         const changed = entry ? await syncAll((internal, _words, item) => ({
           skipped: false,
           checked: item.matteConfidence !== 'low' ? true : item.checked,
@@ -3528,8 +3542,6 @@ export function useAskSetController(options: {
           if (isTileFrozen(tile.id) && !heldOrdinals.includes(tile.ordinal)) heldOrdinals.push(tile.ordinal);
         }
         const updatedOrdinals = [...new Set([...changed.map(tile => tile.ordinal), ...failedOrdinals])].sort((a, b) => a - b);
-        if (entry && updatedOrdinals.length === 0) withdrawSetFollowUpWords(entry);
-        if (updatedOrdinals.length) followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: updatedOrdinals };
         const parts = [
           ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, words)] : []),
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals.sort((a, b) => a - b))] : []),
@@ -3541,8 +3553,12 @@ export function useAskSetController(options: {
       if (action.type === 'undo') {
         let refusedNote: string | null = null;
         const undoneOrdinals: number[] = [];
-        const isFailed = (tile: AskSetTileView) => Boolean(internalMapRef.current.get(tile.id)?.prepFailed)
-          && (tile.status === 'error' || tile.status === 'preparing');
+        const isFailed = isAwaitingRetry;
+        // "undo that" when every photo it named is skipped or gone: nothing is undone and the log is left alone.
+        if (action.last && matchedTiles.length === 0) {
+          reply?.(COPY.replyNothingToUndo, false);
+          return true;
+        }
         // Undo marks the log before anything awaits, so a Retry or render landing during the Undo drafts without
         // the words. "undo that" takes back the newest words wherever they apply; "undo #N" takes the newest words
         // in effect on N off N alone. A Keep is undone on the photo itself and never touches the log.
@@ -3601,7 +3617,22 @@ export function useAskSetController(options: {
 
       return false;
     },
-    [captureReply, commitTiles, engineStarted, intent, isTileFrozen, keepAll, open, runPreparation, scope, syncTileWords, undoSingleTileInternal],
+    [captureReply, commitTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAll, open, runPreparation, scope, syncTileWords, undoSingleTileInternal],
+  );
+  const runFollowUpRef = useRef(runFollowUp);
+  runFollowUpRef.current = runFollowUp;
+  const followUpQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * Set messages run one at a time, in the order sent: the next starts only once the one before settles, so two
+   * requests never redraft the same photo at once. Each runs the latest controller state when its turn comes.
+   */
+  const handleFollowUp = useCallback(
+    (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
+      const turn = followUpQueueRef.current.then(() => runFollowUpRef.current(text, onAccepted));
+      followUpQueueRef.current = turn.catch(() => undefined);
+      return turn;
+    },
+    [],
   );
 
   const changeScope = useCallback(

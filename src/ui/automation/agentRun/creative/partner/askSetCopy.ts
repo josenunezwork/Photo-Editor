@@ -208,6 +208,7 @@ export const ASK_SET_REVIEW_COPY = {
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
+  replyNothingToUndo: 'There was nothing to undo.',
   replyUndoneTiles: (ordinals: readonly number[]) =>
     `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
