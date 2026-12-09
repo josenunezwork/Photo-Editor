@@ -62,7 +62,7 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
 import {
-  askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
+  askSetProjectLookCandidates, askSetProjectLookSamples, askSetProjectLookSettings, sameAskSetProjectLookSettings,
   type AskSetProjectLookOffer, type AskSetProjectLookSample, type AskSetProjectLookSettings,
 } from './askSetToProjectLook';
 
@@ -3281,11 +3281,12 @@ export function useAskSetController(options: {
           originals.set(internal.originalProjectPhoto.photo.id, internal.originalProjectPhoto);
         }
       }
+      const candidates = askSetProjectLookCandidates(projectObj, originals);
       const samples = askSetProjectLookSamples(projectObj, originals);
       const revision = reviewRevisionRef.current;
       const preparation = prepAbortRef.current;
       if (samples.length === 3) projectLook = {
-        project: projectObj, settings, samples,
+        project: projectObj, settings, samples, candidates,
         isCurrent: () => {
           const liveProject = useLibraryStore.getState().projects.find(project => project.id === projectObj.id);
           return liveProject?.createdAt === projectObj.createdAt && liveProject.updatedAt === projectObj.updatedAt
