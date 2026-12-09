@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1845bd3753c166d12bd14e59438f78f411286736",
-  "editorRevision": "1845bd3753c166d12bd14e59438f78f411286736",
+  "qualifiedBase": "c0e369fa191d53c975355206c6e654a5fd4d7e12",
+  "editorRevision": "c0e369fa191d53c975355206c6e654a5fd4d7e12",
   "files": [
     {
       "path": "index.html",
@@ -736,8 +736,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "b85c7d0601fc17a2acd81f24dd679a9ae0dcb690225ede6604d865a88f401c5a",
-      "bytes": 85388
+      "sha256": "33b0655ae28063ef09112420ff92c0baf43d5bd50fc13f29942ae6ed40eb4cca",
+      "bytes": 86298
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -5571,8 +5571,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/harmonizeAppearance.ts",
-      "sha256": "9ece5d5fde747142b0281881d966608ebf67c752bec1d9c9d92da9c8f60f978b",
-      "bytes": 32911
+      "sha256": "d6d8ea10938fb93eb11962bfa860a83b6c64181761c4cdf1a0a9066ad88323d6",
+      "bytes": 32929
     },
     {
       "path": "src/lib/automation/generalImage/imageProviderRefusal.ts",
@@ -6531,8 +6531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "3902d2489e6ad59bc556c4f68309f766924b4d92e0eaa45044911e4504a39047",
-      "bytes": 92803
+      "sha256": "8fc71946a44c6936882d98a790d2c3d33e8b6412c35c352d9870f8abcf511efa",
+      "bytes": 92861
     },
     {
       "path": "src/lib/automation/generalImage/sources/componentLocalFill.ts",
@@ -11536,8 +11536,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts",
-      "sha256": "0bd22515aee19a0cd0d7799c7d0c652f0b4a1f868a62c5eaa582e3183ebcfb9b",
-      "bytes": 1345
+      "sha256": "99d8f3ff84a64eabb18f8553b57d2be9cbc63fc1f9f11fa20ce3d2302ae07af3",
+      "bytes": 1369
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts",
@@ -13896,8 +13896,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/CanvasViewBar.tsx",
-      "sha256": "5847309800ec4241dccd0bd553b37fd668b9cf98a04e405ce0aee201afdc1e9c",
-      "bytes": 15217
+      "sha256": "4a7b1c2f8fb81f54d098633cd9bbbafbc288d00912233f2f30dc1cf5e44038a8",
+      "bytes": 15568
     },
     {
       "path": "src/ui/canvas/overlay/ContextualActionBar.tsx",
@@ -14796,8 +14796,8 @@
     },
     {
       "path": "src/ui/dialogs/exportBatchCopy.ts",
-      "sha256": "be858091e1dcf7ad0ee28b51872054ed52d8c9518e15daafc27604f17d4208aa",
-      "bytes": 4157
+      "sha256": "f1fbc9ac7e7d918bc564e7815f3dac8342bcec2e68208d4520fe4d13268b25b2",
+      "bytes": 4159
     },
     {
       "path": "src/ui/dialogs/exportByteLimitCopy.ts",
@@ -16841,7 +16841,7 @@
     },
     {
       "path": "src/ui/primitives/useGlidingMark.ts",
-      "sha256": "f1e2634b78f9aa915ff27efeca704e2a01bad35067748e55af0acd379ee90538",
+      "sha256": "4ba5c44a04b9eb5d893dea22054c8d9e6a145aa878df523cd32d4adf05112104",
       "bytes": 3248
     },
     {
@@ -17241,8 +17241,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "f1ab685bd957ba1330edb3108b22cb4c8e31a94af41e090e8fa6371b412867d9",
-      "bytes": 4630
+      "sha256": "09b4624bf6ef319d2d29c4fa09255fb78ae009d1b2c6b0a9d22020fc905a2980",
+      "bytes": 4656
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
