@@ -116,6 +116,7 @@ import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixelsAsync } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
@@ -430,6 +431,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const paidImageChoice = usePaidImageGenerationPreference(preference => preference.choice);
   const engineOffer = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue);
+  // The engine kept failing on its provider: Ask stops opening it on a send until the person retries or it recovers.
+  const engineAutoOpenPaused = useSyncExternalStore(engineFailFastGuard.subscribe, engineFailFastGuard.isPaused, engineFailFastGuard.isPaused);
+  const engineProviderHealthy = connection.phase === 'connected' && connection.worker?.providerReady === true;
+  const engineProviderWasHealthy = useRef(engineProviderHealthy);
+  useEffect(() => {
+    if (engineProviderHealthy && !engineProviderWasHealthy.current) engineFailFastGuard.clear();
+    engineProviderWasHealthy.current = engineProviderHealthy;
+  }, [engineProviderHealthy]);
   // The review sheet covers the canvas; the desktop column already shows the photo and needs no second capture.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -2094,6 +2103,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * still needs the person's Start (ADR 0097), and a kept setup or offered link prefills pairing without repeating it.
    */
   const openEngine = (text: string) => {
+    // Only a person's click reaches here while paused (Ask's auto hand-off holds back), so it is the retry.
+    if (engineFailFastGuard.isPaused()) engineFailFastGuard.clear();
     void generalImageConnection.discover();
     if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) {
       setConnectionGoal(text);
@@ -2346,6 +2357,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         imageRouteAvailable={imageRouteBlocker === null}
         imageRouteNote={imageRouteBlocker === null ? null : ASK_IMAGE_ROUTE_BLOCKED_COPY[imageRouteBlocker]}
         engineNeedsReconnect={engineNeedsReconnect}
+        engineAutoOpenPaused={engineAutoOpenPaused}
         engineSetupOpen={engineSetupRequest > 0}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? openEngine : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}

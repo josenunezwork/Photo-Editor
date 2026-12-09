@@ -56,6 +56,7 @@ import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImage
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { engineFailFastGuard, isEngineProviderFailure } from './engineFailFastGuard';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -569,6 +570,20 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
+  // Ask's fail-fast guard hears each task's outcome once: a provider failure, or a delivered candidate.
+  const failFastFailureTask = useRef<string | null>(null);
+  const failFastSuccessTask = useRef<string | null>(null);
+  const providerFailed = isEngineProviderFailure(state.view);
+  useEffect(() => {
+    if (liveTaskId === null) return;
+    if (providerFailed && failFastFailureTask.current !== liveTaskId) {
+      failFastFailureTask.current = liveTaskId;
+      engineFailFastGuard.recordFailure();
+    } else if ((livePhase === 'ready' || livePhase === 'published') && failFastSuccessTask.current !== liveTaskId) {
+      failFastSuccessTask.current = liveTaskId;
+      engineFailFastGuard.recordSuccess();
+    }
+  }, [liveTaskId, livePhase, providerFailed]);
   const selectedCandidateId = presentedSelected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
@@ -1202,6 +1217,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ...(!imageServiceChosen && usePaidImageGenerationPreference.getState().choice !== false ? { imageServiceChoiceUnset: true } : {}) });
       }
     } catch {
+      // One failure per attempt: a start that threw after its task already reported the provider failure is not counted twice.
+      const snapshotTask = controller.getSnapshot().taskId;
+      const failedTask = snapshotTask === request.previousTaskId ? null : snapshotTask;
+      if (failedTask === null || failFastFailureTask.current !== failedTask) {
+        if (failedTask !== null) failFastFailureTask.current = failedTask;
+        engineFailFastGuard.recordFailure();
+      }
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
       if (startingRef.current === request) {
