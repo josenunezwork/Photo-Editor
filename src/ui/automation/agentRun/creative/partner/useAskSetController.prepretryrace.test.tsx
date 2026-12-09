@@ -118,21 +118,21 @@ function holdFollowUpRenders() {
   return state;
 }
 
-it('whole-set words typed while a Retry renders reach the retried photo, and "undo that" then reaches it too', async () => {
+it('a Retry clicked while whole-set words render lands with them, and "undo that" then reaches it too', async () => {
   const read = gate();
   failFirstReads(['tile-2'], { id: 'tile-2', call: 2, gate: read.opened });
   const renders = holdFollowUpRenders();
   const { result } = renderHook(() => useAskSetController({ actions: null }));
   await act(() => result.current.startSetDraft(brighter()));
-  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
-  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
 
-  // The words' sibling render is held; the Retry finishes its read and its last render inside that window.
+  // The words' sibling render is held; the Retry is clicked (a click is not a message) and lands inside that window.
   const siblingRender = gate();
   renders.hold = siblingRender.opened;
   let words!: Promise<boolean>;
   act(() => { words = result.current.handleFollowUp('make them all warmer'); });
   await waitFor(() => expect(renders.held).toBe(1));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
   read.open();
   await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
   renders.hold = null;
@@ -149,7 +149,7 @@ it('whole-set words typed while a Retry renders reach the retried photo, and "un
   expect(result.current.view.tiles[1]!.warmthScore).toBe(0);
 });
 
-it('an Undo of whole-set words reaches a Retry that lands while the Undo renders', async () => {
+it('an Undo of whole-set words reaches a Retry clicked and landing while the Undo renders', async () => {
   const read = gate();
   failFirstReads(['tile-2'], { id: 'tile-2', call: 2, gate: read.opened });
   const renders = holdFollowUpRenders();
@@ -157,14 +157,14 @@ it('an Undo of whole-set words reaches a Retry that lands while the Undo renders
   await act(() => result.current.startSetDraft(brighter()));
   await act(() => result.current.handleFollowUp('make them all warmer'));
   expect(result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
-  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
-  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
 
   const undoRender = gate();
   renders.hold = undoRender.opened;
   let undo!: Promise<boolean>;
   act(() => { undo = result.current.handleFollowUp('undo that'); });
   await waitFor(() => expect(renders.held).toBe(1));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
   read.open();
   await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
   renders.hold = null;

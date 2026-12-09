@@ -233,7 +233,7 @@ it('Stop during a Retry puts the photo back to its error with Retry', async () =
   expect(storage.calls.get('tile-2')).toBe(3);
 });
 
-it('a typed skip during a Retry stays skipped when the retry lands', async () => {
+it('a skip clicked during a Retry stays skipped when the retry lands; a typed one is refused then', async () => {
   const hold = gate();
   storage.composite = async (id, call) => {
     if (id === 'tile-2' && call === 1) throw new Error('read failed');
@@ -244,7 +244,11 @@ it('a typed skip during a Retry stays skipped when the retry lands', async () =>
   await act(() => result.current.startSetDraft(brighter()));
   act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
   await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
-  await act(() => result.current.handleFollowUp('skip #2'));
+  let accepted = 0;
+  await act(async () => { expect(await result.current.handleFollowUp('skip #2', () => { accepted += 1; })).toBe(true); });
+  expect(accepted).toBe(0);
+  expect(result.current.view.tiles[1]!.skipped).toBe(false);
+  act(() => result.current.toggleSkipTile('photo-2'));
   expect(result.current.view.tiles[1]).toMatchObject({ skipped: true, checked: false });
   const skipNote = result.current.view.tiles[1]!.note;
 
@@ -292,7 +296,7 @@ it('a retried photo comes out with the whole-set words given while it was in err
   expect(t2.brightnessScore).toBe(t1.brightnessScore);
 });
 
-it('a retried photo comes out with the whole-set words given while it was retrying', async () => {
+it('whole-set words sent while a photo retries are refused; the retried photo matches its siblings and takes them when sent again', async () => {
   const hold = gate();
   storage.composite = async (id, call) => {
     if (id === 'tile-2' && call === 1) throw new Error('read failed');
@@ -304,11 +308,14 @@ it('a retried photo comes out with the whole-set words given while it was retryi
   act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
   await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
   await act(() => result.current.handleFollowUp('make them all warmer'));
-  const t1 = result.current.view.tiles[0]!;
-  expect(t1.warmthScore).toBeGreaterThan(0);
+  expect(result.current.view.tiles[0]!.warmthScore).toBe(0);
 
   hold.open();
   await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  expect(result.current.view.tiles[1]!.warmthScore).toBe(0);
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  const t1 = result.current.view.tiles[0]!;
+  expect(t1.warmthScore).toBeGreaterThan(0);
   expect(result.current.view.tiles[1]!.warmthScore).toBe(t1.warmthScore);
 });
 
@@ -347,7 +354,7 @@ it('Stop during a Retry puts the photo back to its error at once, while its read
   expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', afterUrl: landed.afterUrl, note: landed.note });
 });
 
-it('a typed skip during a Retry that then fails keeps its skip note', async () => {
+it('a skip clicked during a Retry that then fails keeps its skip note', async () => {
   const hold = gate();
   storage.composite = async (id, call) => {
     if (id === 'tile-2' && call === 1) throw new Error('read failed');
@@ -361,7 +368,7 @@ it('a typed skip during a Retry that then fails keeps its skip note', async () =
   await act(() => result.current.startSetDraft(brighter()));
   act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
   await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
-  await act(() => result.current.handleFollowUp('skip #2'));
+  act(() => result.current.toggleSkipTile('photo-2'));
   const skipNote = result.current.view.tiles[1]!.note;
   expect(result.current.view.tiles[1]).toMatchObject({ skipped: true });
 
@@ -397,7 +404,7 @@ it('a retried photo does not take whole-set words the person undid before the Re
   expect(t2.brightnessScore).toBe(undone.brightnessScore);
 });
 
-it('a retried photo does not take whole-set words given and undone while it was retrying', async () => {
+it('an Undo sent while a photo retries is refused; sent after it lands, it takes the words back from both photos', async () => {
   const hold = gate();
   storage.composite = async (id, call) => {
     if (id === 'tile-2' && call === 1) throw new Error('read failed');
@@ -406,17 +413,19 @@ it('a retried photo does not take whole-set words given and undone while it was 
   };
   const { result } = renderHook(() => useAskSetController({ actions: null }));
   await act(() => result.current.startSetDraft(brighter()));
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  const warm = result.current.view.tiles[0]!.warmthScore;
+  expect(warm).toBeGreaterThan(0);
   act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
   await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
-  await act(() => result.current.handleFollowUp('make them all warmer'));
-  expect(result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
   await act(() => result.current.handleFollowUp('undo'));
-  const undone = result.current.view.tiles[0]!;
-  expect(undone.warmthScore).toBe(0);
+  expect(result.current.view.tiles[0]!.warmthScore).toBe(warm);
 
   hold.open();
   await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
-  expect(result.current.view.tiles[1]!.warmthScore).toBe(undone.warmthScore);
+  expect(result.current.view.tiles[1]!.warmthScore).toBe(warm);
+  await act(() => result.current.handleFollowUp('undo'));
+  expect(result.current.view.tiles.map(tile => tile.warmthScore)).toEqual([0, 0]);
 });
 
 it('a retried photo takes only the whole-set words still in effect: words, undo, new words', async () => {

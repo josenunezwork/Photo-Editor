@@ -268,7 +268,7 @@ it('chat "skip #2" on a queued photo keeps its queue note for Include', async ()
   expect(result.current.view.tiles[1]).toMatchObject({ status: 'needs-engine', skipped: false, note: COPY.noteWaitingForEngine });
 });
 
-it('round 7: chat "skip #2" sent behind a rendering follow-up takes effect before Run, so Photo 2 is never sent', async () => {
+it('round 7 → 10: chat "skip #2" sent while a follow-up renders is refused; the skip clicked instead holds Photo 2 out of Run', async () => {
   // Photo 1 has an on-device draft (its source alpha is the cutout); photos 2 and 3 are scenes for the engine.
   storage.composite = id => (id === 'tile-1'
     ? Uint8Array.from({ length: 1600 }, (_, i) => {
@@ -338,7 +338,7 @@ it('round 7: chat "skip #2" sent behind a rendering follow-up takes effect befor
   expect(result.current.view.tiles[0]!.status).toBe('ready');
   act(() => { expect(result.current.sendTileToEngine(result.current.view.tiles[1]!.id)).toBe(true); });
 
-  // The follow-up's render (no signal) is held; "skip #2" is sent behind it.
+  // The follow-up's render (no signal) is held; "skip #2" is typed while it renders, then clicked.
   const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -356,20 +356,26 @@ it('round 7: chat "skip #2" sent behind a rendering follow-up takes effect befor
   act(() => { warmer = result.current.handleFollowUp('make #1 warmer', () => text => { sent.push(`f0:${text}`); }); });
   await vi.waitFor(() => expect(heldRenders).toBeGreaterThan(0));
   act(() => { skip = result.current.handleFollowUp('skip #2', () => text => { sent.push(`f1:${text}`); }); });
+  // Refused, never accepted: no bubble, and the photo is not skipped behind the person's back later.
+  expect(sent).toEqual([]);
+  expect(result.current.view.tiles[1]!.skipped).toBe(false);
+  act(() => result.current.toggleSkipTile(result.current.view.tiles[1]!.id));
   expect(result.current.view.tiles[1]!.skipped).toBe(true);
-  expect(sent).toEqual([`f1:${COPY.replySkippedTiles([2])}`]);
 
   await act(() => result.current.startEngine(askSetEngineConsentKey(setup, workerStatus)));
   expect(proposedAssetNames).not.toContain('Photo 2');
   release();
-  await act(async () => { await warmer; await skip; });
+  await act(async () => { await warmer; expect(await skip).toBe(true); });
   expect(result.current.view.tiles[1]!.skipped).toBe(true);
-  expect(sent).toEqual([`f1:${COPY.replySkippedTiles([2])}`, 'f0:Updated #1 (make it warmer).']);
+  expect(sent).toEqual(['f0:Updated #1 (make it warmer).']);
 });
 
-// ── Round 9: a relative skip waiting in the queue ───────────────────────────
+// ── Round 9 → 10: a relative skip sent while a change renders ──────────────
 
-/** The round-7 engine set (Photo 1 drafted, Photos 2 and 3 scenes for the engine), Photo 2 blurry and sent to the engine. */
+/**
+ * The round-7 engine set (Photo 1 drafted, Photos 2 and 3 scenes for the engine), Photo 2 blurry and sent to the
+ * engine; "make #1 warmer" renders (held) and "skip the blurry ones" is sent while it does.
+ */
 async function blurryEngineSet() {
   storage.composite = id => (id === 'tile-1'
     ? Uint8Array.from({ length: 1600 }, (_, i) => {
@@ -443,7 +449,7 @@ async function blurryEngineSet() {
   act(() => { expect(result.current.sendTileToEngine(result.current.view.tiles[1]!.id)).toBe(true); });
   expect(result.current.view.tiles[1]).toMatchObject({ status: 'needs-engine', skipped: false, isBlurry: true });
 
-  // "make #1 warmer" renders (held); "skip the blurry ones" waits behind it.
+  // "make #1 warmer" renders (held); "skip the blurry ones" is sent while it does.
   const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -464,30 +470,20 @@ async function blurryEngineSet() {
   return { result, setup, proposedAssetNames, apply, replies, sent, release, settle: async () => { await warmer; await skip; } };
 }
 
-it('round 9: a relative skip queued behind a change is acknowledged at once, and Run refuses until it applies', async () => {
+it('round 9 → 10: a relative skip sent while a change renders is refused at once and never applies later', async () => {
   const s = await blurryEngineSet();
-  // Acknowledged at once, applied in its turn.
-  expect(s.sent).toEqual([`f1:${COPY.replySkipQueued}`]);
+  expect(s.sent).toEqual([]);
+  expect(s.replies).toContain(COPY.replyChangeInProgress);
   expect(s.result.current.view.tiles[1]!.skipped).toBe(false);
-  await act(() => s.result.current.startEngine(askSetEngineConsentKey(s.setup, workerStatus)));
-  expect(s.proposedAssetNames).toEqual([]);
-  expect(s.replies).toContain(COPY.replySkipStillWaiting);
   s.release();
   await act(s.settle);
+  expect(s.result.current.view.tiles[1]!.skipped).toBe(false);
+  expect(s.sent).toEqual(['f0:Updated #1 (make it warmer).']);
+  // Sent again once the change finished, it applies at once, and Run never sends Photo 2.
+  const again: string[] = [];
+  await act(async () => { await s.result.current.handleFollowUp('skip the blurry ones', () => text => { again.push(text); }); });
+  expect(again).toEqual([COPY.replySkippedTiles([2])]);
   expect(s.result.current.view.tiles[1]!.skipped).toBe(true);
-  expect(s.sent).toEqual([`f1:${COPY.replySkipQueued}`, 'f0:Updated #1 (make it warmer).', `f1:${COPY.replySkippedTiles([2])}`]);
-  // Once it has applied, Run works again and Photo 2 is not sent.
   await act(() => s.result.current.startEngine(askSetEngineConsentKey(s.setup, workerStatus)));
   expect(s.proposedAssetNames).not.toContain('Photo 2');
-});
-
-it('round 9: Keep All refuses while a relative skip waits in the queue', async () => {
-  const s = await blurryEngineSet();
-  await act(() => s.result.current.keepAll());
-  expect(s.apply).not.toHaveBeenCalled();
-  expect(s.result.current.view.keepingAll).toBe(false);
-  expect(s.replies).toContain(COPY.replySkipStillWaiting);
-  s.release();
-  await act(s.settle);
-  expect(s.result.current.view.tiles[1]!.skipped).toBe(true);
 });

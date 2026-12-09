@@ -16,10 +16,10 @@ import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPrepara
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
-// Round 8 post-check reproductions. One rule: every set lifecycle event (Stop, close, a scope change, a new set,
-// retire, and any other path into runPreparation) moves the set generation on through one helper, and a queued
-// message from an older generation resolves true with no effect. Skip/include apply at once only when they name
-// explicit numbers; "that one" waits its turn. A Retry after a failed draft render reuses the stored set target.
+// Round 8 post-check reproductions, updated in round 10 when the follow-up queue was removed. Every set lifecycle
+// event (Stop, close, a scope change, a new set, retire, and any other path into runPreparation) goes through one
+// helper, which stops the message running now; a message sent while a change is in progress is refused, never
+// queued. A Retry after a failed draft render reuses the stored set target.
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
@@ -147,45 +147,43 @@ async function openSet(words: string, count: number, actions: CanvasActions | nu
   return rendered;
 }
 
-/** Sends `first` (its render held), then `queued` behind it; returns both turns and the render gate. */
-async function queueBehindHeldRender(hook: Hook, first: string, queued: string, accept?: () => (text: string) => void) {
+/** Sends `first` with its render held; returns its turn and the render gate. */
+async function startHeldFollowUp(hook: Hook, first: string, accept?: () => (text: string) => void) {
   const renders = holdFollowUpRenders();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
-  act(() => { a = hook.result.current.handleFollowUp(first); });
+  act(() => { a = hook.result.current.handleFollowUp(first, accept); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp(queued, accept); });
-  return { a, b, renders };
+  return { a, renders };
 }
 
-// ── Finding 1 (high): Stop drops a queued "keep it" ─────────────────────────
+// ── Finding 1 (high), round 10: "keep it" sent while a follow-up renders is refused, never run later ──
 
-it('round 8 control: "keep it" queued behind a rendering follow-up keeps the checked photos when nothing stops it', async () => {
+it('round 8 control: "keep it" sent once the follow-up finished keeps the checked photos', async () => {
   const { actions } = keepActions();
   const { hook } = await openSet('make every photo brighter', 2, actions);
   expect(hook.result.current.view.tiles.every(tile => tile.status === 'ready' && tile.checked)).toBe(true);
-  const keep = recorder();
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make them all warmer', 'keep it', keep.accept);
-  expect(keep.accepted).toBe(1);
+  const { a, renders } = await startHeldFollowUp(hook, 'make them all warmer');
   renders.release();
-  await act(async () => { await a; expect(await b).toBe(true); });
+  await act(async () => { await a; });
+  const keep = recorder();
+  await act(async () => { expect(await hook.result.current.handleFollowUp('keep it', keep.accept)).toBe(true); });
+  expect(keep.accepted).toBe(1);
   await waitFor(() => expect(hook.result.current.view.tiles.map(tile => tile.status)).toEqual(['kept', 'kept']));
 });
 
-it('round 8 high: Stop drops a "keep it" waiting in the queue; nothing is written to the library after Stop', async () => {
+it('round 8 → 10: "keep it" sent while a follow-up renders is refused; nothing is written to the library, before or after Stop', async () => {
   const { actions, apply, visit } = keepActions();
   const save = await import('@/ui/projects/saveProjectEdit');
   const { hook, watch } = await openSet('make every photo brighter', 2, actions);
+  const { a, renders } = await startHeldFollowUp(hook, 'make them all warmer');
   const keep = recorder();
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make them all warmer', 'keep it', keep.accept);
-  expect(keep.accepted).toBe(1);
+  await act(async () => { expect(await hook.result.current.handleFollowUp('keep it', keep.accept)).toBe(true); });
+  expect(keep.accepted).toBe(0);
   act(() => hook.result.current.stop());
   watch.armed = true;
   renders.release();
-  let handled!: boolean;
-  await act(async () => { await a; handled = await b; });
+  await act(async () => { expect(await a).toBe(true); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-  expect(handled).toBe(true);
   expect(keep.sent).toEqual([]);
   expect(watch.keepStartedAfterArm).toBe(false);
   expect(apply).not.toHaveBeenCalled();
@@ -203,38 +201,15 @@ it('round 8: after Stop the set still takes new messages', async () => {
   expect(reply.sent).toHaveLength(1);
 });
 
-// ── Finding 2: changeScope drops a queued message ───────────────────────────
-
-it('round 8: a message queued before a scope change never reaches the rescoped set', async () => {
-  const { hook } = await openSet('make every photo brighter', 3);
-  expect(hook.result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-1', 'photo-2', 'photo-3']);
-  const queued = recorder();
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make them all warmer', 'make #2 warmer', queued.accept);
-  rememberProjectPhotoSelection('project', ['photo-2', 'photo-3']);
-  act(() => hook.result.current.changeScope('selection'));
-  await waitFor(() => {
-    expect(hook.result.current.view.preparing).toBe(false);
-    expect(hook.result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-2', 'photo-3']);
-  });
-  const fresh = hook.result.current.view.tiles.map(tile => [tile.id, tile.note, tile.warmthScore]);
-  renders.release();
-  let handled!: boolean;
-  await act(async () => { await a; handled = await b; });
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-  expect(handled).toBe(true);
-  expect(queued.sent).toEqual([]);
-  expect(hook.result.current.view.tiles.map(tile => [tile.id, tile.note, tile.warmthScore])).toEqual(fresh);
-});
-
-// ── Every lifecycle path drops a queued message ─────────────────────────────
+// ── Every lifecycle path stops a running follow-up ──────────────────────────
 
 const LIFECYCLE_PATHS = ['stop', 'close', 'changeScope', 'startSetDraft', 'retire'] as const;
 
-it.each(LIFECYCLE_PATHS)('round 8: %s drops a message waiting in the queue', async path => {
+it.each(LIFECYCLE_PATHS)('round 8 → 10: %s while a follow-up renders stops it; its draft never lands', async path => {
   const { hook } = await openSet('make every photo brighter', 3);
   const before = hook.result.current.view.tiles.map(tile => [tile.id, tile.warmthScore]);
-  const queued = recorder();
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make #1 warmer', 'make #2 warmer', queued.accept);
+  const running = recorder();
+  const { a, renders } = await startHeldFollowUp(hook, 'make #2 warmer', running.accept);
   if (path === 'stop') act(() => hook.result.current.stop());
   if (path === 'close') act(() => hook.result.current.close());
   if (path === 'changeScope') {
@@ -251,11 +226,9 @@ it.each(LIFECYCLE_PATHS)('round 8: %s drops a message waiting in the queue', asy
   // retire: the project the set is bound to leaves the library.
   if (path === 'retire') act(() => useLibraryStore.setState({ projects: [], hubProjectId: null }));
   renders.release();
-  let handled!: boolean;
-  await act(async () => { await a; handled = await b; });
+  await act(async () => { expect(await a).toBe(true); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-  expect(handled).toBe(true);
-  expect(queued.sent).toEqual([]);
+  expect(running.sent).toEqual([]);
   const tiles = hook.result.current.view.tiles;
   if (tiles.length > 0) expect(tiles.find(tile => tile.id === 'photo-2')!.warmthScore).toBe(before[1]![1]);
 });
@@ -266,7 +239,7 @@ it.each(LIFECYCLE_PATHS)('round 8: %s drops a message waiting in the queue', asy
  * runPreparation itself (so every caller of it is covered). Each must call `beginSetLifecycleEvent(` before
  * its first `await`, and Stop must call it too.
  */
-it('round 8: every path that resets the set, and Stop, moves the set generation through beginSetLifecycleEvent', () => {
+it('round 8: every path that resets the set, and Stop, goes through beginSetLifecycleEvent', () => {
   const source = readFileSync(resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts'), 'utf8');
   const callbacks = [...source.matchAll(/\n {2}const (\w+) = useCallback\(/gu)].map(match => ({ name: match[1]!, start: match.index! }));
   const bodyOf = (index: number) => source.slice(callbacks[index]!.start, callbacks[index + 1]?.start ?? source.length);
@@ -295,42 +268,29 @@ it('round 8: every path that resets the set, and Stop, moves the set generation 
   // Every other path into a new set goes through runPreparation: startSetDraft, changeScope, the reference answer.
   const prepCallers = callbacks.filter((_, index) => /\brunPreparation\(/u.test(bodyOf(index))).map(callback => callback.name).sort();
   expect(prepCallers.length).toBeGreaterThanOrEqual(2);
-  expect(source).not.toMatch(/setGenerationRef\.current \+= 1[\s\S]*setGenerationRef\.current \+= 1/u);
+  // Round 10: there is no queue and no set generation left to move; the helper stops the running message.
+  expect(source).not.toMatch(/setGenerationRef|followUpQueueRef|queuedSkipSeqsRef/u);
 });
 
-// ── Finding 3: "skip that one" waits its turn ───────────────────────────────
+// ── Finding 3, round 10: relative skips run at once against the focus as it stands ──
 
-it('round 8: "skip that one" sent after a queued "make #3 warmer" skips #3, after it runs', async () => {
+it('round 8 → 10: "skip that one" after "make #3 warmer" finished skips #3 at once', async () => {
   const { hook } = await openSet('make every photo brighter', 3);
-  await act(() => hook.result.current.handleFollowUp('make #1 warmer'));
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make them all warmer', 'make #3 warmer');
+  await act(() => hook.result.current.handleFollowUp('make #3 warmer'));
   const skip = recorder();
-  let c!: Promise<boolean>;
-  act(() => { c = hook.result.current.handleFollowUp('skip that one', skip.accept); });
-  // Accepted now, applied in its turn: "that one" is the photo the message before it names.
-  expect(skip.accepted).toBe(1);
-  expect(hook.result.current.view.tiles.map(tile => tile.skipped)).toEqual([false, false, false]);
-  renders.release();
-  await act(async () => { await a; await b; expect(await c).toBe(true); });
+  await act(async () => { expect(await hook.result.current.handleFollowUp('skip that one', skip.accept)).toBe(true); });
   expect(hook.result.current.view.tiles.map(tile => tile.skipped)).toEqual([false, false, true]);
-  // Round 9: a skip waiting behind other messages is acknowledged when sent, then reports what it skipped.
-  expect(skip.sent).toEqual([COPY.replySkipQueued, COPY.replySkippedTiles([3])]);
+  expect(skip.sent).toEqual([COPY.replySkippedTiles([3])]);
 });
 
-it('round 8: "include it" after a queued message waits too; "skip #2" still applies at once', async () => {
+it('round 8 → 10: "include that one" names the photo the last message named', async () => {
   const { hook } = await openSet('make every photo brighter', 3);
   await act(() => hook.result.current.handleFollowUp('skip #1'));
   await act(() => hook.result.current.handleFollowUp('skip #3'));
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make them all warmer', 'make #1 warmer');
-  let c!: Promise<boolean>;
-  let d!: Promise<boolean>;
-  act(() => { c = hook.result.current.handleFollowUp('include that one'); });
-  act(() => { d = hook.result.current.handleFollowUp('skip #2'); });
-  expect(hook.result.current.view.tiles.map(tile => tile.skipped)).toEqual([true, true, true]);
-  renders.release();
-  await act(async () => { await a; await b; await c; await d; });
-  // "make #1 warmer" includes #1 itself; "include that one" then names #1 (not #3, the focus when it was sent).
-  expect(hook.result.current.view.tiles.map(tile => tile.skipped)).toEqual([false, true, true]);
+  await act(() => hook.result.current.handleFollowUp('make #1 warmer'));
+  await act(() => hook.result.current.handleFollowUp('include that one'));
+  // "make #1 warmer" includes #1 itself and moves the focus to it; "include that one" names #1, not #3.
+  expect(hook.result.current.view.tiles.map(tile => tile.skipped)).toEqual([false, false, true]);
 });
 
 // ── Finding 4: Retry after a failed draft render reuses the stored set target ──

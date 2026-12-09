@@ -9,12 +9,13 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
-// Round 7 post-check reproductions: the follow-up queue's lifecycle (accept at enqueue, one set generation per
-// queued message, skip/include at once), words given while a photo is point-fixed, an unreadable photo on Retry,
-// and the tone target a Retry gets after a sibling was point-fixed.
+// Round 7 post-check reproductions, updated in round 10 when the follow-up queue was removed (one change at a
+// time: a message sent while a change is in progress is refused, never queued): skip clicks against a running
+// message, close and a new set while a message runs, a point fix, an unreadable photo on Retry, and the tone
+// target a Retry gets after a sibling was point-fixed.
 
 const segmentation = vi.hoisted(() => ({
   cutout: null as null | ((source: { hint?: { point?: { x: number; y: number } | null } }) => unknown),
@@ -130,98 +131,86 @@ async function openSet(words: string, count: number): Promise<Hook> {
   return hook;
 }
 
-// ── The queue's lifecycle ──────────────────────────────────────────────────
+// ── One change at a time (round 10 replaced the queue) ─────────────────────
 
-it('round 7: a message is accepted when it joins the queue, so its bubble shows and the composer clears at once', async () => {
+it('round 7 → 10: a message sent while another renders is refused and never recorded; the composer keeps it', async () => {
   const hook = await openSet('make every photo brighter', 2);
   const renders = holdFollowUpRenders();
   const first = recorder();
   const second = recorder();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
   act(() => { a = hook.result.current.handleFollowUp('make them all warmer', first.accept); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp('make them all darker', second.accept); });
-  // Accepted while the first message still renders: the host records it and clears the composer now.
-  expect(second.accepted).toBe(1);
+  await act(async () => { expect(await hook.result.current.handleFollowUp('make them all darker', second.accept)).toBe(true); });
+  // Not accepted: the host never records it nor clears the composer.
+  expect(second.accepted).toBe(0);
   renders.release();
-  await act(async () => { expect(await a).toBe(true); expect(await b).toBe(true); });
+  await act(async () => { expect(await a).toBe(true); });
   expect(first.accepted).toBe(1);
-  expect(second.accepted).toBe(1);
-  expect(second.sent).toHaveLength(1);
+  expect(first.sent).toEqual([COPY.replyAdjustedTiles([1, 2], 'make it warmer')]);
+  expect(second.sent).toEqual([]);
 });
 
-it('round 7: "skip #2" typed behind a rendering follow-up takes effect at once, before any Run', async () => {
+it('round 7 → 10: "skip #2" typed while a follow-up renders is refused; sent once it finishes, it applies at once', async () => {
   const hook = await openSet('make every photo brighter', 2);
   const renders = holdFollowUpRenders();
   const skip = recorder();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
   act(() => { a = hook.result.current.handleFollowUp('make #1 warmer'); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp('skip #2', skip.accept); });
+  await act(async () => { expect(await hook.result.current.handleFollowUp('skip #2', skip.accept)).toBe(true); });
+  expect(skip.accepted).toBe(0);
+  expect(hook.result.current.view.tiles[1]!.skipped).toBe(false);
+  renders.release();
+  await act(async () => { await a; });
+  act(() => { void hook.result.current.handleFollowUp('skip #2', skip.accept); });
   expect(hook.result.current.view.tiles[1]).toMatchObject({ skipped: true, checked: false });
   expect(skip.sent).toEqual([COPY.replySkippedTiles([2])]);
-  renders.release();
-  await act(async () => { await a; expect(await b).toBe(true); });
-  expect(hook.result.current.view.tiles[1]).toMatchObject({ skipped: true });
   expect(hook.result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
 });
 
-it('round 7: a skip typed while "make #2 warmer" waits in the queue still wins over it', async () => {
+it('round 7 → 10: a skip clicked while words render still wins over them', async () => {
   const hook = await openSet('make every photo brighter', 2);
   const renders = holdFollowUpRenders();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
-  let c!: Promise<boolean>;
   act(() => { a = hook.result.current.handleFollowUp('make them all warmer'); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp('make #2 warmer'); });
-  act(() => { c = hook.result.current.handleFollowUp('skip #2'); });
+  act(() => hook.result.current.toggleSkipTile('photo-2'));
   expect(hook.result.current.view.tiles[1]!.skipped).toBe(true);
   renders.release();
-  await act(async () => { await a; await b; await c; });
-  // The words still reach #2's draft through the log; the later skip is not undone by the earlier words.
+  await act(async () => { await a; });
+  // The words still reach #2's draft through the log; the click made after them is not undone by them.
   expect(hook.result.current.view.tiles[1]).toMatchObject({ skipped: true, checked: false, note: COPY.noteSkippedManual });
-  expect(hook.result.current.view.tiles[1]!.warmthScore).toBeGreaterThan(hook.result.current.view.tiles[0]!.warmthScore);
+  expect(hook.result.current.view.tiles[1]!.warmthScore).toBe(hook.result.current.view.tiles[0]!.warmthScore);
+  expect(hook.result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
 });
 
-it('round 7: a message still queued when the set closes is dropped; it never reopens a set', async () => {
+it('round 7 → 10: closing while a follow-up renders stops it; nothing lands and the set never reopens', async () => {
   const hook = await openSet('make every photo brighter', 2);
   const renders = holdFollowUpRenders();
-  const queued = recorder();
+  const running = recorder();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
-  act(() => { a = hook.result.current.handleFollowUp('make them all warmer'); });
+  act(() => { a = hook.result.current.handleFollowUp('make them all warmer', running.accept); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp('make them all darker', queued.accept); });
   act(() => hook.result.current.close());
   renders.release();
-  let handled!: boolean;
-  await act(async () => { await a; handled = await b; });
-  // true: the host does not compile it as a new set request.
-  expect(handled).toBe(true);
-  expect(queued.accepted).toBe(1);
-  expect(queued.sent).toEqual([]);
+  await act(async () => { expect(await a).toBe(true); });
+  expect(running.sent).toEqual([]);
   expect(hook.result.current.view.open).toBe(false);
 });
 
-it('round 7: a message queued for the old set never reaches a set started after it', async () => {
+it('round 7 → 10: a follow-up running when a new set starts never lands on the new set', async () => {
   const hook = await openSet('make every photo brighter', 3);
   const renders = holdFollowUpRenders();
-  const queued = recorder();
+  const running = recorder();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
-  act(() => { a = hook.result.current.handleFollowUp('make them all warmer'); });
+  act(() => { a = hook.result.current.handleFollowUp('make them all warmer', running.accept); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp('make #2 warmer', queued.accept); });
   await act(() => hook.result.current.startSetDraft(request('make every photo darker', 3)));
   const fresh = hook.result.current.view.tiles.map(tile => [tile.note, tile.warmthScore]);
   renders.release();
-  let handled!: boolean;
-  await act(async () => { await a; handled = await b; });
-  expect(handled).toBe(true);
-  expect(queued.sent).toEqual([]);
+  await act(async () => { expect(await a).toBe(true); });
+  expect(running.sent).toEqual([]);
   expect(hook.result.current.view.tiles.map(tile => [tile.note, tile.warmthScore])).toEqual(fresh);
   expect(hook.result.current.view.tiles.every(tile => tile.warmthScore === 0)).toBe(true);
 });
@@ -243,7 +232,7 @@ function productScene() {
   return { sceneRgba, productAlpha };
 }
 
-it('round 7: whole-set words given while a photo is point-fixed reach it when the fix misses', async () => {
+it('round 7 → 10: words sent while a photo is point-fixed are refused; the fix that misses keeps its draft', async () => {
   const { sceneRgba, productAlpha } = productScene();
   storage.composite = () => sceneRgba.slice();
   const pointed = gate();
@@ -257,16 +246,17 @@ it('round 7: whole-set words given while a photo is point-fixed reach it when th
   };
   const hook = await openSet('put every product on white', 3);
   expect(hook.result.current.view.tiles.every(tile => tile.matteConfidence === 'low' && tile.pointRepairable)).toBe(true);
-  act(() => hook.result.current.stop());
+  const before = hook.result.current.view.tiles.map(tile => tile.warmthScore);
   let fix!: Promise<void>;
   act(() => { fix = hook.result.current.fixTileAtPoint('photo-3', { x: 0.05, y: 0.05 }); });
   await waitFor(() => expect(pointedCalls).toBe(1));
   expect(hook.result.current.view.tiles[2]!.busyAction).toBe('fixing');
-  await act(() => hook.result.current.handleFollowUp('make them all warmer'));
+  const words = recorder();
+  await act(async () => { expect(await hook.result.current.handleFollowUp('make them all warmer', words.accept)).toBe(true); });
+  expect(words.accepted).toBe(0);
   pointed.open();
   await act(() => fix);
-  await waitFor(() => expect(hook.result.current.view.tiles[2]!.warmthScore).toBe(hook.result.current.view.tiles[0]!.warmthScore));
-  expect(hook.result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
+  expect(hook.result.current.view.tiles.map(tile => tile.warmthScore)).toEqual(before);
   expect(hook.result.current.view.tiles[2]).toMatchObject({ status: 'ready', busyAction: null, skipped: false, note: COPY.notePointNotFixed });
 });
 
@@ -386,4 +376,43 @@ it('round 7: a Retry gets the frozen whole-set tone target its siblings got, eve
   expect(plain).not.toBeNull();
   const afterFix = await run(true);
   expect(afterFix).toEqual(plain);
+});
+
+it('round 10: a worker failure on the point-fix render shows the error with Retry; the photo keeps the draft it showed', async () => {
+  const centre = Uint8Array.from({ length: 400 }, (_, i) => {
+    const x = i % 20;
+    const y = Math.floor(i / 20);
+    return x >= 5 && x < 15 && y >= 5 && y < 15 ? 255 : 0;
+  });
+  segmentation.cutout = () => ({ alpha: centre.slice(), seedAlpha: centre.slice(), method: 'contrast' as const });
+  const realAnalyze = askPreparationWorkerClient.analyzeSetTile.bind(askPreparationWorkerClient);
+  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockImplementation(async (payload, signal) => {
+    const result = await realAnalyze(payload, signal);
+    return result && { ...result, matteConfidence: 'high', plainBackdrop: true };
+  });
+  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  let framed = false;
+  let failFix = false;
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
+    // The worker's ok:false reaches the controller as null from the client.
+    if (failFix && payload.rgba[0] === 118) return null;
+    const rendered = await realRender(payload, signal);
+    if (payload.rgba[0] === 118 && !framed && rendered) {
+      framed = true;
+      return { ...rendered, framingIssue: 'The product touches the edge.' };
+    }
+    return rendered;
+  });
+  storage.composite = () => greyOf(118);
+  const hook = await openSet('put them on black', 2);
+  const before = hook.result.current.view.tiles[0]!;
+  expect(before).toMatchObject({ status: 'ready', matteConfidence: 'low', pointRepairable: true });
+  failFix = true;
+  await act(() => hook.result.current.fixTileAtPoint('photo-1', { x: 0.5, y: 0.5 }));
+  expect(hook.result.current.view.tiles[0]).toMatchObject({
+    status: 'error', prepRetry: true, checked: false, busyAction: null, afterUrl: before.afterUrl, note: ASK_SET_COPY.previewFailed,
+  });
+  failFix = false;
+  act(() => { expect(hook.result.current.retryTile('photo-1')).toBe(true); });
+  await waitFor(() => expect(hook.result.current.view.tiles[0]!.status).toBe('ready'));
 });

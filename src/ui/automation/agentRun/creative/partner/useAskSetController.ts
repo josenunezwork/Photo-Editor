@@ -503,6 +503,8 @@ export async function replanSetToneAdjustments(input: {
   ) => Promise<{ readonly afterPng: Uint8Array; readonly warmthScore: number; readonly brightnessScore: number } | null>;
   readonly makePngUrl: (pngBytes: Uint8Array) => string;
   readonly patchTile: (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => void;
+  /** The settle render failed (the worker's ok:false, or a throw): the photo goes to its error with Retry. */
+  readonly onRenderFailed?: (tileId: string) => void;
 }): Promise<void> {
   for (const [id, finalAdj] of input.adjustments) {
     if (input.signal.aborted) return;
@@ -525,11 +527,19 @@ export async function replanSetToneAdjustments(input: {
       steerWords: [...internal.steerWords],
     };
     compileTileOperations(candidate, input.compiled, input.referenceProfile);
-    const rerendered = await input.renderPreview(
-      tilePreviewInput(candidate, input.compiled, internal.workingRgba),
-      input.signal,
-    );
-    if (input.signal.aborted || !rerendered || input.isTileFrozen(id)) continue;
+    let rerendered: Awaited<ReturnType<typeof input.renderPreview>> = null;
+    try {
+      rerendered = await input.renderPreview(tilePreviewInput(candidate, input.compiled, internal.workingRgba), input.signal);
+    } catch {
+      rerendered = null;
+    }
+    if (input.signal.aborted || input.isTileFrozen(id)) continue;
+    // A failed settle render is the same failure as a failed first render: never a provisional draft passed off
+    // as matched to the set.
+    if (!rerendered) {
+      input.onRenderFailed?.(id);
+      continue;
+    }
     internal.toneAdjustment = finalAdj;
     internal.operations = candidate.operations;
     internal.undoDraftStack = candidate.undoDraftStack;
@@ -829,6 +839,23 @@ export function useAskSetController(options: {
     for (const retry of [...prepRetryAbortsRef.current]) retry.abort();
     prepRetryAbortsRef.current.clear();
   }, []);
+  /**
+   * A photo whose draft could not take the change asked of it: a render the worker failed (ok:false or a throw) on
+   * any pass (first draft, the set's settle pass, a follow-up, Undo, a point fix), or a change Stop ended before it
+   * reached the photo. One rule for all of them: the photo keeps showing the draft it last rendered, and its
+   * operations and words stay those of that draft, but it is the error tile with Retry, out of Keep All. Retry
+   * prepares it again with the words in effect, against the set's settled targets.
+   */
+  const markDraftNotUpdated = useCallback((tileId: string, note: string) => {
+    const internal = internalMapRef.current.get(tileId);
+    if (!internal) return;
+    internal.prepFailed = true;
+    internal.errorNote = note;
+    internal.revision += 1;
+    commitTiles(current => current.map(item => item.id === tileId ? {
+      ...item, status: 'error', checked: false, prepRetry: true, busyAction: null, note: item.skipped ? item.note : note,
+    } : item));
+  }, [commitTiles]);
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
   /** One abort per engine run whose tasks may still be open; Stop and closing abort every one. */
@@ -869,26 +896,21 @@ export function useAskSetController(options: {
   /** The review's follow-up words, append-only; every draft reads its words from here with `wordsFor`. */
   const followUpLogRef = useRef<SetFollowUpLog>(emptySetFollowUpLog());
   /**
-   * Which set a typed message belongs to. Every set lifecycle event moves it on through `beginSetLifecycleEvent`,
-   * so a message still waiting in the follow-up queue never reaches a set, or a stopped set, it was not typed for.
-   */
-  const setGenerationRef = useRef(0);
-  /**
    * Set from the moment a new set or scope commits until its tiles show. The old tiles are still on screen then,
-   * but they are locked: typed messages, skip toggles and Retry are refused, never applied to them.
+   * but they are locked: typed messages, per-photo actions and Retry are refused, never applied to them.
    */
   const newSetPendingRef = useRef<object | null>(null);
   /**
-   * Typed skips still waiting in the follow-up queue, by their place in the order sent. While one waits, Run and
-   * Keep All refuse with one line rather than wait: the person confirmed spending for the photos shown when they
-   * clicked, and after the skip that set is different, so the click is asked for again once the skip shows.
+   * The typed message running now, if any. One change at a time: while it (or Keep All, a Run, a point fix or a
+   * Retry) is in progress, a new message is refused at once, never queued. Stop aborts it.
    */
-  const queuedSkipSeqsRef = useRef(new Set<number>());
-  /** Whether a typed skip sent before message `seq` (every queued skip, for a click) has still to apply. */
-  const skipWaitingBefore = useCallback((seq: number) => [...queuedSkipSeqsRef.current].some(waiting => waiting < seq), []);
+  const followUpTurnRef = useRef<AbortController | null>(null);
   /** Typed messages and skip toggles numbered in the order the person sent them. */
   const followUpSeqRef = useRef(0);
-  /** Per photo, each skip toggle's number and the skip state just before it; cleared with each new set. */
+  /**
+   * Per photo, each skip toggle's number and the skip state just before it; cleared with each new set. A click
+   * made while a typed message is running is newer than that message: the message never overwrites it.
+   */
   const skipTogglesRef = useRef(new Map<string, { readonly seq: number; readonly skippedBefore: boolean }[]>());
   const recordSkipToggle = useCallback((tileId: string, skippedBefore: boolean, seq: number) => {
     const list = skipTogglesRef.current.get(tileId) ?? [];
@@ -896,16 +918,19 @@ export function useAskSetController(options: {
     skipTogglesRef.current.set(tileId, list);
   }, []);
   /**
-   * The one place the set generation moves. Stop, close, retire and runPreparation (a new set, a scope change, the
-   * reference-photo answer, any later caller) all call it first, so every message still queued resolves true with
-   * no effect. Stop keeps the set and its skip toggles: a message already running still must not overwrite a toggle
-   * sent after it. A guard test finds every path that resets the set from the source and checks it calls this.
+   * The one lifecycle moment. Stop, close, retire and runPreparation (a new set, a scope change, the
+   * reference-photo answer, any later caller) all call it first. It stops the typed message running now. Stop
+   * keeps the set and its skip toggles; everything but a new preparation ends a new-set window, so a Stop or close
+   * during the new set's first read leaves nothing locked. A guard test finds every path that resets the set from
+   * the source and checks it calls this.
    */
   const beginSetLifecycleEvent = useCallback((event: 'stop' | 'close' | 'retire' | 'prepare') => {
-    setGenerationRef.current += 1;
+    // The stopped message can land nothing (every commit checks its signal), so it no longer counts as in progress
+    // even while a render it awaited is still out.
+    followUpTurnRef.current?.abort();
+    followUpTurnRef.current = null;
     if (event !== 'stop') skipTogglesRef.current.clear();
-    // A new set or scope marks its own window (runPreparation); closing or retiring ends any window.
-    if (event === 'close' || event === 'retire') newSetPendingRef.current = null;
+    if (event !== 'prepare') newSetPendingRef.current = null;
   }, []);
 
   const currentTargetProjectId = useCallback((): string | null => {
@@ -1123,10 +1148,6 @@ export function useAskSetController(options: {
     const engineValidityEpoch = engineValidityEpochRef.current;
     // A photo whose engine task is still open (asking a question) keeps that task; only photos without one start.
     if (preparingRef.current || newSetPendingRef.current) return;
-    if (skipWaitingBefore(Number.POSITIVE_INFINITY)) {
-      captureReply()?.(COPY.replySkipStillWaiting, false);
-      return;
-    }
     const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped
       && !internalMapRef.current.get(tile.id)?.engineController);
     const words = intent ? askSetEngineWords(intent, targets) : null;
@@ -1469,7 +1490,7 @@ export function useAskSetController(options: {
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [captureReply, commitTiles, intent, resolveLiveTileSource, skipWaitingBefore, withEngineSourceGate]);
+  }, [captureReply, commitTiles, intent, resolveLiveTileSource, withEngineSourceGate]);
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
@@ -1749,7 +1770,7 @@ export function useAskSetController(options: {
       const library = useLibraryStore.getState();
       const projectScopeId = readEffectiveAskProjectScopeId();
       // A refused reuse request starts nothing: it is answered before the set's lifecycle moment, so the open set,
-      // its engine runs and its queued messages are untouched.
+      // its engine runs and the message running on it are untouched.
       if (compiled.reuseCurrentLook) {
         const source = projectScopeId ? null : openDoc;
         const storageKey = source ? projectAskPhotoStorageKey(source.id, library.projects) : null;
@@ -1774,8 +1795,9 @@ export function useAskSetController(options: {
           ...(reusable.operations.length > 0 ? { reusedOperations: reusable.operations } : {}),
         });
       }
-      // The lifecycle moment: from here the old set is gone. Its generation and review revision move on, its tiles
-      // are locked (preparing) and the window marker refuses messages until the new tiles show, all before any read.
+      // The lifecycle moment: from here the old set is given up. The message running on it stops, its review
+      // revision moves on, its tiles are locked (preparing) and the window marker refuses messages and per-photo
+      // actions until the new tiles show, all before any read. Stop or close during the read ends the window.
       beginSetLifecycleEvent('prepare');
       reviewRevisionRef.current += 1;
       const newSetToken = {};
@@ -1799,15 +1821,11 @@ export function useAskSetController(options: {
       setKeepProgress(null);
       const abort = new AbortController();
       prepAbortRef.current = abort;
-      prepContextRef.current = null;
-      prepSettledSharpRef.current = null;
       let replyPending = false;
       abort.signal.addEventListener('abort', () => {
         if (replyPending) reply(COPY.replyPreparationStopped, false);
       }, { once: true });
       setInspection(null);
-
-      pendingReferenceRef.current = null;
       setStorageNotice(null);
       const t0 = performance.now();
       const linkedLink = openDoc ? getProjectDocumentLink(openDoc.id) : null;
@@ -1848,6 +1866,10 @@ export function useAskSetController(options: {
         else chosenScope = 'tabs';
       }
 
+      // The review is bound to the new set's project from this moment, not from when its tiles show: switching to
+      // that project is what retires the old set, and it must not also fence the new set's first read. A project
+      // removed or rescoped during that read still retires it (and the fence after the read holds).
+      sessionProjectIdRef.current = chosenScope === 'tabs' ? null : (project?.id ?? null);
       const rawTargets: AskSetPrepTarget[] = [];
 
       if (chosenScope === 'tabs') {
@@ -1869,9 +1891,10 @@ export function useAskSetController(options: {
         );
         const docs = await refsWithLibraryThumbnailDataUrls(chosen)
           .catch(() => chosen.map(ref => ({ ...ref, thumbnail: null })));
-        // A newer preparation took over during the read; this one must not publish over it. A stop that
-        // replaced nothing is handled where it always was, after this run's scope and tiles are shown.
-        if (prepAbortRef.current !== abort) return;
+        // A newer preparation took over during the read, or Stop, close or retire ended this one: it publishes
+        // nothing, posts nothing and leaves `preparing` as they set it. Stop and close also ended the window
+        // (beginSetLifecycleEvent), so the set on screen, if any, is the old one, unlocked, with its own Retry context.
+        if (prepAbortRef.current !== abort || abort.signal.aborted) return;
         for (const ref of docs) {
           rawTargets.push({
             id: ref.id,
@@ -1884,6 +1907,11 @@ export function useAskSetController(options: {
         }
       }
 
+      // The tab scope reads nothing; a Stop or close before this point still ends the run here.
+      if (prepAbortRef.current !== abort || abort.signal.aborted) return;
+      prepContextRef.current = null;
+      prepSettledSharpRef.current = null;
+      pendingReferenceRef.current = null;
       const preserveKept = Boolean(prepOptions?.preserveKept);
       if (!preserveKept) keptRecordsRef.current.clear();
       revokeAllUrls(preserveKept);
@@ -2150,6 +2178,7 @@ export function useAskSetController(options: {
           renderPreview: (previewInput, signal) => askPreparationWorkerClient.renderSetTilePreview(previewInput, signal),
           makePngUrl,
           patchTile,
+          onRenderFailed: id => markDraftNotUpdated(id, ASK_SET_COPY.previewFailed),
         });
         if (abort.signal.aborted) return;
         commitTiles(current => current.map(tile => {
@@ -2191,7 +2220,8 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [abortPrepRetries, beginSetLifecycleEvent, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markPreparing, prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
+    [abortPrepRetries, beginSetLifecycleEvent, captureReply, clearPendingEngineReply, commitTiles, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
+      prepareSetTile, readWorkingPixelsForTarget, revokeAllUrls],
   );
 
   const commitTileDraftChange = useCallback(
@@ -2208,8 +2238,9 @@ export function useAskSetController(options: {
         readonly steerWords: string[];
         readonly patchView?: (prev: AskSetTileView) => Partial<AskSetTileView>;
       } | null,
-    ): Promise<'updated' | 'frozen' | 'stale'> => {
-      if (reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+      signal?: AbortSignal,
+    ): Promise<'updated' | 'frozen' | 'stale' | 'failed'> => {
+      if (reviewRevisionRef.current !== expectedReviewRevision || signal?.aborted) return 'stale';
       const internal = internalMapRef.current.get(tileId);
       const liveBefore = tilesRef.current.find(item => item.id === tileId);
       if (!internal || !liveBefore) return 'stale';
@@ -2223,10 +2254,18 @@ export function useAskSetController(options: {
       const candidate: AskSetReplanTileData = { ...internal, operations: nextDraft.operations };
       const hasChanges = nextDraft.operations.length > 0 || Boolean(activeIntent.backgroundFill && internal.cutout)
         || Boolean(internal.toneAdjustment?.regional && hasRegionalTone(internal.toneAdjustment));
-      const rendered = hasChanges
-        ? await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(candidate, activeIntent, internal.workingRgba))
-        : null;
-      if ((hasChanges && (!rendered || rendered.framingIssue)) || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+      let rendered: Awaited<ReturnType<typeof askPreparationWorkerClient.renderSetTilePreview>> = null;
+      let renderFailed = false;
+      if (hasChanges) {
+        try {
+          rendered = await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(candidate, activeIntent, internal.workingRgba));
+        } catch {
+          rendered = null;
+        }
+        renderFailed = !rendered;
+      }
+      // Stop ended the change, or a newer set replaced this one: nothing lands.
+      if (signal?.aborted || reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
       const currentInternal = internalMapRef.current.get(tileId);
       const liveAfter = tilesRef.current.find(item => item.id === tileId);
       if (currentInternal !== internal || internal.revision !== baseTileRevision || !liveAfter) {
@@ -2235,6 +2274,12 @@ export function useAskSetController(options: {
       if (isTileFrozen(tileId) || liveAfter.busyAction !== null || liveAfter.status !== 'ready') {
         return isTileFrozen(tileId) ? 'frozen' : 'stale';
       }
+      // The worker could not render the change (ok:false): the photo keeps the draft it shows, with Retry.
+      if (renderFailed) {
+        markDraftNotUpdated(tileId, ASK_SET_COPY.previewFailed);
+        return 'failed';
+      }
+      if (rendered?.framingIssue) return 'stale';
       const nextUrl = rendered ? makePngUrl(rendered.afterPng) : null;
       internal.operations = nextDraft.operations;
       internal.undoDraftStack = nextDraft.undoDraftStack;
@@ -2257,7 +2302,7 @@ export function useAskSetController(options: {
       );
       return 'updated';
     },
-    [commitTiles, isTileFrozen, makePngUrl],
+    [commitTiles, isTileFrozen, makePngUrl, markDraftNotUpdated],
   );
 
   /**
@@ -2271,10 +2316,11 @@ export function useAskSetController(options: {
       activeIntent: AskSetCompiledIntent,
       expectedReviewRevision: number,
       patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
-    ): Promise<'updated' | 'unchanged' | 'frozen' | 'stale'> => {
+      signal?: AbortSignal,
+    ): Promise<'updated' | 'unchanged' | 'frozen' | 'stale' | 'failed'> => {
       let changed = false;
       for (let attempt = 0; attempt < 16; attempt += 1) {
-        if (reviewRevisionRef.current !== expectedReviewRevision) return 'stale';
+        if (reviewRevisionRef.current !== expectedReviewRevision || signal?.aborted) return changed ? 'updated' : 'stale';
         const internal = internalMapRef.current.get(tileId);
         const live = tilesRef.current.find(item => item.id === tileId);
         if (!internal || !live) return 'stale';
@@ -2296,8 +2342,8 @@ export function useAskSetController(options: {
           undoDraftStack: candidate.undoDraftStack,
           steerWords: words,
           patchView: prev => patchView(internal, effective, prev),
-        }));
-        if (outcome === 'frozen') return 'frozen';
+        }), signal);
+        if (outcome === 'frozen' || outcome === 'failed') return outcome;
         if (outcome === 'updated') {
           changed = true;
           continue;
@@ -2847,7 +2893,8 @@ export function useAskSetController(options: {
 
   const keepTile = useCallback(
     async (tileId: string) => {
-      if (!intent || keepingAll || preparingRef.current) return;
+      // The old set's tiles are locked while a new set or scope is prepared, as Keep All is.
+      if (!intent || keepingAll || preparingRef.current || newSetPendingRef.current) return;
       const internal = internalMapRef.current.get(tileId);
       const tile = tilesRef.current.find(t => t.id === tileId);
       if (!internal || !tile) return;
@@ -2874,13 +2921,8 @@ export function useAskSetController(options: {
     [captureReply, clearPendingEngineReply, fidelity, intent, keepSingleTileInternal, keepingAll, savedPhotosForTiles, withEngineSourceGate],
   );
 
-  /** Keep All; `sentSeq` is the typed "keep it" that asked for it (a click is newer than every message). */
-  const keepAllSent = useCallback(async (sentSeq: number) => {
+  const keepAll = useCallback(async () => {
     if (!intent || keepingAll || preparingRef.current || keepAbortRef.current || newSetPendingRef.current) return;
-    if (skipWaitingBefore(sentSeq)) {
-      captureReply()?.(COPY.replySkipStillWaiting, false);
-      return;
-    }
     if (scopeRef.current !== 'tabs') {
       const boundProjectId = sessionProjectIdRef.current;
       if (!boundProjectId || currentTargetProjectId() !== boundProjectId) {
@@ -2964,12 +3006,11 @@ export function useAskSetController(options: {
       }
     }
   }, [captureReply, clearPendingEngineReply, currentTargetProjectId, fidelity, intent, keepSingleTileInternal, keepingAll, retire, savedPhotosForTiles,
-    skipWaitingBefore, withEngineSourceGate]);
-  const keepAll = useCallback(() => keepAllSent(Number.POSITIVE_INFINITY), [keepAllSent]);
+    withEngineSourceGate]);
 
   const undoTile = useCallback(
     async (tileId: string) => {
-      if (keepingAll) return;
+      if (keepingAll || newSetPendingRef.current) return;
       const tile = tilesRef.current.find(t => t.id === tileId);
       if (tile) {
         followUpStateRef.current = {
@@ -2986,6 +3027,7 @@ export function useAskSetController(options: {
   );
 
   const toggleChecked = useCallback((tileId: string, checked: boolean) => {
+    if (newSetPendingRef.current) return;
     commitTiles(current =>
       current.map(tile => {
         if (tile.id !== tileId || isTileFrozen(tile.id) || (checked && !canKeepSetTile({ ...tile, skipped: false }))) return tile;
@@ -3012,7 +3054,7 @@ export function useAskSetController(options: {
     const before = tilesRef.current.find(tile => tile.id === tileId);
     const requeued = before?.skipped === true && before.status === 'needs-engine' && !isTileFrozen(tileId)
       && !engineRunActiveRef.current && !internalMapRef.current.get(tileId)?.engineController;
-    // A click is newer than any typed message still waiting in the queue: those never overwrite it.
+    // A click is newer than the typed message running now, if any: that message never overwrites it.
     if (before && !isTileFrozen(tileId)
       && !(before.status === 'needs-engine' && (engineRunActiveRef.current || internalMapRef.current.get(tileId)?.engineController))) {
       recordSkipToggle(tileId, before.skipped, ++followUpSeqRef.current);
@@ -3044,7 +3086,7 @@ export function useAskSetController(options: {
   const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean) => {
     const internal = internalMapRef.current.get(tileId);
     const tile = tilesRef.current.find(item => item.id === tileId);
-    if (!internal || !tile || !intent || preparingRef.current || keepAbortRef.current || engineRunActiveRef.current
+    if (!internal || !tile || !intent || preparingRef.current || newSetPendingRef.current || keepAbortRef.current || engineRunActiveRef.current
       || isTileFrozen(tileId) || tile.busyAction !== null || !admit(tile, internal)) return false;
     if (internal.engineController) {
       internal.engineController.dispose();
@@ -3080,8 +3122,9 @@ export function useAskSetController(options: {
     const tile = tilesRef.current.find(item => item.id === tileId);
     const ctx = prepContextRef.current;
     const entry = ctx?.targets.find(target => target.id === tileId);
-    // The context must belong to the latest run; a Stop that ended it (or the work after it) does not matter here.
-    if (!internal || !tile || !ctx || !entry || ctx.abort !== prepAbortRef.current
+    // The context must belong to the set on screen; a Stop that ended its run (or the work after it) does not matter
+    // here. A new set's context replaces it only when that set's tiles show; until then Retry is refused.
+    if (!internal || !tile || !ctx || !entry || ctx !== prepContextRef.current || newSetPendingRef.current
       || preparingRef.current || keepAbortRef.current || engineRunActiveRef.current || isTileFrozen(tileId)
       || tile.status !== 'error' || tile.skipped || tile.busyAction !== null) return false;
     const retry = new AbortController();
@@ -3275,7 +3318,7 @@ export function useAskSetController(options: {
       const rgba = internal?.workingRgba;
       if (
         !intent?.backgroundFill || !internal || !rgba || !tile
-        || preparingRef.current || keepAbortRef.current || isTileFrozen(tileId)
+        || preparingRef.current || newSetPendingRef.current || keepAbortRef.current || isTileFrozen(tileId)
         || tile.status !== 'ready' || tile.busyAction !== null || tile.skipped || !tile.pointRepairable || tile.matteConfidence !== 'low'
         || !Number.isFinite(point.x) || !Number.isFinite(point.y)
       ) {
@@ -3306,6 +3349,7 @@ export function useAskSetController(options: {
 
       let fixed = false;
       let sourceChanged = false;
+      let workerFailed = false;
       try {
         if (internal.sourceStamp) {
           const liveBefore = await resolveLiveTileSource(internal);
@@ -3350,7 +3394,13 @@ export function useAskSetController(options: {
           },
           signal,
         );
-        if (!analyzed || !cut.seed || analyzed.matteConfidence === 'low' || !isCurrent()) return;
+        if (!isCurrent()) return;
+        // The worker's ok:false (null) is a failure, not a miss: the photo goes to its error with Retry.
+        if (!analyzed) {
+          workerFailed = true;
+          return;
+        }
+        if (!cut.seed || analyzed.matteConfidence === 'low') return;
 
         let toneAdjustment = internal.toneAdjustment;
         if (activeIntent.toneMatch !== 'none') {
@@ -3374,7 +3424,12 @@ export function useAskSetController(options: {
         const delivered = activeIntent.toneMatch !== 'none' ? deliveredTileTone(candidate, activeIntent, referenceProfileRef.current) : null;
         if (delivered) candidate.defaultNote = [...delivered.notes, candidate.defaultNote].filter(Boolean).join(' · ');
         const rendered = await askPreparationWorkerClient.renderSetTilePreview(tilePreviewInput(candidate, activeIntent, rgba), signal);
-        if (!rendered || rendered.framingIssue || !isCurrent()) return;
+        if (!isCurrent()) return;
+        if (!rendered) {
+          workerFailed = true;
+          return;
+        }
+        if (rendered.framingIssue) return;
         if (internal.sourceStamp) {
           const liveAfter = await resolveLiveTileSource(internal);
           if (!isCurrent()) return;
@@ -3403,9 +3458,11 @@ export function useAskSetController(options: {
           note: candidate.defaultNote,
         });
       } catch {
-        // A failed attempt reads the same as a miss below; the earlier draft stays.
+        // A thrown step (the cutout runtime included) reads the same as a miss below; the earlier draft stays.
       } finally {
-        if (!fixed && internalMapRef.current.get(tileId) === internal) {
+        if (!fixed && workerFailed && isCurrent()) {
+          markDraftNotUpdated(tileId, ASK_SET_COPY.previewFailed);
+        } else if (!fixed && internalMapRef.current.get(tileId) === internal) {
           patch({
             busyAction: null,
             note: signal.aborted ? internal.defaultNote : sourceChanged ? ASK_SET_COPY.changed : COPY.notePointNotFixed,
@@ -3418,16 +3475,15 @@ export function useAskSetController(options: {
       }
       if (fixed && inspectionTileRef.current === tileId) void inspectTile100(tileId);
     },
-    [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, resolveLiveTileSource, syncTileWords],
+    [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, markDraftNotUpdated, resolveLiveTileSource, syncTileWords],
   );
 
   // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
 
   /**
-   * Skips or includes photos by number, at once. Both only change whether a photo is in the set, never the log,
-   * so they do not wait behind a follow-up that renders: a skip sent before Run takes effect before Run. A
-   * message still in the queue reads each photo's skip state as it was when that message was sent, and never
-   * overwrites the toggle (see `skippedAsSent`, `toggledSince`).
+   * Skips or includes photos. Both only change whether a photo is in the set, never the log. A skip click made
+   * while a typed message runs is newer than it: that message reads each photo's skip state as it was when it was
+   * sent, and never overwrites the click (see `skippedAsSent`, `toggledSince`).
    */
   const applySkipInclude = useCallback(
     (ordinals: readonly number[], action: SetFollowUpAction & { readonly type: 'skip' | 'include' }, reply: AskSetReplyHandler | undefined, seq: number) => {
@@ -3515,16 +3571,16 @@ export function useAskSetController(options: {
   })), [skippedAsSent]);
 
   /**
-   * Runs one accepted message when its turn in the queue comes. `reply` was taken when the message was accepted;
-   * `seq` is its place in the order sent, so a skip toggle sent after it is never overwritten or read back by it.
+   * Runs one accepted message. `seq` is its place in the order sent, so a skip toggle clicked while it runs is never
+   * overwritten or read back by it. `signal` is Stop: a draft it has not landed yet never lands.
    */
   const runFollowUp = useCallback(
-    async (text: string, reply: AskSetReplyHandler | undefined, seq: number): Promise<void> => {
+    async (text: string, reply: AskSetReplyHandler | undefined, seq: number, signal: AbortSignal): Promise<void> => {
       if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return;
       if (isAskKeepConfirmation(text)) {
         if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
           reply?.(COPY.replyKeepUnavailable, false);
-        } else await keepAllSent(seq);
+        } else await keepAll();
         return;
       }
 
@@ -3591,6 +3647,8 @@ export function useAskSetController(options: {
         const { skipped: _skipped, checked: _checked, note: _note, ...rest } = patch;
         return rest;
       };
+      /** Photos the worker could not redraft this time (they now show their error with Retry), unskipped ones only. */
+      const notUpdated: number[] = [];
       /** Redrafts every photo whose words in effect changed; returns the photos whose draft changed. */
       const syncAll = async (
         patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
@@ -3599,12 +3657,17 @@ export function useAskSetController(options: {
         const changed: AskSetTileView[] = [];
         for (const tile of tilesRef.current) {
           if (only && !only.has(tile.id)) continue;
-          if (reviewRevisionRef.current !== activeReviewRevision) break;
-          if (await syncTileWords(tile.id, intent, activeReviewRevision, guarded(patchView)) === 'updated') {
-            changed.push(tilesRef.current.find(item => item.id === tile.id) ?? tile);
-          }
+          if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) break;
+          const outcome = await syncTileWords(tile.id, intent, activeReviewRevision, guarded(patchView), signal);
+          if (outcome === 'updated') changed.push(tilesRef.current.find(item => item.id === tile.id) ?? tile);
+          if (outcome === 'failed' && !skippedAsSent(tile, seq)) notUpdated.push(tile.ordinal);
         }
         return changed;
+      };
+      /** The reply, plus one line for photos the worker could not update. */
+      const replyWith = (text: string, drafted: boolean) => {
+        const failedNow = [...new Set(notUpdated)].sort((a, b) => a - b);
+        reply?.([text, ...(failedNow.length > 0 ? [COPY.replyNotUpdated(failedNow)] : [])].filter(Boolean).join(' '), drafted);
       };
 
       if (resolved.kind === 'whole-set-adjust') {
@@ -3624,10 +3687,10 @@ export function useAskSetController(options: {
         followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
         const failedOrdinals = tilesRef.current.filter(tile => !skippedAsSent(tile, seq) && isAwaitingRetry(tile)).map(tile => tile.ordinal);
         const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
-        if (reviewRevisionRef.current !== activeReviewRevision) return;
+        if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
         const updatedOrdinals = [...new Set([...changed.filter(tile => !skippedAsSent(tile, seq)).map(tile => tile.ordinal), ...failedOrdinals])]
           .sort((a, b) => a - b);
-        reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : COPY.replyNoAdjustments,
+        replyWith(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : notUpdated.length > 0 ? '' : COPY.replyNoAdjustments,
           updatedOrdinals.length > 0);
         return;
       }
@@ -3664,7 +3727,7 @@ export function useAskSetController(options: {
           checked: item.matteConfidence !== 'low' ? true : item.checked,
           note: `${internal.defaultNote} · ${words}`,
         }), new Set(openTiles.map(tile => tile.id))) : [];
-        if (reviewRevisionRef.current !== activeReviewRevision) return;
+        if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
         for (const tile of openTiles) {
           if (isTileFrozen(tile.id) && !heldOrdinals.includes(tile.ordinal)) heldOrdinals.push(tile.ordinal);
         }
@@ -3673,7 +3736,7 @@ export function useAskSetController(options: {
           ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, words)] : []),
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals.sort((a, b) => a - b))] : []),
         ];
-        reply?.(parts.join(' ') || COPY.replyNoAdjustments, updatedOrdinals.length > 0);
+        replyWith(parts.join(' ') || (notUpdated.length > 0 ? '' : COPY.replyNoAdjustments), updatedOrdinals.length > 0);
         return;
       }
 
@@ -3731,44 +3794,31 @@ export function useAskSetController(options: {
           const lastWords = effective.at(-1);
           return { note: lastWords ? `${internal.defaultNote} · ${lastWords}` : internal.defaultNote };
         }, wordsChanged);
-        if (reviewRevisionRef.current !== activeReviewRevision) return;
+        if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
         undoneOrdinals.push(...changed.filter(tile => !skippedAsSent(tile, seq) || matchedTiles.some(item => item.id === tile.id)).map(tile => tile.ordinal));
         // A refused Undo says so; it never reports a revert that did not happen.
         if (refusedNote !== null) {
-          reply?.(refusedNote, false);
-        } else if (undoneOrdinals.length > 0) {
-          reply?.(COPY.replyUndoneTiles([...new Set(undoneOrdinals)].sort((a, b) => a - b)), true);
+          replyWith(refusedNote, false);
+        } else if (undoneOrdinals.length > 0 || notUpdated.length > 0) {
+          replyWith(undoneOrdinals.length > 0 ? COPY.replyUndoneTiles([...new Set(undoneOrdinals)].sort((a, b) => a - b)) : '', undoneOrdinals.length > 0);
         }
         return;
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllSent, open, runPreparation, scope, skippedAsSent,
+    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAll, open, runPreparation, scope, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal],
   );
   /**
    * Sorts a message the moment it is sent, against the set as the person sees it: not a set message (the host
-   * handles it), silently swallowed (a non-number while a reference photo is awaited), a skip/include that names
-   * explicit numbers (applied at once), or a message for the queue. A skip/include whose photos the resolver read
-   * from anything but the text ("that one", "it", a clarification answer, "the blurry ones", "the warm one") is
-   * queued: messages still waiting may move the focus or change the photos, so it resolves in its turn.
+   * handles it), silently swallowed (a non-number while a reference photo is awaited), or a set message to run.
    */
   const classifyFollowUp = useCallback(
-    (text: string):
-      | { readonly kind: 'unhandled' | 'silent' }
-      | { readonly kind: 'queue'; readonly skip?: boolean }
-      | { readonly kind: 'toggle'; readonly ordinals: readonly number[]; readonly focusOrdinals: readonly number[];
-          readonly action: SetFollowUpAction & { readonly type: 'skip' | 'include' } } => {
-      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return { kind: 'unhandled' };
-      if (isAskKeepConfirmation(text)) return { kind: 'queue' };
-      if (pendingReferenceRef.current?.referenceLook) return { kind: REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'queue' : 'silent' };
-      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current);
-      if (!resolved) return { kind: 'unhandled' };
-      if (resolved.kind === 'resolved' && resolved.targetedBy === 'ordinal'
-        && (resolved.action.type === 'skip' || resolved.action.type === 'include')) {
-        return { kind: 'toggle', ordinals: resolved.ordinals, focusOrdinals: resolved.focusOrdinals, action: resolved.action };
-      }
-      return { kind: 'queue', skip: resolved.kind === 'resolved' && resolved.action.type === 'skip' };
+    (text: string): 'unhandled' | 'silent' | 'run' => {
+      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return 'unhandled';
+      if (isAskKeepConfirmation(text)) return 'run';
+      if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
+      return resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ? 'run' : 'unhandled';
     },
     [describeTiles, intent, open],
   );
@@ -3776,65 +3826,52 @@ export function useAskSetController(options: {
   runFollowUpRef.current = runFollowUp;
   const classifyFollowUpRef = useRef(classifyFollowUp);
   classifyFollowUpRef.current = classifyFollowUp;
-  const applySkipIncludeRef = useRef(applySkipInclude);
-  applySkipIncludeRef.current = applySkipInclude;
-  const followUpQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  const queuedFollowUpsRef = useRef(0);
   /**
-   * A set message is accepted the moment it is sent: `onAccepted` records it and clears the composer then, so a
-   * second Send cannot queue it twice. Skip and include by number apply at once. Every other message waits its turn and
-   * runs only after the one before settles, on the set it was typed for: if that set was closed or a new set
-   * started meanwhile, it resolves true with no effect and no reply (that set is gone from the screen, and a line
-   * about it would read as being about the set now showing). An accepted message always resolves true, so the host
-   * never starts a new set from it.
+   * Whether a change is in progress: a typed message running, Keep All, a Run dispatching, a point fix, a single
+   * Keep or Undo, or a Retry. One change at a time, so a message sent now could never act on a set that is about to
+   * move under it.
+   */
+  const changeInProgress = useCallback(() => followUpTurnRef.current !== null || keepAbortRef.current !== null
+    || engineRunActiveRef.current || prepRetryAbortsRef.current.size > 0 || tilesRef.current.some(tile => tile.busyAction !== null), []);
+  /**
+   * One change at a time. A set message sent while a change is in progress is refused at once with one line and
+   * never recorded: `onAccepted` is not called, so the composer keeps the text and the person sends it again once
+   * the change finishes. Otherwise `onAccepted` records the message and clears the composer, and it runs at once.
+   * A handled message resolves true, so the host never starts a new set from it.
    */
   const handleFollowUp = useCallback(
     (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
       const sorted = classifyFollowUpRef.current(text);
-      if (sorted.kind === 'unhandled') return Promise.resolve(false);
+      if (sorted === 'unhandled') return Promise.resolve(false);
       // A new set or scope is being prepared: the tiles on screen are the old set's, and so are the ordinals the
       // person read. The message is refused, never applied to the old tiles nor held for the new set.
       if (newSetPendingRef.current) {
         (onAccepted?.() ?? captureReply())?.(COPY.replyNewSetPreparing, false);
         return Promise.resolve(true);
       }
-      if (sorted.kind === 'silent') return Promise.resolve(true);
-      const reply = onAccepted?.() ?? captureReply();
-      const seq = ++followUpSeqRef.current;
-      if (sorted.kind === 'toggle') {
-        applySkipIncludeRef.current(sorted.ordinals, sorted.action, reply, seq);
-        // What "it" and "that one" point at moves in the order messages were sent, after those still queued,
-        // and only on the review the toggle was typed for (Stop keeps the review, so the focus still moves).
-        const toggleReview = reviewRevisionRef.current;
-        const focus = () => {
-          if (reviewRevisionRef.current !== toggleReview) return;
-          followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: sorted.focusOrdinals, pendingClarification: null };
-        };
-        if (queuedFollowUpsRef.current === 0) focus();
-        else followUpQueueRef.current = followUpQueueRef.current.then(focus);
+      if (sorted === 'silent') return Promise.resolve(true);
+      if (changeInProgress()) {
+        captureReply()?.(COPY.replyChangeInProgress, false);
         return Promise.resolve(true);
       }
-      const generation = setGenerationRef.current;
-      // A skip that waits behind other messages is acknowledged now; until it applies, Run and Keep All refuse.
-      const waitingSkip = sorted.kind === 'queue' && sorted.skip === true && queuedFollowUpsRef.current > 0;
-      if (waitingSkip) {
-        reply?.(COPY.replySkipQueued, false);
-        queuedSkipSeqsRef.current.add(seq);
-      }
-      queuedFollowUpsRef.current += 1;
-      const turn = followUpQueueRef.current.then(async () => {
-        if (setGenerationRef.current === generation) await runFollowUpRef.current(text, reply, seq);
+      const reply = onAccepted?.() ?? captureReply();
+      const seq = ++followUpSeqRef.current;
+      const turn = new AbortController();
+      followUpTurnRef.current = turn;
+      const finish = () => {
+        if (followUpTurnRef.current === turn) followUpTurnRef.current = null;
+      };
+      return runFollowUpRef.current(text, reply, seq, turn.signal).then(() => {
+        finish();
         return true;
-      }).finally(() => {
-        queuedFollowUpsRef.current -= 1;
-        queuedSkipSeqsRef.current.delete(seq);
+      }, (error: unknown) => {
+        finish();
+        throw error;
       });
-      followUpQueueRef.current = turn.catch(() => undefined);
-      return turn;
     },
-    [captureReply],
+    [captureReply, changeInProgress],
   );
-  /** A new set; runPreparation moves the set generation on, as every path into it does. */
+  /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
 
   const changeScope = useCallback(
@@ -3845,8 +3882,14 @@ export function useAskSetController(options: {
     [intent, keepingAll, runPreparation],
   );
 
+  /**
+   * Stop ends every change in progress, a typed message included, and keeps the set on screen. Nothing is left
+   * half-done: a photo the stopped message had not redrafted yet (its draft lacks words the log now gives it) and a
+   * photo the set run had not prepared yet both show their error with Retry, never a draft that differs from its
+   * words nor a spinner left running. The words stay on the log, so Retry drafts with them.
+   */
   const stop = useCallback(() => {
-    // A message still queued (a "keep it" included) was typed before Stop: it is dropped, never run after it.
+    const turnRunning = followUpTurnRef.current !== null;
     beginSetLifecycleEvent('stop');
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.stop();
@@ -3857,7 +3900,28 @@ export function useAskSetController(options: {
     markPreparing(false);
     setKeepingAll(false);
     setKeepProgress(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, markPreparing]);
+    for (const tile of tilesRef.current) {
+      const internal = internalMapRef.current.get(tile.id);
+      if (!internal || isTileFrozen(tile.id) || tile.busyAction !== null) continue;
+      // A Retry still running has already shown its own error (its abort, above); these are the run's unreached photos.
+      if (tile.status === 'preparing') {
+        markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
+        continue;
+      }
+      if (!turnRunning || !intent || tile.status !== 'ready' || !internal.drafted || tile.isReferenceSource) continue;
+      const words = wordsFor(internal.ordinal, followUpLogRef.current);
+      if (sameWords(words, internal.steerWords)) continue;
+      const candidate: AskSetReplanTileData = { ...internal, steerWords: words };
+      compileTileOperations(candidate, intent, referenceProfileRef.current);
+      if (JSON.stringify(candidate.operations) === JSON.stringify(internal.operations)) {
+        // The words change nothing on this photo: its draft just records them, as syncTileWords does.
+        internal.steerWords = words;
+        internal.undoDraftStack = candidate.undoDraftStack;
+        continue;
+      }
+      markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
+    }
+  }, [abortPrepRetries, beginSetLifecycleEvent, intent, isTileFrozen, markDraftNotUpdated, markPreparing]);
 
   const resumeEnginePhoto = async (
     tileId: string,

@@ -16,7 +16,7 @@ import { useAskSetController } from './useAskSetController';
 // 1. A failed analyse or render step reaches the error tile with Retry. The worker protocol replies ok:false and
 //    the client returns null; nothing throws. These tests fail inside the real worker step (askSetWorkerOps), so
 //    the real protocol fallback and the real client produce the reply, as they do on a device.
-// 2. A set lifecycle event takes effect at one moment: a refused reuse request drops nothing, and from a new set
+// 2. A set lifecycle event takes effect at one moment: a refused reuse request stops nothing, and from a new set
 //    or scope until its tiles show, messages and Retry are refused instead of acting on the old tiles.
 
 /** Throws inside the worker's own step for the photo whose first channel matches; the protocol turns it into ok:false. */
@@ -196,14 +196,13 @@ function holdFollowUpRenders() {
   return state;
 }
 
-async function queueBehindHeldRender(hook: Hook, first: string, queued: string, accept?: () => (text: string) => void) {
+/** Sends `first` with its render held; returns its turn and the render gate. */
+async function startHeldFollowUp(hook: Hook, first: string, accept?: () => (text: string) => void) {
   const renders = holdFollowUpRenders();
   let a!: Promise<boolean>;
-  let b!: Promise<boolean>;
-  act(() => { a = hook.result.current.handleFollowUp(first); });
+  act(() => { a = hook.result.current.handleFollowUp(first, accept); });
   await waitFor(() => expect(renders.held).toBeGreaterThan(0));
-  act(() => { b = hook.result.current.handleFollowUp(queued, accept); });
-  return { a, b, renders };
+  return { a, renders };
 }
 
 // ── Fix 1: a real failure (ok:false, no throw) reaches the error tile with Retry ──
@@ -285,13 +284,12 @@ it('round 9 (ok:false twin of round 8 tone test): a Retry after a worker render 
 
 // ── Fix 2a: a refused reuse request drops nothing ───────────────────────────
 
-it('round 9: a refused "apply the same edit" request leaves the set and its queued message in place', async () => {
+it('round 9 → 10: a refused "apply the same edit" request leaves the set and the follow-up running on it in place', async () => {
   const reuse = request('apply the same edit to all the photos', 3);
   expect(reuse.reuseCurrentLook).toBe(true);
   const hook = await openSet('make every photo brighter', 3);
-  const queued = recorder();
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make #1 warmer', 'make #2 warmer', queued.accept);
-  expect(queued.accepted).toBe(1);
+  const running = recorder();
+  const { a, renders } = await startHeldFollowUp(hook, 'make #2 warmer', running.accept);
   const refused: string[] = [];
   await act(() => hook.result.current.startSetDraft(reuse, undefined, text => { refused.push(text); }));
   expect(refused).toEqual([COPY.noReusableEdit]);
@@ -299,8 +297,8 @@ it('round 9: a refused "apply the same edit" request leaves the set and its queu
   expect(hook.result.current.view.preparing).toBe(false);
   expect(hook.result.current.view.tiles.map(tile => tile.id)).toEqual(['photo-1', 'photo-2', 'photo-3']);
   renders.release();
-  await act(async () => { await a; expect(await b).toBe(true); });
-  expect(queued.sent).toEqual([COPY.replyAdjustedTiles([2], 'make it warmer')]);
+  await act(async () => { expect(await a).toBe(true); });
+  expect(running.sent).toEqual([COPY.replyAdjustedTiles([2], 'make it warmer')]);
   expect(hook.result.current.view.tiles[1]!.warmthScore).toBeGreaterThan(hook.result.current.view.tiles[2]!.warmthScore);
 });
 
@@ -356,21 +354,21 @@ it.each(WINDOW_PATHS)('round 9: messages and Retry sent while %s prepares the ne
   expect(after.sent).toEqual([COPY.replySkippedTiles([2])]);
 });
 
-it('round 9: a message queued before the new set started is still dropped, with no reply', async () => {
+it('round 9 → 10: a follow-up running when a new set starts is stopped, with no reply', async () => {
   const hook = await openSet('make every photo brighter', 3);
-  const queued = recorder();
-  const { a, b, renders } = await queueBehindHeldRender(hook, 'make #1 warmer', 'make #2 warmer', queued.accept);
+  const running = recorder();
+  const { a, renders } = await startHeldFollowUp(hook, 'make #2 warmer', running.accept);
   const held = gate();
   thumbs.hold = held.opened;
   let preparation!: Promise<void>;
   act(() => { preparation = hook.result.current.startSetDraft(request('make every photo brighter', 3)); });
   await waitFor(() => expect(thumbs.waiting).toBe(1));
   renders.release();
-  await act(async () => { await a; expect(await b).toBe(true); });
+  await act(async () => { expect(await a).toBe(true); });
   thumbs.hold = null;
   held.open();
   await act(() => preparation);
-  expect(queued.sent).toEqual([]);
+  expect(running.sent).toEqual([]);
   const tiles = hook.result.current.view.tiles;
   expect(new Set(tiles.map(tile => tile.warmthScore)).size).toBe(1);
 });

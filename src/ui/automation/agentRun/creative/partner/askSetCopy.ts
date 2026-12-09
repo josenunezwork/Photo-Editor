@@ -98,6 +98,7 @@ export const ASK_SET_REVIEW_COPY = {
   referenceBadge: 'Reference',
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
   notePreparing: 'Measuring photo…',
+  noteStoppedDraft: 'Stopped before this draft was finished. Retry to finish it.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
   noteMatteUncertain: 'Check the edges against the original before keeping.',
   noteMoreThanOneProduct: 'Needs a check: more than one product',
@@ -201,8 +202,9 @@ export const ASK_SET_REVIEW_COPY = {
   replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
   replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
   replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
-  replySkipQueued: 'I’ll skip that after the change in progress.',
-  replySkipStillWaiting: 'A skip is still waiting to apply. Try again once it shows.',
+  replyChangeInProgress: 'The change in progress has to finish first. Send that again once it’s done.',
+  replyNotUpdated: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} couldn’t be updated. Use Retry on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
   replyKeptUnchanged: (ordinals: readonly number[]) =>
