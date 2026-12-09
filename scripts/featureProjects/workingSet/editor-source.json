@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2e7cf891e648597f7616f922d1e46629d774dc36",
-  "editorRevision": "2e7cf891e648597f7616f922d1e46629d774dc36",
+  "qualifiedBase": "76779489fbe5df715e777dedddaf27a714afc123",
+  "editorRevision": "76779489fbe5df715e777dedddaf27a714afc123",
   "files": [
     {
       "path": "index.html",
@@ -11211,8 +11211,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx",
-      "sha256": "dfb91811058131d81fb0559b6bcf344d3ff4f508dc81f24d3f911e3192bac3df",
-      "bytes": 6863
+      "sha256": "20f8a9b26ec0411ad3dbe943a2d6627fde819ac05b341281a8db3644f7044946",
+      "bytes": 7182
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskCanvasStatus.tsx",
@@ -11861,8 +11861,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskStarterThumbnails.ts",
-      "sha256": "d7c3f692f410e6f06f440b8d4edf0e06a3f7493ed2af81498a29faaa57a6b035",
-      "bytes": 8821
+      "sha256": "acc200439dc7ee33ec54191a953f53cb5139a7c17b32ef40bf2f05fdbce6a277",
+      "bytes": 9111
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/useAskWorkspaceIngress.ts",
@@ -15451,8 +15451,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "f274f5b0d55c698e29b3c43446b7dba2918dfda4332e7652bc4c1a3fe892b8db",
-      "bytes": 21542
+      "sha256": "caae2fdf496aabf8dd0322edcd61cc65c1baafdce7325e21859fed3839573797",
+      "bytes": 22219
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -15761,8 +15761,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "e68086171b23ed4cc12471370a5c82a5fe052a9cfcb478944b676ec2d7b7eb9c",
-      "bytes": 188895
+      "sha256": "2953b1491eb933f2b4b3de817a000a19585f15918536516d1fc73b12721f0425",
+      "bytes": 190224
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -16326,8 +16326,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParamControl.tsx",
-      "sha256": "2e77fd871c1f3cb698fcff640499b3f9ed69192c71ef3fb0d61a1c3348afe393",
-      "bytes": 8967
+      "sha256": "e5d5a64831bbff97ae53761db9c2732a0d31967d9bf5bfb44a15c2f0f20ab0ef",
+      "bytes": 9831
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
@@ -16551,8 +16551,8 @@
     },
     {
       "path": "src/ui/panels/properties/useEffectDraftGesture.ts",
-      "sha256": "18e1e992b89ad230d0468616c320082fb4e63483aeac4a2daa13649296265fa2",
-      "bytes": 2236
+      "sha256": "199a82f16ea273fbb49bc69fd33996ec3f0a0ce92b0a6ca6ff3ed8336cf48485",
+      "bytes": 2359
     },
     {
       "path": "src/ui/panels/properties/useEffectSettingsReuse.ts",
@@ -16573,6 +16573,11 @@
       "path": "src/ui/panels/properties/useGradientRampReview.ts",
       "sha256": "6c13ee9f4f1b3a8c139d827624805b0d7393e8f3162a06e2e5506236046c85ef",
       "bytes": 14630
+    },
+    {
+      "path": "src/ui/panels/properties/useInspectorDocument.ts",
+      "sha256": "516fad86490e48962d2a4d9cb789aa5e5fbe268df68d22fafe6890aae065b769",
+      "bytes": 2381
     },
     {
       "path": "src/ui/panels/properties/useInspectorEffectSelection.ts",
