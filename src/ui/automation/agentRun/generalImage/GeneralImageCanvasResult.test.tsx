@@ -176,15 +176,23 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     const controls = [
       [COPY.holdBefore, COPY.holdBefore, ASK_ARIA_KEYS.before, ASK_ARIA_KEYS.before],
       [props.keepLabel!, COPY.keep, ASK_ARIA_KEYS.keep, ASK_ARIA_KEYS.keep],
-      [COPY.discard, COPY.discard, ASK_ARIA_KEYS.discard, 'Esc'],
     ] as const;
     for (const [name, label, ariaKey, hint] of controls) {
       const button = within(layer).getByRole('button', { name });
       expect(button.getAttribute('title')).toBeNull();
-      // Discard's tooltip is for the pointer: focused, its hint is the description, so Esc is never spent on a tooltip.
-      expect(await tipOf(button, name === COPY.discard ? 'pointer' : 'focus')).toBe(askKeyTitle(label, hint));
+      expect(await tipOf(button, 'focus')).toBe(askKeyTitle(label, hint));
       expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
     }
+    // Discard has no tooltip (one would spend the first Esc on closing itself): its key is on the button, its name stays.
+    const discard = within(layer).getByRole('button', { name: COPY.discard });
+    expect(discard.getAttribute('title')).toBeNull();
+    expect(discard.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.discard);
+    expect(discard.querySelector('kbd[aria-hidden="true"]')?.textContent).toBe('Esc');
+    fireEvent.pointerMove(discard, { pointerType: 'mouse' });
+    act(() => discard.focus());
+    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => discard.blur());
     const before = within(layer).getByRole('button', { name: COPY.holdBefore });
     const hold = reviewRef.current!.holdBefore;
     act(() => hold(true));
@@ -893,25 +901,18 @@ describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () =
     expect(discard).toHaveProperty('disabled', true);
     const described = (heldKeep.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
     expect(described).toContain(reason);
-    // The tooltip trigger is a wrapper that still takes pointer events, never the disabled button itself.
+    // The tooltip trigger is a wrapper that still takes pointer events, never the disabled button itself. Discard has
+    // no tooltip, so nothing needs a wrapper there.
     expect(heldKeep.parentElement?.tagName).toBe('SPAN');
-    expect(discard.parentElement?.tagName).toBe('SPAN');
     expect(heldKeep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
   });
 
   it('gives each tooltip trigger a real box, so the tooltip sits over its button (never display: contents)', async () => {
     const { props } = show();
     const keep = screen.getByRole('button', { name: props.keepLabel! });
-    const discard = screen.getByRole('button', { name: COPY.discard });
-    for (const button of [keep, discard]) {
-      const classes = (button.parentElement?.className ?? '').split(/\s+/);
-      expect(classes).not.toContain('contents');
-      expect(classes).toContain('inline-flex');
-    }
-    expect(await tipOf(discard, 'pointer')).toBe(askKeyTitle(COPY.discard, 'Esc'));
-    act(() => discard.focus());
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    act(() => discard.blur());
+    const classes = (keep.parentElement?.className ?? '').split(/\s+/);
+    expect(classes).not.toContain('contents');
+    expect(classes).toContain('inline-flex');
     expect(await tipOf(keep)).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
   });
 });
