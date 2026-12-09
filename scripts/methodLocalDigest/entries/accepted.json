@@ -886,6 +886,182 @@
       "file": "src/engine/ops/presets.ts",
       "row": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae",
       "accepted": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae"
+    },
+    {
+      "file": "src/lib/automation/generalImage/generalImageLimits.ts",
+      "accepted": "10fb9ecf26b1bc75a95d51816423e4ef57759b880814911ce8451660636b6fca"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/runSource.ts",
+      "accepted": "7a1b35199d40566d1fcf55440cf1274db3d4702269940f7ecc53b69afb930ad1"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/types.ts",
+      "accepted": "299eb8b7586956af92d085f6dac8c894005772fffae652387736ed987f9fc54e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/fillSource.ts",
+      "accepted": "7d894aefac64b774f5640ffd5d3db09e97275cc1800da56a0be0fd16b2a15cc1"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/inpaintSource.ts",
+      "accepted": "088ad3c17b2e3bf7ac6aaebeae29861ec067c4c4f7a5d9a695335361dcc22c74"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/opSource.ts",
+      "accepted": "14b315f89c2c52bdb868e1aa601a6224571088254f402df5f43d49777f0dcd4b"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/assetSource.ts",
+      "accepted": "be059e9a08780af5841ece507b4c700a297fdd0115324e2afa954bc4461faad6"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/railExtrusion.ts",
+      "accepted": "4b35f5ce90d80f1ab7ae530519764868f9f7afedd57c4b78fdae0c89929b690e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/seamContinuation.ts",
+      "accepted": "f81ea430a964ec67a0185fbe3e4d6410026a5c60f0fe5bc22cab89514823e769"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/silhouetteFacetPartition.ts",
+      "accepted": "291e21e63bc609faf4c140ab5d0d576837319bcfc252456d0b4d8c5645755a1f"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
+      "accepted": "d2add2ea1c8118e75a9f6112e7720761f9c692bdcd01d93db418656d68e28660"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/workerRefusalReasons.ts",
+      "accepted": "5b90dfcf367acc19c80a41ca43c7356b7a23401cba1be08a53bf6220ddf893a7"
+    },
+    {
+      "file": "src/lib/automation/generalImage/criticCoverageKernel.ts",
+      "accepted": "4992f61e878970d25aaff640fe936372dd7157c16f92d8863685619e78762c20"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
+      "accepted": "35327fa5552cc102c80f57a9c4b79054e2f708878124182de3f5a01973070856"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
+      "accepted": "e67a1b571146bcc4d44e465d467b86ee54d6418278ba1966c88f38806f9a1b5d"
+    },
+    {
+      "file": "src/lib/automation/generalImage/localFrameSubject.ts",
+      "accepted": "64e4a98f4d1e2a6315f28bbb69f49f2cbd1713f5cc42a48b36660b63efb8c5ef"
+    },
+    {
+      "file": "src/lib/automation/generalImage/operationRaster.ts",
+      "accepted": "4258afbceffd946cfae5f7998f490ba9331f7fd65550ee84b2a46df9fa1fb90f"
+    },
+    {
+      "file": "src/lib/automation/generalImage/studioShadowRaster.ts",
+      "accepted": "4586359ca9b902543eecc922fa1b9e363cf514066b50dce384f33bc09acbd6d4"
+    },
+    {
+      "file": "src/lib/automation/generalImage/recolorLayer.ts",
+      "accepted": "0c0fe537c9136b0c4ec9b0ed05663df01ea0bf360bfe6bfa553b4b24313f4626"
+    },
+    {
+      "file": "src/lib/automation/generalImage/recolorMaterial.ts",
+      "accepted": "0e287694d94425e886867bd8bccb8c70e927f377379d851738832322f1277bd1"
+    },
+    {
+      "file": "src/lib/automation/generalImage/recolorPhysics.ts",
+      "accepted": "4b8ffc29062c8beb34e1c5b0169890bba9aeaf5b21cf95376976e27d27f49fa7"
+    },
+    {
+      "file": "src/lib/automation/generalImage/targetColorResolver.ts",
+      "accepted": "5b9da16b627f4e50f3ce3105577878f87ccea61e80f39418d46df9a37d51dc60"
+    },
+    {
+      "file": "src/lib/automation/generalImage/recolorNamedSwatches.ts",
+      "accepted": "c88a2484fcc41b30dfe301d8c8411547684216e11426ab3140d7bde22bd851b0"
+    },
+    {
+      "file": "src/lib/automation/generalImage/glareRepair.ts",
+      "accepted": "42b2235f99776fa61760e3ca280d41480c918faec202c46c69b87edde4dfc44d"
+    },
+    {
+      "file": "src/lib/automation/generalImage/structuralLineProtection.ts",
+      "accepted": "5260fdc30827db871bf989d8e95af78a25248a0fb02333ae4735a56971474723"
+    },
+    {
+      "file": "src/lib/automation/generalImage/framingRaster.ts",
+      "accepted": "e934fe5505641fcd0459cdec8d0397cd1c6183ff764e094a6619998e058dc1eb"
+    },
+    {
+      "file": "src/lib/automation/generalImage/layerProgramAdjustments.ts",
+      "accepted": "092d29ddb9c89f36e5ec29860ee4a8f7a044e0387281f12b4f3266f615c776b5"
+    },
+    {
+      "file": "src/lib/automation/generalImage/nativeMaskReplay.ts",
+      "accepted": "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9"
+    },
+    {
+      "file": "src/lib/automation/generalImage/nativeRoiExecution.ts",
+      "accepted": "5162c552ef7e56aa626abed8c695d1f1a1a8bfc72ff06265a746900218571fdb"
+    },
+    {
+      "file": "src/lib/automation/generalImage/wholePhotoScale.ts",
+      "accepted": "5c6a6b4fc6b743068a1009a8f558e2b98aa5389f730cb1b73c4d6a959e50db62"
+    },
+    {
+      "file": "src/lib/automation/generalImage/pixelLock.ts",
+      "accepted": "61e1fd56a152f48ad32891bca73c8a57ef1376d0211581cb17fbd5c75c27fa62"
+    },
+    {
+      "file": "src/lib/automation/generalImage/areaEdit.ts",
+      "accepted": "292b35e0465258d6110499381ca8bf6c81060a4dd8cde1db8f26a49d8762f75e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/operationDeviceSkill.ts",
+      "accepted": "003255233db498b1f10dec825ea6104fbc7024e4592198b25022c313a4f5031f"
+    },
+    {
+      "file": "src/lib/automation/generalImage/compressionRepair.ts",
+      "accepted": "7c82b98f4824a3c34234f13a212b7102d5d6d174fbe8473b7646c3a84c4c7d88"
+    },
+    {
+      "file": "src/lib/automation/generalImage/harmonizeAppearance.ts",
+      "accepted": "9e8ace4236b6f71bc00f10cb050f88e4ad3d9a5f2416a4cf1b88933ff2819ef3"
+    },
+    {
+      "file": "src/lib/automation/generalImage/localFrameRunner.ts",
+      "accepted": "5a621711be2b4257d77c6f0a11c3554fb703717d545d8bc6e29ee7fb3b78b1bd"
+    },
+    {
+      "file": "src/lib/automation/generalImage/assetPlacement.ts",
+      "accepted": "d7f1999b0ee2defd6dc4db1b4ef6a0a474203c7af9d67d3cee5077c2864e8feb"
+    },
+    {
+      "file": "src/lib/automation/generalImage/operationRemoval.ts",
+      "accepted": "6e4f5b82239faab957c11810462ef17b8f8e8445b7f859710e4b086d2d496e39"
+    },
+    {
+      "file": "src/lib/selection/subjectBackgroundColours.ts",
+      "accepted": "8768259a0833a9aa43e51250d61c67c468c3d98effdd020440c97865a48b3de5"
+    },
+    {
+      "file": "src/lib/selection/areaMaskFeather.ts",
+      "accepted": "6ef90192024522b055fb55babef5d990fa22131663a9c0589b9ac4745ee967ea"
+    },
+    {
+      "file": "src/engine/ops/curveMath.ts",
+      "accepted": "fdad989a0092973afe12c3813454a81e14532bf8739b63b1f46b9011ef78d453"
+    },
+    {
+      "file": "src/engine/ops/studioLightField.ts",
+      "accepted": "9c04ba03ce7dae1197b8a3fa60ac51adeccad9067aa9e626d99153ec34723508"
+    },
+    {
+      "file": "src/tools/autoStraighten.ts",
+      "accepted": "100bc3f95ed0207065e0c23c059a550d6990a9e86bb819902c6a6e5722c96707"
+    },
+    {
+      "file": "src/lib/automation/generalImage/measuredVerificationGeometry.ts",
+      "accepted": "e4b95ecfd955eb01515d04c3443fd398f1b85de84bd9b17c9593729086110fc6"
     }
   ]
 }

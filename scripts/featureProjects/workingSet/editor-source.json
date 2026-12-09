@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f432aa406e8640bcea90744213b1bf5fea587d26",
-  "editorRevision": "f432aa406e8640bcea90744213b1bf5fea587d26",
+  "qualifiedBase": "1cd972f98f73390c4d2fb0c86fc71270639e92ff",
+  "editorRevision": "1cd972f98f73390c4d2fb0c86fc71270639e92ff",
   "files": [
     {
       "path": "index.html",
@@ -5525,6 +5525,11 @@
       "bytes": 26072
     },
     {
+      "path": "src/lib/automation/generalImage/generalImageLimits.ts",
+      "sha256": "10fb9ecf26b1bc75a95d51816423e4ef57759b880814911ce8451660636b6fca",
+      "bytes": 690
+    },
+    {
       "path": "src/lib/automation/generalImage/generativeHallucination.ts",
       "sha256": "0dfba397af4958ae541c3ae125deff5af0d7365877ee4aee445b7e1ebad3cfa5",
       "bytes": 14633
@@ -5856,8 +5861,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "b340355ccec7491cc5a6412e5069513152fb51083c3e6a467f0d9a1d1d16b61f",
-      "bytes": 16665
+      "sha256": "1dc279c1003dadb8ae1af96333e1edf54a3f8f85435f8870f61c4b9c3f8d5233",
+      "bytes": 19165
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -6726,8 +6731,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
-      "sha256": "b24a331463abf6d17ecd0330cd6fa595385bc06b84090412238802140fa70668",
-      "bytes": 82942
+      "sha256": "7940b136365dae613d7984f2726b5cb24e98dd7d729547ce0f87d7978dbec184",
+      "bytes": 82482
     },
     {
       "path": "src/lib/automation/generalImage/upscale.ts",
@@ -11266,8 +11271,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "bdd6641546020b1ceefa4bb391429787decf854840f283f1832a5ce3e0659f7d",
-      "bytes": 130445
+      "sha256": "88811e139f05d2f76afecf2342031343ff4d68c56e6bd1bacbf8181015e11312",
+      "bytes": 131034
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
+      "sha256": "f3cad4e6314a9c8a3bd2b35725490f3099f9facfeb54e499dc0ef4d8bec5e161",
+      "bytes": 2610
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -18711,8 +18721,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "4b062dbfee27c1ecfc380838df478e291f803820704962cc029b90bc23b08999",
-      "bytes": 155760
+      "sha256": "ba5f0542cac58b024f5e99a5f02f9514d216e1275862955b76b74febf736d684",
+      "bytes": 155872
     }
   ]
 }
