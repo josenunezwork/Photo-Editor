@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react';
 
-import { Check, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
@@ -11,12 +11,13 @@ import {
 import {
   EXPERIENCE_MODE_OPTIONS,
   EXPERIENCE_MODE_PARITY_NOTE,
+  experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { Dialog, Tooltip } from '@/ui/primitives';
+import { Dialog, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 
@@ -78,38 +79,23 @@ export function PreferencesDialog({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <section aria-labelledby="preferences-experience-heading" className="space-y-2 outline-none" ref={experienceSectionRef} tabIndex={-1}>
           <div className="text-[11px] text-secondary" id="preferences-experience-heading">Workspace experience</div>
-          <div className="grid grid-cols-2 gap-2">
-            {EXPERIENCE_MODE_OPTIONS.map((option) => {
-              const active = experienceMode === option.value;
-              const ModeIcon = option.value === 'essentials' ? Sparkles : SlidersHorizontal;
-
-              return (
-                <button
-                  aria-describedby="preferences-experience-parity"
-                  aria-label={'Use ' + option.label + ' workspace'}
-                  aria-pressed={active}
-                  className={clsx(
-                    'group focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
-                    active
-                      ? 'border-accent bg-accent-surface text-primary'
-                      : 'border-border bg-input text-secondary',
-                  )}
-                  key={option.value}
-                  onClick={() => onExperienceModeChange(option.value)}
-                  type="button"
-                >
-                  <span className="flex items-center gap-2 text-[12px] font-medium">
-                    <ModeIcon aria-hidden="true" className={clsx('h-4 w-4', active ? 'text-accent-hover' : 'text-muted')} />
-                    {option.label}
-                    {active ? <Check aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-accent-hover" /> : null}
-                  </span>
-                  <span className="mt-1.5 block text-[11px] leading-4 text-muted group-hover:text-primary">{option.description}</span>
-                </button>
-              );
-            })}
-          </div>
-          {/* The cards already say what each workspace is; what stays the same
-              across them is read with each card rather than printed under both. */}
+          <ToggleGroup
+            coarse="floor"
+            items={EXPERIENCE_MODE_OPTIONS.map((option) => ({
+              ariaLabel: 'Use ' + option.label + ' workspace',
+              describedBy: 'preferences-experience-parity',
+              label: option.label,
+              value: option.value,
+            }))}
+            label="Workspace experience"
+            onValueChange={(value) => {
+              if (value !== experienceMode) onExperienceModeChange(value as ExperienceMode);
+            }}
+            value={experienceMode}
+          />
+          <p className="text-[11px] leading-4 text-muted">{experienceModeOption(experienceMode).description}</p>
+          {/* The line above says what the chosen workspace is; what stays the same
+              across them is read with each option rather than printed under both. */}
           <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2">

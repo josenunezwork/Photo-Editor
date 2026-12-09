@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 
-import { DialogButtons, Dialog, Select } from '@/ui/primitives';
+import { DialogButtons, Dialog, ToggleGroup } from '@/ui/primitives';
 import type { LayerFill } from '@/model/EditorValueTypes';
 
 export function NewLayerDialog({
@@ -45,21 +45,22 @@ export function NewLayerDialog({
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Fill</span>
-          <Select
+          <ToggleGroup
+            coarse="floor"
+            items={[
+              { label: 'Transparent', value: 'transparent' },
+              { label: 'White', value: 'white' },
+              { label: 'Foreground', value: 'foreground' },
+              { label: 'Background', value: 'background' },
+            ]}
             label="Layer fill"
-            onChange={(value) => {
+            onValueChange={(value) => {
               if (value === 'white' || value === 'foreground' || value === 'background') {
                 onFillChange(value);
               } else {
                 onFillChange('transparent');
               }
             }}
-            options={[
-              { value: 'transparent', label: 'Transparent' },
-              { value: 'white', label: 'White' },
-              { value: 'foreground', label: 'Foreground' },
-              { value: 'background', label: 'Background' },
-            ]}
             value={fill}
           />
         </div>

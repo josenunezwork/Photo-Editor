@@ -45,7 +45,6 @@ type LayerLockTargetMeta = Pick<Layer, 'locked' | 'name'>;
 
 export type LayerListEmptyStateKind = 'create-stack' | 'clear-filters' | 'no-document';
 export type LayerListColorFilter = LayerColorLabel | 'all';
-export type NewLayerSetupFill = 'background' | 'foreground' | 'transparent' | 'white';
 export type LayerPanelFooterAction =
   | 'add-group'
   | 'add-layer'
@@ -278,35 +277,8 @@ function roundedSizePart(width: number | null, height: number | null): string {
   return dimensionText(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
 }
 
-function fillPart(fill: NewLayerSetupFill): string {
-  if (fill === 'white') {
-    return 'White pixels';
-  }
-
-  if (fill === 'foreground') {
-    return 'Foreground color';
-  }
-
-  if (fill === 'background') {
-    return 'Background color';
-  }
-
-  return 'Transparent pixels';
-}
-
 function requiredName(name: string): string {
   return name.trim() || 'Name required';
-}
-
-export function newLayerSetupSummary(name: string, fill: NewLayerSetupFill, width: number | null, height: number | null): string {
-  const displayName = name.trim() || 'Automatic name';
-
-  return [
-    displayName,
-    'Raster layer',
-    roundedSizePart(width, height),
-    fillPart(fill),
-  ].join(' · ');
 }
 
 export function newGroupSetupSummary(name: string, width: number | null, height: number | null): string {
