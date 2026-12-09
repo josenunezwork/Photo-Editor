@@ -1687,6 +1687,7 @@ export function CanvasView() {
     /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
     tabs: readonly DocumentTabSession[];
     activeTabId: string;
+    savedSelections: unknown;
   } | null>(null);
   const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -3071,8 +3072,11 @@ export function CanvasView() {
           currentTabs: documentTabsRef.current,
           currentActiveTabId: activeDocumentTabIdRef.current,
           currentActiveHistory: useEditorStore.getState().history,
+          currentActiveDocument: useEditorStore.getState().document,
+          currentSavedSelections: useEditorStore.getState().savedSelections,
           tabTransitionActive: tabTransitionRef.current,
           publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+          captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
           publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
         });
         if (outcome.kind !== 'none') {
@@ -5453,6 +5457,7 @@ export function CanvasView() {
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
       const tabsBeforeCapture = documentTabsRef.current;
       const activeTabIdBeforeCapture = activeDocumentTabIdRef.current;
+      const savedSelectionsBeforeCapture = useEditorStore.getState().savedSelections;
 
       // The raw GPU checkpoint is the most expensive part of an autosave: float32
       // readback, 16 B/px, of whatever changed among the live resources and
@@ -5480,7 +5485,8 @@ export function CanvasView() {
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
-          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
+          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)
+            && useEditorStore.getState().savedSelections === savedSelectionsBeforeCapture) {
             resourceCheckpointRef.current = {
               capturedAt: Date.now(),
               signature: signatureBeforeCapture,
@@ -5488,6 +5494,7 @@ export function CanvasView() {
               snapshot,
               tabs: tabsBeforeCapture,
               activeTabId: activeTabIdBeforeCapture,
+              savedSelections: savedSelectionsBeforeCapture,
             };
             // Read by the context-loss proof to judge the cost of the early first checkpoint.
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }

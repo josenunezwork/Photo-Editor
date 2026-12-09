@@ -40,6 +40,12 @@ export interface ContextRestoreCheckpoint<Tab extends ContextRestoreTab> {
   /** The tab list the snapshot was captured under, in its order at capture. */
   readonly tabs: readonly Tab[];
   readonly activeTabId: string;
+  /**
+   * The editor's saved-selection map at capture. Saved selections live outside
+   * the tab session, so a window that changed them cannot be resumed by
+   * republishing sessions alone (its Undo would lose its replay boundary).
+   */
+  readonly savedSelections?: unknown;
 }
 
 export interface ContextRestoreInput<Tab extends ContextRestoreTab> {
@@ -52,6 +58,9 @@ export interface ContextRestoreInput<Tab extends ContextRestoreTab> {
   readonly currentActiveTabId: string;
   /** The store's live history for the active tab; the tab list can lag it by a render. */
   readonly currentActiveHistory: HistoryState | null;
+  /** The store's live active document; like the history, the tab list can lag it. */
+  readonly currentActiveDocument?: { readonly id: string } | null;
+  readonly currentSavedSelections?: unknown;
 }
 
 export type ContextRestorePlan<Tab extends ContextRestoreTab> =
@@ -72,7 +81,8 @@ export type ContextRestoreRefusal =
   | 'paged-tabs-changed'
   | 'tabs-changed'
   | 'active-tab-changed'
-  | 'document-replaced';
+  | 'document-replaced'
+  | 'saved-selections-changed';
 
 function sameStackPrefix(prefix: readonly Command[], stack: readonly Command[]): boolean {
   if (prefix.length > stack.length) return false;
@@ -100,7 +110,18 @@ export function planContextRestore<Tab extends ContextRestoreTab>(input: Context
   // Cold tabs live in the old resource manager's paging store, not in the
   // snapshot. They can move across only when the set that was cold is unchanged.
   if (checkpoint.pagedSignature !== input.currentPagedSignature) return { kind: 'none', reason: 'paged-tabs-changed' };
-  if (checkpoint.signature === input.currentSignature) return { kind: 'exact' };
+  // The signature is computed from the tab list, which lags the store by a
+  // render and is not synced at all during a tab change. Exact also needs the
+  // store's live active document and history to be the checkpointed ones.
+  const capturedActive = checkpoint.tabs.find((tab) => tab.id === checkpoint.activeTabId)?.session ?? null;
+  const liveActiveMatches = checkpoint.activeTabId === input.currentActiveTabId
+    && (input.currentActiveDocument === undefined || input.currentActiveDocument === (capturedActive?.document ?? null))
+    // An empty tab's store history carries no steps the snapshot could disagree with.
+    && (!capturedActive?.document || input.currentActiveHistory === null || input.currentActiveHistory === capturedActive.history);
+  if (checkpoint.signature === input.currentSignature && liveActiveMatches) return { kind: 'exact' };
+  if (checkpoint.savedSelections !== undefined && checkpoint.savedSelections !== input.currentSavedSelections) {
+    return { kind: 'none', reason: 'saved-selections-changed' };
+  }
 
   const capturedById = new Map(checkpoint.tabs.map((tab) => [tab.id, tab]));
   if (capturedById.size !== input.currentTabs.length || input.currentTabs.some((tab) => !capturedById.has(tab.id))) {
@@ -113,7 +134,9 @@ export function planContextRestore<Tab extends ContextRestoreTab>(input: Context
   for (const current of input.currentTabs) {
     const captured = capturedById.get(current.id)!;
     const capturedDocument = captured.session?.document ?? null;
-    const currentDocument = current.session?.document ?? null;
+    const currentDocument = current.id === input.currentActiveTabId && input.currentActiveDocument !== undefined
+      ? input.currentActiveDocument
+      : current.session?.document ?? null;
     // A different document in the tab is a newer open, not a newer edit. Putting
     // the older one back would silently swap the photo the person is looking at.
     if ((capturedDocument?.id ?? null) !== (currentDocument?.id ?? null)) {

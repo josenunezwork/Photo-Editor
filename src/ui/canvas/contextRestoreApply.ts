@@ -38,9 +38,13 @@ export interface ContextRestoreRequest<Snapshot, PagedOwner, Tab extends Context
   readonly currentTabs: readonly Tab[];
   readonly currentActiveTabId: string;
   readonly currentActiveHistory: HistoryState | null;
+  readonly currentActiveDocument?: { readonly id: string } | null;
+  readonly currentSavedSelections?: unknown;
   /** A tab change in flight owns the tab list; falling back underneath it is refused. */
   readonly tabTransitionActive: boolean;
   readonly publishActiveSession: (session: TabSession<Tab>) => void;
+  /** The store's live active session, taken before publication so a late refusal can put it back. */
+  readonly captureActiveSession?: () => TabSession<Tab>;
   readonly publishTabs: (tabs: Tab[], activeTabId: string) => void;
 }
 
@@ -61,17 +65,26 @@ export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends C
     currentTabs: request.currentTabs,
     currentActiveTabId: request.currentActiveTabId,
     currentActiveHistory: request.currentActiveHistory,
+    ...(request.currentActiveDocument !== undefined ? { currentActiveDocument: request.currentActiveDocument } : {}),
+    currentSavedSelections: request.currentSavedSelections,
   });
   if (plan.kind === 'none') return plan;
-  if (plan.kind === 'checkpoint' && request.tabTransitionActive) return { kind: 'none', reason: 'tab-transition' };
+  // A tab change in flight owns the tab list and the store; neither path may run under it.
+  if (request.tabTransitionActive) return { kind: 'none', reason: 'tab-transition' };
 
   try {
     request.target.restoreResourceSnapshot(request.checkpoint!.snapshot);
-    request.target.adoptPagedResources(owner!);
   } catch {
     return { kind: 'none', reason: 'restore-failed' };
   }
-  if (plan.kind === 'exact') return plan;
+  if (plan.kind === 'exact') {
+    try {
+      request.target.adoptPagedResources(owner!);
+    } catch {
+      return { kind: 'none', reason: 'restore-failed' };
+    }
+    return plan;
+  }
 
   const fresh = new Set(plan.freshHistoryTabIds);
   const tabs = plan.tabs.map((tab): Tab => (
@@ -80,10 +93,32 @@ export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends C
       : tab
   ));
   const active = tabs.find((tab) => tab.id === plan.activeTabId);
+  // All or nothing. The tab list goes first because it is the one write that
+  // can be put back exactly; the store's session is published second, and cold
+  // pages move last, so a refusal anywhere leaves the old owner holding them.
+  const rollbackTabs = () => {
+    try { request.publishTabs([...request.currentTabs], request.currentActiveTabId); } catch { /* Degraded either way. */ }
+  };
+  const liveActiveSession = request.captureActiveSession?.() ?? null;
   try {
-    if (active?.session) request.publishActiveSession(active.session as TabSession<Tab>);
     request.publishTabs(tabs, plan.activeTabId);
   } catch {
+    rollbackTabs();
+    return { kind: 'none', reason: 'restore-failed' };
+  }
+  try {
+    if (active?.session) request.publishActiveSession(active.session as TabSession<Tab>);
+  } catch {
+    rollbackTabs();
+    return { kind: 'none', reason: 'restore-failed' };
+  }
+  // transferPagedResourcesTo checks for overlap before it moves anything, so a
+  // refusal here leaves every cold page with the old owner; put the sessions back.
+  try {
+    request.target.adoptPagedResources(owner!);
+  } catch {
+    try { if (liveActiveSession && active?.session) request.publishActiveSession(liveActiveSession); } catch { /* Degraded either way. */ }
+    rollbackTabs();
     return { kind: 'none', reason: 'restore-failed' };
   }
   return { kind: 'checkpoint', undoCleared: fresh.size > 0 };

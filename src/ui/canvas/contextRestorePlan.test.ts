@@ -36,6 +36,8 @@ function harness(overrides: {
   currentSignature?: string;
   pagedSignature?: string;
   restoreThrows?: boolean;
+  adoptThrows?: boolean;
+  activeHistory?: HistoryState | null;
   publishThrows?: boolean;
   tabTransitionActive?: boolean;
 }) {
@@ -50,12 +52,18 @@ function harness(overrides: {
         calls.push('snapshot');
         if (overrides.restoreThrows) throw new Error('too large');
       },
-      adoptPagedResources: () => { calls.push('paged'); },
+      adoptPagedResources: () => {
+        calls.push('paged');
+        if (overrides.adoptThrows) throw new Error('overlap');
+      },
     },
     currentSignature: overrides.currentSignature ?? 'new',
     currentTabs: overrides.currentTabs,
     currentActiveTabId: 'a',
-    currentActiveHistory: overrides.currentTabs.find((entry) => entry.id === 'a')?.session?.history ?? null,
+    currentActiveHistory: overrides.activeHistory !== undefined
+      ? overrides.activeHistory
+      : overrides.currentTabs.find((entry) => entry.id === 'a')?.session?.history ?? null,
+    captureActiveSession: () => ({ document: { id: 'live' }, history: createHistoryState(), label: 'live-store' }),
     tabTransitionActive: overrides.tabTransitionActive ?? false,
     publishActiveSession: (session: FakeSession) => {
       calls.push('active');
@@ -84,7 +92,7 @@ describe('planContextRestore', () => {
     const result = harness({ checkpoint: checkpoint([captured, other], 'a'), currentTabs: live });
 
     expect(result.outcome).toEqual({ kind: 'checkpoint', undoCleared: false });
-    expect(result.calls).toEqual(['snapshot', 'paged', 'active', 'tabs']);
+    expect(result.calls).toEqual(['snapshot', 'tabs', 'active', 'paged']);
     expect(result.activeSessions[0]).toBe(captured.session);
     expect(result.activeSessions[0]!.history.undoStack.map((entry) => entry.label)).toEqual(['Brush']);
     expect(result.published[0]!.tabs.map((entry) => entry.session?.label)).toEqual(['checkpoint', 'checkpoint-b']);
@@ -139,7 +147,26 @@ describe('planContextRestore', () => {
     expect(refused.published).toEqual([]);
     const blocked = harness({ checkpoint: checkpoint(captured, 'a'), currentTabs: live, publishThrows: true });
     expect(blocked.outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
-    expect(blocked.published).toEqual([]);
+    // The tab list is put back to the live one and the cold pages never move.
+    expect(blocked.published.at(-1)!.tabs).toEqual(live);
+    expect(blocked.calls).not.toContain('paged');
+  });
+});
+
+describe('restore rollback and the exact fence', () => {
+  it('puts the store session and the tab list back when the cold pages refuse to move', () => {
+    const captured = [tab('a', 'doc-a')];
+    const live = [tab('a', 'doc-a', withCommand(createHistoryState(), 'Invert'))];
+    const result = harness({ checkpoint: checkpoint(captured, 'a'), currentTabs: live, adoptThrows: true });
+    expect(result.outcome).toEqual({ kind: 'none', reason: 'restore-failed' });
+    expect(result.activeSessions.at(-1)!.label).toBe('live-store');
+    expect(result.published.at(-1)!.tabs).toEqual(live);
+  });
+
+  it('keeps an empty active tab on the exact path even though its store history is its own object', () => {
+    const tabs = [tab('a', null), tab('b', 'doc-b')];
+    const result = harness({ checkpoint: checkpoint(tabs, 'a', 'same'), currentTabs: tabs, currentSignature: 'same', activeHistory: createHistoryState() });
+    expect(result.outcome).toEqual({ kind: 'exact' });
   });
 });
 
