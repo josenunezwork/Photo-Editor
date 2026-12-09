@@ -16,7 +16,7 @@ import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collection
 import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
-import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_DISCARD_UNDO_MS, GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import * as exportFiles from '@/lib/export/encode';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
@@ -1542,12 +1542,75 @@ describe('GeneralImageTaskPanel', () => {
       expect(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
       fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
+      // Discard hides the draft and offers Undo; nothing stops until the wait ends.
       fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+      expect(task.controller.stop).not.toHaveBeenCalled();
+      expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
+      expect(document.querySelector('[data-general-image-discard-pending]')?.textContent).toContain(COPY.discardedPending);
+      // Undo brings the same draft back over the photo, still keepable.
+      fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+      const restored = await waitFor(() => { const found = workspace.querySelector<HTMLElement>(`[data-general-image-canvas-result="${accepted.id}"]`); expect(found).not.toBeNull(); return found!; });
+      expect(within(restored).getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false);
+      expect(task.controller.stop).not.toHaveBeenCalled();
+      vi.useFakeTimers();
+      fireEvent.click(within(restored).getByRole('button', { name: CANVAS_COPY.discard }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_DISCARD_UNDO_MS - 1); });
+      expect(task.controller.stop).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
       expect(task.controller.stop).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[data-general-image-discard-pending]')).toBeNull();
       expect(workspace.querySelector('[data-general-image-canvas-result]')).toBeNull();
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       expect(document.querySelector('[data-general-image-result-on-photo]')).toBeNull();
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('stops a pending discard\'s request when the panel goes before the Undo wait ends', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id });
+    await pairTask(task.controller);
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    expect(screen.getByRole('button', { name: COPY.undoDiscard })).toBe(document.activeElement);
+    expect(task.controller.stop).not.toHaveBeenCalled();
+    cleanup();
+    expect(task.controller.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at once when paid variants are still pending behind a settled draft', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id, imageVariantsPending: true });
+    await pairTask(task.controller);
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    expect(task.controller.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at once when the request starts working again during the Undo wait', async () => {
+    const ready = { ...idle, taskId: 'task-1', phase: 'ready' as const, source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController(ready);
+    await pairTask(task.controller);
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    act(() => task.setView({ ...ready, phase: 'experimenting' }));
+    expect(task.controller.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when a queued direction applies and labels the first draft made with it, not one made after a withdrawal', async () => {
+    const second = { ...candidate, id: 'candidate-2', summary: 'Second draft' };
+    const third = { ...candidate, id: 'candidate-3', summary: 'Third draft' };
+    const running = { ...idle, taskId: 'task-1', phase: 'experimenting' as const, source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController({ ...running, pendingDirection: { text: 'Warmer', queuedAt: 1 } });
+    await pairTask(task.controller);
+    expect(document.querySelector('[data-general-image-direction-applies]')?.textContent).toBe(COPY.directionAppliesNext);
+    act(() => task.setView({ ...running }));
+    expect(document.querySelector('[data-general-image-with-direction]')).toBeNull();
+    act(() => task.setView({ ...running, phase: 'ready', candidates: [candidate, second], selectedCandidateId: second.id }));
+    expect(document.querySelector('[data-general-image-with-direction]')?.textContent).toBe(COPY.withYourDirection);
+    act(() => task.setView({ ...running, phase: 'ready', candidates: [candidate, second], selectedCandidateId: candidate.id }));
+    expect(document.querySelector('[data-general-image-with-direction]')).toBeNull();
+    // A withdrawn direction never applied, so the next draft carries no label.
+    act(() => task.setView({ ...running, candidates: [candidate, second], selectedCandidateId: second.id, pendingDirection: { text: 'Cooler', queuedAt: 2 } }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.withdraw }));
+    expect(task.controller.withdrawDirection).toHaveBeenCalledOnce();
+    act(() => task.setView({ ...running, candidates: [candidate, second], selectedCandidateId: second.id }));
+    act(() => task.setView({ ...running, phase: 'ready', candidates: [candidate, second, third], selectedCandidateId: third.id }));
+    expect(document.querySelector('[data-general-image-with-direction]')).toBeNull();
   });
 
   it('projects a numbered grounding pick over the captured photo and answers through the waiting controller', async () => {
