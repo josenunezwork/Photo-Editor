@@ -194,6 +194,25 @@ describe('source-bound subject preparation', () => {
     expect(cutout).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
   });
+  it('tries a small photo again after an async full-size capture comes back empty', async () => {
+    const source: SubjectBackgroundSource = { identity: {}, width: 30, height: 20, revision: 1, sourceTier: 'S0' };
+    const capture = vi.fn(() => new Uint8Array(600 * 4).fill(255));
+    const captureAsync = vi.fn<(source: SubjectBackgroundSource, signal: AbortSignal) => Promise<Uint8Array | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(new Uint8Array(600 * 4).fill(255));
+    const cutout = vi.fn(async () => new Uint8Array(600).fill(255, 150, 450));
+    const cache = createSubjectBackgroundPreparation({ read: () => source, capture, captureAsync, cutout });
+    const first = cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await first).toBeNull();
+    expect(cache.getStatus()).toBe('unavailable');
+
+    const second = cache.get('subject', 'local', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await second).not.toBeNull();
+    expect(captureAsync).toHaveBeenCalledTimes(2);
+    expect(cache.getStatus()).toBe('ready');
+  });
 });
 
 describe('large source subject preparation', () => {
