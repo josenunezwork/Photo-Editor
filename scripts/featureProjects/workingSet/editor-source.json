@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "209047cba06ac98f1aabbb3d016b191f7508ceca",
-  "editorRevision": "209047cba06ac98f1aabbb3d016b191f7508ceca",
+  "qualifiedBase": "579f84cd2adac600b02fa95b619345153ed7cafb",
+  "editorRevision": "579f84cd2adac600b02fa95b619345153ed7cafb",
   "files": [
     {
       "path": "index.html",
@@ -4046,8 +4046,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts",
-      "sha256": "b357e02f0d63e54cd5b4e10c4df9c4d71291d25de28d0a777376cce71c9f8a7a",
-      "bytes": 6324
+      "sha256": "94bbb71d107cb1fa645312db408d2ec601a1854df7b18cfa08ee8820b39bebf0",
+      "bytes": 8714
     },
     {
       "path": "src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts",
@@ -5851,7 +5851,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "68158752d5ba7bc2e6a0a4c62ab25c5edb3b0700233bd0487b35c7fed96aafc9",
+      "sha256": "bcc3158a7876df3a913ca48df6886a4d98ee3a287ca51ced0fa609e298396fd8",
       "bytes": 14643
     },
     {

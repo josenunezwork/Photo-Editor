@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 15,
+  "epoch": 16,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -314,8 +314,8 @@
     },
     {
       "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts",
-      "row": "b357e02f0d63e54cd5b4e10c4df9c4d71291d25de28d0a777376cce71c9f8a7a",
-      "accepted": "b357e02f0d63e54cd5b4e10c4df9c4d71291d25de28d0a777376cce71c9f8a7a"
+      "row": "94bbb71d107cb1fa645312db408d2ec601a1854df7b18cfa08ee8820b39bebf0",
+      "accepted": "94bbb71d107cb1fa645312db408d2ec601a1854df7b18cfa08ee8820b39bebf0"
     },
     {
       "file": "src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts",
@@ -694,7 +694,7 @@
     },
     {
       "file": "src/engine/ops/registry.ts",
-      "row": "79c02531c9958a44fb684b631f41fb3255143779cc52439ce99693b4878e82a7",
+      "row": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd",
       "accepted": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd"
     },
     {
