@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import {
-  DRAFT_CHOICE_DUMP_MEMORY, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice, hasDraftChoiceCase,
+  DRAFT_CHOICE_DUMP_MEMORY, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice, formatDraftChoiceReport, hasDraftChoiceCase,
   loadDraftChoiceDump, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser, signalTournamentSelector,
   signTestP, truthBestChooser, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
@@ -241,6 +241,54 @@ describe('regret scoring', () => {
     expect(evaluateDraftChoice(cases, truthBestChooser).all).toMatchObject({ casesImproved: 1, meanGain: 96 });
     expect(() => evaluateDraftChoice(cases, () => 'c9')).toThrow(/not one of the drafts/);
     expect(() => evaluateDraftChoice(cases, selectorChooser(() => 'c0'))).toThrow(/no rasters/);
+  });
+});
+
+describe('seeded plant variants', () => {
+  const photo = (n: number) => n.toString(16).padStart(64, '0');
+  // 30 photos, each with two registered cases and three variants of each: variant ids follow `<case>-v<k>-s<seed>`.
+  const bank = Array.from({ length: 30 }, (_, p) => ['a', 'b'].flatMap(base => [`p${p}-${base}`,
+    ...[1, 2, 3].map(k => `p${p}-${base}-v${k}-s7`)].map((id, i) =>
+    truthCase(id, photo(p + 1), [20 + i, 4 + (p % 5), 9], p % 2)))).flat();
+
+  it('keeps every variant of a photo on its base photo\'s side of the tune/check split', () => {
+    const report = evaluateDraftChoice(bank, truthBestChooser);
+    const tuneIds = new Set(report.tuneRows.map(row => row.id));
+    for (const item of bank) {
+      const sameSide = bank.filter(other => other.truth.sourceSha256 === item.truth.sourceSha256)
+        .every(other => tuneIds.has(other.truth.id) === tuneIds.has(item.truth.id));
+      expect(sameSide).toBe(true);
+    }
+    expect(report.check.cases).toBeGreaterThan(0);
+    expect(report.tune.cases + report.check.cases).toBe(bank.length);
+    expect(report.tune.photos + report.check.photos).toBe(30);
+  });
+
+  it('reports regret per source photo with its base cases and variant count, tune photos only', () => {
+    const report = evaluateDraftChoice(bank, recordedMainChooser);
+    expect(report.tunePhotoGroups).toHaveLength(report.tune.photos);
+    const group = report.tunePhotoGroups[0]!;
+    expect(group.cases).toBe(8);
+    expect(group.variants).toBe(6);
+    expect(group.baseCases).toHaveLength(2);
+    expect(group.baseCases.every(id => !/-v[0-9]+-s[0-9]+$/.test(id))).toBe(true);
+    // Main chooses c0 (regret 16 + i - p % 5, i = 0..3) or c1 (regret 0) per photo; each photo's mean is its own.
+    for (const entry of report.tunePhotoGroups) expect([0, 17.5, 16.5, 15.5, 14.5, 13.5]).toContain(entry.meanRegret);
+    const perPhoto = report.tunePhotoGroups.reduce((sum, entry) => sum + entry.meanRegret, 0) / report.tunePhotoGroups.length;
+    expect(report.tune.photoMeanRegret).toBeCloseTo(perPhoto, 12);
+    expect(formatDraftChoiceReport('main', report)).toContain(`Tune photo groups (${report.tunePhotoGroups.length})`);
+  });
+
+  it('loads a dump whose manifest records skipped cases, and leaves them out', async () => {
+    const directory = await temporary();
+    await writeDraftChoiceCase(directory, dumpCase('synthetic-01'));
+    await writeDraftChoiceManifest(directory, {
+      ...manifest([{ id: 'synthetic-01', candidates: 3 }]),
+      skipped: [{ id: 'synthetic-02', reason: 'Offline sandbox exited with 137. (memory limit 512m)' }],
+    });
+    const { manifest: read, cases } = await loadDraftChoiceDump(directory);
+    expect(cases.map(item => item.truth.id)).toEqual(['synthetic-01']);
+    expect(read.skipped).toEqual([{ id: 'synthetic-02', reason: 'Offline sandbox exited with 137. (memory limit 512m)' }]);
   });
 });
 
