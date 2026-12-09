@@ -427,6 +427,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
+        'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
         'src/lib/automation/generalImage/methodBrandMarks.ts',
         'src/lib/marketplace/brandMarks.ts',
         'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
@@ -1178,6 +1179,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
@@ -2160,6 +2162,28 @@ describe('the Ask project Context chunk stays off the Ask-open path', () => {
   });
 });
 
+/** Repo-relative source files a module evaluates at load: value imports and re-exports, never `import type`. */
+function runtimeImports(path: string): string[] {
+  const source = readFileSync(resolve(process.cwd(), path), 'utf8');
+  const specifiers: string[] = [];
+  for (const match of source.matchAll(/^(?:import|export)\s+(type\s+)?(?:([^;]*?)\s+from\s+)?'([^']+)';/gmsu)) {
+    if (match[1] !== undefined) continue;
+    const clause = match[2];
+    const named = clause?.match(/^\{([^}]*)\}$/su)?.[1];
+    if (named !== undefined && named.split(',').map(part => part.trim()).filter(Boolean).every(part => part.startsWith('type '))) continue;
+    specifiers.push(match[3]!);
+  }
+  return specifiers.flatMap(specifier => {
+    const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
+      : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
+    if (base === undefined) return [];
+    for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+      try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
+    }
+    throw new Error(`Cannot resolve ${specifier} from ${path}.`);
+  });
+}
+
 /**
  * `project-method` and `agent-image-task` both statically import `project-method-contracts`. A contracts module that
  * reads a module landing in either adds the reverse edge: the chunks then form a cycle, and a cold load of contracts
@@ -2168,27 +2192,6 @@ describe('the Ask project Context chunk stays off the Ask-open path', () => {
  * which pulled the method-local subject engine). Every module a contracts module reads at load must land elsewhere.
  */
 describe('the project-method-contracts load closure', () => {
-  function runtimeImports(path: string): string[] {
-    const source = readFileSync(resolve(process.cwd(), path), 'utf8');
-    const specifiers: string[] = [];
-    for (const match of source.matchAll(/^(?:import|export)\s+(type\s+)?(?:([^;]*?)\s+from\s+)?'([^']+)';/gmsu)) {
-      if (match[1] !== undefined) continue;
-      const clause = match[2];
-      const named = clause?.match(/^\{([^}]*)\}$/su)?.[1];
-      if (named !== undefined && named.split(',').map(part => part.trim()).filter(Boolean).every(part => part.startsWith('type '))) continue;
-      specifiers.push(match[3]!);
-    }
-    return specifiers.flatMap(specifier => {
-      const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
-        : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-      if (base === undefined) return [];
-      for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
-        try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
-      }
-      throw new Error(`Cannot resolve ${specifier} from ${path}.`);
-    });
-  }
-
   it('reads nothing that lands in agent-image-task or project-method', () => {
     const contracts = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
       .filter(pin => pin.chunk === 'project-method-contracts' && pin.match === 'exact').map(pin => pin.path);
@@ -2196,6 +2199,36 @@ describe('the project-method-contracts load closure', () => {
     const leaks = contracts.flatMap(path => runtimeImports(path)
       .filter(dependency => ['agent-image-task', 'project-method'].includes(manualChunkForPinnedSource(`/repo/${dependency}`, 'standalone') ?? ''))
       .map(dependency => `${path} -> ${dependency}`));
+    expect(leaks).toEqual([]);
+  });
+});
+
+/**
+ * `agent-image-task` statically imports `project-method` (the image task reads saved looks and the method-local
+ * subject engine). The reverse edge makes the two chunks a cycle: it passed chunk evaluation only because neither
+ * chunk read the other's bindings at top level (2026-12-09: `methodLocalSam.ts` read `methodLocalSmoothBackdrop.ts`,
+ * which sat on the generalImage/ prefix). Rollup folds an unpinned module into the chunk that reaches it, so the walk
+ * follows unpinned sources until it meets a pinned one; none of them may be agent-image-task.
+ */
+describe('the project-method load closure', () => {
+  it('never reaches agent-image-task', () => {
+    const roots = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
+      .filter(pin => pin.chunk === 'project-method' && pin.match === 'exact').map(pin => pin.path);
+    expect(roots.length).toBeGreaterThan(30);
+    const leaks: string[] = [];
+    for (const mode of ['standalone', 'hosted'] as const) {
+      const seen = new Set<string>();
+      const walk = (path: string, trail: readonly string[]): void => {
+        for (const dependency of runtimeImports(path)) {
+          const chunk = manualChunkForPinnedSource(`/repo/${dependency}`, mode);
+          if (chunk === 'agent-image-task') leaks.push(`${mode}: ${[...trail, dependency].join(' -> ')}`);
+          if (chunk !== undefined || seen.has(dependency)) continue;
+          seen.add(dependency);
+          walk(dependency, [...trail, dependency]);
+        }
+      };
+      for (const root of roots) walk(root, [root]);
+    }
     expect(leaks).toEqual([]);
   });
 });
