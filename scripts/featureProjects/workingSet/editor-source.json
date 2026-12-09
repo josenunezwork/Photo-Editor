@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb299535bdb3594232291e6cc3af4baae210a069",
-  "editorRevision": "eb299535bdb3594232291e6cc3af4baae210a069",
+  "qualifiedBase": "150ff7c4c13b724ef8372cd44565845b872c0fe6",
+  "editorRevision": "150ff7c4c13b724ef8372cd44565845b872c0fe6",
   "files": [
     {
       "path": "index.html",
@@ -18601,8 +18601,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "5abc4acb6366b1453d2855d69287eb85bd0be696fe64ddecbcf507755f5ffcbb",
-      "bytes": 154373
+      "sha256": "f936f32f3963ec5b1672992fe55af6c87be0d26c910e7b0b7232456f23bbe867",
+      "bytes": 154801
     }
   ]
 }
