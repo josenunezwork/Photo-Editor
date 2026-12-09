@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3e92aeabbea5585d72fed98c23ddce605b3d3367",
-  "editorRevision": "3e92aeabbea5585d72fed98c23ddce605b3d3367",
+  "qualifiedBase": "540e8b45b235b2f6dc132ad869c4ee51ca27771c",
+  "editorRevision": "540e8b45b235b2f6dc132ad869c4ee51ca27771c",
   "files": [
     {
       "path": "index.html",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "1f87758ff2c041a9eb07f3a61ce0e5a8643012a0cde79cfa761ad737af3a16e7",
-      "bytes": 367046
+      "sha256": "0583c1696d42e31a42c5b1e1fd2b07dff5dfefc6facd37033bee4cecb9db8434",
+      "bytes": 368521
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6701,8 +6701,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
-      "sha256": "43fa823f26ab985a94c8eb6bffa71253ca853b4b9acbc50496e5fa08c8c42d2f",
-      "bytes": 82302
+      "sha256": "b24a331463abf6d17ecd0330cd6fa595385bc06b84090412238802140fa70668",
+      "bytes": 82942
     },
     {
       "path": "src/lib/automation/generalImage/upscale.ts",
@@ -12536,8 +12536,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts",
-      "sha256": "1f2844c1aa8ae5f0d1ec2928c5def6ef67fc1765539d4d78359b0d844d5bd5ec",
-      "bytes": 2830
+      "sha256": "35e8b4177784d0eadde3318eafd01985c95d2592508a8005c7156baf5432a40d",
+      "bytes": 2890
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts",
