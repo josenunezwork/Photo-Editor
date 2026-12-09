@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cfcef1abeffb68b1ce1e0367c6bdbb85331b5e88",
-  "editorRevision": "cfcef1abeffb68b1ce1e0367c6bdbb85331b5e88",
+  "qualifiedBase": "cb8bc089f9ec86a2e9e815f39412ec7acccaa00f",
+  "editorRevision": "cb8bc089f9ec86a2e9e815f39412ec7acccaa00f",
   "files": [
     {
       "path": "index.html",
@@ -14386,8 +14386,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/projectPhotoSubjectAnalyzer.ts",
-      "sha256": "02652af41f27d0aca5ed1f6ab496063d1cfa53509f1a0259900527e5be37fbd0",
-      "bytes": 1818
+      "sha256": "be5d8c6242b94636c774d51d820203238d4fe115663a8399479469ea8b61d6e1",
+      "bytes": 2467
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts",
