@@ -13,7 +13,6 @@ import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
 import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
-import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
