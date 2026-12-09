@@ -8,6 +8,8 @@
 /** The free route answered and could not separate the product. */
 export const PAID_OUTLINE_ELIGIBLE_TOKENS: ReadonlySet<string> = new Set([
   'not-separated', 'no-subject',
+  // A quiet studio backdrop the product blends into: the same outline failure as not-separated, named by its cause.
+  'low-contrast',
   // Object-model refusals of its own matte.
   'model-unsure', 'edge-disagreement', 'implausible-subject-size', 'contradicts-classical-mask',
 ]);

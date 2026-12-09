@@ -1,14 +1,15 @@
 {
-  "base": "b115d754c8955b167426b52bac38cd383321bb95e1336550737ab8921e09de54",
-  "accepted": "95801fa7b5b04ad138c30c053c5f607211363d47ffaccd655f43efb6624f3200",
+  "base": "1a650080d75cb3d7648d91ce50558e969b87d8879e6c13e092eec6fda4e73dd0",
+  "accepted": "0b0b36920e74f10412231547b315d34e82bbbc1aab581ba46278aaa333752094",
   "declarations": [
     {
-      "lane": "askhandoff",
+      "lane": "mtc-lowsam",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/project/jobs/projectMethodTypes.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."
+      "kind": "identity-change",
+      "reason": "A smooth-backdrop hold on a quiet studio backdrop whose product is too close in tone to it now records low-contrast instead of not-separated (smoothBackdropRefusalReason). projectMethodTypes.ts adds low-contrast to POINT_CUTOUT_FAILURES so that hold keeps the point-repair offer it had (strict parity with not-separated, tested). Admitted mattes and every other hold are unchanged; saved Looks whose proofs held such a photo record a different reason."
     }
   ],
   "legacyIdentity": []

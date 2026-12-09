@@ -525,8 +525,9 @@ export function coverReviewChanges(
  * crops leave no room for full coverage) has no spare slot, so it only reports what its capped tiles dropped.
  * A difference crop cut narrower than its ranked box (`uncutRoi`) counts as covering that box when tiles are chosen, so
  * the cut never evicts another ranked crop; the columns it cut off are handled like a capped tile's remainder.
- * Every supplied hotspot (ranked `hotspot` crops, wherever they rank, and `unshownHotspots`) ends either inside one
- * returned crop or as an `uncovered` entry with its crop box, after the tile entries.
+ * Every supplied hotspot (ranked `hotspot` crops, wherever they rank, and `unshownHotspots`) ends either inside the
+ * returned crops (one crop, or a cut crop and its spare windows together) or as an `uncovered` entry with its crop
+ * box, after the tile entries.
  */
 export function coverReviewChangesWithRemainder(
   before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
@@ -607,8 +608,9 @@ function suppliedHotspots(ranked: readonly CropPair[]): Readonly<{ box: PixelRec
 }
 
 /**
- * Supplied hotspots that no shown non-control crop contains and no `listed` entry already names: each with its padded
- * crop box and the changed pixels inside it that no shown crop or listed entry covers (0 for an unchanged defect).
+ * Supplied hotspots with at least one pixel of their box outside every shown non-control crop and `listed` entry
+ * (a box split across a cut crop and its spare window counts as shown): each with its padded crop box and the changed
+ * pixels inside it that no shown crop or listed entry covers (0 for an unchanged defect).
  */
 function unshownHotspots(
   before: Raster, after: Raster, hotspots: readonly Readonly<{ box: PixelRect; roi: PixelRect }>[],
@@ -617,9 +619,15 @@ function unshownHotspots(
   if (hotspots.length === 0) return [];
   const { width, height } = after;
   const visible = shown.filter(crop => crop.reason !== 'control');
-  const missing = hotspots.filter(({ box }) => !visible.some(view => contains(view.roi, box)) && !listed.some(entry => contains(entry.roi, box)));
-  if (missing.length === 0) return [];
+  const uncontained = hotspots.filter(({ box }) => !visible.some(view => contains(view.roi, box)) && !listed.some(entry => contains(entry.roi, box)));
+  if (uncontained.length === 0) return [];
   const covered = rasterize([...visible.map(crop => crop.roi), ...listed.map(entry => entry.roi)], width, height);
+  const missing = uncontained.filter(({ box }) => {
+    if (box.width <= 0 || box.height <= 0 || box.x < 0 || box.y < 0 || box.x + box.width > width || box.y + box.height > height) return true;
+    for (let y = box.y; y < box.y + box.height; y++) if (covered.subarray(y * width + box.x, y * width + box.x + box.width).includes(0)) return true;
+    return false;
+  });
+  if (missing.length === 0) return [];
   return missing.map(({ box, roi }): UnshownHotspot => {
     let changedPixels = 0;
     for (let y = roi.y; y < roi.y + roi.height; y++) {
@@ -1076,8 +1084,8 @@ export interface RankCropsOptions {
  * marks a crop from a supplied hotspot box (present only when hotspots were supplied), so re-tiling keeps it, and
  * `hotspotBox` is that box clipped to the frame. A difference crop cut narrower keeps its ranked box in `uncutRoi`, so
  * coverage counts the cut-off columns as this crop's and names them instead of re-tiling for them. The first crop
- * carries `unshownHotspots`: supplied hotspots no returned crop contains (no slot, or wider than the difference
- * window), each with its padded crop box; `coverReviewChangesWithRemainder` reads them from every ranked crop, so they
+ * carries `unshownHotspots`: supplied hotspots the returned crops together do not show (no slot, or wider than the
+ * difference window), each with its padded crop box; `coverReviewChangesWithRemainder` reads them from every ranked crop, so they
  * survive a caller's `{ ...crop }` copies. All three are absent when no hotspots or difference view were asked for.
  */
 export type ReviewCropPair = CropPair & Readonly<{

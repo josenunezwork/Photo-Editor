@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -114,12 +114,16 @@ export function createGeneralImageTaskController(
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
   // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
-  // call. The paid control shows them before the person agrees (`paidStartExtraSlots` in the view); corrections
-  // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and
-  // only for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
-  const startTurnExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true,
-    nearMissRefine: options.nearMissSecondPaid === 'auto' });
-  const continuationExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true });
+  // call: the graphic print's retry, and only for a turn whose input can reach the print. Set from the turn's own
+  // input just before the spend ledger starts it, and put in the view (`paidStartExtraSlots`) for the paid controls
+  // shown during that task; the control beside Start asks the same question of the input it would send. Corrections
+  // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and only
+  // for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
+  const extraSlotsForTurn = (turn: GeneralImageTaskInput | null, start = true) => declaredExtraPaidSlots({
+    graphicPrintRetry: options.paidGraphicPrint !== false && turn !== null && turnMaySendGraphicPrint(turn),
+    nearMissRefine: start && options.nearMissSecondPaid === 'auto',
+  });
+  let startTurnExtraSlots = extraSlotsForTurn(null);
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -1014,7 +1018,8 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
-      spend.startTask(continuationExtraSlots);
+      startTurnExtraSlots = extraSlotsForTurn(input, false);
+      spend.startTask(startTurnExtraSlots);
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -1355,6 +1360,7 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
+        startTurnExtraSlots = extraSlotsForTurn(input);
         spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots);
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();

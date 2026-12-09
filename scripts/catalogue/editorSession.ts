@@ -26,6 +26,7 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
 
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
+import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 
 export interface CatalogueEditorSession {
   readonly startupMs: number;
@@ -159,6 +160,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   });
 
   let browser: Browser | undefined;
+  let egressSink: EgressSink | undefined;
   let page: Page;
   let origin = '';
 
@@ -168,24 +170,23 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
     if (!resolvedOrigin) throw new Error('Local Vite loopback server unavailable.');
     origin = resolvedOrigin;
 
-    browser = await chromium.launch(headlessLaunchOptions({
-      channel: 'chromium',
-      args: [
-        '--enable-webgl',
-        '--ignore-gpu-blocklist',
-        '--force-color-profile=srgb',
-        '--disable-background-networking',
-        '--disable-component-update',
-      ],
-    }));
-    const context = await browser.newContext();
-    const allowedOrigin = new URL(origin).origin;
-    await context.route('**/*', route => {
-      const reqUrl = route.request().url();
-      if (reqUrl.startsWith('blob:') || reqUrl.startsWith('data:')) return route.continue();
-      const parsed = new URL(reqUrl);
-      return parsed.origin === allowedOrigin ? route.continue() : route.abort();
+    // Only the Vite origin is reachable: everything else goes to a proxy that drops it. No request
+    // interception, so the rendered-pixel POSTs are not copied through CDP as base64 (scripts/cli/loopbackEgress.ts).
+    egressSink = await startEgressSink();
+    browser = await chromium.launch({
+      ...headlessLaunchOptions({
+        channel: 'chromium',
+        args: [
+          '--enable-webgl',
+          '--ignore-gpu-blocklist',
+          '--force-color-profile=srgb',
+          '--disable-background-networking',
+          '--disable-component-update',
+        ],
+      }),
+      proxy: loopbackOnlyProxy(origin, egressSink.port),
     });
+    const context = await browser.newContext();
     page = await context.newPage();
     await page.goto(new URL('/catalogue-editor.html', origin).href);
     await page.evaluate(async cacheMb => {
@@ -194,6 +195,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
     }, process.env[ANALYSIS_CACHE_ENV_VAR]);
   } catch (error) {
     await browser?.close();
+    await egressSink?.close();
     await server.close();
     await rm(cacheDir, { recursive: true, force: true });
     throw error;
@@ -323,6 +325,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
         try {
           await browser?.close();
         } finally {
+          await egressSink?.close();
           await server.close();
           await rm(cacheDir, { recursive: true, force: true });
         }

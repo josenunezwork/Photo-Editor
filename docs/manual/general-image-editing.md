@@ -31,6 +31,14 @@ generation in Ask** in **Preferences**. **Start** submits the captured photo wit
 it does not capture a replacement automatically. During a request, **Details** →
 **Request setup** shows the choices that were used.
 
+To put a logo or other graphic on a product, attach it with **Add Reference** (or attach it in Ask) and say
+where it goes. The graphic is placed on this device. If you also tick the attachment for sending to the image
+service, the service is asked to print it onto the surface, and the print replaces the on-device placement only
+when it matches your graphic. A print that does not match is discarded and asked for once more; both tries are
+charged. The paid line then reads **Up to 2 tries** with the most both can hold, before you send. Without the
+tick nothing about the graphic is sent or charged. A graphic too close in colour to its surface, and a photo
+larger than about 2.8 megapixels, keep the on-device placement at no cost.
+
 After the first request, **Show Me** or a starting point can reuse the kept choices. Requests
 with paid image editing show the named image service and the allowance before you send.
 A changed image service requires a fresh choice.

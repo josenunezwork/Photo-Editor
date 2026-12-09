@@ -14,9 +14,10 @@ export interface GeneralImageTaskControllerOptions {
   readonly createTaskId?: () => string;
   readonly createPreview?: typeof createGeneralImagePreview;
   /**
-   * Offers a placed graphic to the paid print (sources/graphicPrintSource.ts). Off unless set: without it a graphic
-   * is placed on the device only, and nothing about it is sent or charged. When set, a turn may make one more paid
-   * image call (the print's single retry); the paid control's image count and hold follow from that limit as before.
+   * Offers a placed graphic to the paid print (sources/graphicPrintSource.ts). On unless set to false: with false a
+   * graphic is placed on the device only, and nothing about it is sent or charged. While on, a turn started with an
+   * attachment the person approved for sending declares one more paid image call (the print's single retry) and its
+   * paid control shows that before the person agrees; every other turn is a one-call turn exactly as with false.
    */
   readonly paidGraphicPrint?: boolean;
   /**

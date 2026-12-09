@@ -46,9 +46,21 @@ describe('studio-shadow offer on mid-tone and tinted sweeps', () => {
     expect(midToneSweepAdmissions.reached).toBe(before);
   });
 
+  it('vignetted beige #e6d2aa now reads plain through the warm-paper cutout and is offered without the mid-tone test', () => {
+    // plainBackgroundCutout's warm-paper fallback admits beige paper the default sweep field refuses, so the
+    // classical route holds the matte and every plain-backdrop operation is offered (mtc-beige).
+    const before = midToneSweepAdmissions.reached;
+    const scene = measure(sweep([0xe6, 0xd2, 0xaa], 28));
+    expect(scene.backdrop).toBe('plain');
+    expect(scene.midToneSweep).toBeUndefined();
+    expect(scene.subject).not.toBeNull();
+    expect(offered(scene)).toBe(true);
+    expect(GENERAL_IMAGE_LAYER_OPERATIONS.frame.available(scene)).toBe(true);
+    expect(midToneSweepAdmissions.reached).toBe(before);
+  });
+
   it.each([
     ['vignetted grey #808080', sweep([0x80, 0x80, 0x80], 28)],
-    ['vignetted beige #e6d2aa', sweep([0xe6, 0xd2, 0xaa], 28)],
   ] as const)('%s is not offered on main and is now offered through the mid-tone sweep test', (_name, floor) => {
     const { reached, admitted } = midToneSweepAdmissions;
     const scene = measure(floor);

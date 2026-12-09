@@ -128,7 +128,6 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
 export function defaultEngineImageService(args: readonly string[], available: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }>): string[] {
   const result = [...args];
   const configuredProvider = flag(args, 'image-provider');
-  const configuredOrder = flag(args, 'image-providers');
   if (configuredProvider === 'none') return result;
   const automatic = !args.includes('--image-provider') && !args.includes('--image-providers');
   if (automatic) {
@@ -137,7 +136,10 @@ export function defaultEngineImageService(args: readonly string[], available: Re
     else return [...result, '--image-provider', 'none'];
   }
   if (!args.includes('--image-cost-micros')) {
-    const includesGemini = (configuredProvider ?? configuredOrder)?.split(',').some(value => value.trim() === 'gemini');
+    // Read the route from `result`, so the provider chosen automatically above counts. Gemini refuses a whole-photo or
+    // reference call below GEMINI_IMAGE_MIN_RESERVATION_MICROS, which covers the default model's price bound.
+    const route = flag(result, 'image-provider') ?? flag(result, 'image-providers');
+    const includesGemini = route?.split(',').some(value => value.trim() === 'gemini');
     result.push('--image-cost-micros', includesGemini ? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS) : '500000');
   }
   return result;

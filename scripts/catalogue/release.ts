@@ -2,10 +2,9 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
-import { folderOf, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
+import { folderOf, isCatalogueSourceFileName, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { canonical, hash } from './identity';
 import type { Options } from './args';
 import type { ImageRow } from './report';
@@ -136,7 +135,7 @@ function sourceName(source: string): string {
 /** Prepare reads PNG and JPEG only (it refuses the rest as `unsupported-extension`); Method reads every admitted format. */
 const PREPARE_READS = /\.(png|jpe?g)$/iu;
 
-/** Originals Method takes over: Prepare holds, plus admitted formats Prepare cannot read (WebP, `.jpe`). */
+/** Originals Method takes over: Prepare holds, plus admitted formats Prepare cannot read (WebP, HEIC, `.jpe`). */
 export function heldReleaseSources(rows: readonly PrepareRow[]): string[] {
   if (rows.some(row => !row.complete)) throw new Error('Use a completed Prepare manifest.');
   const released = new Set(rows.filter(row => row.approvedForRelease).map(row => sourceName(row.sourceImage)));
@@ -284,7 +283,7 @@ async function inventory(input: string, edges?: (number | null)[]) {
   const sources: { source: string; sha256: string }[] = [];
   for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
     refuseHeldOutPath(entry.name);
-    if (!isBatchCliImageFileName(entry.name)) continue;
+    if (!isCatalogueSourceFileName(entry.name)) continue;
     if (!entry.isFile()) throw new Error('Source images must be regular files.');
     const bytes = await batchRead(join(input, entry.name), 128 * 1024 ** 2);
     sources.push({ source: entry.name, sha256: hash(bytes) });

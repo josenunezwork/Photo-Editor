@@ -12,6 +12,7 @@ import { expectedEngineDurationLabel, recordEngineEstimate, recordImageServiceRe
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
+import { declaredExtraPaidSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
@@ -181,6 +182,23 @@ const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimentin
 export const GENERAL_IMAGE_DISCARD_UNDO_MS = 10_000;
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
+
+/**
+ * The attachments a Start sends as approved references. Start builds its input from this and the paid line beside
+ * Start reads it too, so the line counts the graphic print's retry exactly when the turn can make it.
+ */
+function approvedReferencesForStart(assets: readonly GeneralImageAsset[], approvedIds: ReadonlySet<string>, allowImageServices: boolean,
+  imageService: Parameters<typeof imageServiceSupportsApprovedReferences>[0]) {
+  return allowImageServices && imageServiceSupportsApprovedReferences(imageService)
+    ? assets
+        .filter(asset => asset.role === 'reference' && approvedIds.has(asset.id))
+        .map(asset => Object.freeze({
+          assetId: asset.id,
+          purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
+          disclosed: true as const,
+        }))
+    : [];
+}
 
 /** The captured selection and an imported mask independently narrow one task edit area. */
 function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: GeneralImageCapture): readonly GeneralImageAsset[] | null {
@@ -613,6 +631,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     return null;
   }, [allowImageServices, effectiveAllowance, imageService, ledgerBlockedReason, state.view]);
+  // What a Start with the attachments now in the form declares beside its first paid call (paidTurnCalls.ts).
+  const startExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: turnMaySendGraphicPrint({
+    assets, approvedImageReferences: approvedReferencesForStart(assets, approvedImageReferenceIds, allowImageServices, imageService) }) });
   const holdSummaryFor = (entry: GeneralImagePaidEntryPointId, perImageMicros: number | null = imageService?.maxCostMicrosPerCall ?? null) => pendingPaidActionSummary({
     entry,
     allowImageServices,
@@ -620,6 +641,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     view: state.view,
     remainingAllowanceMicros: activeRemainingAllowance,
     maxCallHoldMicros: imageService?.maxCostMicrosPerCall ?? null,
+    startExtraSlots,
   }, typicalImageMicros);
   const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
@@ -1131,15 +1153,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         : importedMask
           ? 'person'
           : undefined;
-      const approvedImageReferences = allowImageServices && imageServiceSupportsApprovedReferences(state.worker?.imageService)
-        ? taskAssets
-            .filter(asset => asset.role === 'reference' && approvedImageReferenceIds.has(asset.id))
-            .map(asset => Object.freeze({
-              assetId: asset.id,
-              purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
-              disclosed: true as const,
-            }))
-        : [];
+      const approvedImageReferences = approvedReferencesForStart(taskAssets, approvedImageReferenceIds, allowImageServices, state.worker?.imageService);
       const taskInput: GeneralImageTaskInput = {
         ...(retryAssignmentId ? { assignmentId: retryAssignmentId, assignmentAllowanceMicros: nextAllowance } : {}),
         candidateCount: 1, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,

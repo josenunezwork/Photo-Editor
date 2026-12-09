@@ -1,12 +1,18 @@
 /**
  * The one folder scan for the folder commands (`catalogue:release`, `audit-set`): which entries are originals the batch
- * CLI reads (the shared `isBatchCliImageFileName` list: PNG, JPEG and WebP), and which are left out and why. With
+ * CLI reads (the shared `isBatchCliImageFileName` list: PNG, JPEG and WebP, plus HEIC/HEIF), and which are left out and why. With
  * `recursive`, subfolders are walked too and every path is relative to the input folder, with `/` separators.
  */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isBatchCliImageFileName } from '@/lib/image/openableImageFile';
 import { refuseHeldOutPath } from './batchJournal';
+
+/** HEIC/HEIF originals, read by the editor's own libheif decoder (`decodeSourceSrgb`); Prepare does not read them, Method does. */
+const HEIC_NAME = /\.(heic|heif)$/iu;
+
+/** A file name the catalogue folder commands read: the editor's batch list plus HEIC/HEIF. */
+export const isCatalogueSourceFileName = (name: string): boolean => isBatchCliImageFileName(name) || HEIC_NAME.test(name);
 
 /** Extensions a person would call a photo; any of them a folder run cannot read is reported, never dropped silently. */
 const PHOTO_LIKE = /\.(jpe|webp|gif|bmp|avif|tiff?|heic|heif|dng|raw|cr2|nef|arw|psd)$/iu;
@@ -36,7 +42,7 @@ export async function scanCatalogueFolder(input: string, options: { readonly rec
         if (!options.recursive) skipped.push({ source: path + '/', reason: 'subfolder-not-read', photo: true });
         else if (entry.name === 'fixtures') throw new Error(FIXTURE_BANK);
         else await walk(path);
-      } else if (isBatchCliImageFileName(entry.name)) {
+      } else if (isCatalogueSourceFileName(entry.name)) {
         if (!entry.isFile()) throw new Error('Source images must be regular files.');
         images.push(path);
       } else skipped.push({ source: path, reason: PHOTO_LIKE.test(entry.name) ? 'unsupported-format' : 'not-an-image', photo: PHOTO_LIKE.test(entry.name) });
@@ -52,4 +58,4 @@ export function folderOf(path: string): string {
   return slash < 0 ? '' : path.slice(0, slash);
 }
 
-export const NO_ORIGINALS = 'Input needs PNG, JPEG or WebP originals in a flat folder (or pass --recursive for subfolders).';
+export const NO_ORIGINALS = 'Input needs PNG, JPEG, WebP or HEIC originals in a flat folder (or pass --recursive for subfolders).';

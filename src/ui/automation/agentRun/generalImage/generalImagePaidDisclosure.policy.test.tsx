@@ -7,6 +7,7 @@ import type { GeneralImageFollowups as Followups } from '@/automationRuntime/gen
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { declaredExtraPaidSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -564,6 +565,32 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     expect(during(2, [200_000])).toBe('Up to 2 tries · never more than $1.70');
     expect(during(1, [200_000])).toBe('1 try · never more than $0.20');
     expect(during(1)).toBe('Never more than $1.50');
+  });
+
+  it('counts the graphic print\'s retry beside Start only when the form carries a graphic approved for sending', () => {
+    const graphic = { id: 'g1', role: 'reference' }, source = { id: 'source', role: 'source' };
+    const line = (form: Parameters<typeof turnMaySendGraphicPrint>[0], perImageMicros = 1_500_000, remainingAllowanceMicros = 2_000_000, entry: 'start' | 'send-card' = 'start') => pendingPaidActionSummary({
+      entry, allowImageServices: true, perImageMicros, remainingAllowanceMicros, maxCallHoldMicros: 1_500_000, view: null,
+      startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: turnMaySendGraphicPrint(form) }),
+    }, 130_000);
+    const before = (perImageMicros = 1_500_000) => pendingPaidActionSummary({ entry: 'start', allowImageServices: true, perImageMicros, remainingAllowanceMicros: 2_000_000, maxCallHoldMicros: 1_500_000, view: null }, 130_000);
+    // No graphic, or a graphic that is attached but not ticked for sending: the line is the one-call line, byte for byte.
+    for (const form of [{ assets: [source] }, { assets: [source, graphic] }, { assets: [source, graphic], approvedImageReferences: [] }]) {
+      expect(line(form)).toBe(before());
+      expect(line(form)).toBe(generalImagePaidHoldSummary(1, 1_500_000, 130_000));
+      expect(line(form, 150_000)).toBe(before(150_000));
+    }
+    expect(before()).toBe('About $0.13 · never more than $1.50');
+    // An approved graphic at the code defaults ($1.50 per image, $2.00 allowance): two tries, the two holds summed.
+    const approved = { assets: [source, graphic], approvedImageReferences: [{ assetId: 'g1' }] };
+    expect(line(approved)).toBe('Up to 2 tries · about $0.13 · never more than $1.70');
+    expect(formatSendCardPaidHoldDisclosure(line(approved, 1_500_000, 2_000_000, 'send-card'), 2_000_000)).toBe('Up to 2 tries · about $0.13 · never more than $1.70 · $2.00 left');
+    // A $0.50 per-image ceiling; and a marked area inside the $0.50 quick allowance.
+    expect(pendingPaidActionSummary({ entry: 'start', allowImageServices: true, perImageMicros: 500_000, remainingAllowanceMicros: 2_000_000, maxCallHoldMicros: 500_000, view: null, startExtraSlots: ['regional'] }))
+      .toBe('Up to 2 tries · never more than $0.70');
+    expect(line(approved, 200_000, 500_000)).toBe('Up to 2 tries · about $0.13 · never more than $0.40');
+    // The allowance covers one call only: one try, said so.
+    expect(line(approved, 1_500_000, 1_699_999)).toBe('1 try · about $0.13 · never more than $1.50');
   });
 
   it('Three Options + new direction while the planner is slow discloses 3 images ($4.50) on Send and matches the revised turn dispatch', async () => {

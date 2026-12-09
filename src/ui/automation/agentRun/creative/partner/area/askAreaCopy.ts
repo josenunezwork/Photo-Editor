@@ -18,6 +18,8 @@ export const ASK_AREA_COPY = Object.freeze({
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
   /** With an area already there, Brush refines it in place. */
   brushRefineHint: 'Drag to add to the area · hold Alt (Option on a Mac) and drag to take away · Esc when done',
+  firstRunHint: 'Click or brush the photo to change just that part.',
+  clearedBySize: 'The marked area was cleared because the photo changed size.',
   composerQuestion: 'What would you like to change in this area?',
   pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
   cancelPendingDrag: 'Cancel',

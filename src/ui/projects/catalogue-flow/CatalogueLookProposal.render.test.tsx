@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
+import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { HAND_BUILT_DEFAULTS, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { lookChipView } from './catalogueLookChips';
@@ -31,7 +32,7 @@ const renderPanel = (extra: Partial<Parameters<typeof CatalogueLookProposal>[0]>
   render(<CatalogueLookProposal onChange={vi.fn()} onNotNow={vi.fn()} onStarted={vi.fn()} project={project} {...extra} />);
 
 beforeEach(() => { setup(); });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); reportObjectModelDownload(null); });
 
 it('names each chip group in a small caption and keeps the groups in one row', () => {
   renderPanel();
@@ -138,4 +139,19 @@ it('answers a refusal calmly with up to three changes that can be made, and keep
   expect(screen.queryByRole('group', { name: COPY.wordsSuggestionsLabel })).toBeNull();
   // The field is never disabled, so focus is not lost while the samples are tried again.
   expect(field.disabled).toBe(false);
+});
+
+it('says the look model is downloading, with its size and progress, before the sample count, and nothing once it is in', () => {
+  setup();
+  mocks.proposal = { ...mocks.proposal, ready: false, step: { kind: 'wait' },
+    chips: { ...(mocks.proposal.chips as object), adjusted: false },
+    authoring: { ...(mocks.proposal.authoring as object), trialProgress: { done: 0 } } };
+  renderPanel();
+  expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
+  act(() => reportObjectModelDownload({ loaded: 88_000_000, total: 176_000_000 }));
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 50%')).toBeTruthy();
+  expect(screen.queryByText(COPY.trying(0, 3))).toBeNull();
+  act(() => reportObjectModelDownload(null));
+  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
+  expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
 });

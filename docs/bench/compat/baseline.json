@@ -1,8 +1,8 @@
 {
  "version": 1,
- "commit": "7f41090bb01948aa7ba23354d24df9aae246333f",
- "ranAt": "2026-12-06T22:03:10.948Z",
- "seconds": 35,
+ "commit": "556f2b28bca852fa52701a1e5f69e1298012c4fe",
+ "ranAt": "2026-12-09T05:29:52.530Z",
+ "seconds": 36,
  "corpus": "tests/fixtures/compat/manifest.json",
  "files": 66,
  "headline": "handle",
@@ -11,14 +11,14 @@
    "label": "handle (Chromium folder pick in Project Detail: ingest keeps a file handle; the photo is decoded when opened and when exported)",
    "score": {
     "total": 66,
-    "passed": 56,
-    "opened": 52,
+    "passed": 64,
+    "opened": 60,
     "failedSafely": 4,
     "byCategory": {
      "png": {
       "total": 10,
-      "passed": 9,
-      "opened": 9
+      "passed": 10,
+      "opened": 10
      },
      "jpeg": {
       "total": 12,
@@ -27,13 +27,13 @@
      },
      "tiff": {
       "total": 13,
-      "passed": 9,
-      "opened": 9
+      "passed": 12,
+      "opened": 12
      },
      "heic": {
       "total": 2,
-      "passed": 0,
-      "opened": 0
+      "passed": 2,
+      "opened": 2
      },
      "avif": {
       "total": 1,
@@ -57,8 +57,8 @@
      },
      "psd": {
       "total": 7,
-      "passed": 5,
-      "opened": 5
+      "passed": 7,
+      "opened": 7
      },
      "ora": {
       "total": 1,
@@ -87,32 +87,6 @@
      }
     },
     "failures": [
-     {
-      "failure": "decode-error",
-      "count": 3,
-      "files": [
-       "psd-cmyk8.psd",
-       "psb-rgb8.psb",
-       "tiff-float32.tif"
-      ]
-     },
-     {
-      "failure": "wrong-colour",
-      "count": 3,
-      "files": [
-       "tiff-prophoto16.tif",
-       "tiff-adobergb8.tif",
-       "apng-animated.png"
-      ]
-     },
-     {
-      "failure": "skipped-extension",
-      "count": 2,
-      "files": [
-       "heic-8bit.heic",
-       "heic-10bit.heic"
-      ]
-     },
      {
       "failure": "wrong-orientation",
       "count": 1,
@@ -358,20 +332,20 @@
     {
      "file": "heic-8bit.heic",
      "category": "heic",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "heic-10bit.heic",
      "category": "heic",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "failure": null,
+     "detail": "max dE2000 0.88"
     },
     {
      "file": "avif-alpha.avif",
@@ -439,20 +413,20 @@
     {
      "file": "psd-cmyk8.psd",
      "category": "psd",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "decode-error",
-     "detail": "PSD color mode CMYK is not supported by the browser interchange library."
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "psb-rgb8.psb",
      "category": "psd",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "decode-error",
-     "detail": "PSB Large Document files are not supported."
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "ora-layered.ora",
@@ -493,29 +467,29 @@
     {
      "file": "tiff-prophoto16.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-colour",
-     "detail": "max dE2000 14.05 (limit 2.00), max alpha delta 0.00; worst gradient0"
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-adobergb8.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-colour",
-     "detail": "max dE2000 7.79 (limit 2.00), max alpha delta 0.00; worst red"
+     "failure": null,
+     "detail": "max dE2000 0.33"
     },
     {
      "file": "tiff-float32.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "decode-error",
-     "detail": "Floating-point or signed TIFF samples are not supported."
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "psd-rgb32.psd",
@@ -556,11 +530,11 @@
     {
      "file": "apng-animated.png",
      "category": "png",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-colour",
-     "detail": "max dE2000 39.93 (limit 1.50), max alpha delta 0.00; worst alpha64"
+     "failure": null,
+     "detail": "max dE2000 0.34"
     },
     {
      "file": "jpeg-xmp-orient6.jpg",
@@ -730,8 +704,8 @@
    "label": "snapshot (drop or picker without a file handle: ingest decodes and stores full pixels)",
    "score": {
     "total": 66,
-    "passed": 57,
-    "opened": 53,
+    "passed": 64,
+    "opened": 60,
     "failedSafely": 4,
     "byCategory": {
      "png": {
@@ -746,13 +720,13 @@
      },
      "tiff": {
       "total": 13,
-      "passed": 9,
-      "opened": 9
+      "passed": 12,
+      "opened": 12
      },
      "heic": {
       "total": 2,
-      "passed": 0,
-      "opened": 0
+      "passed": 2,
+      "opened": 2
      },
      "avif": {
       "total": 1,
@@ -776,8 +750,8 @@
      },
      "psd": {
       "total": 7,
-      "passed": 5,
-      "opened": 5
+      "passed": 7,
+      "opened": 7
      },
      "ora": {
       "total": 1,
@@ -806,31 +780,6 @@
      }
     },
     "failures": [
-     {
-      "failure": "decode-error",
-      "count": 3,
-      "files": [
-       "psd-cmyk8.psd",
-       "psb-rgb8.psb",
-       "tiff-float32.tif"
-      ]
-     },
-     {
-      "failure": "skipped-extension",
-      "count": 2,
-      "files": [
-       "heic-8bit.heic",
-       "heic-10bit.heic"
-      ]
-     },
-     {
-      "failure": "wrong-colour",
-      "count": 2,
-      "files": [
-       "tiff-prophoto16.tif",
-       "tiff-adobergb8.tif"
-      ]
-     },
      {
       "failure": "wrong-orientation",
       "count": 1,
@@ -1076,20 +1025,20 @@
     {
      "file": "heic-8bit.heic",
      "category": "heic",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "failure": null,
+     "detail": "max dE2000 0.38"
     },
     {
      "file": "heic-10bit.heic",
      "category": "heic",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "skipped-extension",
-     "detail": "isIngestableFileName refused the name"
+     "failure": null,
+     "detail": "max dE2000 0.88"
     },
     {
      "file": "avif-alpha.avif",
@@ -1157,20 +1106,20 @@
     {
      "file": "psd-cmyk8.psd",
      "category": "psd",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "decode-error",
-     "detail": "PSD color mode CMYK is not supported by the browser interchange library."
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "psb-rgb8.psb",
      "category": "psd",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "decode-error",
-     "detail": "PSB Large Document files are not supported."
+     "failure": null,
+     "detail": "max dE2000 0.00"
     },
     {
      "file": "ora-layered.ora",
@@ -1211,29 +1160,29 @@
     {
      "file": "tiff-prophoto16.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-colour",
-     "detail": "max dE2000 14.05 (limit 2.00), max alpha delta 0.00; worst gradient0"
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "tiff-adobergb8.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "wrong-colour",
-     "detail": "max dE2000 7.79 (limit 2.00), max alpha delta 0.00; worst red"
+     "failure": null,
+     "detail": "max dE2000 0.33"
     },
     {
      "file": "tiff-float32.tif",
      "category": "tiff",
-     "opens": false,
-     "exports": false,
+     "opens": true,
+     "exports": true,
      "failsSafely": false,
-     "failure": "decode-error",
-     "detail": "Floating-point or signed TIFF samples are not supported."
+     "failure": null,
+     "detail": "max dE2000 0.08"
     },
     {
      "file": "psd-rgb32.psd",

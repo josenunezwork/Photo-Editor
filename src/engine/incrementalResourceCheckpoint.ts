@@ -14,15 +14,17 @@
  */
 
 import {
+  captureCheckpointTextureSnapshotAsync,
   captureRawTextureSnapshotAsync,
   refreshRawTextureSnapshotRegionAsync,
+  type CheckpointTextureSnapshot,
   type RawTextureSnapshot,
   type RawTextureSnapshotRole,
 } from './gl/rawTextureSnapshot';
 import type { Texture } from './gl/texture';
 import {
   RESOURCE_MANAGER_SNAPSHOT_VERSION,
-  type LayerResourceSnapshot,
+  type CheckpointLayerResourceSnapshot,
   type ResourceManagerSnapshot,
 } from './ResourceManager';
 
@@ -62,15 +64,16 @@ interface TextureWitness {
   readonly height: number;
 }
 
-interface CachedTexture {
+interface CachedTexture<S extends CheckpointTextureSnapshot = CheckpointTextureSnapshot> {
   readonly witness: TextureWitness;
-  readonly snapshot: RawTextureSnapshot;
+  readonly snapshot: S;
 }
 
 interface CachedResource {
   readonly revision: number;
+  /** RGBA16F colour is held as native half bits, like a full checkpoint capture. */
   readonly source: CachedTexture;
-  readonly mask: CachedTexture | null;
+  readonly mask: CachedTexture<RawTextureSnapshot> | null;
 }
 
 /** A run of region-only revision bumps: `count` bumps starting at `baseRevision`, with their union per kind. */
@@ -199,14 +202,15 @@ export class IncrementalResourceCheckpoint {
     let texturesKept = 0;
     let texturesPatched = 0;
     let texturesRead = 0;
-    const refresh = async (
+    const refresh = async <S extends CheckpointTextureSnapshot>(
       texture: CheckpointTexture,
       role: RawTextureSnapshotRole,
-      previous: CachedTexture | null | undefined,
+      previous: CachedTexture<S> | null | undefined,
       revisionUnchanged: boolean,
       regions: RegionRun | null,
       kind: DrawableKind,
-    ): Promise<CachedTexture> => {
+      read: () => Promise<S>,
+    ): Promise<CachedTexture<S>> => {
       const witness = witnessOf(texture);
       if (previous && witnessHolds(previous.witness, texture)) {
         const rect = kind === 'mask' ? regions?.mask : regions?.layer;
@@ -220,14 +224,14 @@ export class IncrementalResourceCheckpoint {
           return previous;
         }
       }
-      const snapshot = await captureRawTextureSnapshotAsync(gl, texture, role, maxBytes, signal);
+      const snapshot = await read();
       bytesRead += snapshot.data.byteLength;
       texturesRead += 1;
       return { witness, snapshot };
     };
 
     const next = new Map<string, CachedResource>();
-    const resources: LayerResourceSnapshot[] = [];
+    const resources: CheckpointLayerResourceSnapshot[] = [];
     for (let index = 0; index < started.length; index += 1) {
       const before = started[index]!;
       const target = targets.resources[index]!;
@@ -237,10 +241,13 @@ export class IncrementalResourceCheckpoint {
         ? this.regionsSince(before.id, previous.revision, before.revision)
         : null;
       assertUnchanged();
-      const source = await refresh(target.texture, 'resource-color', previous?.source, revisionUnchanged, regions, 'layer');
+      const source = await refresh(target.texture, 'resource-color', previous?.source, revisionUnchanged, regions, 'layer',
+        () => captureCheckpointTextureSnapshotAsync(gl, target.texture, 'resource-color', maxBytes, signal));
       assertUnchanged();
-      const mask = target.mask
-        ? await refresh(target.mask, 'resource-mask', previous?.mask, revisionUnchanged, regions, 'mask')
+      const targetMask = target.mask;
+      const mask = targetMask
+        ? await refresh(targetMask, 'resource-mask', previous?.mask, revisionUnchanged, regions, 'mask',
+          () => captureRawTextureSnapshotAsync(gl, targetMask, 'resource-mask', maxBytes, signal))
         : null;
       assertUnchanged();
       next.set(before.id, { revision: before.revision, source, mask });

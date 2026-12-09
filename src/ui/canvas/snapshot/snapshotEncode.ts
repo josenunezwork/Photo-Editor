@@ -14,6 +14,12 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 
+/**
+ * Stored bytes a context-loss checkpoint may hold. RGBA16F colour is stored as
+ * native half bits (8 B/px), so this covers four full 12 MP colour textures
+ * (3 layers + 1 retained history backup) with ~18 MB to spare; Float32 storage
+ * covered only two.
+ */
 export const CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;
 const checkpointObjectIds = new WeakMap<object, number>();
 let nextCheckpointObjectId = 1;

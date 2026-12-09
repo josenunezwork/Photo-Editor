@@ -1,5 +1,6 @@
 import workerUrl from './objectSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
+import { isObjectModelDownloadMessage, reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
 
 let worker: Worker | null = null;
@@ -16,8 +17,11 @@ export function connectObjectSegmentation(onFailure: () => void): ObjectSegmenta
       for (const fail of failures.values()) fail();
       failures.clear();
     };
-    started.onerror = failed;
+    started.onerror = () => { reportObjectModelDownload(null); failed(); };
     started.onmessageerror = failed;
+    started.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (worker === started && isObjectModelDownloadMessage(data)) reportObjectModelDownload(data.progress);
+    };
     worker = started;
   }
   const started = worker;

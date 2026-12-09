@@ -1395,10 +1395,14 @@ describe('ProjectBatchExportReviewDialog', () => {
     ]);
     const shell = { onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue' } as const;
 
-    it('says only naming and the list are remembered for a Look export, and keeps ordinary text', () => {
+    it('says naming and both CSV choices are remembered for a Look export, and keeps ordinary text', () => {
       const { unmount } = render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs}
         lookName="White Catalogue" />, { wrapper: TooltipPrimitive.Provider });
       expect(screen.getByText(COPY.lookDescription)).toBeTruthy();
+      // The audit choice is remembered with naming and the list (the audit export test above proves the storage).
+      expect(COPY.lookDescription).toBe(
+        'Naming and the list and audit CSV choices are remembered on this device when you export. '
+        + 'Size and format follow this export only.');
       expect(screen.queryByText(COPY.description)).toBeNull();
       unmount();
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs} />,

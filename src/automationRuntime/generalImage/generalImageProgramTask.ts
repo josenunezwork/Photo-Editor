@@ -87,6 +87,7 @@ import {
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
+import { measureSceneCompressionArtefacts } from '@/lib/automation/generalImage/compressionRepair';
 import { resolveBevelRimExclusion, adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramFlowGroundingQuestion, type LayerProgramLocalVariant, type ReplayLayerProgramLocalVariant } from './layerProgramFlow';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
@@ -1121,6 +1122,20 @@ export function createGeneralImageProgramTask<RequestToken>(
               summary: (method.definition.purpose.trim() || method.definition.name.trim()).slice(0, 240),
             }),
           );
+        // JPEG artefacts measured on native pixels (one centre window) put repair-compression on the plan menu. A scoped
+        // capture skips it (the same expression as `scopedCapture` below), so its scene stays as without the flag.
+        const scopedSceneCapture = !!(userMask || captured.areaEdit || captured.canonicalRegion || captured.canonicalRegionKey);
+        const readSceneCrop = canvas.readOperationCrop?.bind(canvas);
+        const sceneBinding = captured.binding;
+        let compressionArtefacts = false;
+        if (!scopedSceneCapture) {
+          compressionArtefacts = await measureSceneCompressionArtefacts(
+            workingRaster, nativeSize,
+            readSceneCrop && sceneBinding ? (roi, readSignal) => readSceneCrop(sceneBinding, roi, readSignal) : undefined,
+            signal,
+          );
+          if (!current()) return;
+        }
         scene = Object.freeze({
           native: opScene?.native ?? nativeSize,
           working: opScene?.working ?? { width: source.width, height: source.height },
@@ -1137,6 +1152,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...(status.imageService !== null ? { generativeEditAvailable: true as const } : {}),
           inpaintDonorAvailable: true as const,
           ...(hasWorkerLama ? { inpaintLamaAvailable: true as const } : {}),
+          ...(compressionArtefacts ? { compressionArtefacts: true as const } : {}),
           parts: Object.freeze(parts),
           ...(wireQualifiedMethods.length > 0 ? { qualifiedMethods: Object.freeze(wireQualifiedMethods) } : {}),
         });
@@ -1690,7 +1706,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       signal,
       upscale: upscaleReframe,
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
-      allowGraphicPrint: options.paidGraphicPrint === true,
+      allowGraphicPrint: options.paidGraphicPrint !== false,
       onGraphicPrintNote: note => { if (current()) ports.journal('experiment', note, undefined, undefined, 'observation'); },
       onWorkerSourceOutcome: outcome => {
         if (!current()) return;
