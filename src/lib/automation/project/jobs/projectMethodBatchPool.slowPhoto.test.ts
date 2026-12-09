@@ -135,3 +135,15 @@ it('reports no retries in a tab where no pool of the job is live any more', asyn
   running.dispose();
   expect(projectMethodPoolProgress('gone-job')?.retried).toBe(0);
 });
+
+it('completePorts on a closed pool does not clear a failed mark the resumed pool set', async () => {
+  stubWorkers((_ordinal, attempt) => attempt === 0 ? 'throw' : 'silent');
+  const first = pool('late-commit-job');
+  first.dispose(new DOMException('Paused.', 'AbortError'));
+  const resumed = pool('late-commit-job');
+  await expect(resumed.prepare(3, source(3), undefined, new Map())).rejects.toThrow('The worker failed.');
+  first.completePorts(3);
+  void resumed.prepare(3, source(3), undefined, new Map()).catch(() => undefined);
+  expect(projectMethodPoolProgress('late-commit-job')?.retried).toBe(1);
+  resumed.dispose();
+});

@@ -299,7 +299,8 @@ export class ProjectMethodBatchPool {
 
   completePorts(ordinal: number): void {
     this.turns?.finish(ordinal);
-    if (this.config) workerProgressByJob.get(this.config.jobId)?.failed.delete(ordinal);
+    // A closed pool leaves the shared record to the resumed pool of the same job.
+    if (this.config && !this.closed) workerProgressByJob.get(this.config.jobId)?.failed.delete(ordinal);
   }
 
   private acquire(sourceId: string): WorkerSlot {
