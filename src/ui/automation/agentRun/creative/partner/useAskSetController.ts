@@ -766,6 +766,8 @@ export function useAskSetController(options: {
    * run's, so Stop after a run cannot strand Retry: Stop, closing and a fresh run abort only the retries still running.
    */
   const prepRetryAbortsRef = useRef(new Set<AbortController>());
+  /** Each photo's latest preparation Retry; only that one may put the photo back to its error. */
+  const latestPrepRetryRef = useRef(new Map<string, AbortController>());
   const abortPrepRetries = useCallback(() => {
     for (const retry of [...prepRetryAbortsRef.current]) retry.abort();
     prepRetryAbortsRef.current.clear();
@@ -1519,10 +1521,7 @@ export function useAskSetController(options: {
           provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, retryToneSamples, internal.toneSample, compiled);
         }
         internal.toneAdjustment = provisionalTone;
-        compileTileOperations(internal, compiled, referenceProfile);
-        const operations = internal.operations;
-
-        const rendered = await askPreparationWorkerClient.renderSetTilePreview(
+        const renderDraft = (operations: readonly CreativeAssignmentOperationValueV1[]) => askPreparationWorkerClient.renderSetTilePreview(
           {
             width: working.width,
             height: working.height,
@@ -1541,8 +1540,21 @@ export function useAskSetController(options: {
           },
           signal,
         );
+        compileTileOperations(internal, compiled, referenceProfile);
+        let compiledWords = internal.steerWords;
+        let operations = internal.operations;
+        let rendered = await renderDraft(operations);
         if (signal.aborted) return 'aborted';
         if (!rendered) return 'dropped';
+        // Whole-set words typed while a Retry renders join its draft: the photo lands with the set's words as they stand.
+        while (mode === 'retry' && internal.steerWords !== compiledWords) {
+          compiledWords = internal.steerWords;
+          compileTileOperations(internal, compiled, referenceProfile);
+          operations = internal.operations;
+          rendered = await renderDraft(operations);
+          if (signal.aborted) return 'aborted';
+          if (!rendered) return 'dropped';
+        }
 
         if (mode === 'set') noteFirstPreview();
 
@@ -2873,25 +2885,31 @@ export function useAskSetController(options: {
       || tile.status !== 'error' || tile.skipped || tile.busyAction !== null) return false;
     const retry = new AbortController();
     prepRetryAbortsRef.current.add(retry);
+    latestPrepRetryRef.current.set(tileId, retry);
     internal.revision += 1;
     commitTiles(current => current.map(item => item.id === tileId ? {
       ...item, status: 'preparing', prepRetry: false, checked: false, note: COPY.notePreparing,
     } : item));
-    // A skip typed or clicked while the photo prepares is the person's choice: the retry's result does not undo it.
+    // A skip typed or clicked while the photo prepares is the person's choice: however the retry ends (drafted,
+    // failed, or needing a product choice), the photo stays skipped with its skip note.
     const retryCtx: AskSetPrepContext = {
       ...ctx,
       patchTile: (id, updater) => ctx.patchTile(id, prev => {
         const next = updater(prev);
-        return prev.skipped && !next.skipped ? { ...next, skipped: true, checked: false, note: prev.note } : next;
+        return prev.skipped ? { ...next, skipped: true, checked: false, note: prev.note } : next;
       }),
     };
-    const isCurrent = () => internalMapRef.current.get(tileId) === internal;
+    const isCurrent = () => internalMapRef.current.get(tileId) === internal && latestPrepRetryRef.current.get(tileId) === retry;
     const showError = () => {
+      if (!isCurrent()) return;
       internal.errorNote = ASK_SET_COPY.previewFailed;
       commitTiles(current => current.map(item => item.id === tileId && item.status === 'preparing' ? {
         ...item, status: 'error', checked: false, prepRetry: true, note: item.skipped ? item.note : ASK_SET_COPY.previewFailed,
       } : item));
     };
+    // Stop (or closing) puts the photo back to its error with Retry at once; a read still running ends unheard,
+    // since every patch of prepareSetTile waits behind the signal.
+    retry.signal.addEventListener('abort', showError, { once: true });
     void (async () => {
       let outcome: AskSetPrepOutcome = 'failed';
       try {
@@ -2907,6 +2925,7 @@ export function useAskSetController(options: {
         showError();
         return;
       }
+      latestPrepRetryRef.current.delete(tileId);
       if (outcome !== 'failed') {
         internal.prepFailed = false;
         internal.errorNote = undefined;
@@ -3309,6 +3328,13 @@ export function useAskSetController(options: {
         const targets = tilesRef.current.filter(
           t => !t.skipped && !t.isReferenceSource && t.status === 'ready' && t.busyAction === null,
         );
+        // A photo whose preview failed (waiting for Retry, or retrying now) takes the words too, so its Retry drafts
+        // with the set's words as they stand when it lands, like its siblings.
+        for (const tile of tilesRef.current) {
+          if (tile.skipped || tile.isReferenceSource || (tile.status !== 'error' && tile.status !== 'preparing')) continue;
+          const internal = internalMapRef.current.get(tile.id);
+          if (internal?.prepFailed) internal.steerWords = [...internal.steerWords, resolved.words];
+        }
         const updatedOrdinals: number[] = [];
         for (const tile of targets) {
           if (reviewRevisionRef.current !== activeReviewRevision) return true;
