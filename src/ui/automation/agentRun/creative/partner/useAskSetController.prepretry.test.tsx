@@ -371,3 +371,90 @@ it('a typed skip during a Retry that then fails keeps its skip note', async () =
   });
   expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', skipped: true, checked: false, note: skipNote });
 });
+
+const failSecondFirstRead = () => {
+  storage.composite = (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    return pixelsOf(150);
+  };
+};
+
+it('a retried photo does not take whole-set words the person undid before the Retry', async () => {
+  failSecondFirstRead();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', prepRetry: true });
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  expect(result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
+  await act(() => result.current.handleFollowUp('undo that'));
+  const undone = result.current.view.tiles[0]!;
+  expect(undone.warmthScore).toBe(0);
+
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  const t2 = result.current.view.tiles[1]!;
+  expect(t2.warmthScore).toBe(undone.warmthScore);
+  expect(t2.brightnessScore).toBe(undone.brightnessScore);
+});
+
+it('a retried photo does not take whole-set words given and undone while it was retrying', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) await hold.opened;
+    return pixelsOf(150);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  expect(result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(0);
+  await act(() => result.current.handleFollowUp('undo'));
+  const undone = result.current.view.tiles[0]!;
+  expect(undone.warmthScore).toBe(0);
+
+  hold.open();
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  expect(result.current.view.tiles[1]!.warmthScore).toBe(undone.warmthScore);
+});
+
+it('a retried photo takes only the whole-set words still in effect: words, undo, new words', async () => {
+  failSecondFirstRead();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  await act(() => result.current.handleFollowUp('undo that'));
+  expect(result.current.view.tiles[0]!.warmthScore).toBe(0);
+  const beforeCooler = result.current.view.tiles[0]!.brightnessScore;
+  await act(() => result.current.handleFollowUp('make them all darker'));
+  const t1 = result.current.view.tiles[0]!;
+  expect(t1.brightnessScore).not.toBe(beforeCooler);
+
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  const t2 = result.current.view.tiles[1]!;
+  expect(t2.warmthScore).toBe(t1.warmthScore);
+  expect(t2.brightnessScore).toBe(t1.brightnessScore);
+});
+
+it('words aimed at the failed photo alone stay on it through its Retry', async () => {
+  failSecondFirstRead();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  await act(() => result.current.handleFollowUp('make #2 warmer'));
+  // Its sibling is untouched by words aimed at #2.
+  expect(result.current.view.tiles[0]!.warmthScore).toBe(0);
+  await act(() => result.current.handleFollowUp('make #1 warmer'));
+  // Whole-set words and their undo do not take the photo's own words away.
+  await act(() => result.current.handleFollowUp('make them all darker'));
+  await act(() => result.current.handleFollowUp('undo that'));
+  const t1 = result.current.view.tiles[0]!;
+  expect(t1.warmthScore).toBeGreaterThan(0);
+
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  const t2 = result.current.view.tiles[1]!;
+  expect(t2.warmthScore).toBe(t1.warmthScore);
+  expect(t2.brightnessScore).toBe(t1.brightnessScore);
+});
