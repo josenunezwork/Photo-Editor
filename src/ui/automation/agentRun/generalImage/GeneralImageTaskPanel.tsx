@@ -56,7 +56,7 @@ import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageReco
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
-import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
+import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
@@ -177,6 +177,8 @@ export function regionalImageHoldMicros(service: GeneralImageWorkerStatus['image
   return service ? regionalImageDisclosedHoldMicros(service) : 0;
 }
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
+/** How long a discarded draft waits, with "Discarded · Undo", before its request stops and the panel closes. */
+export const GENERAL_IMAGE_DISCARD_UNDO_MS = 10_000;
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
@@ -220,6 +222,16 @@ function writeTaskDetailsOpen(open: boolean): void {
 export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  // A discard of a settled draft waits GENERAL_IMAGE_DISCARD_UNDO_MS with the request untouched, so Undo brings the draft
+  // back exactly as it was. The stop runs when the wait ends, when the panel goes (the next request replaces it), or never.
+  const [discardPending, setDiscardPending] = useState(false);
+  const discardStop = useRef<(() => void) | null>(null);
+  const latestFinishDiscard = useRef<(() => void) | null>(null);
+  const refocusAfterUndo = useRef(false);
+  // The first draft made after a direction took effect: the drafts that existed then, and the first one that did not.
+  const [directed, setDirected] = useState<Readonly<{ taskId: string; known: ReadonlySet<string>; draftId: string | null }> | null>(null);
+  const lastPendingDirection = useRef<Readonly<{ taskId: string | null }> | null>(null);
+  const directionWithdrawn = useRef(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
   const [retryOpen, setRetryOpen] = useState(false);
@@ -677,7 +689,38 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     void controller.refreshSpendLedger?.();
     return controller.subscribe(update);
   }, [state.controller]);
+  // A pending discard still stops its request when the panel goes; declared before dispose so it runs first.
+  useEffect(() => () => { const stop = discardStop.current; discardStop.current = null; stop?.(); }, []);
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
+  useEffect(() => { latestFinishDiscard.current = finishDiscard; });
+  useEffect(() => {
+    if (!discardPending) return;
+    const timer = window.setTimeout(() => latestFinishDiscard.current?.(), GENERAL_IMAGE_DISCARD_UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [discardPending]);
+  useEffect(() => {
+    if (discardPending || !refocusAfterUndo.current || !panelElement) return;
+    refocusAfterUndo.current = false;
+    panelElement.querySelector<HTMLElement>('[data-general-image-action-bar]')?.focus({ preventScroll: true });
+  }, [discardPending, panelElement]);
+  useEffect(() => {
+    const view = state.view;
+    if (!view) return;
+    const previous = lastPendingDirection.current;
+    lastPendingDirection.current = view.pendingDirection ? { taskId: view.taskId } : null;
+    if (view.pendingDirection && !previous) directionWithdrawn.current = false;
+    if (directed && directed.taskId !== view.taskId) { setDirected(null); return; }
+    // A queued direction leaves the queue at the safe point that applies it; a withdrawn one is not marked.
+    if (previous && !view.pendingDirection && view.taskId !== null && previous.taskId === view.taskId) {
+      if (directionWithdrawn.current) directionWithdrawn.current = false;
+      else setDirected({ taskId: view.taskId, known: new Set(view.candidates.map(candidate => candidate.id)), draftId: null });
+      return;
+    }
+    if (directed && directed.draftId === null) {
+      const draftId = firstDraftWithDirection(directed.known, view.candidates);
+      if (draftId) setDirected({ ...directed, draftId });
+    }
+  }, [state.view, directed]);
   useEffect(() => useEditorStore.subscribe((next, previous) => {
     if (generalImageFollowups(state.controller) && previous.document && next.document?.id !== previous.document.id && sourceCapture?.binding.documentId === previous.document.id) {
       generalImageFollowups(state.controller)?.discard();
@@ -1169,13 +1212,39 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     setError(RESULT_COPY.draftPreviewFailed);
   }
-  function discardResult() {
-    setDismissed(true);
+  function stopDiscarded(controller: GeneralImageTaskController | null) {
     revisionHandoff?.session.stop();
-    if (generalImageFollowups(state.controller)) generalImageFollowups(state.controller)!.discard();
-    else { state.controller?.rejectReplayedProgram?.(); state.controller?.stop(); }
+    if (generalImageFollowups(controller)) generalImageFollowups(controller)!.discard();
+    else { controller?.rejectReplayedProgram?.(); controller?.stop(); }
+  }
+  function finishDiscard() {
+    discardStop.current = null;
+    setDiscardPending(false);
+    setDismissed(true);
+    stopDiscarded(state.controller);
     if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'discarded' });
     else { revokeCapture(); onClose(); }
+  }
+  /**
+   * Discard hides a settled draft and offers Undo for GENERAL_IMAGE_DISCARD_UNDO_MS before anything stops. A running
+   * request stops at once (it would keep working and spending), as do revisions and collection hand-offs.
+   */
+  function discardResult() {
+    const controller = state.controller;
+    const view = state.view;
+    if (!discardPending && !revisionHandoff && !activeCollectionHandoff && controller && controller === currentController.current
+      && view && selected && !ACTIVE.has(view.phase)) {
+      discardStop.current = () => stopDiscarded(controller);
+      setDiscardPending(true);
+      return;
+    }
+    finishDiscard();
+  }
+  function undoDiscard() {
+    if (!discardPending) return;
+    discardStop.current = null;
+    refocusAfterUndo.current = true;
+    setDiscardPending(false);
   }
   function undoKeep() {
     keptUndo.undo();
@@ -1281,6 +1350,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       return;
     }
     const outcome = controller.steer(text);
+    if (outcome === 'started') {
+      const live = controller.getSnapshot();
+      if (live.taskId !== null) setDirected({ taskId: live.taskId, known: new Set(live.candidates.map(candidate => candidate.id)), draftId: null });
+    }
     if (outcome === 'refused') {
       setError(selected?.upscale ? UPSCALE_COPY.first : directionRefusal(controller.getSnapshot()));
     } else {
@@ -2060,6 +2133,12 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (resultPhase && selected?.reviewRevision === view.intentRevision) for (const note of verificationNotes) checkLines.push(<p data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>);
   }
   if (dismissed) return null;
+  if (discardPending) return <section className="flex shrink-0 items-center gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] text-secondary"
+    aria-label={COPY.discardedPending} data-general-image-discard-pending="true">
+    <span role="status">{COPY.discardedPending}</span>
+    <span aria-hidden="true">·</span>
+    <button type="button" data-general-image-discard-undo="true" className={`${ASK_CONTROL_CLASS} min-h-11`} autoFocus onClick={undoDiscard}>{COPY.undoDiscard}</button>
+  </section>;
   return (
     <section ref={setPanelElement} className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
       aria-labelledby={`${id}-title`} data-general-image-task="true"
@@ -2548,7 +2627,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
         onResume={text => void resume(text)} onSendDirection={() => sendDirection()}
-        onWithdrawDirection={() => state.controller?.withdrawDirection()}
+        onWithdrawDirection={() => { directionWithdrawn.current = true; state.controller?.withdrawDirection(); }}
+        withDirection={!!selected && !!view && directed?.taskId === view.taskId && directed.draftId === selected.id}
         onKeep={review => void keepCandidate(review)}
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
