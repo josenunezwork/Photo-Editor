@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { captureRawTextureSnapshot } from './gl/rawTextureSnapshot';
+import { captureCheckpointTextureSnapshot, captureRawTextureSnapshot } from './gl/rawTextureSnapshot';
 import type { Texture } from './gl/texture';
 import { IncrementalResourceCheckpoint, type ResidentCheckpointTargets } from './incrementalResourceCheckpoint';
 
@@ -115,7 +115,7 @@ function harness() {
     expect(snapshot.resources.map((resource) => resource.id)).toEqual([...resources.keys()]);
     for (const captured of snapshot.resources) {
       const resource = resources.get(captured.id)!;
-      const full = captureRawTextureSnapshot(gl, resource.texture as unknown as Texture, 'resource-color', MAX_BYTES);
+      const full = captureCheckpointTextureSnapshot(gl, resource.texture as unknown as Texture, 'resource-color', MAX_BYTES);
       expect(captured.source).toEqual(full);
       if (resource.mask) {
         expect(captured.mask).toEqual(captureRawTextureSnapshot(gl, resource.mask as unknown as Texture, 'resource-mask', MAX_BYTES));
@@ -127,7 +127,8 @@ function harness() {
   return { capture, checkpoint, expectEqualsFullCapture, fullEdit, onRead, regionEdit, resources, revisions, revisionOf };
 }
 
-const LAYER_BYTES = 8 * 6 * 4 * 4;
+/** RGBA16F colour is checkpointed as native half bits: 8 B/px. */
+const LAYER_BYTES = 8 * 6 * 4 * 2;
 
 describe('incremental context checkpoint', () => {
   it('reads everything once, then nothing while nothing changes', async () => {
@@ -154,7 +155,7 @@ describe('incremental context checkpoint', () => {
     h.regionEdit('a', 'layer', { x: 1, y: 0, w: 2, h: 1 }, -3);
     h.regionEdit('a', 'layer', { x: 4, y: 1, w: 1, h: 1 }, -5);
     const next = await h.capture();
-    expect(next.stats).toEqual({ bytesRead: 4 * 2 * 4 * 4, texturesKept: 1, texturesPatched: 1, texturesRead: 0 });
+    expect(next.stats).toEqual({ bytesRead: 4 * 2 * 4 * 2, texturesKept: 1, texturesPatched: 1, texturesRead: 0 });
     h.expectEqualsFullCapture(next.snapshot);
   });
 
@@ -256,7 +257,7 @@ describe('incremental context checkpoint', () => {
     await expect(h.capture()).rejects.toThrow('changed during async checkpoint capture');
 
     const next = await h.capture();
-    expect(next.stats).toEqual({ bytesRead: 2 * 2 * 4 * 4 + LAYER_BYTES, texturesKept: 0, texturesPatched: 1, texturesRead: 1 });
+    expect(next.stats).toEqual({ bytesRead: 2 * 2 * 4 * 2 + LAYER_BYTES, texturesKept: 0, texturesPatched: 1, texturesRead: 1 });
     h.expectEqualsFullCapture(next.snapshot);
   });
 
@@ -269,7 +270,7 @@ describe('incremental context checkpoint', () => {
     h.resources.delete('a');
     h.resources.set('c', { texture: fakeTexture(4, 4) });
     const next = await h.capture();
-    expect(next.stats).toEqual({ bytesRead: 4 * 4 * 4 * 4, texturesKept: 1, texturesPatched: 0, texturesRead: 1 });
+    expect(next.stats).toEqual({ bytesRead: 4 * 4 * 4 * 2, texturesKept: 1, texturesPatched: 0, texturesRead: 1 });
     h.expectEqualsFullCapture(next.snapshot);
   });
 });
