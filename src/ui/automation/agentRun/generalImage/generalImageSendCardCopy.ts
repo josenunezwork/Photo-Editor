@@ -23,6 +23,13 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
       ? `Your words and a small preview go to ${target}, up to ${paidApiLimit}.`
       : `Your words and a small preview go to ${target}.`;
   },
+  /** The planner line while the words-only send is pointed at or focused: the planner gets no preview. */
+  plannerRecipientWordsOnly: (name: string | null, paidApiLimit: string | null = null) => {
+    const target = name ? `the planner (${name})` : 'the planner';
+    return paidApiLimit
+      ? `Only your words go to ${target}, up to ${paidApiLimit}; it does not see the photo.`
+      : `Only your words go to ${target}; it does not see the photo.`;
+  },
   /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (name: string | null, approvedReferenceCount = 0) => {
     const service = name ?? 'The image service';
@@ -69,7 +76,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send, and Let It See the Photo',
-  sendWithoutPhoto: 'Send without the preview',
+  /** Words-only send: the planner gets no preview; an image service that is on still receives the photo (said above). */
+  sendWithoutPhoto: 'Send Words Only to the Planner',
   moreOptions: 'More Options',
   connecting: 'Connecting to the engine…',
   sending: 'Sending…',
@@ -79,6 +87,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
 
 export interface GeneralImageSendRecipientsDisclosure {
   readonly plannerSentence: string;
+  /** The planner sentence for the words-only send, shown while that button is pointed at or focused. */
+  readonly plannerWordsOnlySentence: string;
   readonly imageServiceSentence: string | null;
   readonly approvedReferenceNames: readonly string[];
   readonly approvedReferenceCount: number;
@@ -102,6 +112,7 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
   const count = approvedNames.length;
   return Object.freeze({
     plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerLabel, input.plannerPaidLimit),
+    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.plannerLabel, input.plannerPaidLimit),
     imageServiceSentence: input.imageServiceActive
       ? (input.cropFirst
         ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(input.serviceLabel, count)

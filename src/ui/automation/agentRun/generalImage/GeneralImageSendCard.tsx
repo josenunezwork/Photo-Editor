@@ -231,9 +231,7 @@ export interface GeneralImageSendCardProps {
   readonly regionalCropScope?: boolean;
   /** True when the current image limit came from a remembered tab setup and sits below the required hold. */
   readonly rememberedAllowance?: boolean;
-  /** Median settled per-image charge from this device's own receipts for the paired service, or null when none exist yet. */
-  readonly typicalImageMicros?: number | null;
-  /** Remaining image-service allowance shown once next to Send ("of $2.00"); defaults to `maxImageCostMicros` when positive. */
+  /** Remaining image-service allowance shown once next to Send ("· $2.00 left"); defaults to `maxImageCostMicros` when positive. */
   readonly remainingImageAllowanceMicros?: number | null;
   readonly paidHoldSummary?: string | null;
   /** Structured marked-area data shown with the overlay so the person can inspect the count and adjust before sending. */
@@ -277,11 +275,13 @@ export interface GeneralImageSendCardProps {
  * card with plain names from `describeGeneralImageSendRecipients` and in full under What Is Shared; the full form is
  * one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+  /** The planner line follows the send the person is about to choose: pointing at or focusing words-only rewords it. */
+  const [wordsOnlyChoice, setWordsOnlyChoice] = useState(false);
   const limitInputRef = useRef<HTMLInputElement | null>(null);
   const selectLimitAfterFocusRef = useRef(false);
   useEffect(() => {
@@ -329,7 +329,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     : maxImageCostMicros > 0
       ? maxImageCostMicros
       : null;
-  const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(paidHoldSummary, effectiveRemainingMicros, typicalImageMicros);
+  const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(paidHoldSummary, effectiveRemainingMicros);
   const areaToolHint = areaFinding
     ? ASK_AREA_COPY.findingObject
     : areaToolMode === 'point'
@@ -601,7 +601,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     >
       {connected ? (
         <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-0.5 text-[12px] leading-4 text-primary">
-          <p className="break-words">{recipients.plannerSentence}</p>
+          <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} className="break-words">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</p>
           {recipients.imageServiceSentence ? <div className="flex min-w-0 flex-wrap items-start gap-1.5">
             {cropFirst ? <span data-general-image-send-crop-pill="true" title={COPY.cropFirstPillDetail} className="mt-0.5 inline-flex shrink-0 items-center rounded border border-ask bg-ask-muted px-1.5 py-0.5 text-[10px] font-medium leading-3 text-primary">{COPY.cropFirstPill}</span> : null}
             <p data-general-image-send-service-recipient="true" className="min-w-0 flex-1 break-words">{recipients.imageServiceSentence}</p>
@@ -624,6 +624,10 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           data-general-image-send-without-preview="true"
           className="focus-ring justify-self-center px-1 py-1 text-[12px] leading-4 text-secondary underline decoration-border underline-offset-2 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
+          onPointerEnter={() => setWordsOnlyChoice(true)}
+          onPointerLeave={() => setWordsOnlyChoice(false)}
+          onFocus={() => setWordsOnlyChoice(true)}
+          onBlur={() => setWordsOnlyChoice(false)}
           onClick={() => onSend(false)}
         >
           {COPY.sendWithoutPhoto}

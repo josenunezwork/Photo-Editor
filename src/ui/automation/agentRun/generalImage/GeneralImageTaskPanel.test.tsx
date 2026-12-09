@@ -186,9 +186,10 @@ describe('GeneralImageTaskPanel', () => {
     // The one paid line sits in the send's row; the choice that sends nothing carries none.
     const send = document.querySelector('[data-general-image-whole-photo-stop="send"]')!;
     const noSend = document.querySelector('[data-general-image-whole-photo-stop="no-send"]')!;
-    expect(send.textContent).toMatch(/Send the whole photo.*held/u);
+    expect(send.textContent).toMatch(/Send the whole photo.*never more than/iu);
     expect(noSend.textContent).toBe(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption);
-    expect(send.textContent!.match(/ held/gu)).toHaveLength(1);
+    expect(send.textContent!.match(/never more than/giu)).toHaveLength(1);
+    expect(send.textContent).not.toMatch(/ held/u);
     expect(send.closest('section')!.textContent!.endsWith(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption)).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption }));
     await waitFor(() => expect(task.answer).toHaveBeenCalledWith(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption));
@@ -1815,7 +1816,7 @@ describe('GeneralImageTaskPanel', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull();
         expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent)
-          .toBe(formatSendCardPaidHoldDisclosure(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall), 1_500_000, null));
+          .toBe(formatSendCardPaidHoldDisclosure(generalImagePaidHoldSummary(1, serviceWorker.imageService!.maxCostMicrosPerCall), 1_500_000));
       });
       expect(task.start).not.toHaveBeenCalled();
       expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
@@ -2294,7 +2295,7 @@ it('defers background Enhanced upgrade while hovering Keep, switches cleanly on 
     expect(workspace.querySelector('[data-general-image-canvas-result="cand-local"]')).not.toBeNull();
     expect(workspace.querySelector('[data-general-image-draft-choice="local"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(workspace.querySelector('[data-general-image-enhanced-pending="true"]')).not.toBeNull();
-    expect(workspace.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
+    expect(workspace.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe(RESULT_COPY.settledImageSpend('$0.04', 0));
     expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe('0 pixels changed outside');
     counters.hoverDeferred += 1;
 
