@@ -4,7 +4,7 @@ import { initializeCanvas, writePsd } from 'ag-psd';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { decodeTiff } from './tiffDecoder';
-import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '../../../scripts/bench/compat/writers';
+import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/bench/compat/writers';
 import { findTiffPhotoshopLayerBlock, readTiffPhotoshopLayers, tiffHasPhotoshopLayerTag, wrapLayerInfoAsPsd } from './tiffLayers';
 
 // The compatibility corpus is procedural (scripts/bench/compat/makeCorpus.ts), not photo data.
