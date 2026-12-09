@@ -6,10 +6,14 @@ import { restoreContextFromCheckpoint } from './contextRestoreApply';
 import {
   CONTEXT_CHECKPOINT_EDIT_DELAY_MS,
   CONTEXT_CHECKPOINT_FIRST_DELAY_MS,
+  CONTEXT_CHECKPOINT_GESTURE_POLL_MS,
+  CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS,
   checkpointHistoryStillReplayable,
+  contextCheckpointDeferMs,
   contextCheckpointDelayMs,
   contextRestoreStoreBusy,
   planContextRestore,
+  viewportChangeIsUserActivity,
 } from './contextRestorePlan';
 
 interface FakeSession { document: { id: string } | null; history: HistoryState; label: string }
@@ -205,5 +209,50 @@ describe('contextCheckpointDelayMs', () => {
     expect(contextCheckpointDelayMs(null, 'doc-a')).toBe(CONTEXT_CHECKPOINT_FIRST_DELAY_MS);
     expect(contextCheckpointDelayMs([tab('a', 'doc-b')], 'doc-a')).toBe(CONTEXT_CHECKPOINT_FIRST_DELAY_MS);
     expect(contextCheckpointDelayMs([tab('a', 'doc-a')], 'doc-a')).toBe(CONTEXT_CHECKPOINT_EDIT_DELAY_MS);
+  });
+});
+
+describe('first checkpoint timing after a document lands', () => {
+  const view = (documentId: string | null, zoom = 1, panX = 0, panY = 0) => ({ panX, panY, zoom, documentId });
+
+  it('does not count the fit of a newly landed or still-following view as viewport activity', () => {
+    // The first render has nothing to compare with.
+    expect(viewportChangeIsUserActivity(null, view('doc-a', 0.4), true)).toBe(false);
+    // A newly opened document lands with its fit in the same render.
+    expect(viewportChangeIsUserActivity(view(null), view('doc-a', 0.4, 120, 80), true)).toBe(false);
+    expect(viewportChangeIsUserActivity(view('doc-a', 1), view('doc-b', 0.4, 120, 80), false)).toBe(false);
+    // The canvas box settles after the open and the following view re-fits.
+    expect(viewportChangeIsUserActivity(view('doc-a', 0.4, 120, 80), view('doc-a', 0.38, 110, 70), true)).toBe(false);
+  });
+
+  it('counts the person panning or zooming the same document', () => {
+    expect(viewportChangeIsUserActivity(view('doc-a', 0.4, 120, 80), view('doc-a', 0.4, 140, 80), false)).toBe(true);
+    expect(viewportChangeIsUserActivity(view('doc-a', 0.4), view('doc-a', 0.5), false)).toBe(true);
+    expect(viewportChangeIsUserActivity(view('doc-a', 0.4), view('doc-a', 0.4), false)).toBe(false);
+  });
+
+  it('waits only for what is left of the quiet window, and polls a held gesture', () => {
+    expect(contextCheckpointDeferMs({ now: 10_000, lastViewportActivityAt: -Infinity, gestureActive: false })).toBe(0);
+    expect(contextCheckpointDeferMs({ now: 10_000, lastViewportActivityAt: 10_000 - CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS, gestureActive: false })).toBe(0);
+    expect(contextCheckpointDeferMs({ now: 10_000, lastViewportActivityAt: 9_000, gestureActive: false })).toBe(CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS - 1_000);
+    expect(contextCheckpointDeferMs({ now: 10_000, lastViewportActivityAt: 9_999.5, gestureActive: false })).toBe(CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS);
+    expect(contextCheckpointDeferMs({ now: 10_000, lastViewportActivityAt: -Infinity, gestureActive: true })).toBe(CONTEXT_CHECKPOINT_GESTURE_POLL_MS);
+  });
+
+  it('lands the first checkpoint of a freshly opened document within the first delay', () => {
+    // Replays the open: the document lands with its fit, the box re-fits, then the timer fires.
+    let lastActivity = -Infinity;
+    let previous = null as ReturnType<typeof view> | null;
+    const render = (at: number, sample: ReturnType<typeof view>, follows: boolean) => {
+      if (viewportChangeIsUserActivity(previous, sample, follows)) lastActivity = at;
+      previous = sample;
+    };
+    render(0, view(null), false);
+    render(16, view('doc-a', 0.4, 120, 80), true);
+    render(80, view('doc-a', 0.38, 110, 70), true);
+    let at = 16 + contextCheckpointDelayMs(null, 'doc-a');
+    for (let defer = contextCheckpointDeferMs({ now: at, lastViewportActivityAt: lastActivity, gestureActive: false }); defer > 0;
+      defer = contextCheckpointDeferMs({ now: at, lastViewportActivityAt: lastActivity, gestureActive: false })) at += defer;
+    expect(at - 16).toBeLessThanOrEqual(CONTEXT_CHECKPOINT_FIRST_DELAY_MS + 100);
   });
 });
