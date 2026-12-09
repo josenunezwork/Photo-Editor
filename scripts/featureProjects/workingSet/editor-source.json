@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "434c49028625d168a7acf897fc4304e212d9c965",
-  "editorRevision": "434c49028625d168a7acf897fc4304e212d9c965",
+  "qualifiedBase": "9d359e8035b8ef51a55f0a1dfe10dc3b59e8ca84",
+  "editorRevision": "9d359e8035b8ef51a55f0a1dfe10dc3b59e8ca84",
   "files": [
     {
       "path": "index.html",
@@ -11151,8 +11151,8 @@
     },
     {
       "path": "src/ui/AppErrorBoundary.tsx",
-      "sha256": "ece209bfe3ea6df1657c4ca24fb89ec3a35d2aceb8fa9f2f8d001ce05522f17b",
-      "bytes": 5086
+      "sha256": "ccfea91503226ecf7ea25f5aca2fb409ef1e681e029791dbf0f3bd555c4b53dc",
+      "bytes": 4994
     },
     {
       "path": "src/ui/LazyBoundary.tsx",
@@ -13951,8 +13951,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
-      "sha256": "fec50cf8b760661746bd4fc9191e0654eed8f898cf7f0a12619d10007ae8b66e",
-      "bytes": 15953
+      "sha256": "6800190c1facd45f93b97e0b47c8d4ade83e18f38c777639fd34e4432f282e7c",
+      "bytes": 16020
     },
     {
       "path": "src/ui/canvas/overlay/PerfHud.tsx",
@@ -15306,8 +15306,8 @@
     },
     {
       "path": "src/ui/layout/AppShell.tsx",
-      "sha256": "b5e1ce0178d45f76628fd8af6c41b60499c5e4d4af0aa06a9aed0f666af772f4",
-      "bytes": 105911
+      "sha256": "90348425ad259fd288ebec4982d659cc3d3f96ad45f5435d3f41d74db247ed09",
+      "bytes": 105123
     },
     {
       "path": "src/ui/layout/AskPanelRail.tsx",
