@@ -313,7 +313,8 @@ it('round 8: "skip that one" sent after a queued "make #3 warmer" skips #3, afte
   renders.release();
   await act(async () => { await a; await b; expect(await c).toBe(true); });
   expect(hook.result.current.view.tiles.map(tile => tile.skipped)).toEqual([false, false, true]);
-  expect(skip.sent).toEqual([COPY.replySkippedTiles([3])]);
+  // Round 9: a skip waiting behind other messages is acknowledged when sent, then reports what it skipped.
+  expect(skip.sent).toEqual([COPY.replySkipQueued, COPY.replySkippedTiles([3])]);
 });
 
 it('round 8: "include it" after a queued message waits too; "skip #2" still applies at once', async () => {

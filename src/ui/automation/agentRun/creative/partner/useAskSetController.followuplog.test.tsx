@@ -18,12 +18,30 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
 import { useAskSetController } from './useAskSetController';
 
 // The set's follow-up words live on one append-only log; every draft, Retry included, carries
 // wordsFor(ordinal, log). These are the round-5 post-check reproductions plus a property test over random
 // interleavings of words, Undo, skip, include and Retry.
+
+/** The library thumbnail read a new set or scope waits on; a step can hold it to type into the prepare window. */
+const thumbs = vi.hoisted(() => ({ hold: null as Promise<void> | null, waiting: 0 }));
+vi.mock('@/lib/library/libraryDb', async importOriginal => {
+  const real = await importOriginal<typeof import('@/lib/library/libraryDb')>();
+  return {
+    ...real,
+    refsWithLibraryThumbnailDataUrls: async <T extends LibraryDocumentRef>(refs: readonly T[]): Promise<readonly T[]> => {
+      if (thumbs.hold) {
+        thumbs.waiting += 1;
+        await thumbs.hold;
+      }
+      return refs.map(ref => ({ ...ref, thumbnail: null }));
+    },
+  };
+});
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
   warmSubjectCutoutRuntime: async () => undefined,
@@ -68,6 +86,7 @@ const setPhotoCount = (count: number, titles?: readonly string[]) => {
 };
 
 beforeEach(() => {
+  thumbs.hold = null;
   storage.composite = null;
   storage.calls.clear();
   useAgentWorkspaceStore.setState({ projectScopeId: null });
@@ -466,9 +485,12 @@ type Op =
    * Words that render and a message queued behind them (plus, sometimes, a typed toggle), then a lifecycle event:
    * the set is closed and reopened, a new set starts, the scope is changed (the set is prepared again), or Stop.
    * The queued message (words, or "keep it") never runs. After close/new/scope the set starts with no words; after
-   * Stop the set stays, with the running message's words and the toggle.
+   * Stop the set stays, with the running message's words and the toggle. 'reuse' is a refused "apply the same edit"
+   * request: no set starts, so nothing is dropped and the queued words run. `window` is a message typed after a new
+   * set or scope change started and before its tiles show: it is refused and changes nothing.
    */
-  | { readonly kind: 'restart'; readonly via: 'close' | 'new' | 'scope' | 'stop'; readonly first: Op; readonly queued: Op; readonly toggle: Op | null };
+  | { readonly kind: 'restart'; readonly via: 'close' | 'new' | 'scope' | 'stop' | 'reuse'; readonly first: Op; readonly queued: Op;
+      readonly toggle: Op | null; readonly window: Op | null };
 
 const opText = (op: Op): string => {
   switch (op.kind) {
@@ -483,7 +505,8 @@ const opText = (op: Op): string => {
     case 'together': return `${opText(op.first)} + ${opText(op.second)}`;
     case 'midQueue': return `${opText(op.first)} + ${opText(op.second)} + now ${opText(op.toggle)}`;
     case 'restart': return `${opText(op.first)} + ${opText(op.queued)}${op.toggle ? ` + now ${opText(op.toggle)}` : ''} + ${
-      { close: 'close, reopen', new: 'new set', scope: 'change scope', stop: 'Stop' }[op.via]}`;
+      { close: 'close, reopen', new: 'new set', scope: 'change scope', stop: 'Stop', reuse: 'refused reuse' }[op.via]}${
+      op.window ? ` [while preparing: ${opText(op.window)}]` : ''}`;
   }
 };
 
@@ -518,7 +541,10 @@ function applyToModel(log: SetFollowUpLog, op: Op, count: number): void {
   // the running message's words stay, the queued message is dropped.
   if (op.kind === 'restart') {
     if (op.via === 'stop') applyToModel(log, op.first, count);
-    else log.entries.length = 0;
+    else if (op.via === 'reuse') {
+      applyToModel(log, op.first, count);
+      applyToModel(log, op.queued, count);
+    } else log.entries.length = 0;
   }
 }
 
@@ -605,10 +631,14 @@ function scenario(seed: number): Scenario {
         const words = (): Op => (rand() < 0.5
           ? { kind: 'all', verb: pick(['warmer', 'darker'] as const) }
           : { kind: 'one', n: pick(ordinals), verb: pick(['warmer', 'darker'] as const) });
-        const op: Op = {
-          kind, via: pick(['close', 'new', 'scope', 'stop', 'stop'] as const), first: words(), queued: rand() < 0.4 ? { kind: 'keep' } : words(),
-          toggle: rand() < 0.5 ? { kind: pick(['skip', 'include'] as const), n: pick(ordinals) } : null,
-        };
+        const via = pick(['close', 'new', 'new', 'scope', 'scope', 'stop', 'stop', 'reuse', 'reuse'] as const);
+        // A refused reuse runs the queued message, so it is never "keep it" there (nothing in this test keeps).
+        const queued: Op = via !== 'reuse' && rand() < 0.4 ? { kind: 'keep' } : words();
+        const toggle: Op | null = rand() < 0.5 ? { kind: pick(['skip', 'include'] as const), n: pick(ordinals) } : null;
+        const window: Op | null = (via === 'new' || via === 'scope') && rand() < 0.8
+          ? (rand() < 0.5 ? words() : { kind: pick(['skip', 'include'] as const), n: pick(ordinals) })
+          : null;
+        const op: Op = { kind, via, first: words(), queued, toggle, window };
         track(op);
         return op;
       }
@@ -619,6 +649,13 @@ function scenario(seed: number): Scenario {
     if (op.kind === 'restart' && op.via === 'stop') {
       // Stop keeps the set: the running words, then the toggle typed after them; the queued message never runs.
       track(op.first);
+      if (op.toggle) track(op.toggle);
+      return;
+    }
+    if (op.kind === 'restart' && op.via === 'reuse') {
+      // A refused reuse changes nothing: every message runs, in the order sent.
+      track(op.first);
+      track(op.queued);
       if (op.toggle) track(op.toggle);
       return;
     }
@@ -730,14 +767,45 @@ async function runScenario(sc: Scenario, failing: boolean) {
         if (whileHeld) reached.restartWhileQueued += 1;
         if (whileHeld) reached.restartVia.add(op.via);
         if (whileHeld && op.queued.kind === 'keep') reached.keepDroppedVia.add(op.via);
+        if (op.via === 'reuse') {
+          const refused: string[] = [];
+          await act(() => hook.result.current.startSetDraft(request('apply the same edit to all the photos', sc.count), undefined, text => { refused.push(text); }));
+          expect(refused, `refused reuse :: ${opText(op)}`).toEqual([COPY.noReusableEdit]);
+          if (whileHeld) reached.reuseRefusedWhileQueued += 1;
+        }
+        // A message typed into the prepare window: the thumbnail read is held until it has been refused.
+        const windowGate = op.window ? gate() : null;
+        const waitingBefore = thumbs.waiting;
+        if (windowGate) thumbs.hold = windowGate.opened;
+        const typeIntoWindow = async () => {
+          if (!windowGate || !op.window) return;
+          await waitFor(() => expect(thumbs.waiting).toBe(waitingBefore + 1));
+          const sent: string[] = [];
+          const tilesBefore = hook.result.current.view.tiles.map(tile => [tile.id, tile.skipped, tile.note]);
+          await act(async () => {
+            expect(await hook.result.current.handleFollowUp(opText(op.window!), () => text => { sent.push(text); })).toBe(true);
+          });
+          expect(sent, `typed while preparing :: ${opText(op)}`).toEqual([COPY.replyNewSetPreparing]);
+          expect(hook.result.current.view.tiles.map(tile => [tile.id, tile.skipped, tile.note])).toEqual(tilesBefore);
+          reached.windowRefused += 1;
+          thumbs.hold = null;
+          windowGate.open();
+        };
         if (op.via === 'close') act(() => hook.result.current.close());
-        if (op.via === 'close' || op.via === 'new') await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
+        if (op.via === 'close') await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
+        if (op.via === 'new') {
+          let preparation!: Promise<void>;
+          act(() => { preparation = hook.result.current.startSetDraft(brighter(sc.count)); });
+          await typeIntoWindow();
+          await act(() => preparation);
+        }
         if (op.via === 'stop') act(() => hook.result.current.stop());
         if (op.via === 'scope') {
           rememberProjectPhotoSelection('project', Array.from({ length: sc.count }, (_, i) => `photo-${i + 1}`));
           // Preparation turns `preparing` on only after its first read, so wait for every photo to be read again.
           const readsBefore = Array.from({ length: sc.count }, (_, i) => storage.calls.get(`tile-${i + 1}`) ?? 0);
           act(() => hook.result.current.changeScope('selection'));
+          await typeIntoWindow();
           await waitFor(() => {
             expect(readsBefore.every((before, i) => (storage.calls.get(`tile-${i + 1}`) ?? 0) > before)).toBe(true);
             expect(hook.result.current.view.preparing).toBe(false);
@@ -828,7 +896,7 @@ const SEEDS = Array.from({ length: 32 }, (_, i) => 1009 + i * 7919);
 /** How many Retry landings happened while a follow-up's render was held (the race the log must survive). */
 const reached = {
   landedDuringHeldRender: 0, landedDuringStep: 0, togetherWhileHeld: 0, allFailedSets: 0, toggleBehindQueue: 0, restartWhileQueued: 0,
-  restartVia: new Set<string>(), keepDroppedVia: new Set<string>(),
+  restartVia: new Set<string>(), keepDroppedVia: new Set<string>(), reuseRefusedWhileQueued: 0, windowRefused: 0,
 };
 
 it('the whole-set and numbered words store the same words for the oracle to replay', () => {
@@ -892,7 +960,7 @@ it('the property sequences reach every step kind, Retry landing mid-step include
   }
   for (const kind of ['all', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'together', 'midQueue', 'restart']) expect(kinds).toContain(kind);
   const vias = new Set(SEEDS.flatMap(seed => scenario(seed).ops.flatMap(op => (op.kind === 'restart' ? [op.via] : []))));
-  expect([...vias].sort()).toEqual(['close', 'new', 'scope', 'stop']);
+  expect([...vias].sort()).toEqual(['close', 'new', 'reuse', 'scope', 'stop']);
   expect([...kinds].filter(kind => kind.startsWith('retry-during-')).length).toBeGreaterThanOrEqual(3);
 });
 
@@ -916,6 +984,12 @@ it('the property runs typed a skip/include behind queued messages, and closed or
 
 it('the property runs hit every lifecycle event with a message queued, and dropped a queued "keep it" at Stop', () => {
   console.info(`lifecycle events with a message queued: ${[...reached.restartVia].sort().join(',')}; "keep it" dropped at: ${[...reached.keepDroppedVia].sort().join(',')}`);
-  expect([...reached.restartVia].sort()).toEqual(['close', 'new', 'scope', 'stop']);
+  expect([...reached.restartVia].sort()).toEqual(['close', 'new', 'reuse', 'scope', 'stop']);
   expect(reached.keepDroppedVia.has('stop')).toBe(true);
+});
+
+it('the property runs refused a reuse request with a message queued, and typed into the prepare window of a new set', () => {
+  console.info(`refused reuse with a message queued: ${reached.reuseRefusedWhileQueued}, messages typed while a new set prepared: ${reached.windowRefused}`);
+  expect(reached.reuseRefusedWhileQueued).toBeGreaterThanOrEqual(3);
+  expect(reached.windowRefused).toBeGreaterThanOrEqual(3);
 });
