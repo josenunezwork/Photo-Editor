@@ -18,6 +18,7 @@ import {
   undoNewestSetFollowUpFor,
   wordsFor,
   type AskSetTileDescriptor,
+  type SetFollowUpAction,
   type SetFollowUpConversationState,
   type SetFollowUpLog,
 } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
@@ -728,6 +729,9 @@ function deliveredTileTone(
 
 // ── 2. Set Controller Hook ───────────────────────────────────────────────────
 
+/** A message that is only a photo number: the answer to "which photo is the reference?". */
+const REFERENCE_ORDINAL_REPLY = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,2})[.!]?$/iu;
+
 export function useAskSetController(options: {
   readonly actions: CanvasActions | null;
   readonly onReply?: AskSetReplyHandler;
@@ -841,6 +845,24 @@ export function useAskSetController(options: {
   });
   /** The review's follow-up words, append-only; every draft reads its words from here with `wordsFor`. */
   const followUpLogRef = useRef<SetFollowUpLog>(emptySetFollowUpLog());
+  /**
+   * Which set a typed message belongs to. A new set (startSetDraft), close() and retire() move it on, so a message
+   * still waiting in the follow-up queue never reaches a set it was not typed for.
+   */
+  const setGenerationRef = useRef(0);
+  /** Typed messages and skip toggles numbered in the order the person sent them. */
+  const followUpSeqRef = useRef(0);
+  /** Per photo, each skip toggle's number and the skip state just before it; cleared with each new set. */
+  const skipTogglesRef = useRef(new Map<string, { readonly seq: number; readonly skippedBefore: boolean }[]>());
+  const recordSkipToggle = useCallback((tileId: string, skippedBefore: boolean, seq: number) => {
+    const list = skipTogglesRef.current.get(tileId) ?? [];
+    list.push({ seq, skippedBefore });
+    skipTogglesRef.current.set(tileId, list);
+  }, []);
+  const nextSetGeneration = useCallback(() => {
+    setGenerationRef.current += 1;
+    skipTogglesRef.current.clear();
+  }, []);
 
   const currentTargetProjectId = useCallback((): string | null => {
     const projectScopeId = readEffectiveAskProjectScopeId();
@@ -880,6 +902,7 @@ export function useAskSetController(options: {
   }, []);
 
   const retire = useCallback(() => {
+    nextSetGeneration();
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
@@ -906,7 +929,7 @@ export function useAskSetController(options: {
     setFirstPreviewMs(null);
     setAllPreviewsMs(null);
     setInspection(null);
-  }, [abortPrepRetries, commitTiles, revokeAllUrls]);
+  }, [abortPrepRetries, commitTiles, nextSetGeneration, revokeAllUrls]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -1416,17 +1439,11 @@ export function useAskSetController(options: {
       if (!internal) return 'dropped';
       internal.drafted = false;
       try {
-        // A Retry reads the photo as the library holds it now; the run's snapshot is the fallback only when that
-        // read fails and the snapshot names a different source (a re-read of the same source would fail alike).
-        const working = mode === 'retry'
-          ? await readWorkingPixelsForTarget(entry, null).catch(async (error: unknown) => {
-            const liveProject = useLibraryStore.getState().projects.find(item => item.id === entry.projectId);
-            const liveSource = liveProject?.documents.find(item => item.id === entry.projectRefId)?.source;
-            const runSource = project?.documents.find(item => item.id === entry.projectRefId)?.source;
-            if (signal.aborted || !runSource || runSource === liveSource) throw error;
-            return readWorkingPixelsForTarget(entry, project);
-          })
-          : await readWorkingPixelsForTarget(entry, project);
+        // A Retry reads only the photo the library holds now, never the run's snapshot. A photo the library
+        // replaced or removed is never drafted from the old snapshot: its draft could not be kept. While the
+        // library still holds the same photo, the snapshot names that same source, so reading it would repeat this
+        // very read; a failure shows the error again and the next Retry reads again.
+        const working = await readWorkingPixelsForTarget(entry, mode === 'retry' ? null : project);
         if (signal.aborted) return 'aborted';
         internal.sourceStamp = working.sourceStamp;
         internal.workingWidth = working.width;
@@ -2919,6 +2936,11 @@ export function useAskSetController(options: {
     const before = tilesRef.current.find(tile => tile.id === tileId);
     const requeued = before?.skipped === true && before.status === 'needs-engine' && !isTileFrozen(tileId)
       && !engineRunActiveRef.current && !internalMapRef.current.get(tileId)?.engineController;
+    // A click is newer than any typed message still waiting in the queue: those never overwrite it.
+    if (before && !isTileFrozen(tileId)
+      && !(before.status === 'needs-engine' && (engineRunActiveRef.current || internalMapRef.current.get(tileId)?.engineController))) {
+      recordSkipToggle(tileId, before.skipped, ++followUpSeqRef.current);
+    }
     commitTiles(current =>
       current.map(tile => {
         if (tile.id !== tileId || isTileFrozen(tile.id)) return tile;
@@ -2940,7 +2962,7 @@ export function useAskSetController(options: {
       }),
     );
     if (requeued) setEngineStarted(false);
-  }, [commitTiles, isTileFrozen]);
+  }, [commitTiles, isTileFrozen, recordSkipToggle]);
 
   /** Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. */
   const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean) => {
@@ -3200,6 +3222,7 @@ export function useAskSetController(options: {
       fixAbortRef.current = abort;
       const { signal } = abort;
       const activeIntent = intent;
+      const fixReviewRevision = reviewRevisionRef.current;
       const backgroundFill = intent.backgroundFill;
       followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: [tile.ordinal] };
       const isCurrent = () => !signal.aborted && internalMapRef.current.get(tileId) === internal;
@@ -3285,13 +3308,9 @@ export function useAskSetController(options: {
           }
         }
 
+        // The frozen tone samples stay as they were: they are the target the siblings were drafted with, and a
+        // later Retry is matched to that same target. The fixed photo itself is planned from outside them.
         internalMapRef.current.set(tileId, candidate);
-        if (activeIntent.toneScope === 'whole-set') {
-          frozenToneSamplesRef.current = [
-            ...frozenToneSamplesRef.current.filter(sample => sample.id !== tileId),
-            { ...analyzed.toneSample, includeInSetMedian: false },
-          ];
-        }
         fixed = true;
         patch({
           busyAction: null,
@@ -3316,159 +3335,41 @@ export function useAskSetController(options: {
             note: signal.aborted ? internal.defaultNote : sourceChanged ? ASK_SET_COPY.changed : COPY.notePointNotFixed,
           });
         }
+        // Words given or undone while the photo was being fixed reach it now, whether the fix landed, missed, was
+        // refused or stopped (every early return passes here): the follow-ups skipped it while it was busy. A
+        // newer review is left alone.
+        void syncTileWords(tileId, activeIntent, fixReviewRevision, () => ({}));
       }
       if (fixed && inspectionTileRef.current === tileId) void inspectTile100(tileId);
-      // Words given or undone while the photo was being fixed reach it now.
-      if (fixed) void syncTileWords(tileId, activeIntent, reviewRevisionRef.current, () => ({}));
     },
     [commitTiles, inspectTile100, intent, isTileFrozen, makePngUrl, resolveLiveTileSource, syncTileWords],
   );
 
   // ── 6. Follow-ups by Tile Number ───────────────────────────────────────────
 
-  const runFollowUp = useCallback(
-    async (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
-      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return false;
-      if (isAskKeepConfirmation(text)) {
-        const reply = onAccepted?.() ?? captureReply();
-        if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
-          reply?.(COPY.replyKeepUnavailable, false);
-        } else await keepAll();
-        return true;
-      }
-
-      const pendingReference = pendingReferenceRef.current;
-      if (pendingReference?.referenceLook) {
-        const ordinalReply = /^(?:(?:photo|tile|number)\s*)?#?(\d{1,2})[.!]?$/iu.exec(text.trim());
-        if (!ordinalReply) return true;
-        const reply = onAccepted?.() ?? captureReply();
-        const ordinal = Number(ordinalReply[1]);
-        if (ordinal < 1 || ordinal > tilesRef.current.length) {
-          reply?.(COPY.replyOutOfRange(ordinal, tilesRef.current.length), false);
-          return true;
-        }
-        await runPreparation({ ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } }, scope, reply);
-        return true;
-      }
-
-      const descriptors: AskSetTileDescriptor[] = tilesRef.current.map(tile => ({
-        ordinal: tile.ordinal,
-        id: tile.id,
-        name: tile.name,
-        hasFace: tile.hasFace,
-        isBlurry: tile.isBlurry,
-        matteConfidence: tile.matteConfidence,
-        warmthScore: tile.warmthScore,
-        brightnessScore: tile.brightnessScore,
-        colorRangeFractions: tile.colorRangeFractions,
-        skipped: tile.skipped,
-        kept: tile.status === 'kept',
-      }));
-
-      const resolved = resolveSetFollowUp(text, descriptors, followUpStateRef.current);
-      if (!resolved) return false;
-
-      const reply = onAccepted?.() ?? captureReply();
-
-      if (resolved.kind === 'photo-area') {
-        reply?.(COPY.replyAreaOnOnePhoto, false);
-        return true;
-      }
-
-      if (resolved.kind === 'clarify-once') {
-        followUpStateRef.current = {
-          ...followUpStateRef.current,
-          pendingClarification: resolved.pending,
-        };
-        reply?.(
-          COPY.replyClarifyOnce(resolved.targetPhrase, resolved.candidateOrdinals, descriptors.length),
-          false,
-        );
-        return true;
-      }
-
-      if (resolved.kind === 'no-matching-tiles') {
-        followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
-        const msg = resolved.reason === 'none-blurry'
-          ? COPY.replyNoneBlurry(resolved.maxOrdinal)
-          : resolved.reason === 'none-uncertain'
-            ? COPY.replyNoneUncertain
-            : COPY.replyNoPriorFocus(resolved.maxOrdinal);
-        reply?.(msg, false);
-        return true;
-      }
-
-      if (resolved.kind === 'out-of-range') {
-        followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
-        reply?.(COPY.replyOutOfRange(resolved.requestedOrdinal, resolved.maxOrdinal), false);
-        return true;
-      }
-
-      const activeReviewRevision = reviewRevisionRef.current;
-      const log = followUpLogRef.current;
-      /** Redrafts every photo whose words in effect changed; returns the photos whose draft changed. */
-      const syncAll = async (
-        patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
-        only?: ReadonlySet<string>,
-      ) => {
-        const changed: AskSetTileView[] = [];
-        for (const tile of tilesRef.current) {
-          if (only && !only.has(tile.id)) continue;
-          if (reviewRevisionRef.current !== activeReviewRevision) break;
-          if (await syncTileWords(tile.id, intent, activeReviewRevision, patchView) === 'updated') {
-            changed.push(tilesRef.current.find(item => item.id === tile.id) ?? tile);
-          }
-        }
-        return changed;
-      };
-
-      if (resolved.kind === 'whole-set-adjust') {
-        followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
-        // The words go on the log before the first render, so a Retry landing while the siblings render drafts
-        // with them. Kept photos never take them. A logged entry stays in effect until Undo marks it: what the
-        // renders showed never withdraws it, so a failed photo takes the words when its Retry lands.
-        const { words } = resolved;
-        const keptOrdinals = tilesRef.current.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        if (keptOrdinals.length === tilesRef.current.length) {
-          reply?.(COPY.replyKeptUnchanged(keptOrdinals), false);
-          return true;
-        }
-        appendSetFollowUpWords(log, 'all', words, keptOrdinals);
-        // "undo that" next takes these words back from every photo they apply to and that is still in the set.
-        const appliedOrdinals = tilesRef.current.filter(tile => !keptOrdinals.includes(tile.ordinal) && !tile.skipped).map(tile => tile.ordinal);
-        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
-        const failedOrdinals = tilesRef.current.filter(tile => !tile.skipped && isAwaitingRetry(tile)).map(tile => tile.ordinal);
-        const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
-        if (reviewRevisionRef.current !== activeReviewRevision) return true;
-        const updatedOrdinals = [...new Set([...changed.filter(tile => !tile.skipped).map(tile => tile.ordinal), ...failedOrdinals])]
-          .sort((a, b) => a - b);
-        reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : COPY.replyNoAdjustments,
-          updatedOrdinals.length > 0);
-        return true;
-      }
-
-      // `resolved.kind === 'resolved'`
-      followUpStateRef.current = {
-        ...followUpStateRef.current,
-        lastFocusedOrdinals: resolved.focusOrdinals,
-        pendingClarification: null,
-      };
-      const ordSet = new Set(resolved.ordinals);
+  /**
+   * Skips or includes photos by number, at once. Both only change whether a photo is in the set, never the log,
+   * so they do not wait behind a follow-up that renders: a skip sent before Run takes effect before Run. A
+   * message still in the queue reads each photo's skip state as it was when that message was sent, and never
+   * overwrites the toggle (see `skippedAsSent`, `toggledSince`).
+   */
+  const applySkipInclude = useCallback(
+    (ordinals: readonly number[], action: SetFollowUpAction & { readonly type: 'skip' | 'include' }, reply: AskSetReplyHandler | undefined, seq: number) => {
+      const ordSet = new Set(ordinals);
       const matchedTiles = tilesRef.current.filter(t => ordSet.has(t.ordinal));
-      const { action } = resolved;
-
       // Same rule as toggleSkipTile: a queued photo cannot leave or rejoin the queue while a run dispatches or its task is open.
       const engineLocked = (tile: AskSetTileView) =>
         tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
+      const canToggle = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
+      const mutable = matchedTiles.filter(canToggle).map(tile => tile.ordinal);
+      const held = matchedTiles.filter(tile => !canToggle(tile)).map(tile => tile.ordinal);
+      for (const tile of matchedTiles) if (canToggle(tile)) recordSkipToggle(tile.id, tile.skipped, seq);
 
       if (action.type === 'skip') {
-        const canSkip = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
-        const mutable = matchedTiles.filter(canSkip).map(tile => tile.ordinal);
-        const held = matchedTiles.filter(tile => !canSkip(tile)).map(tile => tile.ordinal);
         if (mutable.length > 0) {
           commitTiles(current =>
             current.map(tile => {
-              if (!ordSet.has(tile.ordinal) || !canSkip(tile)) return tile;
+              if (!ordSet.has(tile.ordinal) || !canToggle(tile)) return tile;
               const internal = internalMapRef.current.get(tile.id);
               if (!tile.skipped && tile.status === 'needs-engine' && internal) internal.queuedNote = tile.note;
               return {
@@ -3485,39 +3386,189 @@ export function useAskSetController(options: {
           ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
         ];
         reply?.(parts.join(' '), mutable.length > 0);
-        return true;
+        return;
       }
 
-      if (action.type === 'include') {
-        const canInclude = (tile: AskSetTileView) => !isTileFrozen(tile.id) && !engineLocked(tile);
-        const mutable = matchedTiles.filter(canInclude).map(tile => tile.ordinal);
-        const held = matchedTiles.filter(tile => !canInclude(tile)).map(tile => tile.ordinal);
-        // A skipped photo back in the engine queue: the bar offers Run again, as queueTileForEngine does.
-        const requeued = matchedTiles.some(tile => canInclude(tile) && tile.skipped && tile.status === 'needs-engine');
-        if (mutable.length > 0) {
-          commitTiles(current =>
-            current.map(tile => {
-              if (!ordSet.has(tile.ordinal) || !canInclude(tile)) return tile;
-              const internal = internalMapRef.current.get(tile.id);
-              return {
-                ...tile,
-                skipped: false,
-                checked: canKeepSetTile({ ...tile, skipped: false }),
-                note: tile.skipped ? includedTileNote(tile, internal) : tile.note,
-              };
-            }),
-          );
+      // A skipped photo back in the engine queue: the bar offers Run again, as queueTileForEngine does.
+      const requeued = matchedTiles.some(tile => canToggle(tile) && tile.skipped && tile.status === 'needs-engine');
+      if (mutable.length > 0) {
+        commitTiles(current =>
+          current.map(tile => {
+            if (!ordSet.has(tile.ordinal) || !canToggle(tile)) return tile;
+            const internal = internalMapRef.current.get(tile.id);
+            return {
+              ...tile,
+              skipped: false,
+              checked: canKeepSetTile({ ...tile, skipped: false }),
+              note: tile.skipped ? includedTileNote(tile, internal) : tile.note,
+            };
+          }),
+        );
+      }
+      if (requeued) setEngineStarted(false);
+      const included = matchedTiles.filter(tile => mutable.includes(tile.ordinal) && canKeepSetTile({ ...tile, skipped: false }));
+      const pending = mutable.filter(ordinal => !included.some(tile => tile.ordinal === ordinal));
+      const parts = [
+        ...(included.length > 0 ? [COPY.replyIncludedTiles(included.map(tile => tile.ordinal))] : []),
+        ...(pending.length > 0 ? [COPY.replyNeedsSubject(pending)] : []),
+        ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
+      ];
+      reply?.(parts.join(' '), mutable.length > 0);
+    },
+    [commitTiles, isTileFrozen, recordSkipToggle],
+  );
+
+  /** The skip state a message saw when it was sent: a toggle sent after it does not change what it reads. */
+  const skippedAsSent = useCallback((tile: AskSetTileView, seq: number) =>
+    skipTogglesRef.current.get(tile.id)?.find(toggle => toggle.seq > seq)?.skippedBefore ?? tile.skipped, []);
+  /** Whether a skip toggle was sent after message `seq`. */
+  const toggledSince = useCallback((tileId: string, seq: number) =>
+    skipTogglesRef.current.get(tileId)?.some(toggle => toggle.seq > seq) ?? false, []);
+  const describeTiles = useCallback((seq: number): AskSetTileDescriptor[] => tilesRef.current.map(tile => ({
+    ordinal: tile.ordinal,
+    id: tile.id,
+    name: tile.name,
+    hasFace: tile.hasFace,
+    isBlurry: tile.isBlurry,
+    matteConfidence: tile.matteConfidence,
+    warmthScore: tile.warmthScore,
+    brightnessScore: tile.brightnessScore,
+    colorRangeFractions: tile.colorRangeFractions,
+    skipped: skippedAsSent(tile, seq),
+    kept: tile.status === 'kept',
+  })), [skippedAsSent]);
+
+  /**
+   * Runs one accepted message when its turn in the queue comes. `reply` was taken when the message was accepted;
+   * `seq` is its place in the order sent, so a skip toggle sent after it is never overwritten or read back by it.
+   */
+  const runFollowUp = useCallback(
+    async (text: string, reply: AskSetReplyHandler | undefined, seq: number): Promise<void> => {
+      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return;
+      if (isAskKeepConfirmation(text)) {
+        if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
+          reply?.(COPY.replyKeepUnavailable, false);
+        } else await keepAll();
+        return;
+      }
+
+      const pendingReference = pendingReferenceRef.current;
+      if (pendingReference?.referenceLook) {
+        const ordinalReply = REFERENCE_ORDINAL_REPLY.exec(text.trim());
+        if (!ordinalReply) return;
+        const ordinal = Number(ordinalReply[1]);
+        if (ordinal < 1 || ordinal > tilesRef.current.length) {
+          reply?.(COPY.replyOutOfRange(ordinal, tilesRef.current.length), false);
+          return;
         }
-        if (requeued) setEngineStarted(false);
-        const included = matchedTiles.filter(tile => mutable.includes(tile.ordinal) && canKeepSetTile({ ...tile, skipped: false }));
-        const pending = mutable.filter(ordinal => !included.some(tile => tile.ordinal === ordinal));
-        const parts = [
-          ...(included.length > 0 ? [COPY.replyIncludedTiles(included.map(tile => tile.ordinal))] : []),
-          ...(pending.length > 0 ? [COPY.replyNeedsSubject(pending)] : []),
-          ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
-        ];
-        reply?.(parts.join(' '), mutable.length > 0);
-        return true;
+        await runPreparation({ ...pendingReference, referenceLook: { ...pendingReference.referenceLook, target: { ordinal } } }, scope, reply);
+        return;
+      }
+
+      const descriptors = describeTiles(seq);
+      const resolved = resolveSetFollowUp(text, descriptors, followUpStateRef.current);
+      // Accepted when it was sent; if the set moved so far that it no longer reads as a set message, it does nothing.
+      if (!resolved) return;
+
+      if (resolved.kind === 'photo-area') {
+        reply?.(COPY.replyAreaOnOnePhoto, false);
+        return;
+      }
+
+      if (resolved.kind === 'clarify-once') {
+        followUpStateRef.current = {
+          ...followUpStateRef.current,
+          pendingClarification: resolved.pending,
+        };
+        reply?.(
+          COPY.replyClarifyOnce(resolved.targetPhrase, resolved.candidateOrdinals, descriptors.length),
+          false,
+        );
+        return;
+      }
+
+      if (resolved.kind === 'no-matching-tiles') {
+        followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
+        const msg = resolved.reason === 'none-blurry'
+          ? COPY.replyNoneBlurry(resolved.maxOrdinal)
+          : resolved.reason === 'none-uncertain'
+            ? COPY.replyNoneUncertain
+            : COPY.replyNoPriorFocus(resolved.maxOrdinal);
+        reply?.(msg, false);
+        return;
+      }
+
+      if (resolved.kind === 'out-of-range') {
+        followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
+        reply?.(COPY.replyOutOfRange(resolved.requestedOrdinal, resolved.maxOrdinal), false);
+        return;
+      }
+
+      const activeReviewRevision = reviewRevisionRef.current;
+      const log = followUpLogRef.current;
+      /** A skip toggle sent after this message wins: its draft still changes, its skip state and note do not. */
+      const guarded = (
+        patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
+      ) => (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView): Partial<AskSetTileView> => {
+        const patch = patchView(internal, effectiveWords, prev);
+        if (!toggledSince(prev.id, seq)) return patch;
+        const { skipped: _skipped, checked: _checked, note: _note, ...rest } = patch;
+        return rest;
+      };
+      /** Redrafts every photo whose words in effect changed; returns the photos whose draft changed. */
+      const syncAll = async (
+        patchView: (internal: InternalTileData, effectiveWords: readonly string[], prev: AskSetTileView) => Partial<AskSetTileView>,
+        only?: ReadonlySet<string>,
+      ) => {
+        const changed: AskSetTileView[] = [];
+        for (const tile of tilesRef.current) {
+          if (only && !only.has(tile.id)) continue;
+          if (reviewRevisionRef.current !== activeReviewRevision) break;
+          if (await syncTileWords(tile.id, intent, activeReviewRevision, guarded(patchView)) === 'updated') {
+            changed.push(tilesRef.current.find(item => item.id === tile.id) ?? tile);
+          }
+        }
+        return changed;
+      };
+
+      if (resolved.kind === 'whole-set-adjust') {
+        followUpStateRef.current = { ...followUpStateRef.current, pendingClarification: null };
+        // The words go on the log before the first render, so a Retry landing while the siblings render drafts
+        // with them. Kept photos never take them. A logged entry stays in effect until Undo marks it: what the
+        // renders showed never withdraws it, so a failed photo takes the words when its Retry lands.
+        const { words } = resolved;
+        const keptOrdinals = tilesRef.current.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
+        if (keptOrdinals.length === tilesRef.current.length) {
+          reply?.(COPY.replyKeptUnchanged(keptOrdinals), false);
+          return;
+        }
+        appendSetFollowUpWords(log, 'all', words, keptOrdinals);
+        // "undo that" next takes these words back from every photo they apply to and that is still in the set.
+        const appliedOrdinals = tilesRef.current.filter(tile => !keptOrdinals.includes(tile.ordinal) && !skippedAsSent(tile, seq)).map(tile => tile.ordinal);
+        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
+        const failedOrdinals = tilesRef.current.filter(tile => !skippedAsSent(tile, seq) && isAwaitingRetry(tile)).map(tile => tile.ordinal);
+        const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
+        if (reviewRevisionRef.current !== activeReviewRevision) return;
+        const updatedOrdinals = [...new Set([...changed.filter(tile => !skippedAsSent(tile, seq)).map(tile => tile.ordinal), ...failedOrdinals])]
+          .sort((a, b) => a - b);
+        reply?.(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : COPY.replyNoAdjustments,
+          updatedOrdinals.length > 0);
+        return;
+      }
+
+      // `resolved.kind === 'resolved'`
+      followUpStateRef.current = {
+        ...followUpStateRef.current,
+        lastFocusedOrdinals: resolved.focusOrdinals,
+        pendingClarification: null,
+      };
+      const ordSet = new Set(resolved.ordinals);
+      const matchedTiles = tilesRef.current.filter(t => ordSet.has(t.ordinal));
+      const { action } = resolved;
+
+      if (action.type === 'skip' || action.type === 'include') {
+        applySkipInclude(resolved.ordinals, action, reply, seq);
+        return;
       }
 
       if (action.type === 'adjust') {
@@ -3537,7 +3588,7 @@ export function useAskSetController(options: {
           checked: item.matteConfidence !== 'low' ? true : item.checked,
           note: `${internal.defaultNote} · ${words}`,
         }), new Set(openTiles.map(tile => tile.id))) : [];
-        if (reviewRevisionRef.current !== activeReviewRevision) return true;
+        if (reviewRevisionRef.current !== activeReviewRevision) return;
         for (const tile of openTiles) {
           if (isTileFrozen(tile.id) && !heldOrdinals.includes(tile.ordinal)) heldOrdinals.push(tile.ordinal);
         }
@@ -3547,7 +3598,7 @@ export function useAskSetController(options: {
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals.sort((a, b) => a - b))] : []),
         ];
         reply?.(parts.join(' ') || COPY.replyNoAdjustments, updatedOrdinals.length > 0);
-        return true;
+        return;
       }
 
       if (action.type === 'undo') {
@@ -3557,7 +3608,7 @@ export function useAskSetController(options: {
         // "undo that" when every photo it named is skipped or gone: nothing is undone and the log is left alone.
         if (action.last && matchedTiles.length === 0) {
           reply?.(COPY.replyNothingToUndo, false);
-          return true;
+          return;
         }
         // Undo marks the log before anything awaits, so a Retry or render landing during the Undo drafts without
         // the words. "undo that" takes back the newest words wherever they apply; "undo #N" takes the newest words
@@ -3578,7 +3629,7 @@ export function useAskSetController(options: {
           .map(tile => tile.id));
 
         for (const tile of matchedTiles) {
-          if (reviewRevisionRef.current !== activeReviewRevision) return true;
+          if (reviewRevisionRef.current !== activeReviewRevision) return;
           const live = tilesRef.current.find(item => item.id === tile.id);
           if (live?.status !== 'kept') continue;
           if (await undoSingleTileInternal(tile.id)) {
@@ -3591,48 +3642,106 @@ export function useAskSetController(options: {
         for (const tile of unmarked) {
           const live = tilesRef.current.find(item => item.id === tile.id);
           const internal = internalMapRef.current.get(tile.id);
-          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null) continue;
+          if (!live || !internal || live.status === 'kept' || isTileFrozen(tile.id) || live.busyAction !== null || toggledSince(tile.id, seq)) continue;
           internal.revision += 1;
           undoneOrdinals.push(live.ordinal);
           commitTiles(current => current.map(item =>
             item.id === tile.id && !isTileFrozen(tile.id) ? { ...item, skipped: true, checked: false, note: COPY.noteUndone } : item));
         }
         for (const tile of tilesRef.current) {
-          if (wordsChanged.has(tile.id) && isFailed(tile) && (!action.last || !tile.skipped)) undoneOrdinals.push(tile.ordinal);
+          if (wordsChanged.has(tile.id) && isFailed(tile) && (!action.last || !skippedAsSent(tile, seq))) undoneOrdinals.push(tile.ordinal);
         }
         const changed = await syncAll((internal, effective) => {
           const lastWords = effective.at(-1);
           return { note: lastWords ? `${internal.defaultNote} · ${lastWords}` : internal.defaultNote };
         }, wordsChanged);
-        if (reviewRevisionRef.current !== activeReviewRevision) return true;
-        undoneOrdinals.push(...changed.filter(tile => !tile.skipped || matchedTiles.some(item => item.id === tile.id)).map(tile => tile.ordinal));
+        if (reviewRevisionRef.current !== activeReviewRevision) return;
+        undoneOrdinals.push(...changed.filter(tile => !skippedAsSent(tile, seq) || matchedTiles.some(item => item.id === tile.id)).map(tile => tile.ordinal));
         // A refused Undo says so; it never reports a revert that did not happen.
         if (refusedNote !== null) {
           reply?.(refusedNote, false);
         } else if (undoneOrdinals.length > 0) {
           reply?.(COPY.replyUndoneTiles([...new Set(undoneOrdinals)].sort((a, b) => a - b)), true);
         }
-        return true;
+        return;
       }
 
-      return false;
     },
-    [captureReply, commitTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAll, open, runPreparation, scope, syncTileWords, undoSingleTileInternal],
+    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAll, open, runPreparation, scope, skippedAsSent,
+      syncTileWords, toggledSince, undoSingleTileInternal],
+  );
+  /**
+   * Sorts a message the moment it is sent, against the set as the person sees it: not a set message (the host
+   * handles it), silently swallowed (a non-number while a reference photo is awaited), a skip/include (applied at
+   * once), or a message for the queue.
+   */
+  const classifyFollowUp = useCallback(
+    (text: string):
+      | { readonly kind: 'unhandled' | 'silent' | 'queue' }
+      | { readonly kind: 'toggle'; readonly ordinals: readonly number[]; readonly focusOrdinals: readonly number[];
+          readonly action: SetFollowUpAction & { readonly type: 'skip' | 'include' } } => {
+      if (!open || !intent || isEngineOnlySetIntent(intent) || tilesRef.current.length === 0) return { kind: 'unhandled' };
+      if (isAskKeepConfirmation(text)) return { kind: 'queue' };
+      if (pendingReferenceRef.current?.referenceLook) return { kind: REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'queue' : 'silent' };
+      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current);
+      if (!resolved) return { kind: 'unhandled' };
+      if (resolved.kind === 'resolved' && (resolved.action.type === 'skip' || resolved.action.type === 'include')) {
+        return { kind: 'toggle', ordinals: resolved.ordinals, focusOrdinals: resolved.focusOrdinals, action: resolved.action };
+      }
+      return { kind: 'queue' };
+    },
+    [describeTiles, intent, open],
   );
   const runFollowUpRef = useRef(runFollowUp);
   runFollowUpRef.current = runFollowUp;
+  const classifyFollowUpRef = useRef(classifyFollowUp);
+  classifyFollowUpRef.current = classifyFollowUp;
+  const applySkipIncludeRef = useRef(applySkipInclude);
+  applySkipIncludeRef.current = applySkipInclude;
   const followUpQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const queuedFollowUpsRef = useRef(0);
   /**
-   * Set messages run one at a time, in the order sent: the next starts only once the one before settles, so two
-   * requests never redraft the same photo at once. Each runs the latest controller state when its turn comes.
+   * A set message is accepted the moment it is sent: `onAccepted` records it and clears the composer then, so a
+   * second Send cannot queue it twice. Skip and include apply at once. Every other message waits its turn and
+   * runs only after the one before settles, on the set it was typed for: if that set was closed or a new set
+   * started meanwhile, it resolves true with no effect and no reply (that set is gone from the screen, and a line
+   * about it would read as being about the set now showing). An accepted message always resolves true, so the host
+   * never starts a new set from it.
    */
   const handleFollowUp = useCallback(
     (text: string, onAccepted?: () => AskSetReplyHandler | void): Promise<boolean> => {
-      const turn = followUpQueueRef.current.then(() => runFollowUpRef.current(text, onAccepted));
+      const sorted = classifyFollowUpRef.current(text);
+      if (sorted.kind === 'unhandled') return Promise.resolve(false);
+      if (sorted.kind === 'silent') return Promise.resolve(true);
+      const reply = onAccepted?.() ?? captureReply();
+      const seq = ++followUpSeqRef.current;
+      if (sorted.kind === 'toggle') {
+        applySkipIncludeRef.current(sorted.ordinals, sorted.action, reply, seq);
+        // What "it" and "that one" point at moves in the order messages were sent, after those still queued.
+        const focus = () => {
+          followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: sorted.focusOrdinals, pendingClarification: null };
+        };
+        if (queuedFollowUpsRef.current === 0) focus();
+        else followUpQueueRef.current = followUpQueueRef.current.then(focus);
+        return Promise.resolve(true);
+      }
+      const generation = setGenerationRef.current;
+      queuedFollowUpsRef.current += 1;
+      const turn = followUpQueueRef.current.then(async () => {
+        if (setGenerationRef.current === generation) await runFollowUpRef.current(text, reply, seq);
+        return true;
+      }).finally(() => { queuedFollowUpsRef.current -= 1; });
       followUpQueueRef.current = turn.catch(() => undefined);
       return turn;
     },
-    [],
+    [captureReply],
+  );
+  const startSetDraft = useCallback(
+    (...args: Parameters<typeof runPreparation>) => {
+      nextSetGeneration();
+      return runPreparation(...args);
+    },
+    [nextSetGeneration, runPreparation],
   );
 
   const changeScope = useCallback(
@@ -3694,6 +3803,7 @@ export function useAskSetController(options: {
   };
 
   const close = useCallback(() => {
+    nextSetGeneration();
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
@@ -3710,7 +3820,7 @@ export function useAskSetController(options: {
     setKeepProgress(null);
     setOpen(false);
     setInspection(null);
-  }, [abortPrepRetries, markPreparing]);
+  }, [abortPrepRetries, markPreparing, nextSetGeneration]);
 
   const observedScopeId = useEffectiveAskProjectScopeId();
   const observedDocId = useEditorStore(state => state.document?.id ?? null);
@@ -3801,7 +3911,7 @@ export function useAskSetController(options: {
 
   return {
     view,
-    startSetDraft: runPreparation,
+    startSetDraft,
     startEngine,
     markEnginePreviewPresented: (tileId: string, url: string, candidateId: string) => {
       const internal = internalMapRef.current.get(tileId);

@@ -457,7 +457,14 @@ type Op =
   | { readonly kind: 'include'; readonly n: number }
   | { readonly kind: 'retry'; readonly n: number; readonly during: Op | null }
   /** Two typed messages sent back to back: the second is sent while the first still renders, neither awaited. */
-  | { readonly kind: 'together'; readonly first: Op; readonly second: Op };
+  | { readonly kind: 'together'; readonly first: Op; readonly second: Op }
+  /** Words that render, a second message queued behind them, then a typed skip/include that applies at once. */
+  | { readonly kind: 'midQueue'; readonly first: Op; readonly second: Op; readonly toggle: Op }
+  /**
+   * Words that render and a message queued behind them (plus, sometimes, a typed toggle), then the set is closed
+   * and reopened, or a new set starts: neither message reaches the new set, which starts with no words.
+   */
+  | { readonly kind: 'restart'; readonly via: 'close' | 'new'; readonly first: Op; readonly queued: Op; readonly toggle: Op | null };
 
 const opText = (op: Op): string => {
   switch (op.kind) {
@@ -469,6 +476,8 @@ const opText = (op: Op): string => {
     case 'include': return `include #${op.n}`;
     case 'retry': return `retry #${op.n}`;
     case 'together': return `${opText(op.first)} + ${opText(op.second)}`;
+    case 'midQueue': return `${opText(op.first)} + ${opText(op.second)} + now ${opText(op.toggle)}`;
+    case 'restart': return `${opText(op.first)} + ${opText(op.queued)}${op.toggle ? ` + now ${opText(op.toggle)}` : ''} + ${op.via === 'close' ? 'close, reopen' : 'new set'}`;
   }
 };
 
@@ -495,6 +504,12 @@ function applyToModel(log: SetFollowUpLog, op: Op, count: number): void {
     applyToModel(log, op.first, count);
     applyToModel(log, op.second, count);
   }
+  if (op.kind === 'midQueue') {
+    applyToModel(log, op.first, count);
+    applyToModel(log, op.second, count);
+  }
+  // A new set starts with an empty log; the messages typed to the old one never reach it.
+  if (op.kind === 'restart') log.entries.length = 0;
 }
 
 function mulberry32(seed: number) {
@@ -507,7 +522,14 @@ function mulberry32(seed: number) {
   };
 }
 
-interface Scenario { readonly count: number; readonly failed: readonly number[]; readonly ops: readonly Op[] }
+interface Scenario {
+  readonly count: number;
+  readonly failed: readonly number[];
+  readonly ops: readonly Op[];
+  /** The photos the model has skipped at the end, in the failing run and in the never-failed control. */
+  readonly skipped: readonly number[];
+  readonly skippedControl: readonly number[];
+}
 
 /**
  * Builds a sequence whose undo steps always have words to take back; Retry only for a failed, unskipped photo.
@@ -535,7 +557,7 @@ function scenario(seed: number): Scenario {
   const undoReaches = () => lastChanged.some(n => !skipped.has(n)) && lastChangedControl.some(n => !skippedControl.has(n));
   const nextOp = (allowRetry: boolean, allowTogether: boolean): Op => {
     for (;;) {
-      const kind = pick(['all', 'all', 'one', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'retry', 'together'] as const);
+      const kind = pick(['all', 'all', 'one', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'retry', 'together', 'midQueue', 'restart'] as const);
       if (kind === 'all') return { kind, verb: pick(['warmer', 'darker'] as const) };
       if (kind === 'one') return { kind, n: pick(ordinals), verb: pick(['warmer', 'darker'] as const) };
       if (kind === 'undo' && ordinals.some(n => wordsFor(n, log).length > 0) && undoReaches()) return { kind };
@@ -559,11 +581,40 @@ function scenario(seed: number): Scenario {
         track(second);
         return { kind, first, second };
       }
+      if (kind === 'midQueue' && allowTogether) {
+        const first: Op = { kind: 'all', verb: pick(['warmer', 'darker'] as const) };
+        track(first);
+        const second = nextOp(false, false);
+        track(second);
+        // Most toggles name the photo the queued message names, so the toggle overtakes a message about it.
+        const toggle: Op = { kind: pick(['skip', 'include'] as const), n: 'n' in second && rand() < 0.7 ? second.n : pick(ordinals) };
+        track(toggle);
+        return { kind, first, second, toggle };
+      }
+      if (kind === 'restart' && allowTogether) {
+        const words = (): Op => (rand() < 0.5
+          ? { kind: 'all', verb: pick(['warmer', 'darker'] as const) }
+          : { kind: 'one', n: pick(ordinals), verb: pick(['warmer', 'darker'] as const) });
+        const op: Op = {
+          kind, via: pick(['close', 'new'] as const), first: words(), queued: words(),
+          toggle: rand() < 0.5 ? { kind: pick(['skip', 'include'] as const), n: pick(ordinals) } : null,
+        };
+        track(op);
+        return op;
+      }
     }
   };
   const track = (op: Op) => {
-    if (op.kind === 'together') return; // its halves were tracked as they were drawn
+    if (op.kind === 'together' || op.kind === 'midQueue') return; // their parts were tracked as they were drawn
     applyToModel(log, op, count);
+    if (op.kind === 'restart') {
+      // Every photo is read again for the new set (only first reads fail), so none awaits a Retry.
+      skipped.clear();
+      skippedControl.clear();
+      pendingRetry.clear();
+      lastChanged = lastChangedControl = [];
+      return;
+    }
     if (op.kind === 'all') {
       lastChanged = ordinals.filter(n => !skipped.has(n));
       lastChangedControl = ordinals.filter(n => !skippedControl.has(n));
@@ -591,7 +642,7 @@ function scenario(seed: number): Scenario {
     ops.push(op);
     track(op);
   }
-  return { count, failed, ops };
+  return { count, failed, ops, skipped: [...skipped].sort((a, b) => a - b), skippedControl: [...skippedControl].sort((a, b) => a - b) };
 }
 
 /** Follow-up renders (no signal) wait while `hold` is set; a Retry's renders carry a signal and pass. */
@@ -611,7 +662,7 @@ function holdFollowUpRenders() {
 /** Starts one step without wrapping it in act; the caller wraps it. Half the skips are clicks, half typed. */
 function startOp(hook: Hook, op: Op, typed = false): Promise<unknown> {
   const tile = hook.result.current.view.tiles[('n' in op ? op.n : 1) - 1]!;
-  if (op.kind === 'retry' || op.kind === 'together') return Promise.resolve();
+  if (op.kind === 'retry' || op.kind === 'together' || op.kind === 'midQueue' || op.kind === 'restart') return Promise.resolve();
   if (!typed && op.kind === 'skip' && !tile.skipped && op.n % 2 === 0) {
     hook.result.current.toggleSkipTile(tile.id);
     return Promise.resolve();
@@ -638,6 +689,32 @@ async function runScenario(sc: Scenario, failing: boolean) {
   const hook = renderHook(() => useAskSetController({ actions: null }));
   await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
   for (const op of sc.ops) {
+    if (op.kind === 'midQueue' || op.kind === 'restart') {
+      const renderGate = gate();
+      renders.hold = renderGate.opened;
+      renders.held = 0;
+      let firstDone = false;
+      let first!: Promise<unknown>;
+      act(() => { first = startOp(hook, op.first, true).then(() => { firstDone = true; }); });
+      await waitFor(() => expect(firstDone || renders.held > 0).toBe(true));
+      const whileHeld = renders.held > 0 && !firstDone;
+      let second!: Promise<unknown>;
+      act(() => { second = startOp(hook, op.kind === 'midQueue' ? op.second : op.queued, true); });
+      const toggle = op.kind === 'midQueue' ? op.toggle : op.toggle;
+      let toggled: Promise<unknown> = Promise.resolve();
+      if (toggle) act(() => { toggled = startOp(hook, toggle, true); });
+      if (op.kind === 'midQueue' && whileHeld) reached.toggleBehindQueue += 1;
+      if (op.kind === 'restart') {
+        if (whileHeld) reached.restartWhileQueued += 1;
+        if (op.via === 'close') act(() => hook.result.current.close());
+        await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
+      }
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+      renders.hold = null;
+      renderGate.open();
+      await act(async () => { await first; await second; await toggled; });
+      continue;
+    }
     if (op.kind === 'together') {
       // The second message is typed while the first one's renders are held; neither is awaited before both are sent.
       const renderGate = gate();
@@ -710,7 +787,9 @@ async function runOracle(count: number, words: ReadonlyMap<number, readonly stri
 
 const SEEDS = Array.from({ length: 32 }, (_, i) => 1009 + i * 7919);
 /** How many Retry landings happened while a follow-up's render was held (the race the log must survive). */
-const reached = { landedDuringHeldRender: 0, landedDuringStep: 0, togetherWhileHeld: 0, allFailedSets: 0 };
+const reached = {
+  landedDuringHeldRender: 0, landedDuringStep: 0, togetherWhileHeld: 0, allFailedSets: 0, toggleBehindQueue: 0, restartWhileQueued: 0,
+};
 
 it('the whole-set and numbered words store the same words for the oracle to replay', () => {
   for (const verb of ['warmer', 'darker'] as const) {
@@ -741,6 +820,9 @@ it.each(SEEDS)('property (seed %i): every ready photo carries wordsFor(ordinal, 
   const failingTiles = failing.result.current.view.tiles;
   failing.unmount();
 
+  // Skip and include apply at once, ahead of messages still queued, yet the end state is the one sent in order.
+  expect(controlTiles.filter(tile => tile.skipped).map(tile => tile.ordinal), `control skipped :: ${trace}`).toEqual(sc.skippedControl);
+  expect(failingTiles.filter(tile => tile.skipped).map(tile => tile.ordinal), `failing skipped :: ${trace}`).toEqual(sc.skipped);
   let compared = 0;
   for (const [label, tiles] of [['control', controlTiles], ['failing', failingTiles]] as const) {
     for (const tile of tiles) {
@@ -768,7 +850,7 @@ it('the property sequences reach every step kind, Retry landing mid-step include
       if (op.kind === 'retry' && op.during) kinds.add(`retry-during-${op.during.kind}`);
     }
   }
-  for (const kind of ['all', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'together']) expect(kinds).toContain(kind);
+  for (const kind of ['all', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'together', 'midQueue', 'restart']) expect(kinds).toContain(kind);
   expect([...kinds].filter(kind => kind.startsWith('retry-during-')).length).toBeGreaterThanOrEqual(3);
 });
 
@@ -782,4 +864,10 @@ it('the property runs sent messages back to back while a render was held, and ra
   console.info(`messages sent while one rendered: ${reached.togetherWhileHeld}, all-failed sets: ${reached.allFailedSets}`);
   expect(reached.togetherWhileHeld).toBeGreaterThanOrEqual(5);
   expect(reached.allFailedSets).toBeGreaterThanOrEqual(4);
+});
+
+it('the property runs typed a skip/include behind queued messages, and closed or replaced a set with messages queued', () => {
+  console.info(`toggles typed behind a queue: ${reached.toggleBehindQueue}, restarts with messages queued: ${reached.restartWhileQueued}`);
+  expect(reached.toggleBehindQueue).toBeGreaterThanOrEqual(3);
+  expect(reached.restartWhileQueued).toBeGreaterThanOrEqual(3);
 });
