@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import type { EffectDraftToken } from '@/state/effectDraft';
 import { useEditorStore } from '@/state/editorStore';
 
 import { CanvasActionsProvider, useCanvasActionsRegistry } from './CanvasActionsContext';
@@ -98,7 +99,7 @@ function openExposure(options: { clean: boolean }) {
   return { before: document, token: begun.token };
 }
 
-function tick(token: string, value: number) {
+function tick(token: EffectDraftToken, value: number) {
   act(() => { expect(store().previewEffectParam(token, 'exposure', value).status).toBe('previewed'); });
 }
 
