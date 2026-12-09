@@ -1,5 +1,5 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
-export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive]
+export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
     [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
 Input is a flat folder of PNG, JPEG, WebP or HEIC originals. --recursive also reads subfolders: each folder that holds
@@ -11,8 +11,12 @@ Input is a flat folder of PNG, JPEG, WebP or HEIC originals. --recursive also re
   the count). \`audit-set\` shows the same size.
 Other files are not processed but are listed under "skipped" in the plan and report: TIFF, HEIC, AVIF and other
   photo formats, and subfolders without --recursive, count as not released (exit 2); dotfiles are ignored.
-The fallback Look enlarges a product by at most 1.5x to fill the frame; a photo that needs more is held as
-  source-too-small with the factor it needs, and wants a larger original or a --look with a smaller size.
+The fallback Look enlarges a product by at most 1.5x to fill the frame. A photo that needs more is released on a
+  smaller frame of the same shape (no larger than the original), as long as its shorter edge is at least 1000 px,
+  or, when the original fills the frame, at native scale without enlarging; report.json says so on the row and the
+  summary counts them. Below that it is held as source-too-small with the
+  factor it needs, and wants a larger original or a --look with a smaller size.
+--no-smaller  Hold every photo too small for the frame instead (the behaviour before the smaller-frame default).
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this

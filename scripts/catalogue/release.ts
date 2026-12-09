@@ -25,6 +25,8 @@ export interface ReleaseOptions {
   paidOutlineMaxPhotos?: number;
   /** `--recursive`: one release per folder that holds originals, into the same relative folder under `out`. */
   recursive?: boolean;
+  /** `--no-smaller`: hold a photo too small for the frame instead of releasing it on a smaller frame. */
+  noSmaller?: boolean;
 }
 
 /**
@@ -99,7 +101,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
-    if (key === '--dry-run' || key === '--paid-outline' || key === '--recursive') {
+    if (key === '--dry-run' || key === '--paid-outline' || key === '--recursive' || key === '--no-smaller') {
       if (values.has(key)) throw new Error('Unknown, repeated or missing argument: ' + key);
       values.set(key, 'true');
       continue;
@@ -122,7 +124,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
     ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}),
     ...(values.has('--paid-outline') ? { paidOutlineCapMicros: paidOutlineSpendCap(values.get('--spend-cap')) } : {}),
     ...(values.has('--paid-outline-max') ? { paidOutlineMaxPhotos: Number(values.get('--paid-outline-max')) } : {}),
-    ...(values.has('--recursive') ? { recursive: true } : {}) };
+    ...(values.has('--recursive') ? { recursive: true } : {}), ...(values.has('--no-smaller') ? { noSmaller: true } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -157,6 +159,8 @@ interface ReleaseRow {
   advisory?: 'logo kept: removal unsafe';
   /** The product outline came from the paid provider; everything else about the output was made on device. */
   paidOutline?: true;
+  /** Method released the photo on a smaller frame, or at native scale, because the source was too small to fill the frame. */
+  smaller?: { width: number; height: number; note: string };
 }
 
 /** What `--paid-outline` did: its summary and the second Method pass over the photos whose outline was admitted. */
@@ -188,8 +192,26 @@ function reasonGroup(reason: string): string {
   return check;
 }
 
+/** The Look's frame, so a smaller-frame release can say what it fell short of. */
+export interface ReleaseFrame { readonly width: number; readonly height: number }
+
+/**
+ * A Method release that used a size fallback: a frame smaller than the Look's, or the product kept at native scale
+ * (not enlarged), so it shows smaller in the frame than the Look's margin asks for.
+ */
+function smallerRelease(row: MethodRunRow | undefined, frame: ReleaseFrame | undefined): ReleaseRow['smaller'] {
+  const width = row?.outputWidth, height = row?.outputHeight;
+  if (!row?.fallback || typeof width !== 'number' || typeof height !== 'number') return undefined;
+  const of = frame ? `the ${frame.width}x${frame.height} frame` : 'the frame';
+  if (frame ? width < frame.width || height < frame.height : row.fallback === 'smaller-frame') {
+    return { width, height, note: `released at ${width}x${height}, smaller than ${of}: source too small` };
+  }
+  const fill = typeof row.outputFill === 'number' ? ` (product spans ${Math.round(row.outputFill * 100)}% of it)` : '';
+  return { width, height, note: `released in ${of} at native scale, not enlarged${fill}: source too small` };
+}
+
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string,
-  skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline) {
+  skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -214,6 +236,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
+    const smaller = !approved ? smallerRelease(written, frame) : undefined;
     return {
       source, status: approved || written ? 'released' : 'held', route: approved ? 'prepare' : written ? 'method' : null,
       listingIds: [...new Set(entries.map(row => row.listingId))], imageIds: entries.map(row => row.imageId),
@@ -226,6 +249,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       prepareReasons, methodReasons,
       ...(!approved && execution?.catalogueLogo?.status === 'kept-unsafe' ? { advisory: 'logo kept: removal unsafe' as const } : {}),
       ...(!approved && outlined ? { paidOutline: true as const } : {}),
+      ...(smaller ? { smaller } : {}),
     };
   });
   const groups = new Map<string, string[]>();
@@ -239,6 +263,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     : { localOnly: true, providerRequests: 0, providerSpend: 0 };
   return { schema: 'catalogue-release-v1', complete: !error, ...provider,
     count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory).length,
+    releasedSmaller: rows.filter(row => row.smaller).length,
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
     ...(outline ? { paidOutline: outline.summary } : {}) };
@@ -246,7 +271,8 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
 
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
 export function releaseSummaryText(report: ReturnType<typeof combineReleaseReport>, path: string): string {
-  const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released, ${report.held} held`
+  const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released`
+    + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '') + `, ${report.held} held`
     + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
@@ -330,11 +356,28 @@ async function resolveRelease(options: ReleaseOptions, tree?: ReleaseFolder) {
     blockingQc: [...RELEASE_BLOCKING_QC], stages: { separation: 'editor', tone: 'match' } });
   const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path: source }] })) };
   // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
-  const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings };
+  const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings,
+    ...(options.noSmaller ? {} : { allowSmaller: true as const }) };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
   if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
   const ownEntry = (name: string) => name !== '.batch-locks' && !tree?.nested.includes(name);
-  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry };
+  return { input, out, sources, skipped, invocation, spec, listings, binding, existed: Boolean(existed), ownEntry,
+    frame: { width: target.width, height: target.height } };
+}
+
+/** A resumed run must be the same release; a run saved before the smaller-frame default (or with --no-smaller) says so. */
+function assertSameRelease(saved: unknown, binding: { readonly allowSmaller?: boolean }): void {
+  if (canonical(saved) === canonical(binding)) return;
+  const withoutSmaller = (value: unknown) => {
+    const { allowSmaller: _allowSmaller, ...rest } = (value ?? {}) as Record<string, unknown>;
+    return canonical(rest);
+  };
+  const savedSmaller = (saved as { allowSmaller?: unknown } | null)?.allowSmaller === true;
+  if (withoutSmaller(saved) === withoutSmaller(binding)) {
+    throw new Error(`This --out was released ${savedSmaller ? 'with' : 'without'} smaller frames; `
+      + `${savedSmaller ? 'drop --no-smaller' : 'pass --no-smaller'} to resume it, or use a fresh --out.`);
+  }
+  throw new Error('Release sources or Look changed; use a fresh --out.');
 }
 
 /** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
@@ -349,7 +392,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
   if (run.existed) {
     const saved = await batchRead(join(run.out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     if (saved) {
-      if (canonical(JSON.parse(saved.toString('utf8'))) !== canonical(run.binding)) throw new Error('Release sources or Look changed; use a fresh --out.');
+      assertSameRelease(JSON.parse(saved.toString('utf8')), run.binding);
       resumes = true;
     } else if ((await readdir(run.out)).some(run.ownEntry)) throw new Error('Destination is not a release run; use a fresh --out.');
   }
@@ -371,14 +414,15 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
 }
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
-  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry } = await resolveRelease(options, tree);
+  const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame } = await resolveRelease(options, tree);
+  const smaller = options.noSmaller ? {} : { allowSmaller: true };
   const workers = await releaseWorkers(options);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
   try {
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
     if (saved) {
-      if (canonical(JSON.parse(saved.toString('utf8'))) !== canonical(binding)) throw new Error('Release sources or Look changed; use a fresh --out.');
+      assertSameRelease(JSON.parse(saved.toString('utf8')), binding);
     } else {
       const unexpected = (await readdir(out)).filter(ownEntry);
       if (unexpected.length) throw new Error('Destination is not a release run; use a fresh --out.');
@@ -403,7 +447,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs });
+        sources: held, witnessSources: sources.map(({ source }) => source), catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller });
       if (options.paidOutlineCapMicros !== undefined) {
         if (!ports.outline) throw new Error('Paid outline is not available.');
         const paid = await ports.outline({ input, out, rows: method, capMicros: options.paidOutlineCapMicros,
@@ -413,13 +457,13 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
         // journal (and every output it already wrote) is left exactly as it was.
         if (paid.admittedSources.length) outline = { summary: paid.summary, rows: await ports.method({ method: invocation.method, input,
           out: join(out, 'outline', 'method'), sources: [...paid.admittedSources], witnessSources: sources.map(({ source }) => source),
-          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes }) };
+          catalogueRelease: true, resume: true, jobs: workers.jobs, mattes: paid.mattes, ...smaller }) };
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure, skipped, outline); }
-    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame); }
+    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame); }
     await atomic(out, 'report.json', report);
     return report;
   } finally { await unlock(); }
@@ -502,7 +546,7 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
   }
   return { schema: 'catalogue-release-tree-v1', complete, localOnly: true, providerRequests: 0, providerSpend: 0,
     count: sum(report => report.count), released: sum(report => report.released), held, skippedPhotos,
-    logoKeptUnsafe: sum(report => report.logoKeptUnsafe),
+    logoKeptUnsafe: sum(report => report.logoKeptUnsafe), releasedSmaller: sum(report => report.releasedSmaller),
     exitCode: !complete ? 1 : held || skippedPhotos ? 2 : 0, skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })),
     folders: results.map(({ folder, report }) => ({ folder: folder || '.', report: at(folder, 'report.json'), count: report.count,
@@ -512,7 +556,8 @@ export function combineReleaseTree(results: readonly { folder: string; report: R
 /** The terminal lines for a recursive release: the totals, then one line per folder that did not fully release. */
 export function releaseTreeSummaryText(report: ReleaseTreeReport, path: string): string {
   const lines = [`${report.complete ? 'Release complete' : 'Release INCOMPLETE'}: ${report.released} of ${report.count} photos released in `
-    + `${report.folders.length} folder(s), ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
+    + `${report.folders.length} folder(s)` + (report.releasedSmaller ? ` (${report.releasedSmaller} released smaller: source too small)` : '')
+    + `, ${report.held} held` + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '')
     + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '') + '.'];
   for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
