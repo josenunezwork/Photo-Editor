@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6262782f8f949ffad6d315187117bf9338f6e626",
-  "editorRevision": "6262782f8f949ffad6d315187117bf9338f6e626",
+  "qualifiedBase": "d25f233d76008fd3c077cb22250afda463d29019",
+  "editorRevision": "d25f233d76008fd3c077cb22250afda463d29019",
   "files": [
     {
       "path": "index.html",
@@ -13216,8 +13216,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "86c338fb0d4a3bcb55e68f83d52ba0eca70b703ac6b6769a800a9726b164f073",
-      "bytes": 559491
+      "sha256": "983cb4400e039d4c65fddc7f109e4f3da949a6ebd568e05330cbefb68f2a8a87",
+      "bytes": 557041
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13510,16 +13510,6 @@
       "bytes": 920
     },
     {
-      "path": "src/ui/canvas/contextRestoreApply.ts",
-      "sha256": "3e996aa6633a82d6b680e264e2b29c2b897045c7e1896c514f974daf9031b725",
-      "bytes": 7351
-    },
-    {
-      "path": "src/ui/canvas/contextRestorePlan.ts",
-      "sha256": "e2af56eb43792e18d4a7dbe61eabd85a40e508edce9961548bd25b6a445dec7e",
-      "bytes": 9660
-    },
-    {
       "path": "src/ui/canvas/creativePartner/series/seriesNativeHost.ts",
       "sha256": "61a600c8707870e50efb76d6694b41636b6363626c6b715f5da1eff2dcb25a8f",
       "bytes": 27470
@@ -13621,8 +13611,8 @@
     },
     {
       "path": "src/ui/canvas/engineErrorCopy.ts",
-      "sha256": "7a878805615fdb527870b2b743cb4352c27519962095e911f83297261681ff98",
-      "bytes": 5259
+      "sha256": "bae92aab71ab0c4d711a97a343a443b375ec80ea1e5466097dc26acb450461d7",
+      "bytes": 4557
     },
     {
       "path": "src/ui/canvas/geometry/rectTransform.tsx",
