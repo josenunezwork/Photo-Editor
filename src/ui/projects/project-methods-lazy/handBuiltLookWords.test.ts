@@ -167,6 +167,14 @@ describe('reviseHandBuiltLook', () => {
     expect(partial.notes).toEqual(['Skipped “shiny”.']);
   });
 
+  it('reads context words as filler only beside a request the clause made', () => {
+    for (const words of ['make it round', 'round photos', 'one product per shot', 'each item']) {
+      const result = revise(words);
+      expect(result.kind, words).toBe('refusal');
+      expect(result.reply, words).toMatch(/^Did not understand/);
+    }
+  });
+
   it('reads a change back in short parts', () => {
     const typed = change(revise('light grey background, a bit more room, soft shadow'));
     expect(typed.understood).toBe('Light grey background · more room · soft shadow');

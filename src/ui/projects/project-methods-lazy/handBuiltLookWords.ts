@@ -57,9 +57,12 @@ const COLOUR_RE = new RegExp(`\\b(${COLOURS.map(([name]) => name).join('|')})\\b
 const FILLERS = new Set(('please pls make makes it its the a an to set use change put give me can could would will you i id want like some on of '
   + 'for in at as be is are should now instead too so that this these those there just all them everything my our we lets let us have go get '
   + 'try bit little slightly touch tad lot much very really also maybe perhaps thanks thank ok okay yes hi hey look looks photos photo images '
-  + 'image pictures picture one ones nice good bg keep up do '
-  // "a little more room around each product": where and for what a request applies, never a request of its own.
-  + 'each every per single around round behind product products item items shot shots listing listings').split(' '));
+  + 'image pictures picture one ones nice good bg keep up do').split(' '));
+/**
+ * "a little more room around each product": where and for what a request applies. Filler only beside a request the
+ * clause did make; a clause made of them alone ("make it round", "one product per shot") is not understood.
+ */
+const CONTEXT = new Set('each every per single around round behind product products item items shot shots listing listings'.split(' '));
 
 const NOUN = '(?:logos?|watermarks?|brand ?marks?)';
 const ROOM_NOUN = '(?:breathing room|white space|whitespace|room|margins?|space|spacing|padding|border|gap)';
@@ -256,9 +259,10 @@ export function reviseHandBuiltLook({ words, settings, photoSize }: HandBuiltLoo
     followsPhotos: false, logos: settings.logos, touched: new Set(), notes: [], unknown: [] };
   for (const clause of text.split(SPLIT).map(part => part?.trim()).filter((part): part is string => Boolean(part))) {
     const rest = readClause(clause, draft, photoSize);
-    const left = rest.split(' ').filter(word => word && !FILLERS.has(word.replace(/'s$/, '')));
+    const read = rest.trim() !== clause;
+    const left = rest.split(' ').filter(word => word && !FILLERS.has(word.replace(/'s$/, '')) && !(read && CONTEXT.has(word)));
     // A clause nothing was taken from is quoted whole; otherwise only its words that were not understood are named.
-    if (left.length) draft.unknown.push(rest.trim() === clause ? clause : left.join(' '));
+    if (left.length) draft.unknown.push(read ? left.join(' ') : clause);
   }
 
   const notes = [...new Set(draft.notes)];

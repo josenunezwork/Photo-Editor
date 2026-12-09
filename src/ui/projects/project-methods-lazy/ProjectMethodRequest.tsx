@@ -27,6 +27,17 @@ import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
 
+/**
+ * Per project, the look typed words were last read against and the look they made. Kept outside the component so a
+ * trip to the sample check and Back does not lose it. Request and name are left out: the words live in the request.
+ */
+const typedWordsApplied = new Map<string, { readonly from: HandBuiltMethodSettings; readonly made: string }>();
+function lookKey(settings: HandBuiltMethodSettings): string {
+  const { request: _request, name: _name, ...look } = settings;
+  return JSON.stringify(look, (_key, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value);
+}
+
 interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice' | 'actionHost'> {
   readonly settings: HandBuiltMethodSettings;
   readonly engineBusy: boolean;
@@ -257,20 +268,36 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
     setTryAfter(null);
     onTry();
   }, [tryAfter, settings, onTry]);
+  const applyWords = (next: HandBuiltMethodSettings, from: HandBuiltMethodSettings) => {
+    // A typed logo choice is the person's own, like choosing it in Corner Logos: the automatic one no longer overrides it.
+    if ((next.logos?.policy ?? 'keep') !== (settings.logos?.policy ?? 'keep')) {
+      onLogosEdited?.();
+      if (next.logos?.policy !== 'replace') setReplaceOpen(false);
+    }
+    typedWordsApplied.set(project.id, { from, made: lookKey(next) });
+    setTryAfter(settings);
+    onSettingsChange({ ...next, request: settings.request });
+  };
   const tryWithWords = () => {
     if (localOnly || !typedWords || readBack?.words === typedWords) { onTry(); return; }
-    const revision = reviseHandBuiltLook({ words: typedWords, settings, photoSize });
+    // The description holds the whole look: when the look is still what earlier words made of it, the edited words are
+    // read against the look before them, so "a bit more room" is one step however often the sentence is edited.
+    const applied = typedWordsApplied.get(project.id);
+    const from = applied && applied.made === lookKey(settings) ? { ...applied.from, request: settings.request } : settings;
+    const revision = reviseHandBuiltLook({ words: typedWords, settings: from, photoSize });
     if (revision.kind === 'change') {
       setReadBack({ words: typedWords, line: revision.notes.length ? `${revision.understood}. ${revision.notes.join(' ')}` : revision.understood });
-      setTryAfter(settings);
-      onSettingsChange({ ...revision.settings, request: settings.request });
+      applyWords(revision.settings, from);
       if (revision.followsPhotos) onUsePhotoSize?.();
       return;
     }
     if (revision.kind === 'undo') { onTry(); return; }
     setReadBack({ words: typedWords, line: revision.reply });
     // Nothing to change tries the look as it is; words it could not use wait for an edit, or a second click to try anyway.
-    if (revision.reply === HAND_BUILT_LOOK_WORDS_COPY.nothingChanged) onTry();
+    if (revision.reply !== HAND_BUILT_LOOK_WORDS_COPY.nothingChanged) return;
+    if (from === settings) onTry();
+    // The edited words ask for nothing beyond the look before the earlier words: that look is the one tried.
+    else applyWords(from, from);
   };
   const [engineActionHost, setEngineActionHost] = useState<HTMLElement | null>(null);
   const inFooter = Boolean(footerHost);
