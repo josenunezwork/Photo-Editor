@@ -66,15 +66,15 @@ async function savePort(file: File): Promise<SavedIngestFileSnapshot> {
   const snap = await readSnapshot(file, 'raster');
   return {
     receipt: { tileDocumentId: `tile-prior-${file.name}`, estimatedBytes: 100, fidelity: 'editable' } as SavedIngestFileSnapshot['receipt'],
-    width: snap.width,
-    height: snap.height,
+    width: snap.document.width,
+    height: snap.document.height,
     layerCount: snap.document.layers.length,
     revision: 1,
     thumbnail: THUMB,
   };
 }
 
-async function upgrade(existing: LibraryDocumentRef, bytes: Uint8Array, saved: (file: File) => Promise<SavedIngestFileSnapshot> = savePort) {
+async function upgrade(existing: LibraryDocumentRef, bytes: Uint8Array<ArrayBuffer>, saved: (file: File) => Promise<SavedIngestFileSnapshot> = savePort) {
   await saveProject({ id: 'p', name: 'Linked', createdAt: 5, updatedAt: 20, documents: [existing, incomingRow()] });
   const pairs = await findImportUpgradeMatches({
     documents: (await loadProjectStrict('p'))!.documents,
