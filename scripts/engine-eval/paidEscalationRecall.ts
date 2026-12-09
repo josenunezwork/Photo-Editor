@@ -46,7 +46,7 @@ export function refuseHeldOut(path: string): string {
 /** Refuses held-out names in the path as written, as resolved, and after following symlinks (`--out` may not exist yet). */
 export async function guardedPath(path: string, mayCreate = false): Promise<string> {
   refuseHeldOut(path);
-  return developmentPath(path, mayCreate);
+  return refuseHeldOut(await developmentPath(path, mayCreate));
 }
 
 /** A label becomes a file name: one plain segment, no held-out name. */
@@ -258,7 +258,7 @@ export function evaluateClause(rows: readonly EscalationRow[], clause: TriggerCl
 }
 
 export function parseClause(text: string): TriggerClause {
-  const match = /^([\w.]+)(>=|<=)(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/.exec(text.replace(/\s+/g, ''));
+  const match = /^\s*([\w.]+)\s*(>=|<=)\s*(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/.exec(text);
   if (!match) throw new Error(`--clause is <feature>>=<number> or <feature><=<number>, got ${text}`);
   const threshold = Number(match[3]);
   if (!Number.isFinite(threshold)) throw new Error(`--clause threshold is not a finite number: ${text}`);
@@ -418,6 +418,9 @@ export async function main(argv: readonly string[]): Promise<number> {
   } else {
     const stored = JSON.parse(await readFile(await guardedPath(values.rows!), 'utf8')) as { consistency: typeof consistency; rows: EscalationRow[] };
     rows = stored.rows;
+    if (rows.some(row => row.drafts.some(draft => typeof draft.hardChecks !== 'boolean'))) {
+      throw new Error('--rows file predates the hardChecks field (stale rows): regenerate it with --bank.');
+    }
     consistency = stored.consistency;
   }
   let report = formatReport(label, rows, consistency);

@@ -214,3 +214,28 @@ describe('parseClause thresholds', () => {
     expect(parseClause('f>=.5').threshold).toBe(0.5);
   });
 });
+
+describe('round 2 guards', () => {
+  it.each(['hold_out', 'hold-out', 'hold out', 'held out'])('refuses --rows symlinked into %s', async name => {
+    const root = await mkdtemp(join(tmpdir(), 'escal2-'));
+    scratch.push(root);
+    await mkdir(join(root, name));
+    await mkdir(join(root, 'ok'));
+    await writeFile(join(root, name, 'rows.json'), JSON.stringify({ consistency: { checked: 0, mismatched: 0 }, rows: [] }));
+    await symlink(join(root, name, 'rows.json'), join(root, 'safe-rows.json'));
+    await expect(main(['--rows', join(root, 'safe-rows.json'), '--out', join(root, 'ok')])).rejects.toThrow(/held-out/);
+  });
+
+  it('refuses stale rows without the hardChecks key', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'escal2-'));
+    scratch.push(root);
+    const stale = { ...draft(), hardChecks: undefined };
+    await writeFile(join(root, 'rows.json'), JSON.stringify({ consistency: { checked: 1, mismatched: 0 }, rows: [row('a', true, [stale])] }));
+    await expect(main(['--rows', join(root, 'rows.json'), '--out', join(root, 'out')])).rejects.toThrow(/hardChecks/);
+  });
+
+  it('rejects a clause number with inner whitespace', () => {
+    expect(() => parseClause('f>=1 2')).toThrow(/--clause/);
+    expect(parseClause(' floor.score <= 0.5 ').threshold).toBe(0.5);
+  });
+});
