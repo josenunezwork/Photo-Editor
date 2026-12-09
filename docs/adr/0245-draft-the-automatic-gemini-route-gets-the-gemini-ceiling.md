@@ -1,4 +1,4 @@
-# Draft: the automatic Gemini route gets the Gemini ceiling
+# ADR 0245 — Draft: the automatic Gemini route gets the Gemini ceiling
 
 Status: draft (lane g-geminiceiling, 2026-12-08)
 
