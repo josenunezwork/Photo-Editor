@@ -141,34 +141,6 @@ function gate() {
   return { opened, open };
 }
 
-/** Records what the real client returned for each step, so a test can show the failure arrived as null, not a throw. */
-function recordClientResults() {
-  const seen = { analyze: [] as unknown[], render: [] as unknown[], threw: 0 };
-  const realAnalyze = askPreparationWorkerClient.analyzeSetTile.bind(askPreparationWorkerClient);
-  const realRender = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
-  vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile').mockImplementation(async (payload, signal) => {
-    try {
-      const result = await realAnalyze(payload, signal);
-      seen.analyze.push(result);
-      return result;
-    } catch (error) {
-      seen.threw += 1;
-      throw error;
-    }
-  });
-  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
-    try {
-      const result = await realRender(payload, signal);
-      seen.render.push(result);
-      return result;
-    } catch (error) {
-      seen.threw += 1;
-      throw error;
-    }
-  });
-  return seen;
-}
-
 function recorder() {
   const sent: string[] = [];
   const state = { accepted: 0, sent, accept: () => { state.accepted += 1; return (text: string) => { sent.push(text); }; } };

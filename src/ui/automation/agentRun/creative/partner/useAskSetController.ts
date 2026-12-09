@@ -1490,7 +1490,7 @@ export function useAskSetController(options: {
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [captureReply, commitTiles, intent, resolveLiveTileSource, withEngineSourceGate]);
+  }, [commitTiles, intent, resolveLiveTileSource, withEngineSourceGate]);
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 

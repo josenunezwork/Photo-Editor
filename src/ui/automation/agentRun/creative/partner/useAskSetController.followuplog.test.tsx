@@ -9,7 +9,6 @@ import {
   undoNewestSetFollowUpFor,
   wordsFor,
   type AskSetTileDescriptor,
-  type SetFollowUpLog,
 } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
