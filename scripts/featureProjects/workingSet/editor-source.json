@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "251723246162ba62b42f80237df74515a6790b63",
-  "editorRevision": "251723246162ba62b42f80237df74515a6790b63",
+  "qualifiedBase": "6620520593b874e3b570ae77f7a0521a10f4a593",
+  "editorRevision": "6620520593b874e3b570ae77f7a0521a10f4a593",
   "files": [
     {
       "path": "index.html",
@@ -6503,6 +6503,11 @@
       "path": "src/lib/automation/generalImage/selectiveCropBackdrop.ts",
       "sha256": "5c99ace20df6a444fd38a26b3ca8501c37ab7f60a72b2b6bf613dc1c17e1a1ba",
       "bytes": 8703
+    },
+    {
+      "path": "src/lib/automation/generalImage/shadowRatioLift.ts",
+      "sha256": "7b70e6ae1f98ffe7d69f4a78582647cc1fabce1de141a7c763c5767bb6ae466d",
+      "bytes": 12054
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
