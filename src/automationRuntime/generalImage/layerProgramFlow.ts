@@ -2895,8 +2895,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       paidCache.discard(source);
     }
   };
-  const restorePaidIncumbent = (current: LayerProgram, reason: string): LayerProgram => {
+  type PaidDropBranch = NonNullable<RegionalRepairTraceEvent['dropped']>['branch'];
+  /** Receipt only: which exit dropped a received paid draft, and on which condition. */
+  const tracePaidDropped = (who: Readonly<{ route: RegionalRepairTraceEvent['route']; layerId: string }>,
+    exit: 'restore-incumbent' | 'roll-back', branch: PaidDropBranch, reason: string) => {
+    traceRegionalRepair(Object.freeze({ route: who.route, layerId: who.layerId, admitted: false, gate: null, stage: 'dropped' as const,
+      dropped: Object.freeze({ exit, branch }), reason: reason.slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) }));
+  };
+  const restorePaidIncumbent = (current: LayerProgram, reason: string, branch: PaidDropBranch): LayerProgram => {
     const pending = pendingPaidRepair!;
+    tracePaidDropped({ route: pending.regionalRoute ?? 'review-finding', layerId: pending.layer.id }, 'restore-incumbent', branch, reason);
     if (pending.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(reason), 'refused');
     paidCache.discard(pending.source);
     pendingPaidRepair = null;
@@ -3672,7 +3680,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       );
       if (pendingPaidRepair && (grounding.doubts.length || questions.length || queryGrounding.skipReframe
         || (hasPaidBlockingUnconfirmedLayers && !regionalTargetExempt))) {
-        program = restorePaidIncumbent(program, 'The paid patch no longer has a confirmed target.');
+        program = restorePaidIncumbent(program, 'The paid patch no longer has a confirmed target.', 'target-lost');
         continue;
       }
       if (!pendingPaidRepair) input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
@@ -4177,7 +4185,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (refusedHalted) return refusedHalted;
         if (pendingPaidRepair) {
           const failed: PendingPaidRepair = pendingPaidRepair, wasEvaluating = evaluatingRepair;
-          program = restorePaidIncumbent(program, error.message);
+          program = restorePaidIncumbent(program, error.message, 'device-check');
           if (await sendSecondPaidDraft(failed, program, wasEvaluating)) onProgram?.(program);
           continue;
         }
@@ -4321,6 +4329,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         let { measured, mattes, postMattes } = measure(execution);
         let replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         let candidateWasPaid = pendingPaidRepair !== null;
+        const paidCandidate = pendingPaidRepair ? { route: pendingPaidRepair.regionalRoute ?? 'review-finding' as const, layerId: pendingPaidRepair.layer.id } : null;
         let paidWonComparison = false;
         if (pendingPaidRepair) {
           const evidence: PendingPaidRepair = pendingPaidRepair;
@@ -4450,7 +4459,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               : 'The paid patch did not improve the checked removal.';
             if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             const wasEvaluating = evaluatingRepair;
-            program = restorePaidIncumbent(program, reason);
+            program = restorePaidIncumbent(program, reason, measured.fastFailed ? 'measured-failed' : escapedScope ? 'escaped-scope' : vetoed ? 'protected-detail' : 'comparison');
             if (await sendSecondPaidDraft(evidence, program, wasEvaluating)) onProgram?.(program);
             continue;
           }
@@ -4459,12 +4468,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const paidRetained = execution.retainedPatches.find(patch => patch.layerId === evidence.layer.id);
             const paidTrace = execution.traces.find(trace => trace.layerId === evidence.layer.id);
             if (!paidRetained || !paidTrace) {
-              program = restorePaidIncumbent(program, 'The paid patch lost its retained publication record.');
+              program = restorePaidIncumbent(program, 'The paid patch lost its retained publication record.', 'publication-record');
               continue;
             }
             const retained = withRetainedLocalLayers(evidence, program, evidence.localProgram);
             if (!retained) {
-              program = restorePaidIncumbent(program, 'The combined removal could not retain its local replay layers.');
+              program = restorePaidIncumbent(program, 'The combined removal could not retain its local replay layers.', 'publication-record');
               continue;
             }
             const { localId } = retained;
@@ -5524,6 +5533,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (evaluatingRepair && bestExecution && lastRepairTargetDoubt && !paidStands
           && (measured.fastFailed || comparison >= 0 || verdict.worsenedFindingIds?.length)) {
           input.onRepairRolledBack?.(execution);
+          if (paidCandidate) {
+            tracePaidDropped(paidCandidate, 'roll-back', measured.fastFailed ? 'measured-failed' : verdict.worsenedFindingIds?.length ? 'worsened'
+              : paidWonComparison ? 'protected-detail' : 'comparison', 'The repair did not improve the reviewed draft.');
+          }
           program = rollBackRepair(program, 'The repair did not improve the reviewed draft.', comparison !== 0);
           pendingForcedDoubt = lastRepairTargetDoubt;
           continue;

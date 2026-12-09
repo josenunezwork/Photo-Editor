@@ -796,9 +796,19 @@ export interface RegionalRepairTraceEvent {
   /**
    * Where the decision was taken: 'pass-1' right after the local draft, 'finding' when a review finding was weighed for
    * the paid call (admitted false with gate null means the finding did not route to it), 'comparison' for the paid-vs-local
-   * decision after the call (admitted = the paid draft won), absent for the dispatch gates.
+   * decision after the call (admitted = the paid draft won), 'dropped' when a paid draft that was received left the
+   * run (`dropped` says by which exit), absent for the dispatch gates.
    */
-  readonly stage?: 'pass-1' | 'finding' | 'comparison';
+  readonly stage?: 'pass-1' | 'finding' | 'comparison' | 'dropped';
+  /**
+   * At 'dropped': 'restore-incumbent' put the local draft back before review (a device check refused the reply, or the
+   * paid-vs-local comparison went to the local draft); 'roll-back' restored the best reviewed draft after the review.
+   * `branch` names the deciding condition.
+   */
+  readonly dropped?: Readonly<{
+    exit: 'restore-incumbent' | 'roll-back';
+    branch: 'device-check' | 'measured-failed' | 'escaped-scope' | 'protected-detail' | 'comparison' | 'worsened' | 'target-lost' | 'publication-record';
+  }>;
   /** The draft-defect witness on the removal layer: 'escalate: <defects>' or 'clean'. */
   readonly witness?: string;
   /**
