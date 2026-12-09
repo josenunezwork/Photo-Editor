@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { ASK_SET_COPY } from './askSetCopy';
+import { useAskSetController } from './useAskSetController';
+
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
+  warmSubjectCutoutRuntime: async () => undefined,
+  computeSubjectCutout: async () => null,
+}));
+
+/** Per-photo stored pixels; a test can throw or hold a read. */
+const storage = vi.hoisted(() => ({
+  composite: null as null | ((id: string, call: number) => Uint8Array | Promise<Uint8Array>),
+  calls: new Map<string, number>(),
+}));
+vi.mock('@/lib/library/projectDocumentAccess', () => ({
+  loadProjectDocuments: async () => ({
+    loadProjectDocumentComposite: async (id: string) => {
+      const call = (storage.calls.get(id) ?? 0) + 1;
+      storage.calls.set(id, call);
+      return { width: 20, height: 20, data: storage.composite ? await storage.composite(id, call) : new Uint8Array(1600).fill(160) };
+    },
+    projectSnapshotStorageHeadroom: async () => Infinity,
+    projectDocumentToFile: vi.fn(),
+  }),
+}));
+
+const project: LibraryProject = {
+  id: 'project',
+  name: 'Photos',
+  createdAt: 1,
+  updatedAt: 1,
+  documents: Array.from({ length: 2 }, (_, i) => ({
+    id: `photo-${i + 1}`,
+    title: `Photo ${i + 1}`,
+    width: 4000,
+    height: 3000,
+    layerCount: 1,
+    thumbnail: null,
+    addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` },
+  })),
+};
+
+beforeEach(() => {
+  storage.composite = null;
+  storage.calls.clear();
+  useAgentWorkspaceStore.setState({ projectScopeId: null });
+  useEditorStore.setState({ document: null });
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
+  rememberProjectPhotoSelection(project.id, []);
+  let next = 0;
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL() {
+        next += 1;
+        return `blob:preview-${next}`;
+      }
+      static revokeObjectURL() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const brighter = () => readAskSetRequest('make every photo brighter', { hasOpenDocument: false, availableSetCount: 2 })!;
+const pixelsOf = (value: number) => new Uint8Array(1600).fill(value);
+
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>(resolve => { open = resolve; });
+  return { opened, open };
+}
+
+it('offers Retry for a photo this device could not prepare, and Retry prepares only that photo', async () => {
+  storage.composite = (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    return pixelsOf(id === 'tile-2' ? 90 : 200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+
+  const [first, failed] = result.current.view.tiles;
+  expect(first).toMatchObject({ status: 'ready' });
+  expect(first!.afterUrl).toBeTruthy();
+  expect(failed).toMatchObject({ status: 'error', prepRetry: true, note: ASK_SET_COPY.previewFailed });
+  expect(failed!.engineRetry).toBeFalsy();
+  const firstAfter = first!.afterUrl;
+
+  let accepted = false;
+  act(() => { accepted = result.current.retryTile(failed!.id); });
+  expect(accepted).toBe(true);
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', prepRetry: false }));
+  expect(result.current.view.tiles[1]!.afterUrl).toBeTruthy();
+  expect(result.current.view.tiles[1]!.note).not.toBe(ASK_SET_COPY.previewFailed);
+  expect(result.current.view.tiles[0]!.afterUrl).toBe(firstAfter);
+  expect(storage.calls.get('tile-2')).toBe(2);
+  expect(storage.calls.get('tile-1')).toBe(1);
+
+  // A ready photo is not an error to retry.
+  act(() => { accepted = result.current.retryTile(failed!.id); });
+  expect(accepted).toBe(false);
+});
+
+it('a failed retry shows the error and Retry again', async () => {
+  storage.composite = (id) => {
+    if (id === 'tile-2') throw new Error('read failed');
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({
+    status: 'error', prepRetry: true, note: ASK_SET_COPY.previewFailed,
+  }));
+});
+
+it('refuses a preparation Retry while the set is still preparing', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-1' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 1) await hold.opened;
+    return pixelsOf(180);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  let running!: Promise<void>;
+  act(() => { running = result.current.startSetDraft(brighter()); });
+  await waitFor(() => expect(result.current.view.tiles[0]).toMatchObject({ status: 'error', prepRetry: true }));
+  expect(result.current.view.preparing).toBe(true);
+  let accepted = true;
+  act(() => { accepted = result.current.retryTile(result.current.view.tiles[0]!.id); });
+  expect(accepted).toBe(false);
+  expect(result.current.view.tiles[0]).toMatchObject({ status: 'error', prepRetry: true });
+
+  hold.open();
+  await act(() => running);
+  expect(result.current.view.preparing).toBe(false);
+  act(() => { accepted = result.current.retryTile(result.current.view.tiles[0]!.id); });
+  expect(accepted).toBe(true);
+  await waitFor(() => expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready' }));
+});
+
+it('a fresh set draft during a retry leaves no stale patch from the retry', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) {
+      await hold.opened;
+      return pixelsOf(30);
+    }
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'preparing' });
+
+  // A new request rebuilds the set while the retry still waits on its read.
+  await act(() => result.current.startSetDraft(brighter()));
+  expect(storage.calls.get('tile-2')).toBe(3);
+  const fresh = result.current.view.tiles[1]!;
+  expect(fresh).toMatchObject({ status: 'ready' });
+  expect(fresh.afterUrl).toBeTruthy();
+
+  await act(async () => {
+    hold.open();
+    await new Promise(resolve => setTimeout(resolve, 20));
+  });
+  expect(result.current.view.tiles[1]!.afterUrl).toBe(fresh.afterUrl);
+  expect(result.current.view.tiles[1]!.beforeUrl).toBe(fresh.beforeUrl);
+  expect(result.current.view.tiles[1]!.status).toBe('ready');
+});
