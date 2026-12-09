@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, Copy, X } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import {
@@ -121,24 +122,24 @@ export function GeneralImageConnectionStatus({
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
   // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
-  const dismissButton = onDismiss ? <button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
-    aria-label={COPY.dismissAriaLabel} title={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button> : null;
+  const dismissButton = onDismiss ? <Tooltip content={COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
+    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button></Tooltip> : null;
   // Three looks for twelve states: ready (success hue, never Ask's orange, which reads as an error at dot size), needs
   // action (warning hue) and checking (muted, pulsing). Hovering the dot reads the status sentence.
   const tone = engineConnectionTone(phase, unavailable);
   const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
-  const dot = <span title={dotTitle} className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+  const dot = <Tooltip content={dotTitle} side="top"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
     <span aria-hidden="true" data-engine-connection-dot={info.live && !unavailable ? 'live' : 'idle'} data-engine-connection-tone={tone}
       className={`h-1.5 w-1.5 rounded-full ${tone === 'ready' ? 'bg-success' : tone === 'action' ? 'bg-warn' : 'bg-muted motion-safe:animate-pulse'}`} />
-  </span>;
+  </span></Tooltip>;
   // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
   const sentenceHidden = phase === 'connected' && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
         aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
-        {dot}<span className={sentenceHidden ? 'sr-only' : compact ? 'truncate' : undefined}
-          title={compact ? imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span>
+        {dot}{compact ? <Tooltip content={imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
+          : <span className={sentenceHidden ? 'sr-only' : undefined}>{sentence}</span>}
       </p>
       {!compact && !setupVisible ? dismissButton : null}
     </div>
@@ -186,7 +187,7 @@ export function GeneralImageConnectionStatus({
   if (!header) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
   const label = !checked && phase === 'checking' ? COPY.idle : info.label;
   const badgeClass = 'focus-ring inline-flex h-8 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
-  const labelContent = <>{dot}<span aria-live="polite" className="truncate" title={label}>{label}</span></>;
+  const labelContent = <>{dot}<Tooltip content={label} side="top"><span aria-live="polite" className="truncate">{label}</span></Tooltip></>;
 
   return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);

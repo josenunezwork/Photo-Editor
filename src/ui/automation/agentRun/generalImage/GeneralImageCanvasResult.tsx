@@ -29,6 +29,7 @@ import {
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
@@ -612,7 +613,7 @@ function GeneralImageCanvasLoupe({
         : COPY.loupeAfter;
 
   return <>
-    <button
+    <Tooltip content={COPY.loupeOpen} side="top"><button
       ref={toggleRef}
       type="button"
       data-general-image-loupe-toggle="true"
@@ -620,7 +621,6 @@ function GeneralImageCanvasLoupe({
       aria-label={COPY.loupeOpen}
       aria-pressed={open}
       aria-controls={id}
-      title={COPY.loupeOpen}
       onClick={() => setOpen(value => !value)}
       onKeyDown={event => {
         // A click leaves focus here, so Escape from the button belongs to the open loupe, never to Discard.
@@ -631,7 +631,7 @@ function GeneralImageCanvasLoupe({
       }}
     >
       {COPY.loupeShort}
-    </button>
+    </button></Tooltip>
     {open ? <div
       id={id}
       role="region"
@@ -959,13 +959,12 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
             </span>
           ) : null}
           {outsidePreservedVerified ? (
-            <span
+            <Tooltip content={outsidePreservedTitle} side="top"><span
               data-general-image-zero-outside-badge="true"
-              title={outsidePreservedTitle}
               className="whitespace-nowrap rounded-full border border-ask bg-ask-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-primary"
             >
               {COPY.zeroOutsideBadge}
-            </span>
+            </span></Tooltip>
           ) : null}
         </div>
       ) : null}
@@ -976,11 +975,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         {checks.slice(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT).map(line => <div key={line.key} data-general-image-check-line="true" className="contents">{line.node}</div>)}
       </div> : null}
       <div ref={barRowRef} data-general-image-result-part="actions" className={`flex items-center gap-1 ${placement.grow === 'down' ? 'order-1' : 'order-3'}`}>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-label={COPY.holdBefore} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
+        <Tooltip content={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} side="top"><button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-label={COPY.holdBefore} aria-pressed={before} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
-          onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button>
+          onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button></Tooltip>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
         {loupeSource ? <GeneralImageCanvasLoupe
           source={loupeSource}
@@ -993,15 +992,15 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-          title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
+        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+          aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button></Tooltip>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+        {keepLabel ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
           onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
           onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
           onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
-          title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
+          aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button></Tooltip> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
       {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {

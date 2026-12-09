@@ -1,4 +1,4 @@
-import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 import { ArrowUp, ImagePlus, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -236,14 +236,14 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       {text.length > 0 ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass}
         type="button" aria-label={ASK_COPY.clearUnsentWords} disabled={compositionActive}
         onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button></AskTip> : null}
-      <TooltipProvider><Tooltip content={sendReason ?? askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} side="top"><span
+      <Tooltip content={sendReason ?? askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} side="top"><span
         className="focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={sendReason ? 0 : -1}
         role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
       <button className={sendClass}
         type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
         <ArrowUp size={16} aria-hidden="true" />
       </button>
-      </span></Tooltip></TooltipProvider>
+      </span></Tooltip>
     </div>
     </div>
     {estimate}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as baseRender, screen, within, waitFor } from '@testing-library/react';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
@@ -10,6 +11,21 @@ import { useEditorStore } from '@/state/editorStore';
 import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasReview, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+
+// The app root supplies the one tooltip provider; a test mounts the component under one too.
+
+/** The words the tooltip on `element` shows once it takes focus. */
+async function tipOf(element: Element): Promise<string> {
+  // A button takes focus; a plain label or dot is reached by the pointer.
+  const focusable = element.tagName === 'BUTTON';
+  if (focusable) act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
+  const tip = await screen.findByRole('tooltip');
+  const text = tip.textContent ?? '';
+  if (focusable) act(() => { (element as HTMLElement).blur(); }); else fireEvent.pointerLeave(element, { pointerType: 'mouse' });
+  return text;
+}
+
+const render: typeof baseRender = (ui, options) => baseRender(ui, { wrapper: TooltipProvider, ...options });
 
 const pixels = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
 let workspace: HTMLElement;
@@ -146,7 +162,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     expect(props.onDiscard).toHaveBeenCalledTimes(1);
   });
 
-  it('exposes the visible Before hold and names the review shortcuts on the photo controls', () => {
+  it('exposes the visible Before hold and names the review shortcuts on the photo controls', async () => {
     const reviewRef = createRef<GeneralImageCanvasReview | null>();
     const { props, view } = show({ reviewRef });
     const layer = screen.getByRole('region', { name: COPY.region });
@@ -158,7 +174,8 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     ] as const;
     for (const [name, label, ariaKey, hint] of controls) {
       const button = within(layer).getByRole('button', { name });
-      expect(button.getAttribute('title')).toBe(askKeyTitle(label, hint));
+      expect(button.getAttribute('title')).toBeNull();
+      expect(await tipOf(button)).toBe(askKeyTitle(label, hint));
       expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
     }
     const before = within(layer).getByRole('button', { name: COPY.holdBefore });
@@ -559,7 +576,7 @@ it('opens Try Again only once the selected alternate has decoded', async () => {
   }
 });
 
-it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-outside badge, and keyboard-accessible 1:1 native loupe', () => {
+it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-outside badge, and keyboard-accessible 1:1 native loupe', async () => {
   const onSelect = vi.fn();
   const onKeepInteractionChange = vi.fn();
   const src = { width: 2, height: 1, rgbaBase64: 'AQID/wECAw8=' };
@@ -592,7 +609,7 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
   expect(enhancedBtn.getAttribute('aria-pressed')).toBe('true');
   expect(meta.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
   expect(meta.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe(COPY.zeroOutsideBadge);
-  expect(meta.querySelector('[data-general-image-zero-outside-badge="true"]')?.getAttribute('title')).toBe(PIXEL_LOCK_COPY.zeroOutsideSentence);
+  expect(await tipOf(meta.querySelector('[data-general-image-zero-outside-badge="true"]')!)).toBe(PIXEL_LOCK_COPY.zeroOutsideSentence);
 
   // Keyboard ArrowLeft switches between Enhanced and Local cleanly.
   fireEvent.keyDown(toggleGroup, { key: 'ArrowLeft' });
@@ -627,7 +644,7 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
   // Adversarial check: unverified draft must NOT render the zero-outside badge.
   // A pointer run's verified line names the engine's own edit, not the person's mark.
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedTitle="Removed the cable. 0 pixels changed outside that edit." />);
-  expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')?.getAttribute('title')).toBe('Removed the cable. 0 pixels changed outside that edit.');
+  expect(await tipOf(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')!)).toBe('Removed the cable. 0 pixels changed outside that edit.');
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')).toBeNull();
 });
