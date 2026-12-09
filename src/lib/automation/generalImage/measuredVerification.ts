@@ -913,7 +913,7 @@ function expectedUpscaleSize(
  * The scale the runner draws a section's spatial adjusts at on a draft: the draft grid over the size Keep renders that
  * section at, clamped to (0, 1). `pre` passes the working draft and the native photo (layerProgramRunner `workingRatio`);
  * `post` passes the reframed raster and `requestedOutputSize ?? nativeSourceSize`, the runner's
- * `postRatio = min(current / keepSize)`, `postScale = 0 < postRatio < 1 ? postRatio : 1` (layerProgramRunner.ts:2249-2251).
+ * `postRatio = min(current / keepSize)`, `postScale = 0 < postRatio < 1 ? postRatio : 1` (layerProgramRunner.ts, the post section's `postRatio`).
  */
 export function draftSpatialScale(draft: Pick<Raster, 'width' | 'height'>, keep: ProgramMeasuredVerificationInput['nativeSourceSize'] | null): number {
   if (!keep || keep.width < 1 || keep.height < 1) return 1;
