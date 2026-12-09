@@ -197,6 +197,7 @@ export const ASK_COPY = Object.freeze({
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   seamLoupe: 'Inspect Edges at 1:1',
   seamLoupeShort: '1:1',
+  seamLoupeTip: 'Zoom 1:1',
   seamLoupeRegion: '1:1 Before and After loupe',
   seamLoupeLoading: 'Finding edges to inspect…',
   seamLoupeEmpty: 'No edge change to inspect.',
