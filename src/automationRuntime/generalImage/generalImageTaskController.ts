@@ -34,6 +34,7 @@ import {
   type GeneralImageApprovedReference,
   type GeneralImageAsset,
   type GeneralImageCandidate,
+  type GeneralImageDelivery,
   type GeneralImageCanvasPort,
   type GeneralImageRequirement,
   type GeneralImagePixels,
@@ -178,6 +179,8 @@ export function createGeneralImageTaskController(
   const paidImageCandidateIds = new Set<string>();
   let taskApprovedReferences: readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
   let deadlineDelivery: Readonly<{ taskId: string; candidateId: string }> | null = null;
+  // The last delivery a run started over (begin clears the view's), so a failed follow-up can put it back.
+  let deliveryBeforeRun: Readonly<{ taskId: string; delivery: GeneralImageDelivery }> | null = null;
   let assignmentTasks = 0;
   const retirements = new Map<string, Readonly<{ promise: Promise<boolean>; settled: { result: boolean | null } }>>();
   let frozenForFollowup = false;
@@ -795,6 +798,7 @@ export function createGeneralImageTaskController(
       return;
     }
     const revision = view.intentRevision;
+    if (view.taskId !== null && view.delivery) deliveryBeforeRun = { taskId: view.taskId, delivery: view.delivery };
     set({ phase: 'planning', question: null, delivery: null });
     if (!live(runEpoch)) return;
     const localCurrent = () => live(runEpoch) && view.intentRevision === revision && pendingDirection === null;
@@ -1098,6 +1102,7 @@ export function createGeneralImageTaskController(
     disposed: () => disposed,
     stopping: () => stopTeardown,
     hasPendingDirection: () => pendingDirection !== null,
+    deliveryBeforeRun: () => deliveryBeforeRun,
     consumePendingDirection: run => {
       if (!live(run) || pendingDirection === null) return false;
       const queued = pendingDirection;
