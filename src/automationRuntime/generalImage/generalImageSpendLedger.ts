@@ -26,8 +26,8 @@ interface SpendLedgerPorts {
   readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
 }
 
-/** A paid call's place in its turn: the turn's own first call, or an extra slot with this worst-case hold. */
-type TurnSlot = 'first' | Readonly<{ extraHoldMicros: number }>;
+/** A paid call's place in one turn: that turn's own first call (`extraHoldMicros` null), or an extra slot with this worst-case hold. */
+type TurnSlot = Readonly<{ turn: number; extraHoldMicros: number | null }>;
 
 interface InFlightImageEdit {
   readonly assignmentId: string | null;
@@ -72,7 +72,8 @@ export function createGeneralImageSpendLedger(
   let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
   let turnPlanned = false;
   let turnEmptyGiveBack = false;
-  let lastTurnSlot: TurnSlot = 'first';
+  let turnSequence = 0;
+  let lastTurnSlot = null as TurnSlot | null;
   const remainingTurnImages = () => Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls);
   /**
    * What the paid controls read for the turn in progress. `remainingExtraHolds` appears only while an extra slot is
@@ -86,13 +87,15 @@ export function createGeneralImageSpendLedger(
     state.turnPaidImageCalls += 1;
     if (slot === 'first') {
       state.turnFirstFree = false;
-      return 'first';
+      return { turn: turnSequence, extraHoldMicros: null };
     }
-    return { extraHoldMicros: state.turnFreeExtraHolds.splice(slot, 1)[0]! };
+    return { turn: turnSequence, extraHoldMicros: state.turnFreeExtraHolds.splice(slot, 1)[0]! };
   };
-  const freeTurnSlot = (slot: TurnSlot | undefined): void => {
+  /** Gives a never-sent or never-billed call's place back, to the turn that owned it only: a late answer from an earlier turn frees nothing in this one. */
+  const freeTurnSlot = (slot: TurnSlot | null | undefined): void => {
+    if (!slot || slot.turn !== turnSequence) return;
     state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
-    if (slot === undefined || slot === 'first') state.turnFirstFree = true;
+    if (slot.extraHoldMicros === null) state.turnFirstFree = true;
     else state.turnFreeExtraHolds.push(slot.extraHoldMicros);
   };
   let pollAfterStopPending = false;
@@ -1003,7 +1006,8 @@ export function createGeneralImageSpendLedger(
     turnDeclaredExtras = extraSlots === 1 ? [] : extraSlots;
     turnPlanned = false;
     turnEmptyGiveBack = false;
-    lastTurnSlot = 'first';
+    turnSequence += 1;
+    lastTurnSlot = null;
     state.turnPaidImageCalls = 0;
     state.turnPaidImageCallLimit = 1;
     state.turnFirstFree = true;
@@ -1033,7 +1037,7 @@ export function createGeneralImageSpendLedger(
    * turn never sends more calls than were shown. Returns whether the place was given back.
    */
   function releaseTurnPaidCallSlot(): boolean {
-    if (turnEmptyGiveBack || state.turnPaidImageCallLimit > 1) return false;
+    if (turnEmptyGiveBack || state.turnPaidImageCallLimit > 1 || lastTurnSlot?.turn !== turnSequence) return false;
     turnEmptyGiveBack = true;
     freeTurnSlot(lastTurnSlot);
     ports.set({ pendingPaidTurn: pendingPaidTurn() });

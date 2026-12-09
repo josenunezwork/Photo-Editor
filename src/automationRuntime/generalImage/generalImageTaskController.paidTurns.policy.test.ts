@@ -337,6 +337,27 @@ describe('the reservation point', () => {
     }
   });
 
+  it('a never-sent call answered after the next turn began frees nothing in that turn', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false, ['regional']);
+      l.spend.planTurn(WHOLE, 2_000_000);
+      await l.dispatch(WHOLE);
+      // The retry is refused unsent, but only after a correction has started a one-call turn.
+      l.imageEdit.mockImplementationOnce(async () => {
+        l.spend.startTurn(1);
+        throw new GeneralImageImageServiceError('unknown', 'notSent');
+      });
+      await expect(l.dispatch(150_000)).rejects.toBeInstanceOf(GeneralImageImageServiceError);
+      expect(l.spend.pendingPaidTurn()).toEqual({ remainingImages: 1, pausedProposalImages: null });
+      expect(l.spend.turnSlots()).toEqual({ firstFree: true, freeExtraHolds: [] });
+      await l.dispatch(WHOLE);
+      await expect(l.dispatch(150_000)).rejects.toMatchObject(refused);
+    } finally {
+      l.dispose();
+    }
+  });
+
   it('gives an empty reply\'s place back once, and only in a one-call turn', async () => {
     const l = makeLedger();
     try {
