@@ -356,3 +356,24 @@ describe('a session that opens on a kept transparent background', () => {
     expect(f.view().actions.keep.enabled).toBe(false);
   });
 });
+
+describe('REVIEW j-askundo: a Keep that rebases the photo is still a Keep', () => {
+  it('says "Back to what you kept." when "undo that" returns to a kept crop', async () => {
+    const f = fixture();
+    await f.say('crop to square');
+    f.keep();
+    await f.say('brighter');
+    await f.say('undo that');
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept);
+  });
+  it('says "Back to what you kept." on "start over" after keeping brighter beside an undone crop', async () => {
+    const f = fixture();
+    await f.say('crop to square');
+    await f.say('undo that');
+    await f.say('brighter');
+    f.keep();
+    await f.say('warmer');
+    await f.say('start over');
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept);
+  });
+});
