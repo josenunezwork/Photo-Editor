@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { decontaminateSubjectForeground, frameSubjectOnBackground } from './subjectBackgroundFill';
+
+// A reconstruction of the released defect, with no photo: a pale ribbed vase on a studio sweep of nearly its own
+// colour. The body's lighter ribs sit within the sweep's tolerance of the backdrop, which is what read as clear glass.
+const W = 320, H = 400;
+const inside = (x: number, y: number) => Math.abs(x - 160) <= 55 && y >= 70 && y <= 330;
+
+function scene() {
+  const rgba = new Uint8Array(W * H * 4), subjectAlpha = new Uint8Array(W * H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const i = y * W + x, sweep = 226 + Math.round(10 * (y / H));
+    // Ribs: bands that alternate between the backdrop's own tone and a little darker.
+    const rib = Math.floor(x / 9) % 2 ? sweep - 3 : sweep - 28;
+    const v = inside(x, y) ? rib : sweep;
+    rgba[i * 4] = v; rgba[i * 4 + 1] = v; rgba[i * 4 + 2] = v - 2; rgba[i * 4 + 3] = 255;
+    subjectAlpha[i] = inside(x, y) ? 255 : 0;
+  }
+  return { rgba, subjectAlpha, sweep: estimateStudioSweepField({ width: W, height: H, data: rgba }) };
+}
+
+function bodyChanged(foreground: Uint8Array, rgba: Uint8Array): number {
+  let changed = 0, body = 0;
+  for (let y = 90; y <= 310; y += 1) for (let x = 120; x <= 200; x += 1) {
+    const p = (y * W + x) * 4;
+    body += 1;
+    if (Math.abs(foreground[p]! - rgba[p]!) >= 16) changed += 1;
+  }
+  return changed / body;
+}
+
+describe('an opaque product the colour of its backdrop', () => {
+  it('has a sweep model to be confused with', () => { expect(scene().sweep).not.toBeNull(); });
+
+  it('keeps its body when the look runner asks for glass only where glass was recognised', () => {
+    const { rgba, subjectAlpha, sweep } = scene();
+    const fixed = decontaminateSubjectForeground({ width: W, height: H, rgba, subjectAlpha, sweep, glassBodyOnlyWhenRecognised: true });
+    expect(bodyChanged(fixed.foreground, rgba)).toBe(0);
+    expect(fixed.bodyAltered).toBeUndefined();
+  });
+
+  it('is repainted as backdrop without that option: the defect other callers still pin', () => {
+    const { rgba, subjectAlpha, sweep } = scene();
+    const old = decontaminateSubjectForeground({ width: W, height: H, rgba, subjectAlpha, sweep });
+    expect(bodyChanged(old.foreground, rgba)).toBeGreaterThan(0.2);
+  });
+
+  it('carries the guard through the framed render, and recognised glass does not trip it', () => {
+    const { rgba, subjectAlpha, sweep } = scene();
+    const base = { width: W, height: H, rgba, subjectAlpha, sweep, targetSize: { width: 400, height: 400 }, glassBodyOnlyWhenRecognised: true };
+    expect(frameSubjectOnBackground(base, false).bodyAltered).toBeUndefined();
+    expect(frameSubjectOnBackground({ ...base, refractiveTrimap: true }, false).bodyAltered).toBeUndefined();
+  });
+});

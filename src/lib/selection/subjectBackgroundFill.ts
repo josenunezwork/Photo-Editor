@@ -43,6 +43,13 @@ export interface SubjectBackgroundFillOptions {
    * callers keep their exact background-replacement pixels and shadow footprints.
    */
   readonly filterStudioShadowStrokes?: boolean;
+  /**
+   * Opt-in for the on-device look runner: read a product's body as clear glass showing the backdrop only when the
+   * photo was recognised as glass (`refractiveTrimap`). Without it an opaque product the colour of its backdrop (a white
+   * vase on white, a cream lamp on beige) had parts of its body repainted as backdrop, in blocks the size of the sweep
+   * model's cells. Defaults to false so Ask and other callers keep their exact pixels.
+   */
+  readonly glassBodyOnlyWhenRecognised?: boolean;
 }
 
 export interface SubjectBackgroundFillResult {
@@ -58,6 +65,8 @@ export interface SubjectBackgroundFillResult {
   readonly shadowFootprint: Uint8Array;
   /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
   readonly shadowStrokeDetected?: boolean;
+  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
+  readonly bodyAltered?: boolean;
 }
 
 export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
@@ -80,6 +89,8 @@ export interface FramedSubjectResult {
   readonly shadowFootprint: Uint8Array;
   /** True when sharp stroke-like structure (text or rules) was found inside the would-be shadow zone. */
   readonly shadowStrokeDetected?: boolean;
+  /** True when the look runner's render changed pixels well inside an opaque product (it must not). */
+  readonly bodyAltered?: boolean;
   readonly resampledSource: Uint8Array;
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
@@ -222,6 +233,9 @@ const COMPASS_DIRS = [
  * Unmixes background colour spill across soft cutout edges in linear light and normalizes
  * pure backdrop transmission inside clear glass when a studio-sweep model is available.
  */
+/** A body pixel moved at least this many levels in a channel, over more than this share of the body, was repainted. */
+const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
+
 export function decontaminateSubjectForeground(input: {
   readonly width: number;
   readonly height: number;
@@ -234,7 +248,8 @@ export function decontaminateSubjectForeground(input: {
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
   readonly sourceHasStraightAlpha?: boolean;
   readonly preserveOpaqueInterior?: boolean;
-}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
+  readonly glassBodyOnlyWhenRecognised?: boolean;
+}): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null; bodyAltered?: boolean } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   const n = width * height;
   if (rgba.length !== n * 4 || subjectAlpha.length !== n) {
@@ -322,7 +337,7 @@ export function decontaminateSubjectForeground(input: {
           }
           glassFactor[i] = 1;
           glassModified[i] = 1;
-        } else if (sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
+        } else if ((refractiveTrimap || !input.glassBodyOnlyWhenRecognised) && sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
             * (1 - smoothstep(0.04, 0.075, relChroma));
           if (glassBlend > 0.015) {
@@ -534,7 +549,26 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
-  return { foreground, alpha, glassModified };
+  // Whatever the cause, an opaque product's body must leave this step as it entered: the same pixels, through the
+  // tone curves at most. Measured only for the look runner, well inside the matte so edge unmixing does not count.
+  let bodyAltered = false;
+  if (input.glassBodyOnlyWhenRecognised && !refractiveTrimap) {
+    const outside = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 250) outside[i] = 1;
+    const depth = squaredDistanceTransform(outside, width, height);
+    const reach = Math.max(6, 2 * edgeWidth) ** 2;
+    let body = 0, altered = 0;
+    for (let i = 0; i < n; i += 1) {
+      if (depth[i]! <= reach) continue;
+      body += 1;
+      for (let c = 0; c < 3; c += 1) {
+        const expected = toneLuts ? toneLuts[c]![rgba[i * 4 + c]!]! : rgba[i * 4 + c]!;
+        if (Math.abs(foreground[i * 4 + c]! - expected) >= BODY_ALTERED_LEVELS) { altered += 1; break; }
+      }
+    }
+    bodyAltered = body > 0 && altered > body * BODY_ALTERED_SHARE;
+  }
+  return { foreground, alpha, glassModified, ...(bodyAltered ? { bodyAltered: true } : {}) };
 }
 
 /**
@@ -867,9 +901,9 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
   const background = options.background ?? WHITE;
   const n = width * height;
-  const { foreground, alpha } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
+  const { foreground, alpha, bodyAltered } = decontaminateSubjectForeground({ width, height, rgba, subjectAlpha, background, sweep, toneLuts,
     refractiveTrimap: options.refractiveTrimap, sourceHasStraightAlpha: options.sourceHasStraightAlpha,
-    sourceAlphaCutout: options.sourceAlphaCutout });
+    sourceAlphaCutout: options.sourceAlphaCutout, glassBodyOnlyWhenRecognised: options.glassBodyOnlyWhenRecognised });
   const bgLin = linearBackground(background);
   const out = new Uint8Array(n * 4);
 
@@ -956,6 +990,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     foreground,
     shadowFootprint: footprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+    ...(bodyAltered ? { bodyAltered: true } : {}),
   };
 }
 
@@ -1002,12 +1037,13 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     { mode: 'centre', canvas: targetSize, targetFill },
   );
 
-  const { foreground: sourceFg, alpha: sourceAlpha, glassModified } = decontaminateSubjectForeground({
+  const { foreground: sourceFg, alpha: sourceAlpha, glassModified, bodyAltered } = decontaminateSubjectForeground({
     width: sw, height: sh, rgba, subjectAlpha, background, sweep, toneLuts: input.toneLuts ?? null,
     sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     sourceAlphaCutout: input.sourceAlphaCutout,
     refractiveTrimap: input.refractiveTrimap,
     preserveOpaqueInterior: input.preserveFramingDetail,
+    glassBodyOnlyWhenRecognised: input.glassBodyOnlyWhenRecognised,
   });
 
   const { width: dw, height: dh } = targetSize;
@@ -1175,6 +1211,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     alpha: outAlpha,
     shadowFootprint,
     ...(shadowStrokeDetected ? { shadowStrokeDetected: true } : {}),
+    ...(bodyAltered ? { bodyAltered: true } : {}),
     transform,
     sourceBbox,
   };

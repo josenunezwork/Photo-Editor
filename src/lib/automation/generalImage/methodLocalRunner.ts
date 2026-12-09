@@ -710,7 +710,7 @@ async function renderLocalMethodProgram(input: {
             margin: input.margin, shadow: candidate.shadow === 'add' ? 'none' : candidate.shadow },
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
-          filterStudioShadowStrokes: true, includeResampledSource: false });
+          filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
       inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
@@ -752,7 +752,7 @@ type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadow
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected'>>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'bodyAltered'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
@@ -934,7 +934,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   const { mask, width, height, transform, background, shadow } = candidate;
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
-    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true }, false);
+    toneLuts, targetSize: { width, height }, transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true }, false);
   return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
@@ -992,6 +992,8 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
     || framingOptions?.useFullBand && measureLocalMethodLogoClearance(logo, rendered,
       (x, y) => rendered.alpha[y * rendered.width + x]! > 0).intersectingPixels > 0);
   const failure = overlapsLogo ? 'mark-overlap'
+    // The render repainted part of the product's body: never release that, whatever caused it.
+    : requiresSubject && rendered.bodyAltered ? 'product-body-altered'
     : requiresSubject && rendered.shadowStrokeDetected ? 'adjacent-text-or-marks'
     : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)
       ? 'detached-ink-islands' : null;
@@ -1796,7 +1798,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, includeResampledSource: false });
+      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
