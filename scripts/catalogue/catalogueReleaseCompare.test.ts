@@ -24,7 +24,7 @@ const method = (source: string, status: MethodRunRow['status'], source256: strin
   outputs: status === 'written' ? [{ path: source + '.png', sha256: sha(output), verified: true }] : [],
 });
 
-const A = sha('a'), B = sha('b'), C = sha('c'), D = sha('d'), E = sha('e'), G = sha('9'), H = sha('8'), X = sha('7'), Y = sha('6');
+const A = sha('a'), B = sha('b'), C = sha('c'), D = sha('d'), E = sha('e'), G = sha('9'), H = sha('8'), X = sha('7');
 const reportA = () => combineReleaseReport([
   prepared('a.jpg', 'prepared', A, '1'),
   prepared('b.jpg', 'held', B, '', ['vendor-mark-present']),
