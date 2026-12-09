@@ -12,7 +12,7 @@ import { expectedEngineDurationLabel, recordEngineEstimate, recordImageServiceRe
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
-import { GENERAL_IMAGE_SCREEN_PAID_ROUTES, paidTurnExtraSlots } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
@@ -121,6 +121,11 @@ export interface GeneralImageTaskPanelProps {
   readonly onTryOnDevice?: (goal: string) => void;
   readonly onRepeatInProject?: (projectId: string, goal: string) => void;
   readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;
+  /**
+   * The paid routes `pairWorker`'s controllers are built with (GeneralImageTaskHost passes the object it builds them
+   * with); every paid control is worded from them. Absent: no extra slot routes (the near-miss call off).
+   */
+  readonly paidRoutes?: GeneralImagePaidTurnRoutes;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
   readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal, localUpscale?: boolean, allowImageServices?: boolean) => Promise<GeneralImageCapture | null>;
@@ -237,7 +242,9 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 // ── 2. Task panel ────────────────────────────────────────
 
-export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits }: GeneralImageTaskPanelProps) {
+const NO_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({});
+
+export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits, paidRoutes = NO_PAID_ROUTES }: GeneralImageTaskPanelProps) {
   const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   // A discard of a settled draft waits GENERAL_IMAGE_DISCARD_UNDO_MS with the request untouched, so Undo brings the draft
@@ -632,10 +639,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     return null;
   }, [allowImageServices, effectiveAllowance, imageService, ledgerBlockedReason, state.view]);
   // What a Start with the attachments now in the form declares beside its first paid call: the same function and
-  // routes the controller plans that turn with (GeneralImageTaskHost builds it with GENERAL_IMAGE_SCREEN_PAID_ROUTES).
+  // routes the controller plans that turn with (`paidRoutes`, from the host that builds it).
   const startExtraSlots = paidTurnExtraSlots({
     assets, approvedImageReferences: approvedReferencesForStart(assets, approvedImageReferenceIds, allowImageServices, imageService) },
-  GENERAL_IMAGE_SCREEN_PAID_ROUTES, true);
+  paidRoutes, true);
   const holdSummaryFor = (entry: GeneralImagePaidEntryPointId, perImageMicros: number | null = imageService?.maxCostMicrosPerCall ?? null) => pendingPaidActionSummary({
     entry,
     allowImageServices,
@@ -644,7 +651,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     remainingAllowanceMicros: activeRemainingAllowance,
     maxCallHoldMicros: imageService?.maxCostMicrosPerCall ?? null,
     startExtraSlots,
-    routes: GENERAL_IMAGE_SCREEN_PAID_ROUTES,
+    routes: paidRoutes,
   }, typicalImageMicros);
   const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
@@ -1414,7 +1421,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     setDirection('');
     // Ask's composer shows no paid line for this send, so it is a one-call pass (no near-miss slot).
-    void followupSession.send(text, true);
+    if (followupPassExtraSlots(paidRoutes).length > 0) void followupSession.send(text, true);
+    else void followupSession.send(text);
   // Each request id owns one send against the mounted task's current allowance and publication.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [continueGoal]);

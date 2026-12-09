@@ -7,6 +7,7 @@ import type { GeneralImageFollowups as Followups } from '@/automationRuntime/gen
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_SCREEN_PAID_ROUTES } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { declaredExtraPaidSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -343,7 +344,8 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         executionRevision: 'gemini-image-jpeg-v4',
       },
     };
-    for (const count of [1, 3] as const) {
+    // As GeneralImageTaskHost renders it (the screen routes, near-miss call on) and without routes.
+    for (const [count, paidRoutes] of [[1, undefined], [3, undefined], [1, GENERAL_IMAGE_SCREEN_PAID_ROUTES]] as const) {
       let view: GeneralImageTaskView = {
         ...makeQuestionView(),
         taskId: null,
@@ -389,6 +391,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       };
       const { container } = render(
         <GeneralImageTaskPanel
+          paidRoutes={paidRoutes}
           initialGoal="Make the sky dramatic"
           onClose={vi.fn()}
           pairWorker={vi.fn(async () => ({ controller, status: worker }))}
@@ -408,9 +411,9 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         fireEvent.click(screen.getByRole('button', { name: COPY.start }));
       });
       await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')).toBeTruthy());
-      // Let It See begins a Start turn, which the screens plan with the near-miss slot (g-nearmissui): one image, up to 2 tries.
+      // Let It See begins a Start turn: with the screen routes it is planned with the near-miss slot, so up to 2 tries.
       expect(container.querySelector('[data-general-image-paid-hold="let-it-see"]')?.textContent)
-        .toBe(formatPendingPaidActionDisclosure({ images: 1, tries: 2, heldMicros: 1_500_000 + 200_000 }));
+        .toBe(paidRoutes ? formatPendingPaidActionDisclosure({ images: 1, tries: 2, heldMicros: 1_500_000 + 200_000 }) : generalImagePaidHoldSummary(1, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="question-answer"]')?.textContent)
         .toBe(generalImagePaidHoldSummary(count, 1_500_000));
       expect(container.querySelector('[data-general-image-paid-hold="answer"]')?.textContent)
