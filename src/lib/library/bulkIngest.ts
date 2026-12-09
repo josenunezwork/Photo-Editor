@@ -42,7 +42,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -603,7 +603,7 @@ export async function readLinkedLayeredFileComposite(file: File): Promise<PixelB
     && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
     // Converted to sRGB from the file's colour profile, as the editor open path does.
     const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
-    return decodeForeignImageToSrgbPixels(file);
+    return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
   }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;

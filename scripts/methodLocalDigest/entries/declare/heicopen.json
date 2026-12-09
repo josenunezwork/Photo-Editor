@@ -1,0 +1,6 @@
+{
+  "lane": "heicopen",
+  "files": ["src/lib/image/decode.worker.ts", "src/lib/image/decodeWorkerClient.ts", "src/lib/image/open.ts"],
+  "kind": "equivalent",
+  "reason": "Only where a HEIC is decoded changes (a worker instead of the page's thread). Requests for every other format reach the worker and are answered exactly as before. For HEIC the opened pixels, size, orientation, colour profile summary and density were compared in the browser against the PNG route on five files (plain, Display P3, rotated, 12 MP), with and without a texture limit, and were identical; foreignImageDecode.offThread.test.ts holds the same equality for the worker job."
+}

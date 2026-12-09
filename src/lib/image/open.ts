@@ -14,7 +14,7 @@ import { afterImagePaint } from './afterImagePaint';
 import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
-import { toBrowserDecodableImageFile } from './foreignImageFormat';
+import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
 export interface OpenedImage {
@@ -159,7 +159,10 @@ async function openImageFileInternal(
   options: OpenImageOptions = {},
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
-  // HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
+  // On the page a HEIC is decoded and colour-converted in a worker. A caller decoding in place keeps the PNG route below.
+  const foreign = options.decodeSurface ? null : await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
+  if (foreign) return openedForeignImage(pickedFile, foreign, sourceImportMode);
+  // Otherwise HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
   const file = await toBrowserDecodableImageFile(pickedFile);
   // An admission probe for this exact File already read the natural size through
   // the same `<img>` path, so re-loading it would decode the header twice for one
@@ -210,6 +213,27 @@ async function openImageFileInternal(
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
     dpi, sourceProvenance,
   };
+}
+
+/** The same `OpenedImage` the PNG route gives for a HEIC that fits the texture limit; the worker did that route's decode. */
+async function openedForeignImage(pickedFile: File, foreign: ForeignImageSurface, sourceImportMode: RasterSourceImportMode): Promise<OpenedImage> {
+  const { foreign: details, ...payload } = foreign;
+  const surface = unpackDecodedImageSurface(payload);
+  try {
+    const header = await (await import('./foreignImageDecode')).standInPngHeader(details.iccProfile);
+    const extractedProfile = extractColorProfileFromBytes(header);
+    const sourceProvenance = await createRasterSourceProvenance(pickedFile, sourceImportMode, await pickedFile.arrayBuffer());
+    return {
+      ...surface, width: details.width, height: details.height,
+      originalWidth: details.width, originalHeight: details.height,
+      name: documentNameFromFile(pickedFile), resized: false,
+      colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
+      dpi: extractImageDensityFromBytes(header), sourceProvenance,
+    };
+  } catch (error) {
+    closeBitmap(surface.bitmap);
+    throw error;
+  }
 }
 
 async function decodeFullResolutionBitmap(
