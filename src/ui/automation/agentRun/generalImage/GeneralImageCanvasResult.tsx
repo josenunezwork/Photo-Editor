@@ -139,7 +139,19 @@ export interface GeneralImageCanvasResultProps {
   readonly onPresentedChange?: (candidateId: string | null) => void;
   readonly onSwapPendingChange?: (pending: boolean) => void;
   readonly onDraftDecodeFailed?: (requestedId: string, paintedId: string | null) => void;
+  /** Reports the view-only state (Compare, split, loupe) whenever it changes, so a host can restore it after a remount. */
+  readonly onViewChange?: (view: GeneralImageCanvasView) => void;
+  /** A view to start from; used only when its candidate is the one shown, and then the arrival wipe does not replay. */
+  readonly initialView?: GeneralImageCanvasView | null;
 }
+
+export type LoupeViewMode = 'before' | 'after' | 'local' | 'enhanced';
+
+/** What the person was looking at on the photo: everything Undo of a Discard brings back. */
+export type GeneralImageCanvasView = Readonly<{ candidateId: string; comparing: boolean; split: number; loupeOpen: boolean; loupeMode: LoupeViewMode }>;
+
+type LoupeState = Readonly<{ open: boolean; mode: LoupeViewMode }>;
+const CLOSED_LOUPE: LoupeState = { open: false, mode: 'after' };
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
 export function generalImageCanvasResultFrame(viewport: Readonly<{ zoom: number; panX: number; panY: number }>, size: Readonly<{ width: number; height: number }>) {
@@ -535,8 +547,6 @@ function buildCanvasLoupeUrls(
   };
 }
 
-type LoupeViewMode = 'before' | 'after' | 'local' | 'enhanced';
-
 function GeneralImageCanvasLoupe({
   source,
   candidate,
@@ -545,6 +555,8 @@ function GeneralImageCanvasLoupe({
   beforeHeld,
   popoverPositionClass,
   closeRef,
+  initial,
+  onStateChange,
 }: Readonly<{
   source: GeneralImagePixels;
   candidate: GeneralImagePixels;
@@ -553,10 +565,13 @@ function GeneralImageCanvasLoupe({
   beforeHeld: boolean;
   popoverPositionClass: string;
   closeRef: MutableRefObject<(() => boolean) | null>;
+  /** Where the loupe starts; it mounts with the bar, after the draft decodes, so the owner keeps this until reported. */
+  initial: LoupeState | null;
+  onStateChange: (state: LoupeState) => void;
 }>) {
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initial?.open ?? false);
   const openRef = useRef(open);
   openRef.current = open;
   // The review keys read this when Escape arrives from anywhere in Ask, so the loupe closes before the draft is discarded.
@@ -570,7 +585,12 @@ function GeneralImageCanvasLoupe({
     closeRef.current = close;
     return () => { if (closeRef.current === close) closeRef.current = null; };
   }, [closeRef]);
-  const [mode, setMode] = useState<LoupeViewMode>('after');
+  const [mode, setMode] = useState<LoupeViewMode>(initial?.mode ?? 'after');
+  const stateChange = useRef(onStateChange);
+  stateChange.current = onStateChange;
+  useEffect(() => { stateChange.current({ open, mode }); }, [open, mode]);
+  // Unmounting forgets the loupe (it remounts closed), so the owner hears that too.
+  useEffect(() => () => stateChange.current(CLOSED_LOUPE), []);
   const [snapshot, setSnapshot] = useState<CanvasLoupeUrls | null>(null);
   const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
   useEffect(() => {
@@ -705,7 +725,10 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
+  // Read once: a seed is for the draft this layer mounts with, never a later one.
+  const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
+  const seededFor = useRef(seed?.candidateId ?? null);
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -747,8 +770,19 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
-  const [split, setSplit] = useState(0);
-  const [comparing, setComparing] = useState(false);
+  const [split, setSplit] = useState(seed?.split ?? 0);
+  const [comparing, setComparing] = useState(seed?.comparing ?? false);
+  const [loupe, setLoupe] = useState<LoupeState>(() => seed ? { open: seed.loupeOpen, mode: seed.loupeMode } : CLOSED_LOUPE);
+  const [loupeSeed, setLoupeSeed] = useState<LoupeState | null>(() => seed ? { open: seed.loupeOpen, mode: seed.loupeMode } : null);
+  const reportLoupe = (next: LoupeState) => {
+    setLoupeSeed(null);
+    setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : next);
+  };
+  const viewChange = useRef(onViewChange);
+  viewChange.current = onViewChange;
+  useEffect(() => {
+    viewChange.current?.({ candidateId, comparing, split, loupeOpen: loupe.open, loupeMode: loupe.mode });
+  }, [candidateId, comparing, split, loupe]);
   const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
   const before = beforeHold !== null;
   // The button can lose focus while H is still held, so only the input that started Before can release it.
@@ -761,8 +795,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     }
   };
   const [choosingReason, setChoosingReason] = useState(false);
-  const [revealState, setRevealState] = useState<'waiting-return' | 'wiping' | 'settled'>(() => holdReveal ? 'waiting-return' : reducedMotion ? 'settled' : 'wiping');
-  const revealedId = useRef<string | null>(null);
+  const [revealState, setRevealState] = useState<'waiting-return' | 'wiping' | 'settled'>(() => seed ? 'settled' : holdReveal ? 'waiting-return' : reducedMotion ? 'settled' : 'wiping');
+  const revealedId = useRef<string | null>(seed?.candidateId ?? null);
   const [controlsOnPhoto, setControlsOnPhoto] = useState(() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -781,6 +815,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     return () => window.clearTimeout(timer);
   }, [keeping]);
   useLayoutEffect(() => {
+    // A seeded view survives the seeded draft's first decode; any other picture starts clean, as before.
+    if (seededFor.current !== null) {
+      if (!displayed) return;
+      const seededPicture = seededFor.current === displayed.candidateId;
+      seededFor.current = null;
+      if (seededPicture) return;
+    }
     setSplit(0);
     setComparing(false);
     setBeforeHold(null);
@@ -989,6 +1030,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           beforeHeld={before}
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
+          initial={loupeSeed}
+          onStateChange={reportLoupe}
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
