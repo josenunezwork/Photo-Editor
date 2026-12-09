@@ -968,7 +968,6 @@ export function useAskSetController(options: {
    */
   const oldSetWritable = useCallback((reviewRevision: number) =>
     reviewRevisionRef.current === reviewRevision && newSetPendingRef.current === null, []);
-  /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
     /**
    * The typed message running now, if any. One change at a time: while it (or Keep All, a Run, a point fix or a
    * Retry) is in progress, a new message is refused at once, never queued. Stop aborts it.
