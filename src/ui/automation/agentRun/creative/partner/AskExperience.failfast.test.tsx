@@ -84,3 +84,39 @@ describe('Ask stops handing requests to an engine that keeps failing', () => {
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
   });
 });
+
+/** A removal the device declines is handed to the engine's review on its own; the pause holds that back too (fix round 1). */
+function DeclinedRemoval({ paused, onReviewDeclinedRemoval }: { paused: boolean; onReviewDeclinedRemoval: (text: string) => void }) {
+  const removal = 'Remove the red promotional text';
+  const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+  const [draft, setDraft] = useState<AskDraft>({ text: removal, context: base.inputContext });
+  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine: vi.fn(), onReviewDeclinedRemoval, engineAutoOpenPaused: paused, onInput: input => {
+    if (input.type !== 'submit' && input.type !== 'steer') return;
+    setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+    setDraft({ text: '', context: null });
+    setView({ ...base, viewRevision: 2, brief: null, currentDraft: null, refusal: 'mark-removal-not-isolated', execution: 'idle' });
+  } })} />;
+}
+
+describe('AskExperience declined-removal hand-off while the engine is failing', () => {
+  it('does not open the engine review for a declined removal while paused, nor for that send after recovery', async () => {
+    const onReviewDeclinedRemoval = vi.fn();
+    const mounted = render(<DeclinedRemoval paused onReviewDeclinedRemoval={onReviewDeclinedRemoval} />);
+    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+    for (let i = 0; i < 6; i += 1) await act(async () => {});
+    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+    mounted.rerender(<DeclinedRemoval paused={false} onReviewDeclinedRemoval={onReviewDeclinedRemoval} />);
+    for (let i = 0; i < 3; i += 1) await act(async () => {});
+    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+  });
+
+  it('still opens it when not paused (control)', async () => {
+    const onReviewDeclinedRemoval = vi.fn();
+    const mounted = render(<DeclinedRemoval paused={false} onReviewDeclinedRemoval={onReviewDeclinedRemoval} />);
+    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
+    for (let i = 0; i < 6; i += 1) await act(async () => {});
+    expect(onReviewDeclinedRemoval).toHaveBeenCalledTimes(1);
+    expect(onReviewDeclinedRemoval).toHaveBeenCalledWith('Remove the red promotional text');
+  });
+});

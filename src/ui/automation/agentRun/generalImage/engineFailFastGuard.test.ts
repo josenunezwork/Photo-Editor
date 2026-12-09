@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePresentedPhase } from './generalImageRecoveryContext';
-import { ENGINE_FAIL_FAST, engineFailFastGuard, isEngineProviderFailure, nextEngineFailFastState, type EngineFailFastState } from './engineFailFastGuard';
+import { ENGINE_FAIL_FAST, engineFailFastGuard, engineProviderOutcome, isEngineProviderFailure, nextEngineFailFastState, type EngineFailFastState } from './engineFailFastGuard';
 
 const MINUTE = 60_000;
 const empty: EngineFailFastState = { failures: [], paused: false };
@@ -12,7 +12,7 @@ describe('nextEngineFailFastState', () => {
     const two = fail(fail(empty, 0), MINUTE);
     expect(two.paused).toBe(false);
     expect(fail(two, 2 * MINUTE).paused).toBe(true);
-    expect(ENGINE_FAIL_FAST).toEqual({ failures: 3, windowMs: 10 * MINUTE });
+    expect(ENGINE_FAIL_FAST).toEqual({ failures: 3, windowMs: 10 * MINUTE, pauseMs: MINUTE });
   });
 
   it('does not pause when the failures are spread beyond the window', () => {
@@ -40,17 +40,18 @@ describe('engineFailFastGuard store', () => {
   it('pauses after three recorded failures and notifies subscribers on each change', () => {
     const listener = vi.fn();
     const unsubscribe = engineFailFastGuard.subscribe(listener);
-    engineFailFastGuard.recordFailure(0);
-    engineFailFastGuard.recordFailure(1);
+    const now = Date.now();
+    engineFailFastGuard.recordFailure(now);
+    engineFailFastGuard.recordFailure(now + 1);
     expect(engineFailFastGuard.isPaused()).toBe(false);
-    engineFailFastGuard.recordFailure(2);
+    engineFailFastGuard.recordFailure(now + 2);
     expect(engineFailFastGuard.isPaused()).toBe(true);
     expect(listener).toHaveBeenCalledTimes(3);
     engineFailFastGuard.clear();
     expect(engineFailFastGuard.isPaused()).toBe(false);
     expect(listener).toHaveBeenCalledTimes(4);
     unsubscribe();
-    engineFailFastGuard.recordFailure(3);
+    engineFailFastGuard.recordFailure(now + 3);
     expect(listener).toHaveBeenCalledTimes(4);
   });
 
@@ -63,7 +64,62 @@ describe('engineFailFastGuard store', () => {
   });
 });
 
+describe('engineFailFastGuard pause expiry (fix round 1)', () => {
+  afterEach(() => { engineFailFastGuard.clear(); vi.useRealTimers(); });
+
+  it('lifts the pause about a minute after the last failure and tells subscribers, as its copy promises', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100 * MINUTE);
+    const listener = vi.fn();
+    const unsubscribe = engineFailFastGuard.subscribe(listener);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    vi.advanceTimersByTime(MINUTE - 1_000);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    const before = listener.mock.calls.length;
+    vi.advanceTimersByTime(1_000);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(listener.mock.calls.length).toBeGreaterThan(before);
+    unsubscribe();
+  });
+
+  it('is not still paused an hour after the failures', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    vi.setSystemTime(160 * MINUTE);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('one more failure soon after the pause lifts pauses again (the streak is still inside the window)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    vi.advanceTimersByTime(2 * MINUTE);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+});
+
 describe('isEngineProviderFailure', () => {
+  it('does not count a refusal of the request itself (fix round 1), only the provider failing', () => {
+    const refused = { phase: 'failed', terminalReason: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;
+    for (const cause of ['allowance-exhausted', 'request-too-large', 'schema-rejected', 'call-over-limit', 'provider-rejected'] as const) {
+      expect(isEngineProviderFailure({ ...refused, modelRefusalCause: cause })).toBe(false);
+      expect(isEngineProviderFailure({ ...refused, phase: 'partial', modelRefusalCause: cause })).toBe(false);
+    }
+    for (const cause of ['provider-unavailable', 'provider-auth', 'provider-rate-limited', 'provider-quota', 'turn-deadline', null] as const) {
+      expect(isEngineProviderFailure({ ...refused, modelRefusalCause: cause })).toBe(true);
+    }
+  });
+
   const base = { phase: 'failed', terminalReason: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;
   const candidate = { id: 'c1' } as GeneralImageCandidate;
 
@@ -89,5 +145,25 @@ describe('isEngineProviderFailure', () => {
       const view = { ...base, phase, candidates, steps } as unknown as GeneralImageTaskView;
       expect(isEngineProviderFailure(view)).toBe(generalImagePresentedPhase(view) === 'failed');
     }
+  });
+});
+
+describe('engineProviderOutcome (fix round 1)', () => {
+  const view = (patch: Partial<GeneralImageTaskView>) => ({ phase: 'ready', terminalReason: 'accepted', candidates: [{ id: 'c1' }], steps: [], modelCalls: 1, ...patch }) as unknown as GeneralImageTaskView;
+  it('a delivered candidate the provider served is a success', () => {
+    expect(engineProviderOutcome(view({}))).toBe('success');
+    expect(engineProviderOutcome(view({ phase: 'published' }))).toBe('success');
+  });
+  it('an on-device task with no model call is neither', () => {
+    expect(engineProviderOutcome(view({ modelCalls: 0 }))).toBeNull();
+  });
+  it('a follow-up pass the provider failed, showing the previous step as ready, is a failure', () => {
+    expect(engineProviderOutcome(view({ terminalReason: 'provider-unavailable' }))).toBe('failure');
+    expect(engineProviderOutcome(view({ terminalReason: 'provider-unavailable', modelRefusalCause: 'allowance-exhausted' }))).toBeNull();
+  });
+  it('running, stopped or no view is neither', () => {
+    expect(engineProviderOutcome(view({ phase: 'planning', terminalReason: null }))).toBeNull();
+    expect(engineProviderOutcome(view({ phase: 'stopped' }))).toBeNull();
+    expect(engineProviderOutcome(null)).toBeNull();
   });
 });

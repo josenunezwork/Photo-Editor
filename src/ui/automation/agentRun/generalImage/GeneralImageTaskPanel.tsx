@@ -56,7 +56,7 @@ import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImage
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { engineFailFastGuard, isEngineProviderFailure } from './engineFailFastGuard';
+import { engineFailFastGuard, engineProviderOutcome } from './engineFailFastGuard';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -573,17 +573,17 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // Ask's fail-fast guard hears each task's outcome once: a provider failure, or a delivered candidate.
   const failFastFailureTask = useRef<string | null>(null);
   const failFastSuccessTask = useRef<string | null>(null);
-  const providerFailed = isEngineProviderFailure(state.view);
+  const providerOutcome = engineProviderOutcome(state.view);
   useEffect(() => {
     if (liveTaskId === null) return;
-    if (providerFailed && failFastFailureTask.current !== liveTaskId) {
+    if (providerOutcome === 'failure' && failFastFailureTask.current !== liveTaskId) {
       failFastFailureTask.current = liveTaskId;
       engineFailFastGuard.recordFailure();
-    } else if ((livePhase === 'ready' || livePhase === 'published') && failFastSuccessTask.current !== liveTaskId) {
+    } else if (providerOutcome === 'success' && failFastFailureTask.current !== liveTaskId && failFastSuccessTask.current !== liveTaskId) {
       failFastSuccessTask.current = liveTaskId;
       engineFailFastGuard.recordSuccess();
     }
-  }, [liveTaskId, livePhase, providerFailed]);
+  }, [liveTaskId, providerOutcome]);
   const selectedCandidateId = presentedSelected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;

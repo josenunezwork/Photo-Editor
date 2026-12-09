@@ -802,8 +802,8 @@ export function AskExperience(props: AskExperienceProps) {
     if (!onReviewDeclinedRemoval) return;
     reviewedDeclines.current.add(replyRequestKey);
     removalArea.current = null;
-    onReviewDeclinedRemoval(latestMessage.text);
-  }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey]);
+    if (props.engineAutoOpenPaused !== true) onReviewDeclinedRemoval(latestMessage.text); // paused: marked handled, engine stays shut
+  }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey, props.engineAutoOpenPaused]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,

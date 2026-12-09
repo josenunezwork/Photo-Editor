@@ -1887,7 +1887,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           return { code: 'accepted' as const };
         }
       }
-      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
+      // Naming the engine is the person's own request, so it opens the engine's review even while Ask's hand-off is
+      // paused; glass realism is Ask's own routing, which the pause holds back.
+      if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text) && !engineFailFastGuard.isPaused())) {
         retireInitialRequest();
         setInstantUnserved(null);
         setFailure(null);
@@ -1905,7 +1907,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return { code: 'accepted' as const };
     }
     const dispatchUsualRequest = () => {
-      if (generalImageTasksAvailable && input.type === 'submit' && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
+      // While the engine keeps failing on its provider nothing goes to it on its own: Ask answers, and its one line and
+      // Open in engine button are the person's retry.
+      if (generalImageTasksAvailable && input.type === 'submit' && !engineFailFastGuard.isPaused() && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
         // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
         && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
         // Retouch starts on the device. The optional engine gets its own explicit send review.
@@ -1924,6 +1928,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const localResize = upscaleSource && !upscaleSource.selection && resize && localResizeDimensions(resize, upscaleSource);
     if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && (perspective || localResize || readLocalFrameRequest(input.text))
       && !resolveActiveAskArea(upscaleSource).hasArea) {
+      if (perspective && typeof perspective === 'object' && engineFailFastGuard.isPaused()) return onInput(input, scopeSettled, expectedSession);
       if (perspective && typeof perspective === 'object') {
         retireInitialRequest();
         setInstantUnserved(null);
@@ -2103,7 +2108,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * still needs the person's Start (ADR 0097), and a kept setup or offered link prefills pairing without repeating it.
    */
   const openEngine = (text: string) => {
-    // Only a person's click reaches here while paused (Ask's auto hand-off holds back), so it is the retry.
+    // Only the person reaches here while paused (a click, or words naming the engine; every automatic route holds
+    // back), so it is the retry.
     if (engineFailFastGuard.isPaused()) engineFailFastGuard.clear();
     void generalImageConnection.discover();
     if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) {
