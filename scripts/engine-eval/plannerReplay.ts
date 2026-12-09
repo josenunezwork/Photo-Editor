@@ -1,0 +1,499 @@
+/**
+ * Planner replay: calls the engine planner again on the FIRST turn of each banked live capture, K times, and scores
+ * what comes back (`plannerReplayScore.ts`). It measures the planner alone: how often today's contract admits its
+ * reply, which operations and queries it asks for, and how often repeats of the same turn agree.
+ *
+ *   npx vite-node scripts/engine-eval/plannerReplay.ts -- --bank <capture bank> --out <private dir> \
+ *     --planner-provider agy-cli --planner-model gemini-4-hydrogen-low [--repeats 3] [--concurrency 3] \
+ *     [--limit 10 | --only cap-a,cap-b] [--variant <module exporting (request) => request>]
+ *
+ * The request is rebuilt, not read back: each capture keeps its goal and source pixels, and today's code builds the
+ * rest, so a contract or prompt change shows up in the replay.
+ *
+ * - Read from the capture: goal (`prompt`), source pixels (`sourceFile`, already the working raster), working size,
+ *   approved area, and the live plan-turn program (`programs/<turn 1>.json`, the agreement reference). The capture's
+ *   `scene/atlas-meta.json` part ids are read only to count how many rebuilt parts the live scene also had.
+ * - Rebuilt with today's code: the scene model (`buildTier0SceneModel`), its wire parts (`buildWirePartsFromSceneModel`,
+ *   plus the `whole-photo` part the task adds), the operation scene (backdrop, subject, tilt, corners, upscale), the
+ *   compression flag (`measureSceneCompressionArtefacts`), the source and numbered-parts previews, the plan context,
+ *   and the prompt and schema (`prepareGeneralImageModelContract`, inside the provider's projection).
+ * - Defaulted (the capture does not record them): worker capability flags as a paired worker with SAM, the remover,
+ *   local skills, LaMa and an image service reports them; native size = working size; one requirement = the goal;
+ *   no reference asset; no method memory; budget fields omitted.
+ * A capture cannot be rebuilt when its record, source or plan-turn program is missing or unreadable, or when its
+ * approved area is anything but `engine-finds-it` (a user mask or area edit is not banked).
+ *
+ * Output (`--out`, which must lie outside any git work tree): `summary.json` holds counts and kinds only;
+ * `private-replies.jsonl` holds each reply and its query nouns and never leaves the private folder.
+ */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { buildWirePartsFromSceneModel, renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
+import { measureSceneCompressionArtefacts } from '@/lib/automation/generalImage/compressionRepair';
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
+import { encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModelBuilder';
+import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { isEntryModule } from '../lib/isEntryModule';
+import { AGY_CLI_DEFAULT_EXECUTABLE } from '../generalImageWorker/agyCliProcess';
+import { createAgyCliGeneralImageProviderBackend, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProvider';
+import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
+import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
+import { assertCaptureDevelopmentPath } from './frozenCapture';
+import { readImageRgba } from './imageIo';
+import {
+  countKinds, exactSignTest, median, referenceAgreement, replySignature, scoreAttempt, selfAgreement,
+  type AttemptScore, type ReplySignature, type SignTest,
+} from './plannerReplayScore';
+
+export const PLANNER_PROVIDER = 'agy-cli';
+export const PLANNER_MODEL = 'gemini-4-hydrogen-low';
+export const MAX_CONCURRENCY = 3;
+const HELD_OUT = /hold[-_]?out|held[-_]?out/iu;
+const SAFE_ID = /^[a-zA-Z0-9._-]+$/u;
+
+export type RequestVariant = (request: GeneralImageModelRequest) => GeneralImageModelRequest | Promise<GeneralImageModelRequest>;
+export type PlannerBackend = Pick<GeneralImageProviderBackend, 'status' | 'propose' | 'close'>;
+
+/** Refuses any path naming held-out data, before and after symlinks. */
+export async function assertDevelopmentPath(path: string): Promise<string> {
+  if (HELD_OUT.test(path)) throw new Error('The planner replay accepts development paths only.');
+  return assertCaptureDevelopmentPath(path);
+}
+
+export type IgnoredCheck = (workTree: string, path: string) => Promise<boolean>;
+
+/** `git check-ignore`: true when `path` is ignored in the work tree rooted at `workTree`. */
+export const gitIgnores: IgnoredCheck = (workTree, path) => new Promise(done => {
+  execFile('git', ['-C', workTree, 'check-ignore', '-q', '--no-index', path], error => done(!error));
+});
+
+/**
+ * The out dir holds query nouns and reply text, so nothing in it may become committable: it must sit outside any git
+ * work tree, or at a path that work tree ignores (the private tools tree ignores its capture folders).
+ */
+export async function assertPrivateOutDir(out: string, ignored: IgnoredCheck = gitIgnores): Promise<string> {
+  const absolute = await assertDevelopmentPath(out);
+  for (let at = absolute; ; at = dirname(at)) {
+    if (await lstat(join(at, '.git')).then(() => true, () => false)) {
+      if (!await ignored(at, join(absolute, 'summary.json'))) {
+        throw new Error('The planner replay out dir holds private reply text: keep it outside any git work tree, or where it is ignored.');
+      }
+      break;
+    }
+    if (dirname(at) === at) break;
+  }
+  return absolute;
+}
+
+/** A plain bank-relative file path (no `..`, no absolute path, only safe segments), resolved under the bank. */
+async function bankFile(bank: string, relative: string): Promise<string> {
+  const clean = normalize(relative);
+  if (isAbsolute(clean) || clean.split(sep).some(segment => segment === '..' || !SAFE_ID.test(segment))) {
+    throw new Error(`Not a plain bank path: ${relative}`);
+  }
+  return assertDevelopmentPath(join(bank, clean));
+}
+
+interface ManifestEntry { readonly captureId: string; readonly split?: string }
+
+export async function readManifest(bank: string): Promise<readonly ManifestEntry[]> {
+  const parsed = JSON.parse(await readFile(await bankFile(bank, 'manifest.json'), 'utf8')) as { captures?: unknown };
+  if (!Array.isArray(parsed.captures)) throw new Error('The capture bank manifest is not readable.');
+  return parsed.captures.filter((entry): entry is ManifestEntry =>
+    !!entry && typeof entry === 'object' && typeof (entry as ManifestEntry).captureId === 'string'
+    && SAFE_ID.test((entry as ManifestEntry).captureId) && !HELD_OUT.test(String((entry as ManifestEntry).split ?? '')));
+}
+
+export interface RebuiltTurn {
+  readonly captureId: string;
+  readonly request: Omit<GeneralImageModelRequest, 'routingPolicyId' | 'maxModelCostMicros'>;
+  readonly context: GeneralImageLayerProgramContext;
+  readonly reference: ReplySignature | null;
+  readonly sceneParts: Readonly<{ rebuilt: number; matchedCaptured: number; captured: number }>;
+}
+
+export type RebuildResult = Readonly<{ ok: true; turn: RebuiltTurn }> | Readonly<{ ok: false; captureId: string; reason: string }>;
+
+const isRec = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** Rebuilds one capture's first planner turn with today's scene builder and contract inputs. */
+export async function rebuildFirstTurn(bank: string, captureId: string, signal: AbortSignal): Promise<RebuildResult> {
+  const fail = (reason: string): RebuildResult => ({ ok: false, captureId, reason });
+  await assertDevelopmentPath(bank);
+  if (!SAFE_ID.test(captureId) || HELD_OUT.test(captureId)) throw new Error(`Not a development capture id: ${captureId}`);
+  // Path refusals throw before any read; only a missing or unreadable file counts as "cannot rebuild".
+  const readJson = async (relative: string): Promise<unknown> => {
+    const path = await bankFile(bank, relative);
+    try { return JSON.parse(await readFile(path, 'utf8')) as unknown; } catch { return undefined; }
+  };
+  const recordValue = await readJson(`runs/${captureId}.json`);
+  if (!isRec(recordValue)) return fail('record-unreadable');
+  const record = recordValue;
+  if (record.split === 'heldout' || record.split === 'holdout') throw new Error(`Capture ${captureId} is held-out data.`);
+  const goal = typeof record.prompt === 'string' ? record.prompt.trim() : '';
+  if (!goal) return fail('no-goal');
+  if (record.approvedArea !== 'engine-finds-it') return fail('scoped-area-not-banked');
+  const replay = isRec(record.capturedReplay) ? record.capturedReplay : null;
+  const programs = Array.isArray(replay?.programs) ? replay.programs.filter(isRec) : [];
+  const firstPlan = programs.filter(entry => entry.mode === 'plan' && typeof entry.file === 'string')
+    .sort((a, b) => Number(a.turnIndex) - Number(b.turnIndex))[0];
+  const prefix = `runs/${captureId}/`;
+  if (typeof record.sourceFile !== 'string' || !record.sourceFile.startsWith(prefix)) return fail('no-source');
+  let reference: ReplySignature | null = null;
+  if (firstPlan && (firstPlan.file as string).startsWith(prefix)) reference = replySignature(await readJson(firstPlan.file as string));
+  if (!reference) return fail('no-plan-program');
+  const sourcePath = await bankFile(bank, record.sourceFile);
+  let source;
+  try { source = await readImageRgba(sourcePath); } catch { return fail('source-unreadable'); }
+  const working = { width: source.width, height: source.height };
+  if (record.workingWidth !== working.width || record.workingHeight !== working.height) return fail('source-not-working-size');
+  const pixels = encodeGeneralImagePixels(working.width, working.height, source.data);
+  if (!pixels) return fail('source-unencodable');
+  const sourceSha256 = createHash('sha256').update(source.data).digest('hex');
+  const sceneModel = buildTier0SceneModel({ pixels, nativeSize: working, documentRevision: `replay:${captureId}`, sourceSha256 });
+  if (!sceneModel) return fail('scene-unbuildable');
+  // The paired worker's capability flags (SAM, remover, local skills, LaMa, image service), as the live capture had them.
+  const opScene = sceneModel.toOperationScene({ markRemoval: true, localSkills: 'qualified', localSkillSegmentation: true });
+  const parts = [...buildWirePartsFromSceneModel(sceneModel)];
+  if (!parts.some(part => part.id === 'whole-photo')) {
+    parts.push({ ...(parts.length === 0 ? { pick: 1 } : {}), id: 'whole-photo', kind: 'backdrop', label: 'Whole photo',
+      box: { left: 0, top: 0, right: 10_000, bottom: 10_000 }, reliable: true });
+  }
+  const compressionArtefacts = await measureSceneCompressionArtefacts({ ...working, data: source.data }, working, undefined, signal);
+  let scene: LayerProgramWireScene = {
+    native: opScene.native, working: opScene.working, backdrop: opScene.backdrop, subject: opScene.subject, tilt: opScene.tilt,
+    corners: opScene.corners, logoReference: false, upscale: opScene.upscale,
+    markRemoval: true, localSkills: 'qualified', localSkillSegmentation: true, semanticSegmentation: true,
+    generativeEditAvailable: true, inpaintDonorAvailable: true, inpaintLamaAvailable: true,
+    ...(compressionArtefacts ? { compressionArtefacts: true as const } : {}),
+    parts,
+  };
+  // As the task does for a single-photo, unscoped capture: a perspective crop request marks the scene.
+  const perspective = readPerspectiveStraightenRequest(goal);
+  if (perspective === 'crop' || typeof perspective === 'object' && perspective !== null) {
+    scene = { ...scene, perspective: true, ...(typeof perspective === 'object' ? { perspectiveCompound: perspective } : {}) };
+  }
+  const context: GeneralImageLayerProgramContext = { mode: 'plan', scene, refusedRungs: [] };
+  const overlay = renderNumberedPartsOverlayPreview(source, scene.parts, { sceneModel });
+  let capturedIds: string[] = [];
+  if (typeof replay?.atlasMetaFile === 'string' && replay.atlasMetaFile.startsWith(prefix)) {
+    const meta = await readJson(replay.atlasMetaFile);
+    const listed = isRec(meta) && Array.isArray(meta.listPartMeta) ? meta.listPartMeta : [];
+    capturedIds = listed.flatMap(part => isRec(part) && typeof part.id === 'string' ? [part.id] : []);
+  }
+  const request: RebuiltTurn['request'] = {
+    version: GENERAL_IMAGE_PROTOCOL,
+    layerProgram: context,
+    taskId: `planner-replay-${captureId}`,
+    intentEpoch: 1,
+    role: 'planner',
+    routing: { route: 'routine', reason: 'routine' },
+    maxImageCostMicros: 0,
+    imageServicesAllowed: true,
+    shareEvidence: true,
+    planAllowed: false,
+    goal,
+    assets: [{ id: 'source', name: 'source.png', role: 'source', width: working.width, height: working.height }],
+    previews: [
+      renderGeneralImagePreviewFromBytes(working.width, working.height, source.data, 'source', 'source', GENERAL_IMAGE_OPERATION_PREVIEW_EDGE),
+      ...(overlay ? [overlay] : []),
+    ],
+    journal: [],
+    feedback: '',
+    previousProgram: null,
+    observations: [],
+    userDirections: [],
+    remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments,
+    remainingInspections: 0,
+    requirements: [{ id: 'req-1', text: goal, status: 'open' }],
+    step: 1,
+  };
+  return {
+    ok: true,
+    turn: {
+      captureId, request, context, reference,
+      sceneParts: { rebuilt: parts.length, matchedCaptured: parts.filter(part => capturedIds.includes(part.id)).length, captured: capturedIds.length },
+    },
+  };
+}
+
+export interface AttemptRecord extends AttemptScore {
+  readonly captureId: string;
+  readonly arm: 'A' | 'B';
+  readonly repeat: number;
+  readonly seconds: number;
+  readonly reply: unknown;
+}
+
+export interface CaptureReport {
+  readonly captureId: string;
+  readonly arm: 'A' | 'B';
+  readonly attempts: number;
+  readonly outcomes: Readonly<Record<string, number>>;
+  readonly schemaValid: number;
+  readonly selfAgreement: ReturnType<typeof selfAgreement>;
+  readonly referenceAgreement: number | null;
+  readonly layerCounts: readonly number[];
+  readonly opKinds: Readonly<Record<string, number>>;
+  readonly sourceKinds: Readonly<Record<string, number>>;
+  readonly queryKinds: Readonly<Record<string, number>>;
+  readonly referenceOpKinds: readonly string[];
+  readonly sceneParts: RebuiltTurn['sceneParts'];
+}
+
+export interface ArmSummary {
+  readonly attempts: number;
+  readonly outcomes: Readonly<Record<string, number>>;
+  /** Admitted / attempts that reached the planner and returned or were refused (provider errors left out). */
+  readonly admissionRate: number | null;
+  readonly selfAgreementOps: Readonly<{ median: number | null; worst: number | null }>;
+  readonly selfAgreementNouns: Readonly<{ median: number | null; worst: number | null }>;
+  readonly referenceAgreement: Readonly<{ median: number | null; worst: number | null }>;
+  readonly secondsPerCall: Readonly<{ median: number | null; max: number | null }>;
+}
+
+export interface ReplaySummary {
+  readonly schemaVersion: 1;
+  readonly provider: string;
+  readonly model: string;
+  readonly repeats: number;
+  readonly concurrency: number;
+  readonly variant: boolean;
+  readonly captures: Readonly<{ selected: number; rebuilt: number; unrebuildable: Readonly<Record<string, number>> }>;
+  readonly stoppedEarly: string | null;
+  readonly arms: Readonly<Record<string, ArmSummary>>;
+  readonly perCapture: readonly CaptureReport[];
+  /** Paired A vs B on per-capture agreement with the live plan (present with --variant). */
+  readonly paired: SignTest | null;
+  readonly fields: Readonly<{ fromCapture: readonly string[]; rebuilt: readonly string[]; defaulted: readonly string[] }>;
+}
+
+export const FIELDS = Object.freeze({
+  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program', 'captured part ids (check only)'],
+  rebuilt: ['scene parts', 'operation scene', 'perspective flag', 'compression flag', 'previews', 'plan context', 'prompt and schema'],
+  defaulted: ['worker capability flags', 'native size = working', 'requirements = goal', 'no reference asset', 'no method memory', 'budget fields'],
+});
+
+const spread = (values: readonly (number | null)[]) => {
+  const present = values.filter((value): value is number => value !== null);
+  return { median: median(present), worst: present.length ? Math.min(...present) : null };
+};
+
+export interface ReplayOptions {
+  readonly bank: string;
+  readonly captureIds: readonly string[];
+  readonly repeats: number;
+  readonly concurrency: number;
+  readonly backend: PlannerBackend;
+  readonly variant?: RequestVariant | null;
+  readonly signal?: AbortSignal;
+  readonly now?: () => number;
+  readonly turnTimeoutMs?: number;
+}
+
+/** Runs the replay. Jobs are interleaved (repeat, capture, arm) so a quota stop leaves every capture partly measured. */
+export async function runPlannerReplay(options: ReplayOptions): Promise<{ summary: ReplaySummary; attempts: readonly AttemptRecord[] }> {
+  if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 20) throw new Error('--repeats must be 1..20.');
+  if (!Number.isSafeInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > MAX_CONCURRENCY) {
+    throw new Error(`--concurrency must be 1..${MAX_CONCURRENCY}.`);
+  }
+  await assertDevelopmentPath(options.bank);
+  const now = options.now ?? (() => performance.now());
+  const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+  const status = await options.backend.status(signal);
+  if (!status.providerReady) throw new Error(`Planner ${status.provider}/${status.model} is not ready.`);
+  const policyId = status.modelRouting.policyId;
+  const reservation = status.modelRouting.routine.maxCostMicrosPerCall;
+
+  const turns: RebuiltTurn[] = [];
+  const unrebuildable: Record<string, number> = {};
+  for (const captureId of options.captureIds) {
+    const rebuilt = await rebuildFirstTurn(options.bank, captureId, signal);
+    if (rebuilt.ok) turns.push(rebuilt.turn);
+    else unrebuildable[rebuilt.reason] = (unrebuildable[rebuilt.reason] ?? 0) + 1;
+  }
+  const arms: ('A' | 'B')[] = options.variant ? ['A', 'B'] : ['A'];
+  const jobs: { turn: RebuiltTurn; arm: 'A' | 'B'; repeat: number }[] = [];
+  for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
+    for (const turn of turns) for (const arm of arms) jobs.push({ turn, arm, repeat });
+  }
+  const attempts: AttemptRecord[] = [];
+  let stoppedEarly = null as string | null;
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
+      const { turn, arm, repeat } = jobs[next++]!;
+      const base: GeneralImageModelRequest = { ...turn.request, routingPolicyId: policyId, maxModelCostMicros: reservation };
+      const request = arm === 'B' && options.variant ? await options.variant(base) : base;
+      const started = now();
+      let reply: unknown = null;
+      let error = null as string | null;
+      try {
+        const result = await options.backend.propose(request, signal, Date.now() + (options.turnTimeoutMs ?? 300_000));
+        reply = result.proposal;
+      } catch (thrown) {
+        if (thrown instanceof GeneralImageModelTurnError) {
+          error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
+          // Never retry on a quota or rate limit: stop launching and keep what is measured.
+          if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-auth') stoppedEarly = error;
+        } else if (signal.aborted) {
+          error = 'aborted';
+        } else {
+          error = 'exception';
+        }
+      }
+      const seconds = (now() - started) / 1000;
+      const score = scoreAttempt({ reply, error, context: turn.context, imageServicesAllowed: request.imageServicesAllowed });
+      attempts.push({ ...score, captureId: turn.captureId, arm, repeat, seconds, reply });
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(options.concurrency, Math.max(1, jobs.length)) }, worker));
+  } finally {
+    controller.abort();
+    await options.backend.close?.();
+  }
+
+  const perCapture: CaptureReport[] = [];
+  for (const turn of turns) {
+    for (const arm of arms) {
+      const mine = attempts.filter(attempt => attempt.captureId === turn.captureId && attempt.arm === arm).sort((a, b) => a.repeat - b.repeat);
+      if (mine.length === 0) continue;
+      const outcomes: Record<string, number> = {};
+      for (const attempt of mine) outcomes[attempt.outcome] = (outcomes[attempt.outcome] ?? 0) + 1;
+      const signatures = mine.map(attempt => attempt.signature);
+      perCapture.push({
+        captureId: turn.captureId, arm, attempts: mine.length, outcomes,
+        schemaValid: mine.filter(attempt => attempt.schemaValid === true).length,
+        selfAgreement: selfAgreement(signatures),
+        referenceAgreement: referenceAgreement(signatures, turn.reference),
+        layerCounts: signatures.flatMap(signature => signature ? [signature.layerCount] : []),
+        opKinds: countKinds(signatures, signature => signature.opKinds),
+        sourceKinds: countKinds(signatures, signature => signature.sourceKinds),
+        queryKinds: countKinds(signatures, signature => signature.queryKinds),
+        referenceOpKinds: turn.reference?.opKinds ?? [],
+        sceneParts: turn.sceneParts,
+      });
+    }
+  }
+  const armSummary = (arm: 'A' | 'B'): ArmSummary => {
+    const mine = attempts.filter(attempt => attempt.arm === arm);
+    const outcomes: Record<string, number> = {};
+    for (const attempt of mine) outcomes[attempt.outcome] = (outcomes[attempt.outcome] ?? 0) + 1;
+    const answered = mine.filter(attempt => attempt.outcome !== 'provider-error').length;
+    const rows = perCapture.filter(row => row.arm === arm);
+    const seconds = mine.filter(attempt => attempt.outcome !== 'provider-error').map(attempt => attempt.seconds);
+    return {
+      attempts: mine.length, outcomes,
+      admissionRate: answered === 0 ? null : (outcomes.admitted ?? 0) / answered,
+      selfAgreementOps: spread(rows.map(row => row.selfAgreement.opKinds)),
+      selfAgreementNouns: spread(rows.map(row => row.selfAgreement.queryNouns)),
+      referenceAgreement: spread(rows.map(row => row.referenceAgreement)),
+      secondsPerCall: { median: median(seconds), max: seconds.length ? Math.max(...seconds) : null },
+    };
+  };
+  const paired = options.variant
+    ? exactSignTest(turns.flatMap(turn => {
+        const a = perCapture.find(row => row.captureId === turn.captureId && row.arm === 'A')?.referenceAgreement;
+        const b = perCapture.find(row => row.captureId === turn.captureId && row.arm === 'B')?.referenceAgreement;
+        return a == null || b == null ? [] : [{ a, b }];
+      }))
+    : null;
+  return {
+    attempts,
+    summary: {
+      schemaVersion: 1,
+      provider: status.provider,
+      model: status.modelRouting.routine.model,
+      repeats: options.repeats,
+      concurrency: options.concurrency,
+      variant: Boolean(options.variant),
+      captures: { selected: options.captureIds.length, rebuilt: turns.length, unrebuildable },
+      stoppedEarly,
+      arms: Object.fromEntries(arms.map(arm => [arm, armSummary(arm)])),
+      perCapture,
+      paired,
+      fields: FIELDS,
+    },
+  };
+}
+
+/** Loads `--variant`: a module whose default export (or `variant`) maps a request to a request. */
+export async function loadVariant(path: string): Promise<RequestVariant> {
+  const absolute = await assertDevelopmentPath(resolve(path));
+  const module = await import(pathToFileURL(absolute).href) as { default?: unknown; variant?: unknown };
+  const fn = typeof module.default === 'function' ? module.default : module.variant;
+  if (typeof fn !== 'function') throw new Error('--variant must export a function (request) => request.');
+  return fn as RequestVariant;
+}
+
+async function installedAgyProfile(): Promise<AgyCliExecutableProfile> {
+  const raw = await installedPlannerProfile(PLANNER_PROVIDER, AGY_CLI_DEFAULT_EXECUTABLE, { PATH: process.env.PATH });
+  const parts = raw.split(':');
+  const versionLine = parts.slice(2).join(':');
+  return Object.freeze({ version: versionLine.trim().split(/\s+/)[0] || versionLine.trim(), versionLine, bytes: Number(parts[0]), sha256: parts[1]! });
+}
+
+export function serializePrivateAttempts(attempts: readonly AttemptRecord[]): string {
+  return attempts.map(attempt => JSON.stringify(attempt)).join('\n') + (attempts.length ? '\n' : '');
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    args: process.argv.slice(2).filter(arg => arg !== '--'),
+    options: {
+      bank: { type: 'string' }, out: { type: 'string' }, repeats: { type: 'string' }, concurrency: { type: 'string' },
+      limit: { type: 'string' }, only: { type: 'string' }, variant: { type: 'string' },
+      'planner-provider': { type: 'string' }, 'planner-model': { type: 'string' }, 'turn-timeout-ms': { type: 'string' },
+    },
+  });
+  if (values['planner-provider'] !== PLANNER_PROVIDER || values['planner-model'] !== PLANNER_MODEL) {
+    throw new Error(`Pass --planner-provider ${PLANNER_PROVIDER} --planner-model ${PLANNER_MODEL} (the engine planner).`);
+  }
+  if (!values.bank || !values.out) throw new Error('--bank and --out are required.');
+  const bank = await assertDevelopmentPath(values.bank);
+  const out = await assertPrivateOutDir(values.out);
+  const entries = await readManifest(bank);
+  const only = values.only ? new Set(values.only.split(',').map(id => id.trim()).filter(Boolean)) : null;
+  let captureIds = entries.map(entry => entry.captureId).filter(id => !only || only.has(id));
+  if (values.limit) captureIds = captureIds.slice(0, Number(values.limit));
+  const variant = values.variant ? await loadVariant(values.variant) : null;
+  const concurrency = Number(values.concurrency ?? MAX_CONCURRENCY);
+  const turnTimeoutMs = Number(values['turn-timeout-ms'] ?? 300_000);
+  const backend = createAgyCliGeneralImageProviderBackend({
+    workerId: 'planner-replay',
+    executablePath: AGY_CLI_DEFAULT_EXECUTABLE,
+    executableProfile: await installedAgyProfile(),
+    routes: { routine: { model: PLANNER_MODEL, effort: 'low' } },
+    maxConcurrentModelCalls: Math.min(concurrency, MAX_CONCURRENCY),
+    turnTimeoutMs,
+  });
+  const { summary, attempts } = await runPlannerReplay({
+    bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant, turnTimeoutMs,
+  });
+  await mkdir(out, { recursive: true, mode: 0o700 });
+  await writeFile(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(join(out, 'private-replies.jsonl'), serializePrivateAttempts(attempts), { mode: 0o600 });
+  const a = summary.arms.A;
+  process.stdout.write(`${JSON.stringify({
+    captures: summary.captures, stoppedEarly: summary.stoppedEarly, admissionRate: a?.admissionRate,
+    selfAgreementOps: a?.selfAgreementOps, selfAgreementNouns: a?.selfAgreementNouns, referenceAgreement: a?.referenceAgreement,
+    secondsPerCall: a?.secondsPerCall, paired: summary.paired, out,
+  })}\n`);
+}
+
+if (isEntryModule(import.meta.url)) {
+  main().catch(error => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  });
+}
