@@ -1,3 +1,4 @@
+import { exitIfStillHeld } from './cliExit';
 import { RELEASE_USAGE } from './releaseUsage';
 
 const args = process.argv.slice(2).filter(arg => arg !== '--');
@@ -26,4 +27,6 @@ else {
     console.error('Catalogue release refused: ' + message(error));
     process.exitCode = 1;
   }
+  // On Linux CI a resumed release wrote its report and then never exited; end it there and say what held it.
+  exitIfStillHeld('Catalogue release');
 }
