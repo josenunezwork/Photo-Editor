@@ -17,7 +17,7 @@ const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.d
 const layeredBytes = fixture('tiff-photoshop-layers.tif');
 const flatBytes = fixture('tiff-rgba8-lzw.tif');
 // Node's File: jsdom's Blob has no `arrayBuffer`, which every real browser has.
-const tiff = (bytes: Uint8Array, name: string) => new NodeFile([bytes], name, { type: 'image/tiff' }) as unknown as File;
+const tiff = (bytes: Uint8Array, name: string) => new NodeFile([new Uint8Array(bytes)], name, { type: 'image/tiff' }) as unknown as File;
 
 beforeAll(() => {
   initializeCanvas(

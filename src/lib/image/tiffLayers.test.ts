@@ -171,7 +171,7 @@ describe('Photoshop layers in a TIFF (tag 37724)', () => {
     });
 
     it('the file entry every open surface uses keeps the same guarantees', async () => {
-      const read = (bytes: Uint8Array) => readTiffPhotoshopLayersFromFile(new Blob([bytes]), 'x');
+      const read = (bytes: Uint8Array) => readTiffPhotoshopLayersFromFile(new Blob([new Uint8Array(bytes)]), 'x');
       // Within 3 levels of the first image: kept. 4 levels off: flat.
       expect(await read(layeredTiff(60, 40, [0, 0, 252, 255], [base([0, 0, 255, 255])]))).not.toBeNull();
       expect(await read(layeredTiff(60, 40, [0, 0, 251, 255], [base([0, 0, 255, 255])]))).toBeNull();
