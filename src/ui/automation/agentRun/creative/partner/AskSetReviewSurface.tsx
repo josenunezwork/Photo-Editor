@@ -495,10 +495,10 @@ function SetTileCard({
           </button>
         ) : !tile.isReferenceSource ? (
           <>
-            {tile.status === 'error' ? tile.engineRetry && onRetry ? <button
+            {tile.status === 'error' ? (tile.engineRetry || tile.prepRetry) && onRetry ? <button
               type="button"
               data-ask-set-retry={tile.ordinal}
-              aria-label={COPY.retryLabel(tile.ordinal, tile.name)}
+              aria-label={tile.engineRetry ? COPY.retryLabel(tile.ordinal, tile.name) : COPY.retryPrepLabel(tile.ordinal, tile.name)}
               disabled={disabled || tile.skipped || tile.busyAction !== null}
               onClick={onRetry}
               className={ASK_CONTROL_CLASS}

@@ -168,6 +168,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
   retryOne: 'Retry',
   retryLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name} with the image engine`,
+  retryPrepLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name}`,
   sendToEngine: 'Send to Engine',
   sendToEngineLabel: (ordinal: number, name: string) => `Send #${ordinal} ${name} to the image engine`,
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
