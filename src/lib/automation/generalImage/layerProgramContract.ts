@@ -1295,6 +1295,15 @@ function parsePerspectiveCompound(value: unknown): PerspectiveCompoundRequest | 
   return size ? Object.freeze({ kind: 'output-crop', ...size }) : null;
 }
 
+/** Why perspectivePlanAdmitted refused: the request needs the perspective frame, or the frame needs the program to itself. */
+function perspectiveRejection(scene: LayerProgramWireScene, reframe: ReframeSpec | null): string {
+  if (reframe?.kind !== 'perspective') return 'this request asks for a perspective correction; keep the perspective reframe';
+  if (!scene.perspective || scene.hasUserMask) return 'perspective reframe is unavailable for this scene';
+  return scene.perspectiveCompound
+    ? 'perspective reframe must match the requested size and tone layers exactly; follow the reframe description'
+    : 'perspective reframe runs alone here; remove the other layers and queries, or drop the perspective reframe';
+}
+
 function perspectivePlanAdmitted(
   scene: LayerProgramWireScene,
   reframe: ReframeSpec | null,
@@ -1668,6 +1677,10 @@ function parseRepairOperation(value: Record<string, unknown>): LayerProgramRepai
 function describeReframeRejection(value: unknown): string {
   const prefix = 'reframe';
   if (!isExactDataRecord(value)) return `${prefix} invalid object`;
+  if (value.kind === 'crop' && safeInt(value.width, 0, MAX_PROJECT_DIMENSION) && safeInt(value.height, 0, MAX_PROJECT_DIMENSION)
+    && (value.width === 0) !== (value.height === 0)) {
+    return 'crop sets one of width and height but not the other; set both, or both to 0 to keep the size of the box';
+  }
   if (value.kind !== 'frame') return `${prefix} invalid`;
   const required = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
   for (const field of required) if (!Object.hasOwn(value, field)) return `${prefix}.${field} missing`;
@@ -1679,13 +1692,42 @@ function describeReframeRejection(value: unknown): string {
   if (typeof v.square !== 'boolean') return `${prefix}.square invalid`;
   if (v.margin !== null && !finiteNum(v.margin, 0, 0.49)) return `${prefix}.margin out of range 0..0.49`;
   if (v.marginPixels !== null && !safeInt(v.marginPixels, 0, MAX_PROJECT_DIMENSION)) return `${prefix}.marginPixels invalid`;
-  if (v.subject != null && !parseMatteExpr(v.subject)) return `${prefix}.subject invalid`;
+  if (v.subject != null && !parseMatteExpr(v.subject)) {
+    const subject = parseLayerMatteExpr(v.subject);
+    return subject && hasInnerRing(subject)
+      ? `${prefix}.subject cannot use an inner ring (negative px); frame the part itself or an outward ring`
+      : `${prefix}.subject invalid`;
+  }
   if (v.padding !== 'auto' && v.padding !== 'transparent' && !parseRgb(v.padding)) return `${prefix}.padding invalid`;
   if (v.expand != null) {
+    const sides = readExactDataRecord(v.expand, { required: ['left', 'top', 'right', 'bottom'] });
+    if (sides && [sides.left, sides.top, sides.right, sides.bottom].every(side => side === 0)) {
+      return `${prefix}.expand adds no pixels; give at least one side a positive width, or drop the reframe`;
+    }
     if (!parseFrameExpansion(v.expand)) return `${prefix}.expand invalid`;
     return `${prefix}.expand incompatible with subject, dimensions, square or margins`;
   }
   return `${prefix} invalid`;
+}
+
+/** Why a named query list does not parse, for the two query rules a JSON schema bound cannot state; else the generic text. */
+function describeQueriesRejection(raw: unknown): string {
+  const arr = readDenseDataArray(raw, LIMIT.maxQueries);
+  for (const [i, item] of (arr ?? []).entries()) {
+    const query = isExactDataRecord(item) && isExactDataRecord(item.query) ? item.query : null;
+    if (!query || parsePartQuery(query)) continue;
+    if (query.kind === 'sam-points' && Array.isArray(query.foreground) && query.foreground.length === 0 && query.box == null) {
+      return `queries[${i}]: sam-points needs at least one foreground point or a box`;
+    }
+    if (query.kind === 'color-region') {
+      const seed = parseNormPoint(query.seed);
+      const near = parseNormRect(query.near);
+      if (seed && near && (seed[0] < near.left || seed[0] > near.right || seed[1] < near.top || seed[1] > near.bottom)) {
+        return `queries[${i}]: color-region seed must sit inside its near box`;
+      }
+    }
+  }
+  return 'queries invalid';
 }
 
 export function describeLayerProgramReplyRejection(value: unknown): string | null {
@@ -1736,7 +1778,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!v) return 'unexpected or missing top-level keys';
       if (!safeId(v.targetLayerId)) return 'targetLayerId invalid';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
-      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const layerErr = describeLayerList('replacementLayers', v.replacementLayers, LIMIT.maxReplacementLayers);
       if (layerErr) return layerErr;
       if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
@@ -1759,7 +1801,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
         } else if (row.decision === 'fix-with-operation') {
           const op = isExactDataRecord(row.operation) ? row.operation : null;
           if (!op) return `decisions[${i}].operation invalid`;
-          if (!parseNamedPartQueries(op.queries)) return `decisions[${i}].operation.queries invalid`;
+          if (!parseNamedPartQueries(op.queries)) return `decisions[${i}].operation.${describeQueriesRejection(op.queries)}`;
           const layerErr = describeLayerList(`decisions[${i}].operation.replacementLayers`, op.replacementLayers, LIMIT.maxReplacementLayers);
           if (layerErr) return layerErr;
           if (op.reframe !== null && !parseReframeSpec(op.reframe)) return `decisions[${i}].operation.${describeReframeRejection(op.reframe)}`;
@@ -1774,7 +1816,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
       if (!parseLayerIntents(v.intent)) return 'intent invalid';
-      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const preErr = describeLayerList('pre', v.pre, LIMIT.maxPreLayers);
       if (preErr) return preErr;
       if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
@@ -1787,11 +1829,16 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
       if (!parseLayerIntents(v.intent)) return 'intent invalid';
-      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const preErr = describeLayerList('upsertPre', v.upsertPre, LIMIT.maxPreLayers);
       if (preErr) return preErr;
       if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
       return describeLayerList('upsertPost', v.upsertPost, LIMIT.maxPostLayers);
+    }
+    case 'layer-program-point': {
+      const v = readExactDataRecord(value, { required: ['kind', 'queryId', 'selectedPick', 'near', 'summary'] });
+      return v && v.selectedPick === null && v.near === null
+        ? 'point reply needs selectedPick or near; give the candidate pick, or a box around the part' : null;
     }
     default:
       return null;
@@ -2069,6 +2116,8 @@ function layersAdmitted(
   imageServicesAllowed: boolean,
   offer: LayerOffer,
   onRejection?: (reason: string) => void,
+  /** A diff checks `over` on the merged order instead (mergedDiffSectionsAdmitted): an in-place upsert keeps its slot. */
+  overCheckedOnMergedOrder = false,
 ): boolean {
   const reject = (reason: string): false => { onRejection?.(reason); return false; };
   const allowedAdjustOps = offer.adjustOps;
@@ -2081,12 +2130,16 @@ function layersAdmitted(
     if (layer.protect) collectMatteRefs(layer.protect, picks, parts);
     for (const pick of picks) if (!knownPicks.has(pick)) return reject(`unknown pick ${pick}`);
     for (const part of parts) if (!knownParts.has(part)) return reject(`unknown part ${part}`);
+    if (hasSelfMinus(layer.where) || (layer.protect && hasSelfMinus(layer.protect))) {
+      return reject('matte minus subtracts a term from itself and selects nothing; subtract a different part');
+    }
     if (layer.kind === 'adjust') {
       if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) {
         return reject(`adjust op ${layer.node.type} is not allowed for this request`);
       }
+      if (levelsWithoutRange(layer.node)) return reject('levels blackPoint must be below whitePoint; equal points leave no tonal range');
     } else {
-      if (layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
+      if (!overCheckedOnMergedOrder && layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
       if ('op' in layer.source && layer.source.op === 'match-reference-look'
         && (layer.detail !== 'none' || layer.over !== undefined
           || !('part' in layer.where) || layer.where.part !== 'whole-photo')) {
@@ -2176,6 +2229,39 @@ function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null)
   return reframe?.kind === 'frame' && reframe.expand ? new Set([...parts, FRAME_EXTENSION_PART]) : parts;
 }
 
+/**
+ * A frame, straighten or upscale that names one output side and leaves the other 0: the runner fills the missing side
+ * from the source (frame and straighten) or from scale (upscale), not from the named side, so the photo is stretched or
+ * the named side is dropped. The reason names the side that keeps the photo's shape.
+ */
+function oneSidedSizeRejection(reframe: ReframeSpec, native: Size): string | null {
+  if (reframe.kind !== 'frame' && reframe.kind !== 'straighten' && reframe.kind !== 'upscale') return null;
+  if (reframe.kind === 'frame' && reframe.expand) return null;
+  const { width, height } = reframe;
+  if ((width === 0) === (height === 0)) return null;
+  const [named, value, missing] = width > 0 ? ['width', width, 'height'] as const : ['height', height, 'width'] as const;
+  const shaped = Math.max(1, Math.round(width > 0 ? width * native.height / native.width : height * native.width / native.height));
+  return `${reframe.kind} sets ${named} ${value} but ${missing} 0, which would stretch the photo; set ${missing} ${shaped} to keep its shape, or set both to 0`;
+}
+
+/** A `minus` whose two terms are the same matte selects nothing. */
+function hasSelfMinus(matte: MatteExpr): boolean {
+  if ('minus' in matte) return JSON.stringify(matte.minus[0]) === JSON.stringify(matte.minus[1]) || matte.minus.some(hasSelfMinus);
+  if ('union' in matte) return matte.union.some(hasSelfMinus);
+  if ('intersect' in matte) return matte.intersect.some(hasSelfMinus);
+  if ('ring' in matte) return hasSelfMinus(matte.ring);
+  if ('holesOf' in matte) return hasSelfMinus(matte.holesOf);
+  if ('not' in matte) return hasSelfMinus(matte.not);
+  return false;
+}
+
+/** Levels whose black point is not below its white point map every tone to one value. */
+function levelsWithoutRange(node: Extract<Layer, { kind: 'adjust' }>['node']): boolean {
+  if (node.type !== 'levels') return false;
+  const levels = node.params.levels as LevelsMap | undefined;
+  return levels !== undefined && levels.value.lowInput >= levels.value.highInput;
+}
+
 function reframeAdmitted(
   reframe: ReframeSpec | null,
   knownPicks: ReadonlySet<number>,
@@ -2188,6 +2274,8 @@ function reframeAdmitted(
     return admitted;
   };
   if (reframe === null) return true;
+  const oneSided = oneSidedSizeRejection(reframe, scene.native);
+  if (oneSided) return verdict(false, oneSided);
   if (reframe.kind === 'frame') {
     if (reframe.expand) {
       const { left, top, right, bottom } = reframe.expand;
@@ -2306,7 +2394,12 @@ export function generalImageLayerProgramReplyAllowed(
   if (!context) return !isLayerProgramReply;
   if (proposal.kind === 'question') return context.mode === 'plan' || context.mode === 'diff';
   const reply = parseGeneralImageLayerProgramReply(proposal);
-  if (!reply) return false;
+  if (!reply) {
+    // The parser's own reason, so a reply the schema accepted is never refused without one.
+    const reason = isLayerProgramReply ? describeLayerProgramReplyRejection(proposal) : null;
+    if (reason) onRejection?.(reason);
+    return false;
+  }
   const candidateLabels = context.review?.candidateLabels;
   if (candidateLabels) {
     return context.mode === 'review' && reply.kind === 'layer-program-rank'
@@ -2412,7 +2505,9 @@ export function generalImageLayerProgramReplyAllowed(
 
   if (reply.kind === 'layer-program-plan') {
     if (context.mode !== 'plan') return false;
-    if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) return false;
+    if (!perspectivePlanAdmitted(context.scene, reply.reframe, reply.pre, reply.post, reply.queries.length)) {
+      return reject(perspectiveRejection(context.scene, reply.reframe));
+    }
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
     if (!validateQueries(reply.queries, onRejection) || !postFrameSourcesAdmitted(reply.post, reply.reframe, onRejection)) return false;
     if (!groundCompositeFrameAdmitted([...reply.pre, ...reply.post], reply.reframe, onRejection)) return false;
@@ -2495,7 +2590,7 @@ export function generalImageLayerProgramReplyAllowed(
     const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
     const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
     if (!layersOffered([...reply.upsertPre, ...reply.upsertPost], offer, onRejection)) return false;
-    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection)) return false;
+    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed, offer, onRejection, true)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (effectiveReframe && (existingPre.some(layer => !upsertPreIds.has(layer.id) && isReferenceLookLayer(layer))
@@ -2508,12 +2603,14 @@ export function generalImageLayerProgramReplyAllowed(
       // A retained perspective frame can keep its supported tone layers without a new compound request.
       if (!perspectiveProgramScopeAllowed({ reframe: effectiveReframe, pre: effectivePre, post: effectivePost,
         queries: [...baseProgram.queries, ...reply.queries] })) return false;
-    } else if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) return false;
+    } else if (!perspectivePlanAdmitted(context.scene, effectiveReframe, effectivePre, effectivePost, reply.queries.length + baseProgram.queries.length)) {
+      return reject(perspectiveRejection(context.scene, effectiveReframe));
+    }
     if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe, onRejection)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed,
-      offer, onRejection)) return false;
+      offer, onRejection, true)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.

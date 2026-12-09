@@ -1,14 +1,20 @@
 import { createHash } from 'node:crypto';
+import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { isRecord } from '@/lib/guards';
 import {
+  LAYER_PROGRAM_ADJUST_PARAM_RULES,
+  generalImageLayerProgramReplyAllowed,
   generalImageLayerProgramSchema,
+  parseGeneralImageLayerProgramReply,
   parseLayerProgram,
   requireEveryProperty,
   type GeneralImageLayerProgramContext,
+  type GeneralImageLayerProgramReply,
+  type LayerProgramAdjustOp,
   type LayerProgramWireScene,
 } from './layerProgramContract';
-import type { Layer, LayerProgram } from './layerProgramTypes';
+import type { Layer, LayerProgram, MatteExpr } from './layerProgramTypes';
 
 // Every source and query variant a turn's schema offers must be something the parser admits: a reply that obeys the
 // schema and then fails admission wastes the turn. Instances are built from the generated schema itself, so a variant
@@ -347,3 +353,277 @@ const INLINED_SCHEMA_SHA256: Record<string, string> = {
   'point': '33e85c97a27803fe', 'point strict': '33e85c97a27803fe', 'point no-image': '33e85c97a27803fe', 'point no-image strict': '33e85c97a27803fe',
   'review': '3b40b5c6ab0eb93c', 'review strict': 'dbb67f0d30cbb958', 'review no-image': '3b40b5c6ab0eb93c', 'review no-image strict': 'dbb67f0d30cbb958',
 };
+
+// ── Reframes, adjust nodes, mattes, queries and the point turn, at their bounds and degenerate values ──────────────
+// A reply the schema accepts must either be admitted to a sensible program or refused with a reason sentence the
+// planner can act on. Two failure kinds are reported: the turn refuses with no reason (or only "<field> invalid"),
+// and the turn admits a reply that normalises to a degenerate result (a zero dimension, a zero-width range, an empty
+// selection). Every generated reply is first checked against the turn's own schema, so the list is never the
+// generator's mistake.
+
+/** Values for `schema` at its middle, its bounds and its degenerate values (zero, equal pairs, empty arrays, null). */
+function boundedInstances(schema: unknown, defs: Schema): unknown[] {
+  if (!isRecord(schema)) return [];
+  if (typeof schema.$ref === 'string') return boundedInstances(defs[schema.$ref.replace('#/$defs/', '')], defs);
+  if (Array.isArray(schema.anyOf)) {
+    const branches = [...schema.anyOf].sort((a, b) => Number(isRecord(a) && a.type === 'null') - Number(isRecord(b) && b.type === 'null'));
+    return branches.flatMap(branch => boundedInstances(branch, defs));
+  }
+  if (Array.isArray(schema.enum)) return [...schema.enum];
+  switch (schema.type) {
+    case 'null': return [null];
+    case 'boolean': return [true, false];
+    case 'integer':
+    case 'number': {
+      const min = typeof schema.minimum === 'number' ? schema.minimum : 0;
+      const max = typeof schema.maximum === 'number' ? schema.maximum : min + 2;
+      const mid = schema.type === 'integer' ? Math.round((min + max) / 2) : (min + max) / 2;
+      return [...new Set([mid, min, max, ...(min <= 0 && max >= 0 ? [0] : [])])];
+    }
+    case 'string': return ['p1'.padEnd(typeof schema.minLength === 'number' ? schema.minLength : 2, 'x')];
+    case 'array': {
+      const items = boundedInstances(schema.items, defs).filter(item => item !== null).slice(0, MAX_ALTERNATIVES);
+      const max = typeof schema.maxItems === 'number' ? schema.maxItems : 1;
+      const minItems = typeof schema.minItems === 'number' ? schema.minItems : 0;
+      if (items.length === 0 || max === 0) return [[]];
+      const length = Math.min(max, Math.max(minItems, 1));
+      // Each alternative in the first slot (the rest repeat the first), then the empty array where it is allowed.
+      return [...items.map(item => [item, ...Array.from({ length: length - 1 }, () => items[0])]), ...(minItems === 0 ? [[]] : [])];
+    }
+    case 'object': {
+      const properties = isRecord(schema.properties) ? schema.properties : {};
+      const names = Object.keys(properties);
+      // A box stays well-ordered, as above: its order is a rule no JSON schema bound can state (follow-up, not this list).
+      if (['left', 'top', 'right', 'bottom'].every(name => names.includes(name)) && names.length === 4 && !isExpansion(schema)) return [RECT];
+      const options = Object.fromEntries(names.map(name => [name, boundedInstances(properties[name], defs).slice(0, MAX_ALTERNATIVES)]));
+      const present = names.filter(name => options[name]!.length > 0);
+      const base = Object.fromEntries(present.map(name => [name, options[name]![0]]));
+      const required = Array.isArray(schema.required) ? schema.required as string[] : [];
+      const out: unknown[] = [base, Object.fromEntries(Object.entries(base).filter(([name]) => required.includes(name)))];
+      for (const name of present) for (const option of options[name]!.slice(1)) out.push({ ...base, [name]: option });
+      // Every property at its most degenerate value at once: null, the empty array, the minimum.
+      out.push(Object.fromEntries(present.map(name => [name, degenerateValue(options[name]!)])));
+      // Equal pairs: two bounded numbers whose ranges meet, both at the lowest shared value.
+      const ranges = present.flatMap(name => {
+        const leaf = resolve(properties[name], defs);
+        return isRecord(leaf) && (leaf.type === 'number' || leaf.type === 'integer') && typeof leaf.minimum === 'number' && typeof leaf.maximum === 'number'
+          ? [{ name, min: leaf.minimum, max: leaf.maximum }] : [];
+      });
+      for (let i = 0; i < ranges.length; i++) {
+        for (let j = i + 1; j < ranges.length; j++) {
+          const value = Math.max(ranges[i]!.min, ranges[j]!.min);
+          if (value <= Math.min(ranges[i]!.max, ranges[j]!.max)) out.push({ ...base, [ranges[i]!.name]: value, [ranges[j]!.name]: value });
+        }
+      }
+      return out;
+    }
+    default: return [];
+  }
+}
+
+/** A frame expansion's four sides are pixel counts, not a box: their bounds and their all-zero value are checked. */
+const isExpansion = (schema: Schema): boolean => isRecord(schema.properties) && isRecord(schema.properties.left) && schema.properties.left.maximum !== 10000;
+
+function resolve(schema: unknown, defs: Schema): unknown {
+  return isRecord(schema) && typeof schema.$ref === 'string' ? resolve(defs[schema.$ref.replace('#/$defs/', '')], defs) : schema;
+}
+
+function degenerateValue(options: readonly unknown[]): unknown {
+  if (options.includes(null)) return null;
+  const empty = options.find(option => Array.isArray(option) && option.length === 0);
+  if (empty) return empty;
+  const numbers = options.filter((option): option is number => typeof option === 'number');
+  return numbers.length > 0 ? Math.min(...numbers) : options[0];
+}
+
+/** The compact adjust node leaves its parameters open; the planner is told them by the rule table, so expand them. */
+function adjustNodeSchemas(node: unknown, defs: Schema): unknown[] {
+  const resolved = resolve(node, defs);
+  if (!isRecord(resolved)) return [];
+  if (Array.isArray(resolved.anyOf)) return resolved.anyOf;
+  const properties = isRecord(resolved.properties) ? resolved.properties : {};
+  const ops = isRecord(properties.type) && Array.isArray(properties.type.enum) ? properties.type.enum as LayerProgramAdjustOp[] : [];
+  return ops.map(op => ({
+    type: 'object', additionalProperties: false, required: ['type', 'params'],
+    properties: {
+      type: { type: 'string', enum: [op] },
+      params: { type: 'object', additionalProperties: false, required: [], properties: Object.fromEntries(Object.entries(LAYER_PROGRAM_ADJUST_PARAM_RULES[op])
+        .map(([name, rule]) => [name, rule.kind === 'choice' ? { type: 'string', enum: [...rule.values] } : { type: rule.kind, minimum: rule.min, maximum: rule.max }])) },
+      opacity: properties.opacity,
+    },
+  }));
+}
+
+type AgreementKey = 'reframe' | 'node' | 'where' | 'query' | 'point' | 'order';
+
+function collectKey(schema: unknown, defs: Schema, key: string): unknown[] {
+  return [...collect(schema, defs, key as 'source', new Set())];
+}
+
+// Every pick and part the generator can name is on the scene, so an unknown reference never hides a disagreement.
+const agreementScene: LayerProgramWireScene = { ...scene, perspective: true, parts: [
+  ...scene.parts,
+  { pick: 17, id: 'p1', kind: 'product', label: 'Door', box: RECT, reliable: true },
+  { pick: 32, id: 'p32', kind: 'product', label: 'Handle', box: RECT, reliable: true },
+] };
+// A program whose second layer sits over its first: a diff that rewrites both in place, in either order, merges to it.
+const stackedProgram: LayerProgram = { ...program, intent: [{ id: 'i1', say: 'Clean the door.', layerId: 'fix' }], pre: [
+  familyLayers.removal!,
+  { id: 'glaze', kind: 'patch', where: { part: 'subject' }, over: 'fix', source: { fill: 'match-ring' }, detail: 'none' },
+] };
+const agreementContexts: Readonly<Record<string, GeneralImageLayerProgramContext>> = {
+  plan: { mode: 'plan', scene: agreementScene, refusedRungs: [] },
+  'plan-narrow': { mode: 'plan', scene: agreementScene, refusedRungs: [], narrowAdjustSubset: true },
+  diff: { mode: 'diff', scene: agreementScene, refusedRungs: [], currentProgram: program, steer: { direction: 'Also the spot.', steerEpoch: 1 } },
+  'diff-stacked': { mode: 'diff', scene: agreementScene, refusedRungs: [], currentProgram: stackedProgram, steer: { direction: 'Softer.', steerEpoch: 1 } },
+  'repair:tone': { ...repair('tone'), scene: agreementScene },
+  point: equivalenceContexts.point!,
+};
+
+const adjustLayer = (patch: Record<string, unknown>) => ({ id: 'a', kind: 'adjust', where: { part: 'subject' }, node: { type: 'exposure', params: { exposure: 0.2 } }, ...patch });
+
+/** A whole reply for `context` that carries one generated value in the slot `key` names. */
+function replyWith(context: GeneralImageLayerProgramContext, key: AgreementKey, value: unknown): unknown {
+  if (key === 'point') return value;
+  if (key === 'order') {
+    return { kind: 'layer-program-diff', intent: [], queries: [], removeLayerIds: [], upsertPre: value, reframe: null, keepReframe: true, upsertPost: [], summary: 'Softer.' };
+  }
+  const layers = key === 'node' ? [adjustLayer({ node: value })] : key === 'where' ? [adjustLayer({ where: value })] : key === 'query' ? [adjustLayer({ where: { part: 'q' } })] : [];
+  const queries = key === 'query' ? [{ id: 'q', query: value }] : [];
+  const reframe = key === 'reframe' ? value : null;
+  const layerId = layers[0]?.id ?? 'reframe';
+  const summary = 'Edit it.';
+  if (context.mode === 'repair') {
+    return { kind: 'layer-program-repair', targetLayerId: context.repair!.targetLayerId, queries, replacementLayers: layers.map(layer => ({ ...layer, id: 'tone' })), reframe, summary };
+  }
+  const intent = [{ id: 'i1', say: 'Edit it.', layerId }];
+  if (context.mode === 'diff') {
+    return { kind: 'layer-program-diff', intent, queries, removeLayerIds: [], upsertPre: layers, reframe, keepReframe: false, upsertPost: [], summary };
+  }
+  return { kind: 'layer-program-plan', intent, queries, pre: layers, reframe, post: [], summary };
+}
+
+/** Each layer of `base` rewritten in place (a softer detail), listed in every order: all merge to the same stack. */
+function inPlaceOrders(base: LayerProgram): unknown[] {
+  const rewritten = base.pre.map(layer => layer.kind === 'patch' ? { protect: null, over: null, ...layer, detail: 'match-grain' } : layer);
+  return [rewritten, [...rewritten].reverse()];
+}
+
+/** The degenerate result an admitted reply normalises to, or null when it is sensible. */
+function degenerateResult(reply: GeneralImageLayerProgramReply): string | null {
+  const reframe = 'reframe' in reply ? reply.reframe : null;
+  if (reframe && 'width' in reframe && !(reframe.kind === 'frame' && reframe.expand) && (reframe.width === 0) !== (reframe.height === 0)) {
+    return `${reframe.kind} with one zero side`;
+  }
+  const layers = reply.kind === 'layer-program-plan' ? [...reply.pre, ...reply.post]
+    : reply.kind === 'layer-program-diff' ? [...reply.upsertPre, ...reply.upsertPost]
+      : reply.kind === 'layer-program-repair' ? reply.replacementLayers : [];
+  for (const layer of layers) {
+    if (layer.kind === 'adjust' && layer.node.type === 'levels') {
+      const value = (layer.node.params.levels as { value: { lowInput: number; highInput: number } }).value;
+      if (value.lowInput >= value.highInput) return 'levels with no range between black and white points';
+    }
+    const empty = (matte: MatteExpr): boolean => 'minus' in matte && JSON.stringify(matte.minus[0]) === JSON.stringify(matte.minus[1]);
+    if (empty(layer.where)) return 'matte that subtracts itself';
+  }
+  const queries = 'queries' in reply ? reply.queries : [];
+  for (const { query } of queries) if (query.kind === 'sam-points' && query.foreground.length === 0 && !query.box) return 'sam-points with nothing to grow from';
+  return null;
+}
+
+/** A reason the planner cannot act on: none, or only a field name with "invalid". */
+const bareReason = (reason: string | undefined): boolean => reason === undefined || /^\S+ invalid( object)?$/.test(reason);
+
+interface ExtendedAgreement {
+  checked: Record<string, number>;
+  reasoned: Record<string, number>;
+  found: string[];
+  /** sha256 over every sensible parsed reply (in generation order), and over each sensible reply's admission verdict. */
+  parsedDigest: string;
+  verdictDigest: string;
+  sensible: number;
+}
+
+function extendedDisagreements(): ExtendedAgreement {
+  const checked: Record<string, number> = {};
+  const reasoned: Record<string, number> = {};
+  const found = new Set<string>();
+  const parsedHash = createHash('sha256');
+  const verdictHash = createHash('sha256');
+  let sensible = 0;
+  const ajv = new Ajv();
+  for (const [name, context] of Object.entries(agreementContexts)) {
+    for (const compact of [true, false]) {
+      const schema = generalImageLayerProgramSchema(context, true, compact);
+      const defs = isRecord(schema.$defs) ? schema.$defs : {};
+      const validate = ajv.compile(schema);
+      const seen = new Set<string>();
+      const subs: [AgreementKey, unknown][] = context.mode === 'point'
+        ? [['point', (schema.properties as Schema).proposal]]
+        : name === 'diff-stacked'
+          ? [['order', { enum: inPlaceOrders(stackedProgram) }]]
+          : [
+          ...collectKey(schema, defs, 'reframe').map(sub => ['reframe', sub] as [AgreementKey, unknown]),
+          ...collectKey(schema, defs, 'node').flatMap(sub => adjustNodeSchemas(sub, defs).map(node => ['node', node] as [AgreementKey, unknown])),
+          ...collectKey(schema, defs, 'where').map(sub => ['where', sub] as [AgreementKey, unknown]),
+          ...collectKey(schema, defs, 'query').map(sub => ['query', sub] as [AgreementKey, unknown]),
+        ];
+      for (const [key, sub] of subs) {
+        for (const value of boundedInstances(sub, defs)) {
+          if (value === null) continue;
+          const reply = replyWith(context, key, value);
+          const label = `${name}${compact ? '' : ' strict'} ${key} ${JSON.stringify(value)}`;
+          if (seen.has(`${key} ${JSON.stringify(value)}`)) continue;
+          seen.add(`${key} ${JSON.stringify(value)}`);
+          // The compact node expansion is the rule table, not the wire schema: its params are checked by the parser alone.
+          if (!validate({ proposal: reply })) continue;
+          checked[key] = (checked[key] ?? 0) + 1;
+          let reason: string | undefined;
+          const admitted = generalImageLayerProgramReplyAllowed(reply as { kind: string }, context, true, why => { reason ??= why; });
+          const parsed = parseGeneralImageLayerProgramReply(reply);
+          // Sensible: parses and normalises to no degenerate result. Its parse and its verdict must not move (the
+          // in-place order probe is the one verdict this lane changes on purpose).
+          if (parsed && !degenerateResult(parsed)) {
+            sensible += 1;
+            parsedHash.update(`${label}\n${JSON.stringify(parsed)}\n`);
+            if (key !== 'order') verdictHash.update(`${label}\n${admitted}\n`);
+          }
+          if (key === 'order' && !admitted) {
+            found.add(`refused an upsert order whose merged program is valid: ${label}${reason ? ` (${reason})` : ''}`);
+            continue;
+          }
+          if (!admitted) {
+            if (bareReason(reason)) found.add(`refused without a reason: ${label}${reason ? ` (${reason})` : ''}`);
+            else reasoned[key] = (reasoned[key] ?? 0) + 1;
+            continue;
+          }
+          const degenerate = degenerateResult(parsed!);
+          if (degenerate) found.add(`admitted ${degenerate}: ${label}`);
+        }
+      }
+    }
+  }
+  return { checked, reasoned, found: [...found].sort(), parsedDigest: parsedHash.digest('hex').slice(0, 16), verdictDigest: verdictHash.digest('hex').slice(0, 16), sensible };
+}
+
+describe('LayerProgram schema and admission agreement on reframes, adjust nodes, mattes, queries and the point turn', () => {
+  it('refuses with a reason, or admits to a sensible program, every reply the schema accepts', () => {
+    const { checked, reasoned, found, parsedDigest, verdictDigest, sensible } = extendedDisagreements();
+    console.info(`[schema-agreement-extended] checked=${JSON.stringify(checked)} reasoned=${JSON.stringify(reasoned)} found=${found.length}`);
+    console.info(`[schema-agreement-extended] sensible=${sensible} parsed=${parsedDigest} verdicts=${verdictDigest}`);
+    for (const line of found) console.info(`[schema-agreement-extended] ${line}`);
+    expect(checked.reframe).toBeGreaterThan(50);
+    expect(checked.node).toBeGreaterThan(100);
+    expect(checked.where).toBeGreaterThan(20);
+    expect(checked.query).toBeGreaterThan(20);
+    expect(checked.point).toBeGreaterThan(2);
+    expect(checked.order).toBe(4);
+    expect({ sensible, parsedDigest, verdictDigest }).toEqual(MAIN_SENSIBLE_REPLIES);
+    expect(found).toEqual([]);
+  });
+});
+
+// Captured on main 71b913c93 before this lane's rules: every generated reply that parses to a sensible program, its
+// parsed form and its admission verdict. The lane only refuses degenerate replies (with a reason) and admits the
+// in-place upsert order, so neither digest may move.
+const MAIN_SENSIBLE_REPLIES = { sensible: 1517, parsedDigest: 'ab876d96086b9463', verdictDigest: 'dd36b60cf7b93e3d' };
