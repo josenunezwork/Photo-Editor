@@ -1,4 +1,4 @@
-# ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown
+# ADR 0242 — ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown
 
 Written by the paidturns lane (Claude Fable 5.2), 2026-12-08, on the second independent review of the paid call
 slots. Owner decision behind the series: 2026-12-08, "one image gen per turn isn't needed".
