@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
+import * as libraryDb from '@/lib/library/libraryDb';
 import { saveProject } from '@/lib/library/libraryDb';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
@@ -341,6 +342,18 @@ describe('Project Detail import ownership', () => {
 
     await act(async () => resolveIngest({ added: 1, skipped: [], total: 1, stopped: true }));
     expect(document.querySelector('[data-ingest-progress]')).toBeNull();
+  });
+
+  it('re-reads the project after an import that stopped with no photo counted as already in it', async () => {
+    const read = vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(null);
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [], total: 2, stopped: true });
+    const user = userEvent.setup();
+    renderDetail(project('project-1', []));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await chooseProjectOption(user, PROJECT_DETAIL_COPY.addFiles);
+    fireEvent.change(input, { target: { files: [new File(['pixels'], 'portrait.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(read).toHaveBeenCalledWith('project-1'));
+    read.mockRestore();
   });
 
   it('keeps a newer preparation owned after Stop and ignores the older handle result', async () => {
