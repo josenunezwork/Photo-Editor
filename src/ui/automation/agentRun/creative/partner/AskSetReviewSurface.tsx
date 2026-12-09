@@ -12,7 +12,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import type {
@@ -42,6 +42,10 @@ export interface AskSetReviewSurfaceProps {
   readonly onKeepTile: (tileId: string) => void;
   readonly onKeepAll: () => void;
   readonly onToggleSkipTile: (tileId: string) => void;
+  /** Sends a photo the engine stopped on back to the engine queue. */
+  readonly onRetryTile?: (tileId: string) => void;
+  /** Queues a scene photo, which pointing cannot fix, for the image engine. */
+  readonly onSendTileToEngine?: (tileId: string) => void;
   readonly onUndoTile: (tileId: string) => void;
   readonly onInspectTile100: (tileId: string) => void;
   /** Redo a needs-check tile's cutout from a point in its source photo, normalized 0–1. */
@@ -283,6 +287,8 @@ function SetTileCard({
   onToggleChecked,
   onKeep,
   onToggleSkip,
+  onRetry,
+  onSendToEngine,
   onUndo,
   onInspect100,
   onPointFix,
@@ -298,6 +304,8 @@ function SetTileCard({
   readonly onToggleChecked: (checked: boolean) => void;
   readonly onKeep: () => void;
   readonly onToggleSkip: () => void;
+  readonly onRetry?: () => void;
+  readonly onSendToEngine?: () => void;
   readonly onUndo: () => void;
   readonly onInspect100: () => void;
   readonly onPointFix?: (point: PhotoPoint) => void;
@@ -314,6 +322,9 @@ function SetTileCard({
   const beforeLoaded = Boolean(tile.beforeUrl && loadedBeforeUrl === tile.beforeUrl);
   const wholePhotoQuestion = tile.engineWholePhotoQuestion;
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
+  // Pointing cannot pick a product here; the engine can try the whole request on this photo.
+  const sendableToEngine = tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable
+    && !tile.skipped && tile.busyAction === null;
   const reviewLabel = !tile.skipped && tile.status !== 'kept' ? subjectReviewLabel(tile) : null;
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion
@@ -479,7 +490,16 @@ function SetTileCard({
           </button>
         ) : !tile.isReferenceSource ? (
           <>
-            {!originalOnly ? <button
+            {tile.status === 'error' ? tile.engineRetry && onRetry ? <button
+              type="button"
+              data-ask-set-retry={tile.ordinal}
+              aria-label={COPY.retryLabel(tile.ordinal, tile.name)}
+              disabled={disabled || tile.skipped || tile.busyAction !== null}
+              onClick={onRetry}
+              className={ASK_CONTROL_CLASS}
+            >
+              {COPY.retryOne}
+            </button> : null : !originalOnly ? <button
               type="button"
               data-ask-set-keep={tile.ordinal}
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
@@ -490,11 +510,21 @@ function SetTileCard({
             >
               {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
             </button> : null}
+            {sendableToEngine && onSendToEngine ? <button
+              type="button"
+              data-ask-set-send-engine={tile.ordinal}
+              aria-label={COPY.sendToEngineLabel(tile.ordinal, tile.name)}
+              disabled={disabled || keepLocked}
+              onClick={onSendToEngine}
+              className={ASK_CONTROL_CLASS}
+            >
+              {COPY.sendToEngine}
+            </button> : null}
             <button
               type="button"
               data-ask-set-skip={tile.ordinal}
               aria-label={`${tile.skipped ? COPY.includeOne : COPY.skipOne} #${tile.ordinal} ${tile.name}`}
-              disabled={disabled || tile.status !== 'ready' || tile.busyAction !== null}
+              disabled={disabled || (tile.status !== 'ready' && tile.status !== 'error') || tile.busyAction !== null}
               onClick={onToggleSkip}
               className={ASK_CONTROL_CLASS}
             >
@@ -516,6 +546,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     onKeepTile,
     onKeepAll,
     onToggleSkipTile,
+    onRetryTile,
+    onSendTileToEngine,
     onUndoTile,
     onInspectTile100,
     onFixTileAtPoint,
@@ -538,7 +570,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
   const engineState = engineCost?.connectionState;
-  const engineWords = view.intent?.engineStepWords;
+  const engineWords = view.intent ? askSetEngineWords(view.intent, view.tiles) : null;
   const canReviewEngine = engineState === 'connected' || engineState === 'working' || engineState === 'replay';
   const checkEngine = view.open && Boolean(engineWords) && engineState === 'checking';
 
@@ -574,7 +606,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
   const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine');
 
-  const activeEnginePhotos = Math.max(1, view.tiles.filter(t => !t.skipped).length);
+  // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
+  const waitingEnginePhotos = view.tiles.filter(t => t.status === 'needs-engine' && !t.skipped && !t.engineDraft).length;
+  const activeEnginePhotos = Math.max(1, waitingEnginePhotos || view.tiles.filter(t => !t.skipped).length);
   const totalEngineMicros =
     engineWords && engineCost?.perPhotoCostMicros !== null && engineCost?.perPhotoCostMicros !== undefined
       ? engineCost.perPhotoCostMicros * activeEnginePhotos
@@ -807,6 +841,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                 onToggleChecked={checked => onToggleChecked(tile.id, checked)}
                 onKeep={() => onKeepTile(tile.id)}
                 onToggleSkip={() => onToggleSkipTile(tile.id)}
+                onRetry={onRetryTile && !view.engineRunning && !view.preparing ? () => onRetryTile(tile.id) : undefined}
+                onSendToEngine={onSendTileToEngine && engineCost && !view.engineRunning ? () => onSendTileToEngine(tile.id) : undefined}
                 onUndo={() => onUndoTile(tile.id)}
                 onInspect100={() => onInspectTile100(tile.id)}
                 onPointFix={view.intent?.backgroundFill && onFixTileAtPoint ? point => onFixTileAtPoint(tile.id, point) : undefined}

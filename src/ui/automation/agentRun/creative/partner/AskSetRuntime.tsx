@@ -62,6 +62,7 @@ export function AskSetRuntime(props: {
   return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={controller.toggleSkipTile}
+    onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
     onCloseInspection={controller.closeInspection} onChangeScope={controller.changeScope}

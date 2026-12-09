@@ -55,7 +55,7 @@ import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords } from './askSetCopy';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -126,6 +126,8 @@ export interface AskSetTileView {
   readonly engineQuestion?: { readonly text: string; readonly intentRevision: number };
   readonly engineDraft?: boolean;
   readonly enginePreviewCandidateId?: string;
+  /** The engine stopped on this photo; the tile offers Retry. */
+  readonly engineRetry?: boolean;
 }
 
 export interface AskSetInspectionView {
@@ -211,6 +213,10 @@ interface InternalTileData {
     failure?: { readonly error: unknown };
   };
   engineDocumentId?: string;
+  /** The engine stopped on this photo; Retry sends it again. */
+  engineFailed?: boolean;
+  /** Why this photo has no draft, shown again when a skipped error photo is included. */
+  errorNote?: string;
   defaultNote: string;
 }
 
@@ -689,6 +695,8 @@ export function useAskSetController(options: {
   const keepAbortRef = useRef<AbortController | null>(null);
   const fixAbortRef = useRef<AbortController | null>(null);
   const engineAbortRef = useRef<AbortController | null>(null);
+  /** True while startEngine is dispatching a run; drafts it leaves open do not count. */
+  const engineRunActiveRef = useRef(false);
   const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
   const engineSourceGateRef = useRef<Promise<void>>(Promise.resolve());
   const enginePollFenceRef = useRef(0);
@@ -924,16 +932,21 @@ export function useAskSetController(options: {
 
   const startEngine = useCallback(async (consentKey: string) => {
     const actions = actionsRef.current;
-    const words = intent?.engineStepWords;
     const setup = generalImageSessionSetup.get();
     const confirmedStatus = generalImageConnection.get().worker;
     const revision = reviewRevisionRef.current;
     const engineValidityEpoch = engineValidityEpochRef.current;
-    const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped);
-    if (!actions?.generalImage || !words || engineAbortRef.current || !setup || !confirmedStatus || !targets.length
+    // A photo whose engine task is still open (asking a question) keeps that task; only photos without one start.
+    const targets = tilesRef.current.filter(tile => tile.status === 'needs-engine' && !tile.skipped
+      && !internalMapRef.current.get(tile.id)?.engineController);
+    const words = intent ? askSetEngineWords(intent, targets) : null;
+    // A finished run may leave its drafts' tasks open; a new run (Retry, Send to Engine) starts beside them.
+    if (!actions?.generalImage || !words || engineRunActiveRef.current || !setup || !confirmedStatus || !targets.length
       || askSetEngineConsentKey(setup, confirmedStatus) !== consentKey) return;
     const abort = new AbortController();
     engineAbortRef.current = abort;
+    engineRunActiveRef.current = true;
+    const runControllers = new Set<GeneralImageTaskController>();
     const witnessCurrent = () => reviewRevisionRef.current === revision && engineValidityEpochRef.current === engineValidityEpoch;
     const current = () => {
       const workerStatus = generalImageConnection.get().worker;
@@ -952,7 +965,10 @@ export function useAskSetController(options: {
       const { sha256Bytes } = await import('@/lib/automation/core/digest');
       const { createGeneralImagePreview } = await import('@/lib/automation/generalImage/pixels');
       const { canKeepGeneralImageSelection } = await import('@/ui/automation/agentRun/generalImage/GeneralImageActionBar');
-      if (!current() || !actionsRef.current?.generalImage) { if (engineAbortRef.current === abort) engineAbortRef.current = null; return; }
+      if (!current() || !actionsRef.current?.generalImage) {
+        if (engineAbortRef.current === abort && engineControllersRef.current.size === 0) engineAbortRef.current = null;
+        return;
+      }
       const worker = createGeneralImageWorkerClient(setup.pairingAddress);
       const assignmentId = createId('ask-set-engine');
       const pollFence = ++enginePollFenceRef.current;
@@ -993,8 +1009,12 @@ export function useAskSetController(options: {
         imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance },
       { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold });
       if (concurrency === 0) {
+        for (const tile of targets) {
+          const internal = internalMapRef.current.get(tile.id);
+          if (internal) { internal.engineFailed = true; internal.errorNote = COPY.engineAllowanceExhausted; }
+        }
         commitTiles(existing => existing.map(item => targets.some(tile => tile.id === item.id)
-          ? { ...item, status: 'error', note: COPY.engineAllowanceExhausted } : item));
+          ? { ...item, status: 'error', engineRetry: true, note: COPY.engineAllowanceExhausted } : item));
         return;
       }
       let next = 0;
@@ -1015,16 +1035,17 @@ export function useAskSetController(options: {
               : { modelMicros: setup.maxModelCostMicros, imageMicros: setup.allowImageServices ? setup.maxImageCostMicros : 0, totalMicros: totalAllowance };
             if (computeEngineBatchConcurrency(remaining, { modelMicros: modelHold, imageMicros: imageHold, totalMicros: modelHold + imageHold }) > 0) break;
             if (!snapshot?.heldMicros) {
-              commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', note: COPY.engineAllowanceExhausted } : item));
+              commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', engineRetry: true, note: COPY.engineAllowanceExhausted } : item));
               budgetAvailable = false;
               break;
             }
             await new Promise<void>(resolve => setTimeout(resolve, 250));
           }
           if (!current()) return;
-          if (!budgetAvailable) continue;
+          if (!budgetAvailable) { internal.engineFailed = true; internal.errorNote = COPY.engineAllowanceExhausted; continue; }
           const releaseSlot = await acquireGeneralImageActiveItemSlot(abort.signal);
           if (!releaseSlot) return;
+          let captured = false;
           try {
             const source = await resolveLiveTileSource(internal);
             const documentId = source.kind === 'document' ? source.doc.id : null;
@@ -1089,6 +1110,7 @@ export function useAskSetController(options: {
                 && result.binding.revision === target.revision ? result : null;
             });
             if (!capture || !await sourceCurrent()) throw new Error(COPY.noteSaveFailed);
+            captured = true;
             const canvas = createAskSetEngineCanvas({
               captured: capture, captureOptions, previewSignal: abort.signal, sourceCurrent,
               withPreviewSource: visitSource,
@@ -1138,6 +1160,7 @@ export function useAskSetController(options: {
             internal.engineDocumentId = documentId ?? undefined;
             internal.sourceStamp = source.stamp;
             engineControllersRef.current.add(controller);
+            runControllers.add(controller);
             void createGeneralImagePreview(capture.asset, capture.asset.id, 'source').then(preview => {
               if (current()) commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, beforeUrl: preview.dataUrl } : item));
             }).catch(() => undefined);
@@ -1161,7 +1184,16 @@ export function useAskSetController(options: {
                 && candidatePixels === internal.enginePresentedPixels && canKeepGeneralImageSelection({ selected: candidate, view: task });
               const firstReady = ready && !internal.engineEverReady;
               if (ready) internal.engineEverReady = true;
-              commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? {
+              // A task that ended in failure with nothing to show is an error tile: its cause, Retry and Skip.
+              const failed = task.phase === 'failed' && !candidate;
+              if (failed) {
+                internal.engineFailed = true;
+                internal.errorNote = task.error ?? COPY.noteEngineStartFailed;
+              }
+              commitTiles(existing => existing.map(item => item.id === tile.id && item.status !== 'kept' && item.busyAction === null ? failed ? {
+                ...item, status: 'error', checked: false, engineRetry: true, engineWholePhotoQuestion: undefined, engineQuestion: undefined,
+                note: internal.errorNote ?? COPY.noteEngineStartFailed,
+              } : {
                 ...item, status: ready ? 'ready' : 'needs-engine', engineDraft: Boolean(candidate),
                 ...(firstReady ? { checked: true } : {}),
                 engineWholePhotoQuestion: task.phase === 'needs-input' && task.taskId && task.question?.canAuthorizeWholePhoto
@@ -1197,7 +1229,14 @@ export function useAskSetController(options: {
               maxModelCostMicros: setup.maxModelCostMicros });
             update();
           } catch {
-            if (current()) commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, status: 'error', note: COPY.noteSaveFailed } : item));
+            // Name what stopped this photo: its source could not be read for the engine, or the engine did not start.
+            const note = captured ? COPY.noteEngineStartFailed : COPY.noteEngineSourceUnreadable;
+            if (current()) {
+              internal.engineFailed = true;
+              internal.errorNote = note;
+              commitTiles(existing => existing.map(item => item.id === tile.id
+                ? { ...item, status: 'error', checked: false, engineRetry: true, note } : item));
+            }
           } finally { releaseSlot(); }
         }
       }));
@@ -1208,9 +1247,10 @@ export function useAskSetController(options: {
         if (engineControllersRef.current.size === 0) setEngineStarted(false);
       }
       abort.abort();
-      for (const controller of engineControllersRef.current) controller.stop();
+      for (const controller of runControllers) controller.stop();
     } finally {
       running = false;
+      engineRunActiveRef.current = false;
       if (engineAbortRef.current === abort) {
         setEngineRunning(false);
         if (engineControllersRef.current.size === 0) engineAbortRef.current = null;
@@ -1652,8 +1692,12 @@ export function useAskSetController(options: {
 
           const beforeUrl = makePngUrl(analyzed.beforePng);
 
+          const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
+          // The person-or-pet flag can be wrong on a product. Where a click can still pick the product (a
+          // plain backdrop), the photo asks the person to choose it instead of being skipped as a portrait.
+          const choosableFace = isProductCutout && hasFace && analyzed.plainBackdrop && !cutoutSeed?.sourceAlphaCutout;
           const filteredBySubject =
-            (compiled.subjectFilter === 'product' && hasFace)
+            (compiled.subjectFilter === 'product' && hasFace && !choosableFace)
             || (compiled.subjectFilter === 'portrait' && !hasFace);
           const isRefSource = entry.id === unchangedReferenceTileId;
 
@@ -1687,19 +1731,21 @@ export function useAskSetController(options: {
             continue;
           }
 
-          const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
+          // "Choose the Product" only where pointing works (a plain backdrop); elsewhere the photo is a scene
+          // photo, which the person can skip or send to the engine.
           const scene = isProductCutout && !cutoutSeed?.sourceAlphaCutout
-            && (hasFace || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
-          const chooseProduct = isProductCutout && (!cutoutSeed || analyzed.matteReason === 'more-than-one-product'
+            && ((hasFace && !choosableFace) || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
+          const chooseProduct = isProductCutout && (choosableFace || !cutoutSeed || analyzed.matteReason === 'more-than-one-product'
             || analyzed.matteReason === 'no-subject');
           if (scene || chooseProduct) {
-            const note = scene ? COPY.noteScenePhoto : COPY.noteChooseProduct;
+            const pointable = !scene && analyzed.plainBackdrop;
+            const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
             internal.defaultNote = note;
             internal.cutout = null;
             patchTile(entry.id, prev => ({
               ...prev, status: 'ready', beforeUrl, checked: false, hasFace,
-              matteConfidence: 'low', subjectReview: scene ? 'scene-photo' : 'choose-product',
-              pointRepairable: !scene && analyzed.plainBackdrop,
+              matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
+              pointRepairable: pointable,
               warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
               colorRangeFractions: analyzed.statistics?.colorRangeFractions,
               note,
@@ -2617,12 +2663,54 @@ export function useAskSetController(options: {
         return {
           ...tile,
           skipped: nextSkipped,
-          checked: !nextSkipped && Boolean(tile.afterUrl) && !needsSetProductChoice(tile) && tile.matteConfidence !== 'low',
-          note: nextSkipped ? COPY.noteSkippedManual : internal?.defaultNote ?? tile.note,
+          checked: !nextSkipped && tile.status === 'ready' && Boolean(tile.afterUrl) && !needsSetProductChoice(tile) && tile.matteConfidence !== 'low',
+          // An error photo that is included again shows its cause again, not the draft note it never got.
+          note: nextSkipped ? COPY.noteSkippedManual
+            : tile.status === 'error' ? internal?.errorNote ?? tile.note : internal?.defaultNote ?? tile.note,
         };
       }),
     );
   }, [commitTiles, isTileFrozen]);
+
+  /** Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. */
+  const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean) => {
+    const internal = internalMapRef.current.get(tileId);
+    const tile = tilesRef.current.find(item => item.id === tileId);
+    if (!internal || !tile || !intent || preparingRef.current || keepAbortRef.current || engineRunActiveRef.current
+      || isTileFrozen(tileId) || tile.busyAction !== null || !admit(tile, internal)) return false;
+    if (internal.engineController) {
+      internal.engineController.dispose();
+      engineControllersRef.current.delete(internal.engineController);
+      internal.engineController = undefined;
+      internal.refreshEngineTile = undefined;
+      internal.engineDispatchCurrent = undefined;
+      internal.enginePresentedCandidateId = undefined;
+      internal.enginePreviewPixels = undefined;
+      internal.enginePresentedPixels = undefined;
+      internal.engineEverReady = undefined;
+    }
+    internal.engineFailed = false;
+    internal.errorNote = undefined;
+    internal.revision += 1;
+    commitTiles(current => current.map(item => item.id === tileId ? {
+      ...item, status: 'needs-engine', skipped: false, checked: false, afterUrl: null, engineDraft: false,
+      engineRetry: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, enginePreviewCandidateId: undefined,
+      subjectReview: null, matteConfidence: 'none', note: COPY.noteWaitingForEngine,
+    } : item));
+    // The engine bar offers Run again; spending is confirmed again for this run.
+    setEngineStarted(false);
+    setEngineSpend(null);
+    setEngineSpendUnavailable(false);
+    return true;
+  }, [commitTiles, intent, isTileFrozen]);
+
+  const retryTile = useCallback((tileId: string) => queueTileForEngine(tileId,
+    (tile, internal) => tile.status === 'error' && internal.engineFailed === true), [queueTileForEngine]);
+
+  /** Sends a photo pointing cannot fix (no product isolated on a busy background) to the engine. */
+  const sendTileToEngine = useCallback((tileId: string) => queueTileForEngine(tileId,
+    tile => tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable && !tile.isReferenceSource),
+  [queueTileForEngine]);
 
   // ── 5. 100% Inspection & Point Fix ─────────────────────────────────────────
 
@@ -2794,7 +2882,11 @@ export function useAskSetController(options: {
         const cut = await cutTileSubject(segmentation, working, tileId, signal, clamped);
         if (!isCurrent()) return;
         // Point repair isolates a single product; reject person/pet masks and respect the set's subject filter.
-        if (cut.hasFace || activeIntent.subjectFilter === 'portrait') return;
+        // A photo already flagged for a person or pet and offered as "Choose the Product" is the exception: the
+        // flag covers the whole photo, so the person's click on the product overrides it.
+        const faceOverridden = cut.hasFace && tile.hasFace && tile.subjectReview === 'choose-product';
+        if ((cut.hasFace && !faceOverridden) || activeIntent.subjectFilter === 'portrait') return;
+        const pointedHasFace = cut.hasFace && !faceOverridden;
         const analyzed = await askPreparationWorkerClient.analyzeSetTile(
           {
             tileId,
@@ -2812,7 +2904,7 @@ export function useAskSetController(options: {
               ? internal.cutout.workingAlpha
               : null,
             cutoutRefusalReason: cut.refusal,
-            hasFace: cut.hasFace,
+            hasFace: pointedHasFace,
             needsCutout: true,
             frameSubjectRequested: Boolean(backgroundFill.frameSubject),
             previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
@@ -2834,7 +2926,7 @@ export function useAskSetController(options: {
           sharpnessScore: analyzed.sharpnessScore,
           toneSample: { ...analyzed.toneSample, productGroup: internal.toneSample?.productGroup },
           toneAdjustment,
-          cutout: { ...cut.seed, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
+          cutout: { ...cut.seed, hasFace: pointedHasFace, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
           steerWords: [...internal.steerWords],
           defaultNote: COPY.notePointFixed(describeDefaultTileNote(activeIntent, 'high')),
         };
@@ -2868,7 +2960,7 @@ export function useAskSetController(options: {
           productChosen: true,
           toneOutcome: delivered?.outcome,
           checked: true,
-          hasFace: cut.hasFace,
+          hasFace: pointedHasFace,
           warmthScore: rendered.warmthScore,
           brightnessScore: rendered.brightnessScore,
           colorRangeFractions: analyzed.statistics?.colorRangeFractions,
@@ -3351,6 +3443,8 @@ export function useAskSetController(options: {
     undoTile,
     toggleChecked,
     toggleSkipTile,
+    retryTile,
+    sendTileToEngine,
     inspectTile100,
     fixTileAtPoint,
     closeInspection: () => setInspection(null),
