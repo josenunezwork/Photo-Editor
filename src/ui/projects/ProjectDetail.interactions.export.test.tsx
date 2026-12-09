@@ -330,7 +330,7 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
   await user.keyboard('{Escape}');
   emptyView.unmount();
 
-  // Populated project with a previously opened photo shows Continue This Project, Check Set…, and clean tile details.
+  // Populated project with a previously opened photo shows Continue This Project, Find Outliers…, and clean tile details.
   const openedRef: LibraryDocumentRef = {
     ...versionedDocument(),
     id: 'opened-1',

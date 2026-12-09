@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { CatalogueFindingKind } from './catalogueFindings';
 
 export const CATALOGUE_CHECK_COPY = {
-  title: 'Check Set',
+  title: 'Find Outliers',
   close: 'Close',
   selectAll: (count: number) => `Select the ${count} in the Project`,
   headline: (checked: number) => `${countNoun(checked, 'photo')} checked`,

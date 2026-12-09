@@ -276,10 +276,10 @@ describe('photo manager grid', () => {
     const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
     expect(target).not.toBeNull();
     fireEvent.keyDown(target, { key: 'F2' });
-    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.renameOne })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.doubleClick(document.querySelector('[data-project-doc-title]')!);
-    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.renameOne })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(target, { key: ' ' });
     expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeTruthy();

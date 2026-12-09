@@ -140,11 +140,11 @@ describe('photo name persistence', () => {
     useLibraryStore.setState({ applySyncProjectPostimage: () => { throw new Error('Cache listener failed'); } });
     mount();
     await user.dblClick(document.querySelector('[data-project-doc-title]')!);
-    const dialog = screen.getByRole('dialog', { name: PROJECT_GRID_COPY.rename });
+    const dialog = screen.getByRole('dialog', { name: PROJECT_GRID_COPY.renameOne });
     await user.clear(within(dialog).getByRole('textbox'));
     await user.type(within(dialog).getByRole('textbox'), 'Renamed');
     await user.click(within(dialog).getByRole('button', { name: PROJECT_GRID_COPY.save }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.renameOne })).toBeNull());
     expect((await loadProjectStrict(project.id))?.documents[0].title).toBe('Renamed');
     expect(screen.getByText(PROJECT_GRID_COPY.refresh)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
@@ -156,11 +156,11 @@ describe('photo name persistence', () => {
     const user = userEvent.setup();
     mount();
     await user.dblClick(document.querySelector('[data-project-doc-title]')!);
-    const dialog = screen.getByRole('dialog', { name: PROJECT_GRID_COPY.rename });
+    const dialog = screen.getByRole('dialog', { name: PROJECT_GRID_COPY.renameOne });
     await user.clear(within(dialog).getByRole('textbox'));
     await user.type(within(dialog).getByRole('textbox'), 'Spring 1');
     await user.click(within(dialog).getByRole('button', { name: PROJECT_GRID_COPY.save }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: PROJECT_GRID_COPY.renameOne })).toBeNull());
     expect((await loadProjectStrict(project.id))?.documents[0].title).toBe('Spring 1');
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.undo }));
     await waitFor(() => expect(screen.queryByRole('button', { name: PROJECT_GRID_COPY.undo })).toBeNull());
