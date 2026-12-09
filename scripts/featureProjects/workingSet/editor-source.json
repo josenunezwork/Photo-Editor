@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "628b5f61c64f7b1dcdf521c7441b0bbc7f08188d",
-  "editorRevision": "628b5f61c64f7b1dcdf521c7441b0bbc7f08188d",
+  "qualifiedBase": "36a0673c960e3b3214597b7ed995d6f07e2f6324",
+  "editorRevision": "36a0673c960e3b3214597b7ed995d6f07e2f6324",
   "files": [
     {
       "path": "index.html",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "1756ca477730918db11f2e5e9942dfede7d6123af53e6b4fa61b8418d124f9f2",
-      "bytes": 169947
+      "sha256": "28597b030f9d1b860a77583137ddd4c6b156efbc17a0216a3ee3380691062ad4",
+      "bytes": 171275
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -6721,8 +6721,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/verificationDossier.ts",
-      "sha256": "e71e1bc48157d850a20849a252d7883e8966b9d14c3ab1c3a029c75b7f70c659",
-      "bytes": 7145
+      "sha256": "ea7a4f85e151c764b784413a24c9861d4a64c31b2970fcd56646e16d0cdda1c1",
+      "bytes": 7907
     },
     {
       "path": "src/lib/automation/generalImage/wholePhotoScale.ts",
