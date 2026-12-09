@@ -4,7 +4,8 @@ import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerP
 import { steeredAssetBoxOf } from '@/lib/automation/generalImage/layerProgramSteering';
 import type { LayerProgram, PartAtlas, PixelRect, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import * as repairModule from '@/lib/automation/generalImage/layerProgramRepair';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
@@ -55,8 +56,21 @@ const noopWorker: GeneralImageWorkerPort = {
   cancel: async () => {},
 };
 
+/** Pauses a steer after its render: in the witness repair, the staging region registration, the delivery gate or Keep. */
+interface PauseControl {
+  steering: boolean;
+  repairHold: Promise<void> | null;
+  stageHold: Promise<void> | null;
+  gateHold: Promise<void> | null;
+  publishHold: Promise<void> | null;
+  repairs: number;
+  repairEpochs: number[];
+  stages: number;
+  gates: number;
+}
+
 /** An Ask task that placed a logo on the panel; each steer's Source calls go through `control`. */
-async function placedLogoTask() {
+async function placedLogoTask(options: Readonly<{ gate?: boolean; areaMask?: boolean }> = {}) {
   const scene = panelScene();
   const atlas: PartAtlas = {
     workingSize: scene.raster, nativeSize: scene.raster, listParts: () => ['panel'], listPicks: () => [],
@@ -74,6 +88,17 @@ async function placedLogoTask() {
     fail: null as Error | null,
     signals: [] as AbortSignal[],
   };
+  const pause: PauseControl = { steering: false, repairHold: null, stageHold: null, gateHold: null, publishHold: null, repairs: 0, repairEpochs: [], stages: 0, gates: 0 };
+  const realRepair = repairModule.repairLayerProgramDraft;
+  const repairSpy = vi.spyOn(repairModule, 'repairLayerProgramDraft').mockImplementation(async (...args) => {
+    if (pause.steering) {
+      pause.repairs += 1;
+      pause.repairEpochs.push(args[0].steerEpoch);
+      if (pause.repairHold) await pause.repairHold;
+    }
+    return realRepair(...args);
+  });
+  onTestFinished(() => repairSpy.mockRestore());
   const real = createGeneralImageProgramWorkerSources(noopWorker, {
     source, workingBytes: scene.raster.data, nativeSize: scene.raster, assets: [source, logo], layerSources: [], sceneModel: null,
     taskId: 'steer-abort', signal: AbortSignal.timeout(60_000), allowMarkReplaceCleanPlate: () => false,
@@ -102,9 +127,28 @@ async function placedLogoTask() {
   }));
   const binding = { documentId: 'doc', revision: 1, generation: 1 };
   const canvas = {
-    publish: vi.fn(async () => ({ status: 'published' as const, layerId: 'layer', historyEntryId: 'history', form: 'replacement' as const, binding, sourceKey: 'kept' })),
+    publish: vi.fn(async () => {
+      if (pause.publishHold) await pause.publishHold;
+      return { status: 'published' as const, layerId: 'layer', historyEntryId: 'history', form: 'replacement' as const, binding, sourceKey: 'kept' };
+    }),
     capture: async () => ({ binding: { ...binding, revision: 2 }, asset: source, sourceKey: 'kept' }),
+    ...(options.areaMask ? {
+      registerCanonicalRegion: vi.fn(async () => {
+        if (pause.steering) {
+          pause.stages += 1;
+          if (pause.stageHold) await pause.stageHold;
+        }
+        return 'fixture-canonical';
+      }),
+    } : {}),
   } as unknown as GeneralImageCanvasPort;
+  const gate = async (): Promise<GeneralImageDeliveryGateResult> => {
+    if (pause.steering) {
+      pause.gates += 1;
+      if (pause.gateHold) await pause.gateHold;
+    }
+    return { pass: true, failures: [], measured: [] };
+  };
   const worker: GeneralImageWorkerPort = {
     status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
     propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
@@ -117,6 +161,7 @@ async function placedLogoTask() {
   });
   onTestFinished(() => flowSpy.mockRestore());
   const controller = createGeneralImageTaskController(worker, canvas, {
+    ...(options.gate ? { deliveryPolicy: { gate, gateVetoesAccept: true } } : {}),
     layerProgramHooks: {
       buildSceneAndAtlas: () => ({ scene: wire, atlas }),
       groundQuery: async entry => ({ kind: 'resolved', id: entry.id, reliable: true, box: part.box }),
@@ -125,15 +170,25 @@ async function placedLogoTask() {
     },
   });
   onTestFinished(() => controller.dispose());
+  const mask: GeneralImageAsset | null = options.areaMask
+    ? { id: 'area', name: 'Area', role: 'mask', ...encodeGeneralImagePixels(W, H, panelAlpha(scene.panel))! }
+    : null;
   const input: GeneralImageTaskInput = {
-    goal: 'Put the logo on the panel', assets: [source, logo], binding, sharePreviews: false, requireInitialPlan: true,
+    goal: 'Put the logo on the panel', assets: mask ? [source, logo, mask] : [source, logo], binding, sharePreviews: false, requireInitialPlan: true,
     sourceKey: 'source', maxImageCostMicros: 0, maxModelCostMicros: 1_200_000,
   };
   await controller.start(input);
   const ready = controller.getSnapshot();
   expect(ready.phase, ready.error ?? ready.summary ?? undefined).toBe('ready');
   control.steering = true;
-  return { controller, control, ready, flowPrograms };
+  pause.steering = true;
+  return { controller, control, pause, ready, flowPrograms };
+}
+
+function panelAlpha(panel: Uint8Array): Uint8Array {
+  const out = new Uint8Array(panel.length * 4);
+  for (let i = 0; i < panel.length; i++) out[i * 4 + 3] = panel[i]!;
+  return out;
 }
 
 function deferred() {
@@ -143,6 +198,10 @@ function deferred() {
 }
 
 const placedBox = (program: LayerProgram | null | undefined) => program ? steeredAssetBoxOf(program, 'place-logo') : null;
+const centerYOf = (program: LayerProgram | null | undefined) => {
+  const box = placedBox(program);
+  return box ? (box.top + box.bottom) / 20_000 : null;
+};
 
 describe('Fine-tune steering keeps one live render and never leaves an undrawn program behind', () => {
   it('a second steer aborts the first steer render signal', async () => {
@@ -211,6 +270,109 @@ describe('Fine-tune steering keeps one live render and never leaves an undrawn p
       .digest('hex');
     console.log(`normal steer digest=${digest}`);
     expect(digest).toBe(NORMAL_STEER_DIGEST);
+  });
+});
+
+type PlacedLogoTask = Awaited<ReturnType<typeof placedLogoTask>>;
+type PausePoint = 'repairHold' | 'stageHold' | 'gateHold';
+const pauseCount = { repairHold: 'repairs', stageHold: 'stages', gateHold: 'gates' } as const;
+
+/** Steer 1 pauses at `point` after its render; steer 2 with another value runs to completion; then steer 1 is released. */
+async function overlapAt(task: PlacedLogoTask, point: PausePoint) {
+  const { controller, pause } = task;
+  const hold = deferred();
+  pause[point] = hold.promise;
+  const first = controller.steerLayerProgram!({ kind: 'asset-offset-y', layerId: 'place-logo', centerY: 0.6 });
+  await vi.waitFor(() => expect(pause[pauseCount[point]]).toBe(1));
+  const firstEpoch = controller.getSnapshot().steerEpoch;
+  pause[point] = null;
+  const second = await controller.steerLayerProgram!({ kind: 'asset-offset-y', layerId: 'place-logo', centerY: 0.5 });
+  const afterSecond = controller.getSnapshot();
+  hold.release();
+  const firstOutcome = await first;
+  const after = controller.getSnapshot();
+  console.log(`overlap at ${point}: first=${firstOutcome} second=${second} epochs=${firstEpoch}/${afterSecond.steerEpoch}/${after.steerEpoch} `
+    + `box=${JSON.stringify(placedBox(after.layerProgram))}`);
+  return { firstOutcome, second, afterSecond, after };
+}
+
+describe('an abandoned steer that waits after its render never publishes over the newer one', () => {
+  for (const [point, options] of [
+    ['repairHold', {}],
+    ['stageHold', { areaMask: true }],
+    ['gateHold', { gate: true }],
+  ] as const) {
+    it(`paused in ${point}`, async () => {
+      const task = await placedLogoTask(options);
+      const { firstOutcome, second, afterSecond, after } = await overlapAt(task, point);
+      expect(second).toBe(true);
+      expect(firstOutcome).toBe(false);
+      expect(after.selectedCandidateId).toBe(afterSecond.selectedCandidateId);
+      expect(after.layerProgram).toBe(afterSecond.layerProgram);
+      expect(after.steerEpoch).toBe(afterSecond.steerEpoch);
+      expect(centerYOf(after.layerProgram)).toBeCloseTo(0.5, 5);
+    });
+  }
+
+  it('Keep starting while a steer waits in the delivery gate stops the steer from publishing', async () => {
+    const task = await placedLogoTask({ gate: true });
+    const { controller, pause, ready } = task;
+    const gateHold = deferred();
+    const publishHold = deferred();
+    pause.gateHold = gateHold.promise;
+    const steer = controller.steerLayerProgram!({ kind: 'asset-offset-y', layerId: 'place-logo', centerY: 0.6 });
+    await vi.waitFor(() => expect(pause.gates).toBe(1));
+    controller.selectCandidate(ready.selectedCandidateId!);
+    pause.publishHold = publishHold.promise;
+    const keep = controller.keep();
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('publishing'));
+    gateHold.release();
+    const outcome = await steer;
+    const during = controller.getSnapshot();
+    console.log(`keep during gate: steer=${outcome} phase=${during.phase} delivery=${during.delivery?.candidateId ?? null}`);
+    expect(outcome).toBe(false);
+    expect(during.phase).toBe('publishing');
+    publishHold.release();
+    await keep;
+  });
+
+  it('two sequential steers give the same snapshots as one steer after another on main', async () => {
+    const { controller, ready } = await placedLogoTask();
+    expect(await controller.steerLayerProgram!({ kind: 'asset-offset-y', layerId: 'place-logo', centerY: 0.6 })).toBe(true);
+    const one = controller.getSnapshot();
+    expect(await controller.steerLayerProgram!({ kind: 'asset-offset-y', layerId: 'place-logo', centerY: 0.5 })).toBe(true);
+    const two = controller.getSnapshot();
+    const digest = createHash('sha256');
+    for (const snap of [one, two]) {
+      const selected = snap.candidates.find(candidate => candidate.id === snap.selectedCandidateId)!;
+      digest.update(selected.pixels.rgbaBase64).update(JSON.stringify({
+        verdict: snap.layerProgramVerdict, program: { ...snap.layerProgram, programId: '' }, phase: snap.phase,
+        summary: snap.summary, steerEpoch: snap.steerEpoch, selected: snap.selectedCandidateId,
+      }));
+    }
+    const hex = digest.digest('hex');
+    console.log(`sequential steers: epochs=${ready.steerEpoch}/${one.steerEpoch}/${two.steerEpoch} digest=${hex}`);
+    expect([one.steerEpoch, two.steerEpoch]).toEqual([(ready.steerEpoch ?? 0) + 1, (ready.steerEpoch ?? 0) + 2]);
+    expect(hex).toBe(SEQUENTIAL_STEERS_DIGEST);
+  });
+
+  it('the epoch never repeats across three overlapping steers', async () => {
+    const { controller, pause } = await placedLogoTask();
+    const hold = deferred();
+    pause.repairHold = hold.promise;
+    const steers: Promise<boolean>[] = [];
+    for (const [index, centerY] of [0.6, 0.55, 0.5].entries()) {
+      steers.push(controller.steerLayerProgram!({ kind: 'asset-offset-y', layerId: 'place-logo', centerY }));
+      await vi.waitFor(() => expect(pause.repairEpochs.length).toBe(index + 1));
+    }
+    hold.release();
+    const outcomes = await Promise.all(steers);
+    const after = controller.getSnapshot();
+    console.log(`three overlapping steers: run epochs=${pause.repairEpochs.join(',')} outcomes=${outcomes.join(',')} final=${after.steerEpoch}`);
+    expect(new Set(pause.repairEpochs).size).toBe(3);
+    expect(outcomes).toEqual([false, false, true]);
+    expect(after.steerEpoch).toBe(pause.repairEpochs[2]);
+    expect(centerYOf(after.layerProgram)).toBeCloseTo(0.5, 5);
   });
 });
 
@@ -330,3 +492,6 @@ describe('a steered compression repair reads native pixels for its own render', 
 
 // Recorded on main at 7cd5ee3c1: the staged pixels, verdict, program, phase and summary of the normal steer.
 const NORMAL_STEER_DIGEST = '5f29fa58a190f658428ae369b45efb9556228518c07ead451737235a0428c11d';
+
+// Recorded on main at e31fa417: two steers, the second started after the first finished.
+const SEQUENTIAL_STEERS_DIGEST = '688034145158f02ec9c53d5cdd44372944901a82195b227cbb5f42ed08b5644e';

@@ -2279,10 +2279,14 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!previousProgram) return false;
       const strengthBase = edit.kind === 'program-strength' && selected && canSteerProgramStrength(previousProgram)
         ? strengthBaseByPixels.get(selected.pixels) ?? previousProgram : null;
-      const steered = edit.kind === 'program-strength'
+      const proposed = edit.kind === 'program-strength'
         ? strengthBase ? steerProgramStrengthFromBase(strengthBase, activeSession.steerEpoch, edit.factor) : null
         : steerProgramParam(previousProgram, edit, { assetPlacements: selectedDraft?.assetPlacements });
-      if (!steered) return false;
+      if (!proposed) return false;
+      // A steer started before the previous one staged its draft still sees the old selected program; one above the
+      // larger of the session's and that program's epoch never repeats, so the abandoned steer's checks cannot pass.
+      const steerRunEpoch = Math.max(activeSession.steerEpoch, previousProgram.steerEpoch) + 1;
+      const steered = proposed.steerEpoch === steerRunEpoch ? proposed : Object.freeze({ ...proposed, steerEpoch: steerRunEpoch });
       // One live steer render: abandon the previous one before this steer replaces its program.
       activeSession.abortSteer?.();
       if (selected) ports.rejectReplayedProgram(selected.id);
@@ -2301,6 +2305,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const steerAbort = new AbortController();
       let staged = false;
+      // The restored program carries this steer's own epoch, the session's at that moment; a newer steer runs above it.
       const restorePrevious = () => {
         activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
       };
@@ -2314,6 +2319,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       lifecycleSignal?.addEventListener('abort', abandon, { once: true });
       const steerIsCurrent = () => !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
         && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
+      // Every check after an await in this steer: still the newest steer, not abandoned, and Keep has not started.
+      const steerLive = () => steerIsCurrent() && !steerAbort.signal.aborted && !ports.lifecycle.keeping;
       // The steer's Sources read native pixels while this render is live, past the run's own deadline.
       const nativeRead: SteerNativeRead = { signal: steerAbort.signal, live: () => steerIsCurrent() && !steerAbort.signal.aborted };
       steerNativeRead = nativeRead;
@@ -2352,7 +2359,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             upscaleReframe,
             signal: steerAbort.signal,
             isSteerEpochCurrent: ep => {
-              if (ep === steerEpochAtStart && steerIsCurrent() && !ports.lifecycle.keeping) return true;
+              if (ep === steerEpochAtStart && steerLive()) return true;
               steerAbort.abort();
               return false;
             },
@@ -2361,18 +2368,12 @@ export function createGeneralImageProgramTask<RequestToken>(
           // A refused Source, a worker failure or this render's own abort keeps the previous draft.
           return false;
         }
-        if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
-          || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
-          return false;
-        }
+        if (execution.aborted || !steerLive() || ports.view().selectedCandidateId !== selected?.id) return false;
         // The first draft carries the local witness repair of each removal layer; a nudge must not drop it.
         const steerSurgery = await repairLayerProgramDraft(steered, execution, activeSession.atlas,
           [writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []), resolveSessionPersonMask);
         if (steerSurgery) execution = steerSurgery.execution;
-        if (ports.disposed() || ports.lifecycle.epoch !== lifecycleEpochAtStart
-          || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured) {
-          return false;
-        }
+        if (!steerLive()) return false;
         if (isAssetGeometrySteerEdit(edit)) {
           // The obstacle fitter may nudge a graphic near its box; one it had to move elsewhere did not go where asked.
           const requested = steeredAssetBoxOf(steered, edit.layerId);
@@ -2395,9 +2396,6 @@ export function createGeneralImageProgramTask<RequestToken>(
           writePermissionMask,
           personMask: resolveSessionPersonMask(),
         });
-        const steerCurrent = () =>
-          !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
-          && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
         const rawVerdict = synthesizeVerdict({
           measuredDoubts: measured.doubts,
           reviewDoubts: priorReviewDoubts,
@@ -2428,9 +2426,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         }
         const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
         const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0,
-          steerCurrent, verdict, undefined, undefined, undefined, edit.kind === 'program-strength' ? edit.factor : undefined);
+          steerLive, verdict, undefined, undefined, undefined, edit.kind === 'program-strength' ? edit.factor : undefined);
         if (!candidate) return false;
         staged = true;
+        if (!steerLive()) return false;
         if (strengthBase) strengthBaseByPixels.set(candidate.pixels, strengthBase);
         checkedProgram = steered;
         if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
@@ -2439,11 +2438,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         if (ports.deliveryGate) {
           const rawGate = ports.gateOf(candidate);
           const settled = rawGate instanceof Promise ? await rawGate : rawGate;
-          if (!steerCurrent()) return false;
+          if (!steerLive()) return false;
           const disposition = ports.deliveryGateDisposition(candidate, settled);
           if (disposition === 'hold-people-unchecked') {
             ports.memoryDrafts.delete(candidate.pixels);
-            ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current: steerCurrent });
+            ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current: steerLive });
             return true;
           }
           if (disposition === 'fail') {
