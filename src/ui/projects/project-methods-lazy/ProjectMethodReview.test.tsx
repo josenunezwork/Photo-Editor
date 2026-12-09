@@ -2276,6 +2276,7 @@ function observeCards() {
       this.targets.add(target);
       sizes.set(target, entry => this.callback([entry], this as unknown as ResizeObserver));
     }
+    unobserve(target: Element) { this.targets.delete(target); sizes.delete(target); }
     disconnect() { for (const target of this.targets) sizes.delete(target); this.targets.clear(); }
   });
   return {

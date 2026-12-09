@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type InspectorTransform } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
-import { ToggleGroup, TooltipProvider } from '@/ui/primitives';
+import { ToggleGroup } from '@/ui/primitives';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';
@@ -127,8 +127,7 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
   /** When set, 100% is disabled and this sentence is its reason (only a draft is on screen). */
   readonly actualDisabledReason?: string;
 }) {
-  return <TooltipProvider>
-    <div className="flex items-center gap-2">
+  return <div className="flex items-center gap-2">
       <ToggleGroup label={COPY.zoomGroup} value={mode} onValueChange={value => onMode(value as InspectorMode)} items={[
         { value: 'fit', label: COPY.fit, tooltip: 'Fit the photo in the window (F)' },
         { value: 'actual', label: COPY.actual, tooltip: 'One result pixel per screen pixel (F)',
@@ -139,6 +138,5 @@ export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide,
         { value: 'after', label: COPY.after, tooltip: 'Show the result (B)' },
         ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Original left of centre, result right of it (S)' }] : []),
       ]} />
-    </div>
-  </TooltipProvider>;
+  </div>;
 }

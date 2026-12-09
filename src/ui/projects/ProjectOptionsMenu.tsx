@@ -5,7 +5,7 @@ import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderPlus
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
-import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_HEADER_GHOST_ICON } from './projectToolbarStyles';
@@ -111,7 +111,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
               </DropdownMenu.Item>
             );
             // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
-            return action.detail ? <TooltipProvider key={action.key}><Tooltip content={action.detail} side="left">{item}</Tooltip></TooltipProvider> : item;
+            return action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
           })}
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
