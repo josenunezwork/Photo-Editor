@@ -337,6 +337,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly disposed: () => boolean;
   readonly stopping: () => boolean;
   readonly hasPendingDirection: () => boolean;
+  readonly deliveryBeforeRun: () => Readonly<{ taskId: string; delivery: GeneralImageDelivery }> | null;
   readonly consumePendingDirection: (run: number) => boolean;
   readonly userDirections: () => readonly string[];
   readonly approvedReferences: () => readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[];
@@ -2539,23 +2540,25 @@ export function createGeneralImageProgramTask<RequestToken>(
       return false;
     };
 
-    // A follow-up runs on a draft this task already delivered; if it ends with nothing of its own, that draft is restored.
+    // A follow-up runs on a draft this task already delivered; if it ends with nothing of its own, the draft selected
+    // at that moment is restored, provided it is a reviewed, accepted draft of this task (never an unreviewed one).
     const followupBase = (() => {
       const view = ports.view();
       const delivered = view.tasks.find(task => task.taskId === taskId);
-      const candidate = view.candidates.find(entry => entry.id === view.selectedCandidateId);
-      if ((delivered?.outcome !== 'ready' && delivered?.outcome !== 'partial') || !candidate || candidate.hardChecks !== 'passed'
-        || !drafts.has(candidate.pixels) || drafts.get(candidate.pixels)?.superseded || candidate.localVariant) return null;
-      return Object.freeze({
-        phase: delivered.outcome, terminalReason: delivered.terminalReason, delivery: delivered.delivery, candidate,
-        verdict: view.layerProgramVerdict, unmet: view.unmet,
-      });
+      if (delivered?.outcome !== 'ready' && delivered?.outcome !== 'partial') return null;
+      if (!view.candidates.some(entry => entry.id === view.selectedCandidateId)) return null;
+      return Object.freeze({ phase: delivered.outcome, terminalReason: delivered.terminalReason });
     })();
     const restoreFollowupBase = (message: string): boolean => {
       const base = followupBase;
-      if (!base || latestCandidate || repairStarted || ports.modelTurns.invalidReceipt
-        || !ports.view().candidates.some(entry => entry.id === base.candidate.id && entry.pixels === base.candidate.pixels)) return false;
-      const restored = restoreLayerProgramDraft(activeSession, base.candidate);
+      if (!base || latestCandidate || repairStarted || ports.modelTurns.invalidReceipt) return false;
+      const view = ports.view();
+      const candidate = view.candidates.find(entry => entry.id === view.selectedCandidateId);
+      if (!candidate || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted'
+        || candidate.localVariant
+        || !drafts.has(candidate.pixels) || drafts.get(candidate.pixels)?.superseded) return false;
+      const prior = ports.deliveryBeforeRun();
+      const restored = restoreLayerProgramDraft(activeSession, candidate);
       ports.lifecycle.running = false;
       ports.endDeadline();
       ports.set({
@@ -2565,11 +2568,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         modelRefusalCause: null,
         error: null,
         summary: message,
-        unmet: base.unmet,
-        layerProgramVerdict: base.verdict,
-        requirements: ports.candidateRequirements(base.candidate.metRequirementIds, base.candidate.id),
-        delivery: base.delivery,
-        selectedCandidateId: base.candidate.id,
+        unmet: Object.freeze((restored.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
+        requirements: ports.candidateRequirements(candidate.metRequirementIds, candidate.id),
+        delivery: prior?.taskId === taskId && prior.delivery.candidateId === candidate.id ? prior.delivery
+          : ports.deliveryOf(candidate, 'accepted', null, { gate: ports.settledGate(candidate), rank: [] }),
+        selectedCandidateId: candidate.id,
         question: null,
         activeRequirementIds: [],
       });
