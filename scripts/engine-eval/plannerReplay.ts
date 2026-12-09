@@ -5,7 +5,7 @@
  *
  *   npx vite-node scripts/engine-eval/plannerReplay.ts -- --bank <capture bank> --out <private dir> \
  *     --planner-provider agy-cli --planner-model gemini-4-hydrogen-low [--repeats 3] [--concurrency 3] \
- *     [--limit 10 | --only cap-a,cap-b] [--variant <module exporting (request) => request>]
+ *     [--limit 10 | --only cap-a,cap-b] [--variant <module exporting (request) => request and/or `projection`>]
  *
  * The request is rebuilt, not read back: each capture keeps its goal and source pixels, and today's code builds the
  * rest, so a contract or prompt change shows up in the replay.
@@ -43,6 +43,7 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { isEntryModule } from '../lib/isEntryModule';
 import { AGY_CLI_DEFAULT_EXECUTABLE, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProcess';
 import { AGY_CLI_PLANNER_ADAPTER_REVISION, createAgyCliGeneralImageProviderBackend } from '../generalImageWorker/agyCliProvider';
+import type { AgyCliProjectedRequest } from '../generalImageWorker/agyCliProtocol';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
 import { assertCaptureDevelopmentPath } from './frozenCapture';
@@ -60,6 +61,13 @@ const SAFE_ID = /^[a-zA-Z0-9._-]+$/u;
 
 export type RequestVariant = (request: GeneralImageModelRequest) => GeneralImageModelRequest | Promise<GeneralImageModelRequest>;
 export type PlannerBackend = Pick<GeneralImageProviderBackend, 'status' | 'propose' | 'close'>;
+/** Rewrites the agy prompt projected from an arm-B request (wording or order the request itself cannot carry). */
+export type ProjectionVariant = (projected: AgyCliProjectedRequest) => AgyCliProjectedRequest;
+export interface LoadedVariant { readonly request: RequestVariant; readonly projection: ProjectionVariant | null }
+
+/** Requests sent on arm B: the backend's projection hook rewrites only these. */
+const armBRequests = new WeakSet<GeneralImageModelRequest>();
+export const isArmBRequest = (request: GeneralImageModelRequest): boolean => armBRequests.has(request);
 
 /** Refuses any path naming held-out data, before and after symlinks. */
 export async function assertDevelopmentPath(path: string): Promise<string> {
@@ -425,6 +433,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           settle(null, false);
           throw thrown;
         }
+        if (arm === 'B') armBRequests.add(request);
         const started = now();
         let reply: unknown = null;
         let error = null as string | null;
@@ -527,12 +536,19 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
 }
 
 /** Loads `--variant`: a module whose default export (or `variant`) maps a request to a request. */
-export async function loadVariant(path: string): Promise<RequestVariant> {
+export async function loadVariant(path: string): Promise<LoadedVariant> {
   const absolute = await assertDevelopmentPath(resolve(path));
-  const module = await import(pathToFileURL(absolute).href) as { default?: unknown; variant?: unknown };
+  const module = await import(pathToFileURL(absolute).href) as { default?: unknown; variant?: unknown; projection?: unknown };
   const fn = typeof module.default === 'function' ? module.default : module.variant;
-  if (typeof fn !== 'function') throw new Error('--variant must export a function (request) => request.');
-  return fn as RequestVariant;
+  const projection = typeof module.projection === 'function' ? module.projection as ProjectionVariant : null;
+  if (typeof fn !== 'function' && !projection) throw new Error('--variant must export a function (request) => request or a projection.');
+  return { request: typeof fn === 'function' ? fn as RequestVariant : request => request, projection };
+}
+
+/** The backend hook for a loaded variant: rewrites arm-B projections only; null when the variant has no projection. */
+export function armBProjection(variant: LoadedVariant | null): ((projected: AgyCliProjectedRequest, request: GeneralImageModelRequest) => AgyCliProjectedRequest) | null {
+  const projection = variant?.projection;
+  return projection ? (projected, request) => isArmBRequest(request) ? projection(projected) : projected : null;
 }
 
 async function installedAgyProfile(): Promise<AgyCliExecutableProfile> {
@@ -566,6 +582,14 @@ async function main(): Promise<void> {
   let captureIds = entries.map(entry => entry.captureId).filter(id => !only || only.has(id));
   if (values.limit) captureIds = captureIds.slice(0, Number(values.limit));
   const variant = values.variant ? await loadVariant(values.variant) : null;
+  const armB = armBProjection(variant);
+  let projectionCalls = 0;
+  const projectionVariant = armB
+    ? (projected: AgyCliProjectedRequest, request: GeneralImageModelRequest) => {
+        if (isArmBRequest(request)) projectionCalls += 1;
+        return armB(projected, request);
+      }
+    : null;
   const concurrency = Number(values.concurrency ?? MAX_CONCURRENCY);
   const turnTimeoutMs = Number(values['turn-timeout-ms'] ?? 300_000);
   const backend = createAgyCliGeneralImageProviderBackend({
@@ -575,9 +599,10 @@ async function main(): Promise<void> {
     routes: { routine: { model: PLANNER_MODEL, effort: 'low' } },
     maxConcurrentModelCalls: Math.min(concurrency, MAX_CONCURRENCY),
     turnTimeoutMs,
+    ...(projectionVariant ? { projectionVariant } : {}),
   });
   const { summary, attempts } = await runPlannerReplay({
-    bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant, turnTimeoutMs,
+    bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant: variant?.request ?? null, turnTimeoutMs,
   });
   // Re-checked just before writing: a symlink target may have changed during the long replay.
   await assertPrivateOutDir(values.out);
@@ -588,7 +613,7 @@ async function main(): Promise<void> {
   process.stdout.write(`${JSON.stringify({
     captures: summary.captures, stoppedEarly: summary.stoppedEarly, admissionRate: a?.admissionRate,
     selfAgreementOps: a?.selfAgreementOps, selfAgreementNouns: a?.selfAgreementNouns, referenceAgreement: a?.referenceAgreement,
-    secondsPerCall: a?.secondsPerCall, paired: summary.paired, out,
+    secondsPerCall: a?.secondsPerCall, paired: summary.paired, ...(projectionVariant ? { projectionCalls } : {}), out,
   })}\n`);
 }
 
