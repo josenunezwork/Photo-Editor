@@ -248,6 +248,32 @@ describe('the count update refuses rows and inputs it did not prove', () => {
     expect(reconciled).toEqual([]);
   });
 
+  it('a dropped file whose bytes change between reads is hashed and counted from the same bytes (fix round 1, finding 1)', async () => {
+    const flat = damagedFile();
+    await storeOldRow(flat);
+    // Reads after the first one return the layered bytes (same size): a hash of one read and a count
+    // of another would record two layers on the flat file's row.
+    let reads = 0;
+    const shifty = new File([layeredBytes], 'poster.tif', { type: 'image/tiff' });
+    shifty.arrayBuffer = async () => { reads += 1; return (reads === 1 ? flat : new File([layeredBytes], 'poster.tif')).arrayBuffer(); };
+    const before = await loadProject('p1');
+    await reconcileHandleLayerCount('p1', { docId: 'd1', sourceByteHash: await sha256Blob(flat), width: 240, height: 160, revisionAtAdd: null, file: shifty });
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+
+  it('an unhashed row is never rewritten when the dropped file cannot be hashed (fix round 1, finding 2)', async () => {
+    const file = layeredFile();
+    await storeOldRow(file, { sourceByteHash: undefined });
+    const before = await loadProject('p1');
+    // WebCrypto without subtle: the dropped file's hash is undefined, like the unhashed row's.
+    const realCrypto = globalThis.crypto;
+    vi.stubGlobal('crypto', { randomUUID: () => realCrypto.randomUUID(), getRandomValues: <T extends ArrayBufferView>(array: T) => realCrypto.getRandomValues(array as never) as T });
+    await reconcileHandleLayerCount('p1', { docId: 'd1', sourceByteHash: undefined as unknown as string, width: 240, height: 160, revisionAtAdd: null, file });
+    expect(await loadProject('p1')).toEqual(before);
+    expect(reconciled).toEqual([]);
+  });
+
   it('a row stored at another size than the layers composite to writes nothing (the composite size check)', async () => {
     const file = layeredFile();
     await storeOldRow(file, { width: 480, height: 320 });

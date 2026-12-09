@@ -584,6 +584,23 @@ async function reconcileSidewaysSnapshot(
 }
 
 /**
+ * The file read once: its SHA-256 and a Blob of those same bytes, so a caller that hashes and then
+ * parses cannot see two versions of a file that changes between reads. Null when the read fails or
+ * WebCrypto is unavailable (an undefined hash is never a match). The read buffer is not kept: only
+ * the Blob holds the bytes once this returns.
+ */
+async function readHashedOnce(file: Blob): Promise<{ readonly hash: string; readonly bytes: Blob } | null> {
+  try {
+    const buffer = await file.arrayBuffer();
+    const hash = await sha256Bytes(new Uint8Array(buffer));
+    if (!SOURCE_BYTE_HASH_PATTERN.test(hash)) return null;
+    return { hash, bytes: new Blob([buffer]) };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A linked (handle) row main wrote with one layer for a TIFF whose Photoshop layers the editor now opens
  * as layers. Carries the row as proven; the count itself is read again from `file` when written.
  */
@@ -594,7 +611,7 @@ export interface HandleLayerCountFix {
   readonly height: number;
   /** The row's revisionAtAdd when it was proven (null when it had none); a row whose value changed is not rewritten. */
   readonly revisionAtAdd: number | null;
-  /** The dropped file: its bytes are hashed again and its layers counted through the shared layered-TIFF gate. */
+  /** The dropped file: read once, and those bytes are hashed again and their layers counted through the shared layered-TIFF gate. */
   readonly file: File;
 }
 
@@ -610,9 +627,16 @@ export interface HandleLayerCountFix {
  */
 export async function reconcileHandleLayerCount(projectId: string, fix: HandleLayerCountFix): Promise<void> {
   if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return;
-  if (await computeSourceByteHash(fix.file) !== fix.sourceByteHash) return;
-  const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
-  const layered = await readTiffPhotoshopLayersFromFile(fix.file, baseName(fix.file.name));
+  // An unhashed fix or row never matches: undefined === undefined is not proof of the same bytes.
+  if (typeof fix.sourceByteHash !== 'string' || !SOURCE_BYTE_HASH_PATTERN.test(fix.sourceByteHash)) return;
+  const { MAX_LAYERED_TIFF_FILE_BYTES, readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+  // The file is read ONCE; the hash and the count both come from these bytes, so a file whose bytes
+  // change between reads cannot pass the hash with one version and give its layers from another.
+  // Above the gate's own cap the gate would refuse anyway, so the file is never loaded whole.
+  if (fix.file.size > MAX_LAYERED_TIFF_FILE_BYTES) return;
+  const read = await readHashedOnce(fix.file);
+  if (read === null || read.hash !== fix.sourceByteHash) return;
+  const layered = await readTiffPhotoshopLayersFromFile(read.bytes, baseName(fix.file.name));
   if (!layered) return;
   const layerCount = layered.parsed.document.layers.length;
   if (!Number.isSafeInteger(layerCount) || layerCount <= 1) return;
@@ -620,6 +644,8 @@ export async function reconcileHandleLayerCount(projectId: string, fix: HandleLa
   const stillOneLayer = (doc: LibraryDocumentRef): boolean => (
     doc.id === fix.docId
     && doc.source.kind === 'handle'
+    && typeof doc.sourceByteHash === 'string'
+    && SOURCE_BYTE_HASH_PATTERN.test(doc.sourceByteHash)
     && doc.sourceByteHash === fix.sourceByteHash
     && doc.width === fix.width
     && doc.height === fix.height
