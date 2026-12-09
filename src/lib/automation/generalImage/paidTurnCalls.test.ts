@@ -8,6 +8,7 @@ import {
   paidSlotHoldMicros,
   paidTurnSlotFor,
   plannedExtraSlotHolds,
+  turnMaySendGraphicPrint,
 } from './paidTurnCalls';
 
 const WHOLE = 1_500_000;
@@ -18,6 +19,18 @@ describe('paid image call slots per turn', () => {
     expect(declaredExtraPaidSlots()).toEqual([]);
     expect(declaredExtraPaidSlots({ graphicPrintRetry: false })).toEqual([]);
     expect(declaredExtraPaidSlots({ graphicPrintRetry: true })).toEqual(['regional']);
+  });
+
+  it('counts a turn as able to send a graphic print only when an attachment in it is approved for sending', () => {
+    const source = { id: 'source', role: 'source' }, graphic = { id: 'g1', role: 'reference' };
+    expect(turnMaySendGraphicPrint({ assets: [source] })).toBe(false);
+    // Attached but not ticked: placed on the device, never sent.
+    expect(turnMaySendGraphicPrint({ assets: [source, graphic] })).toBe(false);
+    expect(turnMaySendGraphicPrint({ assets: [source, graphic], approvedImageReferences: [] })).toBe(false);
+    expect(turnMaySendGraphicPrint({ assets: [source, graphic], approvedImageReferences: [{ assetId: 'other' }] })).toBe(false);
+    // An approval that names the photo or a mask is not a graphic.
+    expect(turnMaySendGraphicPrint({ assets: [source, { id: 'm', role: 'mask' }], approvedImageReferences: [{ assetId: 'source' }, { assetId: 'm' }] })).toBe(false);
+    expect(turnMaySendGraphicPrint({ assets: [source, graphic], approvedImageReferences: [{ assetId: 'g1' }] })).toBe(true);
   });
 
   it('holds a regional slot at the largest regional reservation and a whole-photo slot at the service hold', () => {
