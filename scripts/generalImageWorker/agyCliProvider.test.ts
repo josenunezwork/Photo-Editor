@@ -265,6 +265,59 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(verifyAgyExecutable).toHaveBeenCalledTimes(1);
   });
 
+  it('clears an uncertain-cleanup halt after the cooling-off period and verifies the executable again', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(runAgyCliProcess).mockResolvedValueOnce({ stdout: stream(), receipt: { ...processReceipt, groupAbsent: false } });
+      const provider = backend({ haltCooldownMs: 60_000 });
+      await provider.propose(request, signal());
+      expect(verifyAgyExecutable).toHaveBeenCalledTimes(1);
+      // Halted: turns and readiness refuse without spawning or verifying.
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
+      vi.advanceTimersByTime(59_000);
+      expect((await provider.status(signal())).providerReady).toBe(false);
+      expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
+      expect(verifyAgyExecutable).toHaveBeenCalledTimes(1);
+      // After the cooling-off period the next status probe re-verifies and reports ready, and turns run again.
+      vi.advanceTimersByTime(1_000);
+      expect((await provider.status(signal())).providerReady).toBe(true);
+      expect(verifyAgyExecutable).toHaveBeenCalledTimes(2);
+      await expect(provider.propose(request, signal())).resolves.toMatchObject({ proposal: { kind: 'finish' } });
+      expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('backs off a persistently leaking executable instead of re-spawning once per cooling-off forever', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(verifyAgyExecutable).mockReset();
+      vi.mocked(verifyAgyExecutable).mockRejectedValue(new AgyCliCleanupUncertainError());
+      const provider = backend({ haltCooldownMs: 60_000 });
+      for (let i = 0; i < 240; i += 1) {
+        expect((await provider.status(signal())).providerReady).toBe(false);
+        vi.advanceTimersByTime(15_000);
+      }
+      expect(vi.mocked(verifyAgyExecutable).mock.calls.length).toBeLessThanOrEqual(8);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('backs off turns whose process group stays alive', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(runAgyCliProcess).mockReset();
+      vi.mocked(runAgyCliProcess).mockResolvedValue({ stdout: stream(), receipt: { ...processReceipt, groupAbsent: false } } as never);
+      const provider = backend({ haltCooldownMs: 60_000 });
+      for (let i = 0; i < 10; i += 1) { await provider.propose(request, signal()).catch(() => undefined); vi.advanceTimersByTime(60_000); }
+      expect(vi.mocked(runAgyCliProcess).mock.calls.length).toBeLessThanOrEqual(5);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('refuses a halt cooling-off outside its bounds', () => {
+    expect(() => backend({ haltCooldownMs: 10 })).toThrow('Invalid Antigravity CLI routing configuration.');
+  });
+
   it('refuses mismatched policy, wrong role/route, low budget, and imageEdit calls', async () => {
     const provider = backend();
     await expect(provider.propose({ ...request, routingPolicyId: 'f'.repeat(64) }, signal())).rejects.toMatchObject({ reason: 'provider-refused' });

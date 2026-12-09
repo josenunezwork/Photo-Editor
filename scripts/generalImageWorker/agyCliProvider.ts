@@ -126,7 +126,11 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly beforeDispatch?: () => void;
   /** Told once per distinct reason why the executable or session was refused, so the launcher can print it. */
   readonly onUnavailable?: (reason: string) => void;
+  /** How long an uncertain process cleanup refuses turns before the next turn or status probe verifies again (default 60 s). */
+  readonly haltCooldownMs?: number;
 }
+
+export const AGY_CLI_HALT_COOLDOWN_MS = 60_000;
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback;
@@ -221,7 +225,27 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
+  const haltCooldownMs = bounded(options.haltCooldownMs, AGY_CLI_HALT_COOLDOWN_MS, 1_000, 3_600_000);
+  // An uncertain cleanup refuses turns for a cooling-off period, then re-verifies the executable instead of
+  // refusing every later request for the life of the engine.
   let halted = false;
+  let haltedAt = 0;
+  // Each consecutive halt doubles the cooling-off (capped at one hour); only a turn that ends clean resets it,
+  // so a persistently stuck process is re-spawned logarithmically often, not once per period forever.
+  let consecutiveHalts = 0;
+  const cooldownNow = () => Math.min(3_600_000, haltCooldownMs * 2 ** Math.min(Math.max(consecutiveHalts - 1, 0), 12));
+  const halt = () => {
+    if (!halted) consecutiveHalts += 1;
+    haltedAt = performance.now();
+    halted = true;
+  };
+  const stillHalted = () => {
+    if (halted && performance.now() - haltedAt >= cooldownNow()) {
+      halted = false;
+      verified = null;
+    }
+    return halted;
+  };
   let reported = '';
   const reportUnavailable = (error: unknown) => {
     if (error instanceof PlannerExecutableProfileError && error.message !== reported) {
@@ -237,12 +261,12 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     async status(signal) {
       if (signal.aborted) throw aborted();
       let providerReady = false;
-      if (!halted) {
+      if (!stillHalted()) {
         try {
           await executable(signal, performance.now() + 15_000);
           providerReady = !halted;
         } catch (error) {
-          if (error instanceof AgyCliCleanupUncertainError) halted = true;
+          if (error instanceof AgyCliCleanupUncertainError) halt();
           verified = null;
           reportUnavailable(error);
         }
@@ -261,7 +285,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
-      if (halted) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      if (stillHalted()) throw new GeneralImageModelTurnError('model-provider-unavailable');
       const route = request.routing.route;
       if (
         !matchesProviderRoutingPolicy(request, policy.policyId)
@@ -298,7 +322,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         try {
           admitted = await executable(signal, deadline - 5000);
         } catch (error) {
-          if (error instanceof AgyCliCleanupUncertainError) halted = true;
+          if (error instanceof AgyCliCleanupUncertainError) halt();
           if (signal.aborted) throw aborted();
           if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
           verified = null;
@@ -328,7 +352,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           }
           processReceipt = result.receipt;
           sessionReused = false;
-          if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halted = true;
+          if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halt();
+          else if (!halted) consecutiveHalts = 0;
           if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
           if (signal.aborted) throw aborted();
           if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {

@@ -2,7 +2,10 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNod
 import * as Popover from '@radix-ui/react-popover';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineHostMismatch, engineImageServiceOff } from './generalImageConnectionCopy';
+import {
+  ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
+  engineConnectionState, engineHostMismatch, engineImageServiceOff,
+} from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 
 export interface GeneralImageConnectionStatusProps {
@@ -42,6 +45,31 @@ export function GeneralImageConnectionStatus({
     const timer = window.setInterval(refresh, 15_000);
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer); };
   }, [monitoring, state.phase]);
+  // Re-check an engine that isn't reachable or ready when the window regains focus, debounced, so a fix made in
+  // Terminal shows up without pressing Check.
+  const lastRecheck = useRef(Number.NEGATIVE_INFINITY);
+  const recheckTimer = useRef<number | null>(null);
+  const recheck = () => {
+    const now = Date.now();
+    if (now - lastRecheck.current < ENGINE_RECHECK_DEBOUNCE_MS) return;
+    lastRecheck.current = now;
+    void generalImageConnection.discover();
+  };
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
+  useEffect(() => {
+    if (!monitoring || !ENGINE_RECHECK_PHASES.has(state.phase)) return;
+    const refresh = () => { if (!document.hidden) recheckRef.current(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [monitoring, state.phase]);
+  useEffect(() => () => { if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current); }, []);
+  const copied = (outcome: 'copied' | 'failed') => {
+    setCopyOutcome(outcome);
+    if (outcome !== 'copied') return;
+    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
+    recheckTimer.current = window.setTimeout(() => { recheckTimer.current = null; recheckRef.current(); }, ENGINE_RECHECK_AFTER_COPY_MS);
+  };
   useEffect(() => { if (setupRequest > 0) setSetupOpen(true); }, [setupRequest]);
 
   const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
@@ -55,6 +83,12 @@ export function GeneralImageConnectionStatus({
   const capsAddress = !compact && state.worker !== null && variant !== 'project' && (!header || open)
     && (phase === 'connected' || phase === 'working')
     ? generalImageSessionAddress() : null;
+
+  // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command (the doctor command stays: setup shows the start command, and Troubleshooting drops its doctor copy while this row is the fix).
+  const fixKind = compact || unavailable ? undefined : ENGINE_FIX_COMMANDS[phase];
+  const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
+    : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
+      : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
 
   const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
 
@@ -96,6 +130,12 @@ export function GeneralImageConnectionStatus({
       {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
       {capsAddress ? <GeneralImageWorkerCaps pairingAddress={capsAddress} /> : null}
       {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
+      {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
+        <p className="font-medium text-primary">{COPY.fixIt}</p>
+        <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
+        {!setupVisible && copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
+        {!setupVisible && copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
+      </div> : null}
       {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
         type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
         onClick={() => { setSetupOpen(value => !value); setCopyOutcome(null); }}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
@@ -105,7 +145,7 @@ export function GeneralImageConnectionStatus({
           {dismissButton}
         </div> : dismissButton ? <div className="flex justify-end">{dismissButton}</div> : null}
         {COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
-        <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={setCopyOutcome}>
+        <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
           {checkConnection}
         </CopyCommand>
         {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
@@ -114,8 +154,10 @@ export function GeneralImageConnectionStatus({
           <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
-            <p>{COPY.doctor}</p>
-            <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={setCopyOutcome} />
+            {fixKind === 'doctor' ? null : <>
+              <p>{COPY.doctor}</p>
+              <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
+            </>}
           </div>
         </details> : null}
       </div> : null}
