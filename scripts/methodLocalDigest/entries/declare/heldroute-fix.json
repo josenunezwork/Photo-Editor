@@ -1,9 +1,0 @@
-{
-  "lane": "heldroute-fix",
-  "files": [
-    "src/lib/automation/generalImage/methodLocalSam.ts",
-    "src/lib/selection/subjectBackgroundFill.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "The smooth-backdrop route is the last on-device outline. When it refuses, it now replaces the earlier refusal only to say that a studio photo has no outline (not-separated on a quiet backdrop). Its own piece count or frame contact no longer replace the reason an earlier route gave (a half-masked pair is again held as contradicts-classical-mask, not more-than-one-product), and a cluttered frame that the busy-scene reader calls a room stays a busy-scene hold even when its outer band is clean. Holds can change their reason and route; no photo that was admitted changes its matte. subjectBackgroundFill.ts changes in comments only: two doc comments were moved back onto the declarations they describe."
-}
