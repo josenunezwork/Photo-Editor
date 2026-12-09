@@ -681,5 +681,43 @@ class ContactShadowTest(unittest.TestCase):
         explicit = shadow(img, lockers, ground_mask=floor, protect_mask=person, light_dir_deg=25)
         self.assertEqual(explicit["measurements"]["lightDirDeg"], 25.0)
 
+    @staticmethod
+    def _sweep(clip, strength, h=200, w=200):
+        # A white sweep where `clip` of the floor is blown out (min channel 255) and the rest sits just below 253.
+        img = np.full((h, w, 4), 255, np.uint8)
+        floor = np.zeros((h, w), np.float32)
+        floor[110:] = 1.0
+        img[np.random.default_rng(3).random((h, w)) >= clip, :3] = 248
+        subject = np.zeros((h, w), bool)
+        subject[30:151, 70:130] = True
+        img[subject, :3] = (60, 90, 160)
+        return shadow(img, subject, ground_mask=floor, edit_mask=floor > 0, contact_strength=strength)
+
+    def test_clipped_white_sweep_keeps_a_visible_strength_proportional_contact(self):
+        # The high-key ramp trims the penumbra tails but the peak keeps half its unclipped depth, continuously in clip.
+        for strength in (0.5, 0.1):
+            base = self._sweep(0.0, strength)["measurements"]
+            self.assertNotIn("headroomClipped", base)
+            runs = [self._sweep(float(clip), strength) for clip in np.arange(0.6, 0.9001, 0.025)]
+            peaks = [r["measurements"]["maxDarkening"] for r in runs]
+            for r in runs:
+                m = r["measurements"]
+                self.assertGreaterEqual(m["maxDarkening"], 0.5 * base["maxDarkening"] - 1e-3, (strength, peaks))
+                self.assertLessEqual(m["maxDarkening"], base["maxDarkening"], (strength, peaks))
+                self.assertGreater(m["shadowPixels"], 0, (strength, peaks))
+                self.assertEqual(r["ungrounded"], [], (strength, peaks))
+            self.assertEqual([r["measurements"].get("headroomClipped") for r in runs], [1] * len(runs))
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(peaks, peaks[1:])), 0.03, (strength, peaks))
+        full = [self._sweep(1.0, s)["measurements"]["maxDarkening"] for s in (0.1, 0.5)]
+        self.assertGreater(full[1], 2.0 * full[0])
+
+    def test_reports_headroom_clipped_when_the_ramp_still_erases_a_faint_shadow(self):
+        clipped = self._sweep(1.0, 0.0025)
+        self.assertEqual(clipped["measurements"]["shadowPixels"], 0)
+        self.assertEqual([u["reason"] for u in clipped["ungrounded"]], ["headroom-clipped"])
+        # The same faint shadow on an unclipped floor rounds away without the ramp and keeps its old label.
+        plain = self._sweep(0.0, 0.0025)
+        self.assertEqual([u["reason"] for u in plain["ungrounded"]], ["blocked-by-ground-or-edit-mask"])
+
 if __name__ == "__main__":
     unittest.main()
