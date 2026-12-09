@@ -35,7 +35,7 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
-import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
+import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import {
   ConfirmDialog,
