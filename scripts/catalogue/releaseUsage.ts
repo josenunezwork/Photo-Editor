@@ -1,14 +1,16 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
-export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run]
+export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive]
     [--paid-outline --spend-cap USD [--paid-outline-max N]]
 Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
-Input is a flat PNG/JPEG folder. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
+Input is a flat folder of PNG, JPEG or WebP originals. --recursive also reads subfolders: each folder that holds
+  originals is released into the same relative folder under --out (with its own report.json), all with one canvas
+  size, and release-tree.json sums them up. --recursive cannot be combined with --paid-outline. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
   sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long
   edge of the originals (originals under 800 px count only when none reach it). It stays 2000 px only when that
   edge is 2000 or more, or when no original's size can be read from its header (unreadable ones are left out of
   the count). \`audit-set\` shows the same size.
-Other files are not processed but are listed under "skipped" in the plan and report: WebP, TIFF, HEIC and other
-  photo formats, and subfolders, count as not released (exit 2); dotfiles are ignored.
+Other files are not processed but are listed under "skipped" in the plan and report: TIFF, HEIC, AVIF and other
+  photo formats, and subfolders without --recursive, count as not released (exit 2); dotfiles are ignored.
 The fallback Look enlarges a product by at most 1.5x to fill the frame; a photo that needs more is held as
   source-too-small with the factor it needs, and wants a larger original or a --look with a smaller size.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.

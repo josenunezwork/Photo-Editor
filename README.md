@@ -26,7 +26,7 @@ real, unstaged recording: every result is the app's own output from that take. T
 Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
 photo was generated for the video with paid image generation, so no real products or brands appear.
 
-[Full quality (2880×1800, 60 fps, about 58 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
+[Full quality (2880×1800, 60 fps, about 57 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
@@ -52,9 +52,9 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green. Then one click on a pair of black headphones outlines them, “make these white” is typed, and they turn white" width="800" />
+<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green. Then one brush stroke along a white sneaker outlines the whole shoe, “make this black” is typed, and the shoe turns black with its mesh and laces still visible" width="800" />
 
-*Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. Dark objects take colour too.*
+*Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. White objects go dark and keep their texture.*
 
 The feature counts below come from the runtime registries:
 
@@ -153,9 +153,9 @@ npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
 
-<img src="./docs/readme/clip-remove-cable.gif" alt="A watch on a wooden table with a tangled charging cable: a rough brush stroke covers the cable, “remove this” is typed and sent, and the engine's result shows the table with the cable and its shadow gone" width="800" />
+<img src="./docs/readme/clip-remove.gif" alt="A green mug on a wooden table with a spoon beside it: one Point click on the spoon outlines the whole spoon, “remove this” is typed and sent, and the engine's result shows the table with the spoon and its shadow gone and the crumbs around it still there" width="800" />
 
-*Brush over the cable and type “remove this”: the engine plans the edit and local tools remove it (the 45 s wait is cut).*
+*Click the spoon and type “remove this”: the engine plans the edit, one paid image call (Nano Banana 3) fills the gap, and nothing outside it changes (the 88 s wait is cut).*
 
 The engine only works with the separate `agentic` build. The default and hosted builds cannot
 connect to it. See [General image editing](./docs/manual/general-image-editing.md) and the

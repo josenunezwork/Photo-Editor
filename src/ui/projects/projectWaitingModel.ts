@@ -331,16 +331,15 @@ function readWaitingRun(
     label, destination: { kind: 'review', jobId: job.id, section },
   });
   if (live) return result({ ...review('progress', COPY.preparing(done, targets.length)), progress: done / Math.max(1, targets.length) });
-  // The run summary will carry why a run stopped (for example 'storage-full'); read it structurally until the field is typed.
-  const recordedHold = (job.batchSummary as { readonly holdReason?: unknown } | undefined)?.holdReason;
-  const holdReason = typeof recordedHold === 'string' ? recordedHold : undefined;
+  // A Look run that paused itself records why on the job (`methodHold`); a person's own pause has none.
+  const holdReason = job.methodHold?.kind;
   const stopped = !blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length);
   const paused = projectMethodReviewPaused(job);
   const pendingNote = (stopped || paused) && unfinished > 0 ? { leftToProcess: unfinished } : {};
   // A run Review can resume is shown as stopped or paused even when photos are ready; the ready count rides in the label.
   if (!blockedByStaleLook && (paused || stopped) && projectMethodReviewResumable(job) && (ready > 0 || held > 0)) {
-    const reason = paused ? undefined : COPY.holdReasons[holdReason ?? ''];
-    const label = paused ? COPY.pausedAt(done, targets.length, ready) : COPY.stoppedAt(done, targets.length, ready, reason);
+    const reason = COPY.holdReasons[holdReason ?? ''];
+    const label = paused ? COPY.pausedAt(done, targets.length, ready, reason) : COPY.stoppedAt(done, targets.length, ready, reason);
     return result({ ...review('stopped', label), compactLabel: paused ? COPY.pausedCompact : COPY.stoppedCompact, resumable: true, ...pendingNote });
   }
   if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), readyCount: ready, ...pendingNote });
@@ -355,7 +354,10 @@ function readWaitingRun(
   }
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
-  if (paused) return result({ ...review('progress', PROJECT_RUN_STATUS_COPY.paused), ...pendingNote });
+  if (paused) {
+    const hold = COPY.holdReasons[holdReason ?? ''];
+    return result({ ...review('progress', hold ? COPY.pausedAt(done, targets.length, 0, hold) : PROJECT_RUN_STATUS_COPY.paused), ...pendingNote });
+  }
   if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {
     const saved = looks?.find(look => look.methodId === job.plan.recipeId);
     if (saved) return result(projectStaleLookWaiting([saved]));

@@ -51,7 +51,13 @@ export interface HandleMeta {
   thumbnailSource: PixelBuffer | null;
 }
 
-export async function readHandleMeta(file: File, kind: IngestKind, decodeWorker?: ImageWorkerDecoder): Promise<HandleMeta> {
+/** `sourceSha256` is the file's byte hash when the caller already has it, so the open does not hash again. */
+export async function readHandleMeta(
+  file: File,
+  kind: IngestKind,
+  decodeWorker?: ImageWorkerDecoder,
+  sourceSha256?: string,
+): Promise<HandleMeta> {
   const title = baseName(file.name);
 
   switch (kind) {
@@ -62,6 +68,7 @@ export async function readHandleMeta(file: File, kind: IngestKind, decodeWorker?
       const opened = await (await import('@/lib/image/open')).openImageFile(file, {
         maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE,
         ...(decodeWorker ? { decodeWorker } : {}),
+        ...(sourceSha256 ? { sourceSha256 } : {}),
       });
       try {
         return {
@@ -199,12 +206,17 @@ export interface SnapshotDecode {
   readMaskPixels: (layer: Layer) => PixelBuffer | null;
 }
 
-export async function readSnapshot(file: File, kind: IngestKind, decodeWorker?: ImageWorkerDecoder): Promise<SnapshotDecode> {
+export async function readSnapshot(
+  file: File,
+  kind: IngestKind,
+  decodeWorker?: ImageWorkerDecoder,
+  sourceSha256?: string,
+): Promise<SnapshotDecode> {
   const title = baseName(file.name);
 
   switch (kind) {
     case 'raster':
-      return readRasterSnapshot(file, title, decodeWorker);
+      return readRasterSnapshot(file, title, decodeWorker, sourceSha256);
     case 'photoshop':
       return readPhotoshopSnapshot(file, title);
     case 'gimpshop':
@@ -214,8 +226,16 @@ export async function readSnapshot(file: File, kind: IngestKind, decodeWorker?: 
   }
 }
 
-async function readRasterSnapshot(file: File, title: string, decodeWorker?: ImageWorkerDecoder): Promise<SnapshotDecode> {
-  const opened = await (await import('@/lib/image/open')).openImageFile(file, decodeWorker ? { decodeWorker } : {});
+async function readRasterSnapshot(
+  file: File,
+  title: string,
+  decodeWorker?: ImageWorkerDecoder,
+  sourceSha256?: string,
+): Promise<SnapshotDecode> {
+  const opened = await (await import('@/lib/image/open')).openImageFile(file, {
+    ...(decodeWorker ? { decodeWorker } : {}),
+    ...(sourceSha256 ? { sourceSha256 } : {}),
+  });
   let composite: PixelBuffer | null;
   try {
     composite = opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);

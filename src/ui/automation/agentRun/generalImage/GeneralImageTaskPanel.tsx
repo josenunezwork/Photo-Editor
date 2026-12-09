@@ -88,7 +88,7 @@ import {
   GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { generalImageDraftSettle } from './generalImageDraftSettle';
 import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
@@ -99,7 +99,7 @@ import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
-import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 
 export interface GeneralImageTaskPanelProps {
@@ -554,7 +554,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     candidateId: selected && selected.hardChecks === 'passed' ? selected.id : null,
     activeResultPhase: ['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing'].includes(livePhase),
     container: panelElement,
+    stop: state.view ? generalImageStopNotice(state.view) : null,
   });
+  // The question waits on the task's own time limit: tick the clock so the card's time left stays current.
+  const questionDeadlineAt = livePhase === 'needs-input' ? liveDeadlineAt : null;
+  useEffect(() => {
+    if (questionDeadlineAt === null) return undefined;
+    setClockNow(Date.now());
+    const timer = window.setInterval(() => setClockNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [questionDeadlineAt]);
   const question = state.view?.question ?? null;
   /** The whole-photo stop takes one of its own choices only: no typed answer, and the cost sits with the send. */
   const wholePhotoStop = question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline;
@@ -611,7 +620,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     view: state.view,
     remainingAllowanceMicros: activeRemainingAllowance,
     maxCallHoldMicros: imageService?.maxCostMicrosPerCall ?? null,
-  });
+  }, typicalImageMicros);
   const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
   const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const sendCardHoldSummary = holdSummaryFor('send-card', cardRegionalCropScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
@@ -1876,17 +1885,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const draftSettledMicros = view
     ? (view.spendSnapshot ? view.spendSnapshot.settledMicros + (view.spendSnapshot.unmatchedMicros ?? 0) : view.imageCostMicros)
     : 0;
-  const draftSpendCapMicros = effectiveAllowance ?? maxCostMicros;
-  const draftSettledSpendLabel = view && presentedSelected && (draftSettledMicros > 0 || (allowImageServices && !ACTIVE.has(view.phase))) && draftSpendCapMicros > 0
-    ? RESULT_COPY.settledSpendOfCap(generalImageMoney(draftSettledMicros), generalImageMoney(draftSpendCapMicros))
+  // The pill names the spend ("$0.13 image generation · 1 try used") and is hidden at $0; each paid try leaves a receipt.
+  const draftSettledSpendLabel = view && presentedSelected
+    ? generalImageSettledSpendPill(draftSettledMicros, view.imageReceipts?.length ?? 0)
     : null;
   const draftComparison: GeneralImageDraftComparisonControl | null = localDraftCandidate && enhancedDraftCandidate && presentedSelected
     ? {
         active: isPaidDraftCandidate(presentedSelected) ? 'enhanced' : 'local',
         localLabel: RESULT_COPY.localDraftToggle,
-        enhancedLabel: draftSettledMicros > 0
-          ? RESULT_COPY.enhancedDraftToggle(generalImageMoney(draftSettledMicros))
-          : RESULT_COPY.enhancedDraftReady,
+        enhancedLabel: generalImageEnhancedToggleLabel(draftSettledMicros, typicalImageMicros),
         enhancedPending: deferredLocalCandidate !== null,
         onSelect: mode => {
           setDeferredUpgrade(null);
@@ -2183,7 +2190,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             requiredImageHoldMicros={cardRequiredImageHoldMicros}
             regionalCropScope={cardRegionalCropScope}
             rememberedAllowance={cardRememberedAllowanceBelowHold}
-            typicalImageMicros={typicalImageMicros}
             remainingImageAllowanceMicros={activeRemainingAllowance}
             paidHoldSummary={sendCardHoldSummary}
             regionData={sendRegionData}
@@ -2256,6 +2262,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
+                  {view.deadlineAt !== null ? <p data-general-image-question-time-left="true" className="text-[11px] leading-4 text-secondary">{generalImageQuestionTimeLeft(view.deadlineAt - clockNow)}</p> : null}
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
                   {question.detail ? <p className="break-words text-[12px] leading-5 text-secondary">{question.detail}</p> : null}
                   {pointQuestionKey ? <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={view.transitionPending}

@@ -11,6 +11,11 @@ export interface ImageDecodeRequest {
   height: number;
   resized: boolean;
   preview: boolean;
+  /**
+   * The file's bytes when the caller has already read them. A worker decode takes them over (the buffer is
+   * transferred, not copied, and is empty afterwards) instead of reading the file again.
+   */
+  bytes?: Uint8Array;
 }
 
 export type DecodedImagePayload =
@@ -131,7 +136,11 @@ function createDecodeExchange(): DecodeExchange {
             fail(new Error(event.message || 'The image decoder could not start.'));
           };
           arm();
-          active.postMessage(message);
+          const bytes = 'bytes' in message ? message.bytes : undefined;
+          const handOver = transferableBytes(bytes);
+          // A view into a larger buffer is not handed over: posting it would copy the whole buffer.
+          if (handOver) active.postMessage(message, [handOver]);
+          else active.postMessage(bytes ? { ...message, bytes: undefined } : message);
         });
       } finally {
         clearTimeout(watchdog);
@@ -184,6 +193,11 @@ export async function decodeForeignImageInWorker(request: ForeignImageDecodeRequ
     if (reply && 'bitmap' in reply) setTimeout(exchange.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
     else exchange.dispose();
   }
+}
+
+function transferableBytes(bytes: Uint8Array | undefined): ArrayBuffer | null {
+  if (!bytes || !(bytes.buffer instanceof ArrayBuffer)) return null;
+  return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : null;
 }
 
 /** A worker owns decode and colour normalization; transferable pixels never visit a main-thread canvas. */

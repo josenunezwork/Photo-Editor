@@ -676,7 +676,6 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 
 // ── 2. Service state and lifecycle ──────────────────────────────────────────
 
-/** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 /**
  * Runs `work` with an experiment that opens the sandbox session on its first call and holds it until `work` ends, so a
  * request whose every step runs natively never takes the Docker slot. An error opening or closing the session reaches
@@ -706,6 +705,7 @@ async function runWithLazySession<T>(
   return result;
 }
 
+/** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const maxActiveTasks = rawOptions.maxActiveTasks ?? MAX_TASKS;
   if (!Number.isSafeInteger(maxActiveTasks) || maxActiveTasks < 1 || maxActiveTasks > MAX_TASKS) {

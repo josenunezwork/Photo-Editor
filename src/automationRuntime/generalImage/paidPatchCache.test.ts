@@ -76,3 +76,18 @@ describe('session paid patches', () => {
     console.info('Paid patch epoch reached=2 triggered=2 adversarialRejected=2');
   });
 });
+
+describe('surgical claim', () => {
+  it('claims once per photo and layer id, and reading the claim never claims', () => {
+    const cache = createPaidPatchCache();
+    const sha = 'a'.repeat(64);
+    expect(cache.hasSurgicalAttempt(sha, 'L1')).toBe(false);
+    expect(cache.hasSurgicalAttempt(sha, 'L1')).toBe(false);
+    expect(cache.claimSurgicalAttempt(sha, 'L1')).toBe(true);
+    expect(cache.claimSurgicalAttempt(sha, 'L1')).toBe(false);
+    expect(cache.hasSurgicalAttempt(sha, 'L1')).toBe(true);
+    // A different layer id, or the same id on another photo, keeps its own one claim.
+    expect(cache.claimSurgicalAttempt(sha, 'L1b')).toBe(true);
+    expect(cache.claimSurgicalAttempt('b'.repeat(64), 'L1')).toBe(true);
+  });
+});

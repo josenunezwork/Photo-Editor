@@ -125,7 +125,7 @@ describe('image-service allowance and hold policy', () => {
     const input = screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }) as HTMLInputElement;
     expect(input.value).toBe('2');
     expect(input.min).toBe('1.5');
-    expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports\./)).toBeTruthy();
+    expect(screen.getByText(/Never more than \$1\.50 for each image; you pay what the service reports\./)).toBeTruthy();
     expect(screen.queryByText(/so far/)).toBeNull();
     expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false);
   });
@@ -138,7 +138,7 @@ describe('image-service allowance and hold policy', () => {
     expect(localStorage.getItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY)).toBeTruthy();
     await setupConnectedGeminiPanel();
     expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
-    expect(screen.getByText(/Up to \$1\.50 is held for each image; you pay what the service reports \(about \$0\.048 so far\)\./)).toBeTruthy();
+    expect(screen.getByText(/Never more than \$1\.50 for each image; you pay what the service reports \(about \$0\.048 so far\)\./)).toBeTruthy();
   });
 
   it('disables Start below the provider minimum hold ($1.49) and enables Start at the exact boundary ($1.50)', async () => {
@@ -150,20 +150,20 @@ describe('image-service allowance and hold policy', () => {
     // Below minimum hold: $1.49 < $1.50 -> Start disabled with plain reason; clicking cannot start.
     fireEvent.change(input, { target: { value: '1.49' } });
     expect(startButton()).toHaveProperty('disabled', true);
-    expect(screen.getByText('$1.49 left of $1.49; one image needs $1.50 held.')).toBeTruthy();
+    expect(screen.getByText('$1.49 left of $1.49; one image needs room for up to $1.50.')).toBeTruthy();
     fireEvent.click(startButton());
     expect(task.controller.start).not.toHaveBeenCalled();
 
     // At the exact boundary: $1.50 >= $1.50 -> Start enabled!
     fireEvent.change(input, { target: { value: '1.50' } });
     expect(startButton()).toHaveProperty('disabled', false);
-    expect(screen.queryByText(/one image needs \$1\.50 held\./)).toBeNull();
+    expect(screen.queryByText(/one image needs room for up to \$1\.50\./)).toBeNull();
 
     // Back below boundary: $1.00 < $1.50 -> Start disabled again and hold still says $1.50 (never clamped to $1.00).
     fireEvent.change(input, { target: { value: '1.00' } });
     expect(startButton()).toHaveProperty('disabled', true);
-    expect(screen.getByText('$1.00 left of $1.00; one image needs $1.50 held.')).toBeTruthy();
-    expect(screen.getByText(/Up to \$1\.50 is held for each image;/)).toBeTruthy();
+    expect(screen.getByText('$1.00 left of $1.00; one image needs room for up to $1.50.')).toBeTruthy();
+    expect(screen.getByText(/Never more than \$1\.50 for each image;/)).toBeTruthy();
   });
 
   it('disables continuation when remaining allowance falls below the minimum hold ($0.218 left of $2.00)', async () => {
@@ -185,7 +185,7 @@ describe('image-service allowance and hold policy', () => {
       });
     });
 
-    expect(screen.getByText('$0.218 left of $2.00; one image needs $1.50 held.')).toBeTruthy();
+    expect(screen.getByText('$0.218 left of $2.00; one image needs room for up to $1.50.')).toBeTruthy();
     const continueButton = screen.getByRole('button', { name: COPY.continueAssignment });
     expect(continueButton).toHaveProperty('disabled', true);
   });
@@ -240,7 +240,7 @@ describe('image-service allowance and hold policy', () => {
       await setupConnectedGeminiPanel();
       expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
       expect(screen.queryByRole('group', { name: CANDIDATE_COPY.optionsLabel })).toBeNull();
-      expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held');
+      expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('Never more than $1.50');
     } finally {
       localStorage.removeItem('gimpshop.engine.candidateCount');
     }
@@ -280,7 +280,7 @@ describe('image-service allowance and hold policy', () => {
       await waitFor(() => expect(limitInput.value).toBe('$0.50'));
       expect(document.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(SEND_COPY.cropFirstPill);
       expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(SEND_COPY.imageServiceCropRecipient('Gemini'));
-      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 reserved, you pay only what is used · $0.50 left');
+      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15 · $0.50 left');
       const sendButton = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
       await waitFor(() => expect(sendButton.disabled).toBe(false));
       counters.regionalCapApplied += 1;
@@ -314,7 +314,7 @@ describe('image-service allowance and hold policy', () => {
           pendingPaidTurn: { remainingImages: 1, pausedProposalImages: 1 },
         });
       });
-      expect(document.querySelector('[data-general-image-paid-hold="whole-photo-confirm"]')?.textContent).toBe('1 image · up to $1.50 held');
+      expect(document.querySelector('[data-general-image-paid-hold="whole-photo-confirm"]')?.textContent).toBe('Never more than $1.50');
       counters.wholePhotoKeptFullHold += 1;
 
       expect(counters.reached).toBeGreaterThan(0);

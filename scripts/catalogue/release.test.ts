@@ -205,10 +205,10 @@ describe('catalogue release orchestration', () => {
   });
   it('lists photos it cannot read and subfolders instead of silently dropping them, and exits 2 for them', async () => {
     const options = await fixture();
-    for (const name of ['c.webp', 'd.TIF', 'e.heic', 'notes.txt', '.DS_Store']) await writeFile(join(options.input, name), name);
+    for (const name of ['c.avif', 'd.TIF', 'e.heic', 'notes.txt', '.DS_Store']) await writeFile(join(options.input, name), name);
     await mkdir(join(options.input, 'more')); await writeFile(join(options.input, 'more', 'a.jpg'), 'a.jpg');
     const expected = [
-      { source: 'c.webp', reason: 'unsupported-format', photo: true }, { source: 'd.TIF', reason: 'unsupported-format', photo: true },
+      { source: 'c.avif', reason: 'unsupported-format', photo: true }, { source: 'd.TIF', reason: 'unsupported-format', photo: true },
       { source: 'e.heic', reason: 'unsupported-format', photo: true }, { source: 'more/', reason: 'subfolder-not-read', photo: true },
       { source: 'notes.txt', reason: 'not-an-image', photo: false },
     ] satisfies ReleaseSkipped[];

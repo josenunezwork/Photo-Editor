@@ -105,7 +105,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient('Gemini'));
   expect(cropDisclosure?.textContent).toMatch(/Gemini.*may receive a crop of your photo/u);
   expect(container.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.cropFirstPill);
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 reserved, you pay only what is used · $0.50 left');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15 · $0.50 left');
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceRegionalDetail('gemini / gemini-nano-banana-2.1', '$0.15', '$1.50'))).toBeTruthy();
@@ -260,7 +260,6 @@ it('says each thing once with plain display names, single money line beside Send
       maxModelCostMicros={1_500_000}
       allowImageServices={false}
       onAllowImageServicesChange={onAllowImageServicesChange}
-      typicalImageMicros={50_000}
       paidHoldSummary={null}
       sending={false}
       blockedReason={null}
@@ -288,9 +287,9 @@ it('says each thing once with plain display names, single money line beside Send
   expect(within(shared).getByText(/codex-cli \/ gpt-6\.2-sol/)).toBeTruthy();
   expect(within(shared).getByText(/gemini \/ gemini-nano-banana-2\.1/)).toBeTruthy();
   expect(within(shared).getByText(GENERAL_IMAGE_SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
-  // Second send action is a plain text link button labeled "Send without the preview".
+  // Second send action is a plain text link button that says only the words are sent.
   const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
-  expect(sendWithout.textContent).toBe('Send without the preview');
+  expect(sendWithout.textContent).toBe('Send Words Only to the Planner');
 
   fireEvent.click(checkbox);
   expect(onAllowImageServicesChange).toHaveBeenCalledWith(true);
@@ -308,7 +307,6 @@ it('says each thing once with plain display names, single money line beside Send
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
       onMaxImageCostMicrosChange={onMaxImageCostMicrosChange}
-      typicalImageMicros={50_000}
       paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)}
       sending={false}
       blockedReason={null}
@@ -331,7 +329,7 @@ it('says each thing once with plain display names, single money line beside Send
   fireEvent.blur(limitInput);
   expect(limitInput.value).toBe('$2.00');
   const paidHoldEl = container.querySelector('[data-general-image-paid-hold="send-card"]');
-  expect(paidHoldEl?.textContent).toBe('1 image · up to $1.50 reserved, you pay only what is used · $2.00 left · usually about $0.05');
+  expect(paidHoldEl?.textContent).toBe('Never more than $1.50 · $2.00 left');
   // Money appears strictly once in card-face prose (only inside the paid-hold line beside Send); no tab-persistence footnote.
   const tickedFaceWithoutHold = (() => {
     const clone = container.cloneNode(true) as HTMLElement;
@@ -361,7 +359,6 @@ it('says each thing once with plain display names, single money line beside Send
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
       onMaxImageCostMicrosChange={vi.fn()}
-      typicalImageMicros={null}
       paidHoldSummary={generalImagePaidHoldSummary(1, 300_000)}
       sending={false}
       blockedReason={null}
@@ -371,7 +368,7 @@ it('says each thing once with plain display names, single money line beside Send
   );
   expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol), up to $1.50.')).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'))).toBeTruthy();
-  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.30 reserved, you pay only what is used · $2.00 left');
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.30 · $2.00 left');
   expect(cardFaceText(container)).not.toContain('$0.05');
   expect(cardFaceText(container)).not.toContain('gpt-image-2.6-sunburst');
 
@@ -493,7 +490,6 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       allowImageServices={true}
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
-      typicalImageMicros={50_000}
       paidHoldSummary={baseHold}
       references={[untickedRef]}
       projectPhotos={[
@@ -528,7 +524,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(refToggle.checked).toBe(false);
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini'))).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
-  const expectedHold = '1 image · up to $1.50 reserved, you pay only what is used · $2.00 left · usually about $0.05';
+  const expectedHold = 'Never more than $1.50 · $2.00 left';
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
 
   fireEvent.click(refToggle);
@@ -551,7 +547,6 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       allowImageServices={true}
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
-      typicalImageMicros={50_000}
       paidHoldSummary={baseHold}
       references={[tickedOne]}
       onAddReferenceFile={onAddReferenceFile}
@@ -590,7 +585,6 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       allowImageServices={true}
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
-      typicalImageMicros={50_000}
       paidHoldSummary={baseHold}
       references={[tickedOne, secondRef]}
       onAddReferenceFile={onAddReferenceFile}
@@ -620,7 +614,6 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       allowImageServices={false}
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
-      typicalImageMicros={50_000}
       paidHoldSummary={null}
       references={[tickedOne]}
       onAddReferenceFile={onAddReferenceFile}
@@ -703,4 +696,39 @@ it('orders request, Mark the Area, Reference Photos, and image-service controls 
   expect(isBefore(sendButton, sendWithout)).toBe(true);
   expect(footer.className).toContain('sticky');
   expect(footer.className).toContain('-bottom-3');
+});
+
+it('labels the words-only send honestly and rewords the planner line while it is pointed at or focused', () => {
+  const { container } = render(
+    <GeneralImageSendCard
+      goal="Make the glass look real"
+      worker={codexGeminiWorker()}
+      photoUrl="data:image/png;base64,AA=="
+      maxModelCostMicros={1_500_000}
+      allowImageServices
+      maxImageCostMicros={2_000_000}
+      paidHoldSummary={generalImagePaidHoldSummary(1, 1_500_000)}
+      sending={false}
+      blockedReason={null}
+      onSend={vi.fn()}
+      onMoreOptions={vi.fn()}
+    />,
+  );
+  const planner = () => container.querySelector('[data-general-image-send-planner-recipient]')!;
+  const wordsOnly = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
+  // The label names who gets only words; the image service line above still says the photo goes to it.
+  expect(wordsOnly.textContent).toBe('Send Words Only to the Planner');
+  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toMatch(/photo/u);
+  expect(planner().textContent).toBe('Your words and a small preview go to the planner (GPT-6.2 Sol).');
+  fireEvent.focus(wordsOnly);
+  expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
+  expect(planner().textContent).toBe('Only your words go to the planner (GPT-6.2 Sol); it does not see the photo.');
+  fireEvent.blur(wordsOnly);
+  expect(planner().textContent).toBe('Your words and a small preview go to the planner (GPT-6.2 Sol).');
+  fireEvent.pointerEnter(wordsOnly);
+  expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
+  fireEvent.pointerLeave(wordsOnly);
+  expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('with-preview');
+  // The money line uses the shared formatter and never says held.
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50 · $2.00 left');
 });

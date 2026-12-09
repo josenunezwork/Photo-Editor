@@ -33,6 +33,8 @@ export interface SubjectBackgroundCutoutResult {
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
   capture(source: SubjectBackgroundSource): Uint8Array | null;
+  /** Non-blocking sibling of {@link capture}: the same full-size sRGB pixels, read without stalling the main thread. */
+  captureAsync?(source: SubjectBackgroundSource, signal: AbortSignal): Promise<Uint8Array | null>;
   capturePreview?(source: SubjectBackgroundSource): { width: number; height: number; data: Uint8Array } | null;
   capturePreviewAsync?(source: SubjectBackgroundSource, signal: AbortSignal): Promise<{ width: number; height: number; data: Uint8Array } | null>;
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -253,7 +255,11 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!isCurrent()) return;
         if ((large || held.sourceTier === 'S1') && !preview) { if (isCurrent()) status = 'unsupported'; return; }
         const workingSource = preview ? { ...held, width: preview.width, height: preview.height } : held;
-        const rgba = preview ? preview.data : ports.capture(held);
+        // Idle warming after each stroke must not block input on a full-size readback; the async port
+        // returns the same source-size pixels, so the prepared cutout is unchanged.
+        const rgba = preview ? preview.data
+          : ports.captureAsync ? await ports.captureAsync(held, abort.signal) : ports.capture(held);
+        if (!isCurrent()) return;
         if (!regionGridIsAdmittedV1(workingSource.width, workingSource.height) || workingSource.width > held.width || workingSource.height > held.height
           || !rgba || rgba.length !== workingSource.width * workingSource.height * 4) { if (isCurrent()) status = 'unsupported'; return; }
         let minAlpha = 255;

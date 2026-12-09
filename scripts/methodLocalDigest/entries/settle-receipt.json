@@ -1,16 +1,15 @@
 {
-  "base": "822ec90ee9482630f518ed80c46bbeda95b28fa754006cb725e1cc704665ef5c",
-  "accepted": "6ce3cfa7cd1f91f27981812a765a04bf4759bc6e20cd969beddf65095974bdf4",
+  "base": "ee321166e6e1c22a0e1436a8f423bfef44ea464bae6161f99a078afc46713b31",
+  "accepted": "9839ec0c6318eea44255b19f6f7df4618047a8fa967e0c29e75e801b82de6a20",
   "declarations": [
     {
-      "lane": "compat-r3",
+      "lane": "p-pmstorage",
       "files": [
-        "src/lib/image/decodeImageSurface.ts",
-        "src/lib/image/colorProfile.ts",
-        "src/lib/image/tiffIcc.ts"
+        "src/lib/automation/project/jobs/database.ts",
+        "src/lib/automation/project/jobs/projectMethodStorage.ts"
       ],
       "kind": "equivalent",
-      "reason": "One additive condition: an animated PNG (acTL before IDAT, isAnimatedPng) joins AVIF on the straight getImageData readback of the same sRGB canvas instead of its premultiplied bitmap; values are identical for opaque pixels and partial-alpha pixels are no longer darkened (compat bench apng-animated.png dE 39.9 -> pass on the handle surface). Still PNGs, JPEG, WebP, TIFF and AVIF take the unchanged path (isAnimatedPng unit test; the bench reports every previously passing file passing on both surfaces). The TIFF profile and float changes live in tiffDecoder.ts (not covered) and tiffIcc.ts (newly listed because colorProfile.ts now imports it), and change only TIFFs with a non-sRGB embedded profile or float samples (float TIFFs were refused before). colorProfile.ts (also edited by compat-r1's review fix 0bd90f951, which added extractTiffProfileSummary): only TIFF inputs (container 'unknown' with a TIFF header and tag 34675) change, and only their document colour summary and kept profile bytes, never pixels. A profile the TIFF decoder applies is summarised as embedded; a fallback keeps compat-r1's 'Embedded profile not applied (treated as sRGB)'. PNG, JPEG and WebP extraction is unchanged."
+      "reason": "Adds one new method, releaseStoppedRunCandidates, reached only from a person's Free button in Review. Staging, Keep, Undo and every run path are unchanged, so no saved Look produces different output or holds."
     }
   ],
   "legacyIdentity": []

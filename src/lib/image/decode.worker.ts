@@ -11,7 +11,8 @@ scope.onmessage = (event) => {
   // The HEIC job is imported on first use, so a JPEG or PNG decode never fetches the HEIC decoder's wrapper.
   const decoded: Promise<DecodedImagePayload | ForeignImageDecodeReply> = 'foreign' in request
     ? import('./foreignImageDecode').then(({ decodeForeignImageForOpen }) => decodeForeignImageForOpen(request))
-    : decodeImageSurface(request);
+    // Bytes the caller already read arrive with the request, so the file is not read a second time.
+    : decodeImageSurface(request, request.bytes);
   void decoded.then(payload => {
     scope.postMessage(payload, 'png' in payload ? [] : ['pixels' in payload ? payload.pixels.data.buffer as ArrayBuffer : payload.bitmap]);
   }).catch((error: unknown) => {
