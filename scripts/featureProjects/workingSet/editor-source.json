@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c134ce0c244ac2a85d9ee53ea9b8da98076abeea",
-  "editorRevision": "c134ce0c244ac2a85d9ee53ea9b8da98076abeea",
+  "qualifiedBase": "9b41a314b0911016fb3170237b3c7edec535e1b3",
+  "editorRevision": "9b41a314b0911016fb3170237b3c7edec535e1b3",
   "files": [
     {
       "path": "index.html",
@@ -16346,8 +16346,8 @@
     },
     {
       "path": "src/ui/panels/properties/ParameterSliderControls.tsx",
-      "sha256": "4d8c258e87d9a2011139c44270467fe8cdd6cb1034750cf7b371b21ceb145b3c",
-      "bytes": 9930
+      "sha256": "40303f3dcca188e3499ef0258c082e184f2d5c17a66ee5233898e46a8987dd4f",
+      "bytes": 10279
     },
     {
       "path": "src/ui/panels/properties/RangeAdjustmentEditor.tsx",
