@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { assetSourcePlugin } from './assetSource';
+import { alphaBounds } from '@/lib/automation/generalImage/graphicFidelity';
 import { clearGraphicPrintMemo, countOutsideMaskChanges, GRAPHIC_PRINT_MAX_CALLS, graphicPrintNote, printGraphicOverLocal, type GraphicPrintOutcome } from './graphicPrintSource';
 import { SourceUnavailableError, type GenerativeSourceRequest, type SourceExecutionContext } from './types';
 
@@ -112,8 +113,11 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(requests).toHaveLength(1);
     const request = requests[0]!;
     expect(request).toMatchObject({ cropOnly: true, patchKind: 'add-integrate', graphicPrint: true, refs: ['logo'] });
-    expect(request.prompt).toContain('exact outline');
-    // The outline is the ink grown by a small margin: larger than the ink, far smaller than the crop.
+    expect(request.prompt).toContain('Do not enlarge the graphic');
+    // The outline is the ink grown by a few pixels: larger than the ink, far smaller than the crop.
+    const inkBox = alphaBounds(request.softZone!.core, W, H)!, outlineBox = alphaBounds(request.alpha, W, H)!;
+    expect(outlineBox.height - inkBox.height).toBeLessThanOrEqual(2 * 8 + 2);
+    expect(outlineBox.height - inkBox.height).toBeGreaterThanOrEqual(2 * 3);
     const outline = request.alpha.reduce((n, v) => n + (v ? 1 : 0), 0), ink = request.softZone!.core.reduce((n, v) => n + (v ? 1 : 0), 0);
     expect(ink).toBeGreaterThan(1000);
     expect(outline).toBeGreaterThan(ink);
@@ -158,6 +162,36 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(countOutsideMaskChanges(base.data, result.data as Uint8Array, requests[0]!.alpha)).toBe(0);
     expect(result.flatAsset).toBeUndefined();
     expect(notes[0]).toContain('A first print was charged and discarded');
+    // The second request is not a repeat: same outline and graphic, plus what the first reply got wrong (its colours).
+    expect(requests[1]!.prompt).toBe(`${requests[0]!.prompt} A previous attempt changed the ink colours. Use the ink colours listed above exactly, with the same hue and saturation as the reference, whatever the surface colour is.`);
+    expect(Buffer.from(requests[1]!.alpha).equals(Buffer.from(requests[0]!.alpha))).toBe(true);
+    expect(requests[1]!.refs).toEqual(requests[0]!.refs);
+  });
+
+  it('counts a reply the service charged and refused, and asks again for a smaller print', async () => {
+    const spilled = () => {
+      const error = new SourceUnavailableError('source:generative', 'The image service could not complete the request.');
+      Object.defineProperty(error, 'replyCharged', { value: true });
+      return error;
+    };
+    // First reply refused after the call (larger than its outline), second accepted.
+    let call = 0;
+    const rescued = await run({ reply: (request, local) => { if (call++ === 0) throw spilled(); return faithful(request, local); } });
+    expect(rescued.requests).toHaveLength(2);
+    expect(rescued.requests[1]!.prompt).toContain('larger than its outline, or painted over the gaps in it. Draw every part smaller');
+    expect(rescued.notes).toEqual(['The graphic was printed by the image model and matches your graphic. A first print was charged and discarded.']);
+    // Rejected, then refused after the call: two prints were charged, and the note says two.
+    clearGraphicPrintMemo();
+    call = 0;
+    const both = await run({ reply: (request, local) => { if (call++ === 1) throw spilled(); return recoloured(request, local); } });
+    expect(both.requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
+    expect(Buffer.from(both.result.data).equals(Buffer.from(both.local.data))).toBe(true);
+    expect(both.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colours differed; its size or outline differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
+    // Refused twice after the call: still two calls at most, both charged.
+    clearGraphicPrintMemo();
+    const twice = await run({ reply: () => { throw spilled(); } });
+    expect(twice.requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
+    expect(twice.notes[0]).toContain('2 paid prints were charged and discarded');
   });
 
   it('never buys a third print: two rejections keep the on-device placement and say so', async () => {
@@ -165,7 +199,7 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
     expect(Buffer.from(result.data).equals(Buffer.from(local.data))).toBe(true);
     expect(result.flatAsset ?? result.surfaceAsset).toBeDefined();
-    expect(notes).toEqual(['The image model’s print did not match your graphic closely enough, so the on-device placement is shown. 2 paid prints were charged and discarded.']);
+    expect(notes).toEqual(['The image model’s print did not match your graphic closely enough (its colours differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
   });
 
   it('does not ask twice when the paid port refuses before any reply', async () => {

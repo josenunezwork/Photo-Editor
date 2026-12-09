@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { Rect, RgbaImage } from '@/lib/marketplace/types';
-import { measureGraphicFidelity } from './graphicFidelity';
-import { composeGraphicPrint, graphicPrintMask, graphicPrintPrompt, inkOutsideMask, judgeGraphicPrint, planGraphicPrint } from './graphicPrintRoute';
+import { alphaBounds, measureGraphicFidelity, type GraphicFidelityFailure } from './graphicFidelity';
+import { composeGraphicPrint, GRAPHIC_PRINT_ROUTE, graphicPrintMask, graphicPrintPrompt, graphicPrintRetryKind, graphicPrintRetryPrompt, inkOutsideMask, judgeGraphicPrint, planGraphicPrint } from './graphicPrintRoute';
 import { fitGraphicSurfaceReference } from './graphicSurfaceReference';
 import type { InkColour } from './graphicSubstrate';
 
@@ -110,7 +110,7 @@ describe('planGraphicPrint', () => {
     expect('mask' in plan).toBe(false);
   });
 
-  it('sends the ink footprint grown by a small margin, never the whole region', () => {
+  it('sends the ink footprint grown by a few pixels, never the whole region', () => {
     const plan = planGraphicPrint({ source: before, region: REGION, inkAlpha: local.alpha, inkColours: INKS, surfaceWords: 'the box side' });
     if (plan.refused) throw new Error('refused');
     let maskPixels = 0, inkOutside = 0;
@@ -119,10 +119,49 @@ describe('planGraphicPrint', () => {
       else if (local.alpha[i]) inkOutside++;
     }
     expect(inkOutside).toBe(0);
-    expect(plan.marginPx).toBe(11);
-    expect(maskPixels).toBeLessThan(REGION.width * REGION.height * 0.35);
+    // 4% of the 109 px ink height; the old tenth (11 px) is what let the model grow the graphic into the slack.
+    expect(plan.marginPx).toBe(4);
+    expect(maskPixels).toBeLessThan(REGION.width * REGION.height * 0.3);
     expect(plan.prompt).toContain('#1B2A4A, #F28C28');
     expect(plan.prompt).toContain('the box side');
+    // The size is said in words, and the model is told not to grow the graphic into the slack.
+    const box = alphaBounds(local.alpha, W, H)!;
+    expect(plan.prompt).toContain(`about ${String(box.width)} by ${String(box.height)} pixels`);
+    expect(plan.prompt).toContain('Do not enlarge the graphic');
+    expect(plan.prompt).not.toMatch(/fill that outline|exact outline/);
+    expect(plan.prompt).toContain('do not tint the inks toward the surface colour');
+  });
+
+  it('caps the margin in pixels for a large graphic, and leaves a calibration margin as given', () => {
+    const tall = new Uint8Array(W * H);
+    for (let y = 100; y < 500; y++) for (let x = 300; x < 700; x++) if (Math.abs(Math.hypot(x - 500, y - 300) - 180) < 14) tall[y * W + x] = 255;
+    const plan = planGraphicPrint({ source: before, region: REGION, inkAlpha: tall, inkColours: INKS });
+    if (plan.refused) throw new Error('refused');
+    expect(plan.marginPx).toBe(GRAPHIC_PRINT_ROUTE.maxMarginPx);
+    // A ring keeps its hole in the outline that is sent.
+    expect(plan.mask[300 * W + 500]).toBe(0);
+    const calibration = planGraphicPrint({ source: before, region: REGION, inkAlpha: local.alpha, inkColours: INKS, maskMargin: 0.1 });
+    if (calibration.refused) throw new Error('refused');
+    expect(calibration.marginPx).toBe(11);
+  });
+
+  it('asks again with one sentence for what the first reply got wrong', () => {
+    const verdict = (reason: 'ink-outside-mask' | 'surface-bend-at-bound' | 'fidelity', failures: readonly GraphicFidelityFailure[] = []) =>
+      ({ reason, fidelity: reason === 'fidelity' ? { accepted: false, reason: failures[0]!, failures, measures: null } : null });
+    expect(graphicPrintRetryKind(null)).toBe('size');
+    expect(graphicPrintRetryKind(verdict('ink-outside-mask'))).toBe('size');
+    expect(graphicPrintRetryKind(verdict('surface-bend-at-bound'))).toBe('size');
+    expect(graphicPrintRetryKind(verdict('fidelity', ['stretched', 'colour-shift']))).toBe('size');
+    expect(graphicPrintRetryKind(verdict('fidelity', ['transform-at-bound']))).toBe('size');
+    expect(graphicPrintRetryKind(verdict('fidelity', ['missing-ink', 'colour-shift']))).toBe('shape');
+    expect(graphicPrintRetryKind(verdict('fidelity', ['colour-shift']))).toBe('colour');
+    expect(graphicPrintRetryKind(verdict('fidelity', ['lightness-shift']))).toBe('colour');
+    const first = graphicPrintPrompt(INKS);
+    const again = (['size', 'colour', 'shape'] as const).map(kind => graphicPrintRetryPrompt(first, kind));
+    expect(new Set([first, ...again]).size).toBe(4);
+    for (const prompt of again) expect(prompt.startsWith(`${first} A previous attempt`)).toBe(true);
+    expect(again[0]).toContain('smaller');
+    expect(again[1]).toContain('ink colours');
   });
 
   it('does not name an anti-aliased edge cluster as an ink', () => {
@@ -209,12 +248,33 @@ describe('judgeGraphicPrint', () => {
 
   it.each([
     ['a wrap past 44 degrees', 'edge', wrap(0.95, 0.02)],
-    ['ends 12% taller', 'keystone', (dx: number, dy: number): [number, number] => [dx, dy / (1 + 0.12 * dx / HALF)]],
+    ['ends 16% taller', 'keystone', (dx: number, dy: number): [number, number] => [dx, dy / (1 + 0.16 * dx / HALF)]],
     // A wavy baseline: it bows like a wrap seen from above, but the ends are not foreshortened as a wrap's are.
     ['a bow with no wrap', 'bow', (dx: number, dy: number): [number, number] => [dx, dy - 0.08 * HALF * (dx / HALF) ** 2]],
   ])('rejects a bend on its bound (%s)', (_name, term, unbend) => {
     const result = judge(place(before, { unbend }).image, graphicPrintMask(local.alpha, W, H, 90));
     expect(result).toMatchObject({ accepted: false, reason: 'surface-bend-at-bound', bendAtBound: [term] });
+  });
+
+  it('accepts ends 10% taller, which a small mark with a slightly larger icon end shows', () => {
+    const result = judge(place(before, { unbend: (dx, dy) => [dx, dy / (1 + 0.1 * dx / HALF)] }).image, graphicPrintMask(local.alpha, W, H, 90));
+    expect(result.fidelity?.failures ?? []).toEqual([]);
+    expect(result).toMatchObject({ accepted: true, surface: 'bent', bendAtBound: [] });
+    expect(result.warp!.keystone).toBeGreaterThan(0.08);
+  });
+
+  it('fits the bend of a print darker than its surface against an on-device render lighter than it', () => {
+    // Every edge has the opposite sign in the two images; a signed fit finds no wrap here and the gate then rejects.
+    const kraft = surface([100, 80, 58]);
+    const placed = place(kraft, { navy: [60, 170, 95] });
+    const paid = place(kraft, { navy: [15, 50, 25], unbend: WRAP }).image;
+    const result = judgeGraphicPrint({ before: kraft, paid, localProjection: placed.image, inkAlpha: placed.alpha, mask: graphicPrintMask(placed.alpha, W, H, 40), region: REGION });
+    expect(result.bendAtBound).toEqual([]);
+    expect(result.surface).toBe('bent');
+    expect(result.warp!.edge).toBeGreaterThan(0.03);
+    expect(result.fidelity!.measures!.missingInk).toBeLessThan(0.03);
+    expect(result.fidelity!.measures!.extraInk).toBeLessThan(0.03);
+    expect(result.fidelity!.measures!.edgeF1).toBeGreaterThan(0.85);
   });
 
   it('keeps the flat reference untouched when the print is flat (no bend is invented)', () => {

@@ -650,6 +650,31 @@ describe('the reservation point', () => {
     }
   });
 
+  it('marks a refusal that follows a charged reply, and no other refusal', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false, ['regional']);
+      l.spend.planTurn(REGIONAL, 2_000_000);
+      // A reply came back, was charged, and the service refused it (a print larger than its outline).
+      l.imageEdit.mockImplementationOnce(async request => {
+        throw new GeneralImageImageServiceError('invalid', 'sent', undefined, undefined, { chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros });
+      });
+      const charged = await l.dispatch(150_000, true).catch((error: unknown) => error) as { sourceKind: string; replyCharged?: true };
+      expect(charged).toMatchObject(refused);
+      expect(charged.replyCharged).toBe(true);
+      expect(Object.keys(charged)).not.toContain('replyCharged');
+      expect(l.spend.state.assignmentSettled).toBe(CHARGE);
+      // The retry slot is still there for the one further try; after it nothing is, and that refusal was never sent.
+      await l.dispatch(150_000, true);
+      const unsent = await l.dispatch(150_000, true).catch((error: unknown) => error) as { sourceKind: string; replyCharged?: true };
+      expect(unsent).toMatchObject(refused);
+      expect(unsent.replyCharged).toBeUndefined();
+      expect(l.imageEdit).toHaveBeenCalledTimes(2);
+    } finally {
+      l.dispose();
+    }
+  });
+
   it('keeps a declared slot unusable until it is planned, and never adds one afterwards', async () => {
     const l = makeLedger();
     try {
