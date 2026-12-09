@@ -3,8 +3,8 @@ import type { Compositor } from '@/engine/Compositor';
 import type { CreativeAssignmentCompiledV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { creativeAssignmentRegionFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
-import { proveCreativePartnerKeptComplementV1 } from './creativePartnerKeptProof';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { proveCreativePartnerKeptComplementV1, selectionClipsKeptWork } from './creativePartnerKeptProof';
 
 function fixture() {
   const width = 2, height = 2;
@@ -335,5 +335,43 @@ describe('kept regional complement proof', () => {
       isCurrent: () => true, signal: new AbortController().signal })).toBe(true);
     expect(rules).toEqual([{ reduce: false, increase: false, range: true }]);
     expect(cpuTileReads).toBe(0);
+  });
+});
+
+describe('selectionClipsKeptWork', () => {
+  const size = { width: 2, height: 2 };
+  const base = createRasterLayer({ id: 'base', name: 'Base', ...size });
+  const overlay = createRasterLayer({ id: 'overlay', name: 'Overlay', ...size });
+  const ask = (id: string, temperature: number, extra: Partial<Parameters<typeof createAdjustmentLayer>[0]> = {}) => createAdjustmentLayer({
+    id, name: 'Ask', ...size, adjustmentSelection: 'ignore', ...extra,
+    effects: [{ id: `${id}-e`, type: 'color-temperature', enabled: true, opacity: 1, params: { temperature, tint: 0 } }],
+  });
+  const doc = (layers: Parameters<typeof createDocument>[0]['layers']) => createDocument({ id: 'd', name: 'd', ...size, layers });
+
+  it('needs no selection proof when the Keep only appends selection-ignoring Ask layers', () => {
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.2)]), doc([base, overlay]))).toBe(false);
+  });
+
+  it('needs no selection proof for a second Keep that updates the first Keep\'s Ask layer in place', () => {
+    const baseline = doc([base, overlay, ask('cp-adj-1', 0.2)]);
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.5)]), baseline)).toBe(false);
+    // ...or that drops an earlier selection-ignoring area layer while keeping whole-photo work.
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.5)]), doc([base, overlay, ask('cp-adj-1', 0.2), ask('cp-area', 0.1)]))).toBe(false);
+  });
+
+  it('still proves against the selection for anything else', () => {
+    const baseline = doc([base, overlay]);
+    expect(selectionClipsKeptWork(doc([base, overlay]), baseline)).toBe(true);
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.2, { adjustmentSelection: undefined })]), baseline)).toBe(true);
+    // A nested layer would wake its group, whose own effects follow the selection.
+    const group = createGroupLayer({ id: 'group', name: 'Group', ...size });
+    const nested = { ...ask('cp-adj-1', 0.2), parentId: 'group' };
+    expect(doc([base, overlay, group, nested]).layers.at(-1)?.parentId).toBe('group');
+    expect(selectionClipsKeptWork(doc([base, overlay, group, nested]), doc([base, overlay, group]))).toBe(true);
+    expect(selectionClipsKeptWork(doc([{ ...base, opacity: 0.5 }, overlay, ask('cp-adj-1', 0.2)]), baseline)).toBe(true);
+    // Removing a layer that followed the selection changes pixels outside it.
+    expect(selectionClipsKeptWork(doc([base, ask('cp-adj-1', 0.2)]), baseline)).toBe(true);
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('base', 0.2)]), baseline)).toBe(true);
+    expect(selectionClipsKeptWork(doc([base, overlay, ask('cp-adj-1', 0.2)]), undefined)).toBe(true);
   });
 });

@@ -48,16 +48,22 @@ export function creativePartnerKeptPixelAcceptedV1(a: Uint8Array | Float32Array,
 
 /**
  * Whether a live selection bounds a whole-photo Keep. Every adjustment layer an Ask compile adds ignores the live
- * selection (`adjustmentSelection: 'ignore'`, see `creativePartnerSelectionContext.ts`), so when the Keep only adds
- * such layers above an unchanged baseline the edit covers the whole photo and there is no complement to prove.
- * Anything else (effects appended to the photo layer, a layer that follows the selection) is still proved against it.
+ * selection (`adjustmentSelection: 'ignore'`, see `creativePartnerSelectionContext.ts`). Past the longest unchanged
+ * prefix of layers, when every layer the Keep removes and every layer it adds or rewrites (a later Keep updates the
+ * first Keep's layer in place) is such a top-level layer, the edit covers the whole photo and there is no complement
+ * to prove. Anything else (effects appended to the photo layer, a layer that follows the selection, a nested layer
+ * whose group would clip it) is still proved against the selection.
  */
 export function selectionClipsKeptWork(document: Document, baseline: Document | undefined): boolean {
-  if (!baseline || document.layers.length <= baseline.layers.length) return true;
-  const added = document.layers.slice(baseline.layers.length);
-  if (added.some(layer => layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'
-    || baseline.layers.some(prior => prior.id === layer.id))) return true;
-  return JSON.stringify(document.layers.slice(0, baseline.layers.length)) !== JSON.stringify(baseline.layers);
+  if (!baseline) return true;
+  let prefix = 0;
+  while (prefix < baseline.layers.length && prefix < document.layers.length
+    && JSON.stringify(document.layers[prefix]) === JSON.stringify(baseline.layers[prefix])) prefix += 1;
+  const removed = baseline.layers.slice(prefix), added = document.layers.slice(prefix);
+  if (added.length === 0) return true;
+  const kept = new Set(baseline.layers.slice(0, prefix).map(layer => layer.id));
+  return [...removed, ...added].some(layer => layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'
+    || (layer.parentId ?? null) !== null || kept.has(layer.id));
 }
 
 /** Proves alpha and the unedited complement on the actual installed regional graph. */
