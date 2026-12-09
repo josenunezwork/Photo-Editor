@@ -1071,12 +1071,11 @@ export function ProjectsSection() {
           {PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)}
         </span>
       ) : null}
-      {/* The scope switch only earns its place once something is archived or deleted (or is being viewed). */}
-      {lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined) ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
+      <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
         if (archivedSearchId) selectHubProject(null);
         lifecycleViewRef.current = view;
         setLifecycleView(view);
-      }} /> : null}
+      }} />
       {showProjectActions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>

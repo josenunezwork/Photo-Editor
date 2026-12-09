@@ -49,6 +49,16 @@ export function startPrimaryAction(canPickDirectory: boolean): StartPrimaryActio
 }
 
 /**
+ * Whether the hub header's quick actions (New/Open/Import) should render for the
+ * given section. Hidden on Start — the Start tiles *are* those three actions, so
+ * showing them in the header too would duplicate the CTAs (IMP10 dedup rule).
+ * Shown on Projects and Recents, where no such tiles exist.
+ */
+export function showHubQuickActions(section: HubSection): boolean {
+  return section !== 'start';
+}
+
+/**
  * Whether the hub header search (both the sm+ field and the below-`sm` icon)
  * should render at all. Gated on the library having *any* content to search — at
  * least one durable project or one recent entry — so a fresh, empty profile shows

@@ -10,7 +10,7 @@ afterEach(() => {
   cleanup();
 });
 
-it('surfaces By Product beside View and keeps it out of the View popover', async () => {
+it('surfaces By Product beside View and keeps the View popover checkbox synced', async () => {
   const onGroupByProductChange = vi.fn();
   const user = userEvent.setup();
 
@@ -35,5 +35,9 @@ it('surfaces By Product beside View and keeps it out of the View popover', async
 
   onGroupByProductChange.mockClear();
   await user.click(screen.getByRole('button', { name: COPY.view }));
-  expect(screen.queryByRole('checkbox', { name: COPY.groupByProduct })).toBeNull();
+  const checkbox = screen.getByRole('checkbox', { name: COPY.groupByProduct }) as HTMLInputElement;
+  expect(checkbox.checked).toBe(false);
+
+  await user.click(checkbox);
+  expect(onGroupByProductChange).toHaveBeenCalledExactlyOnceWith(true);
 });
