@@ -403,6 +403,20 @@ describe('fix round 2', () => {
     expect(run.summary.spentMicros).toBe(0);
   });
 
+  it('R4-1: a malformed reservedMicros on a usage-less receipt never poisons the spend count', async () => {
+    const bad = backendWith(() => new GeneralImageModelTurnError('provider-refused', { reservedMicros: Number.NaN, usage: null } as never, 'agy-cli:turn', 'provider-unavailable' as never));
+    const run = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, maxSpendMicros: 2000, backend: bad });
+    expect(Number.isFinite(run.summary.spentMicros)).toBe(true);
+    expect(bad.calls).toHaveLength(2);
+    expect(run.summary.stoppedEarly).toBe('spend-cap');
+  });
+
+  it('R4-2: refuses a route per-call max above 100,000,000 micro-dollars before any call', async () => {
+    const huge = backendWith(() => 0, { routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: Number.MAX_SAFE_INTEGER } });
+    await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 3, backend: huge })).rejects.toThrow(/100,000,000/u);
+    expect(huge.calls).toHaveLength(0);
+  });
+
   it('R2-1c: keeps the full reservation as spent when a dispatched call fails without usage', async () => {
     const timedOut = backendWith(deadline);
     const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, maxSpendMicros: 2000, backend: timedOut });

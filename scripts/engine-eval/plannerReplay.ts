@@ -367,7 +367,9 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     if (!status.providerReady) throw new Error(`Planner ${status.provider}/${status.model} is not ready.`);
     const policyId = status.modelRouting.policyId;
     const reservation = status.modelRouting.routine.maxCostMicrosPerCall;
-    if (!Number.isSafeInteger(reservation) || reservation < 0) throw new Error('The planner route has no whole per-call max.');
+    if (!Number.isSafeInteger(reservation) || reservation < 0 || reservation > 100_000_000) {
+      throw new Error('The planner route has no whole per-call max between 0 and 100,000,000 micro-dollars.');
+    }
     // A route max of 0 cannot hold anything: every call holds at least one micro-dollar, so a $0 cap dispatches nothing.
     const hold = Math.max(1, reservation);
     maxSpendMicros = options.maxSpendMicros ?? options.concurrency * hold;
@@ -397,7 +399,8 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     const settle = (receipt: GeneralImageModelReceipt | null | undefined, sent: boolean) => {
       heldMicros -= hold;
       const reported = receipt?.usage?.estimatedCostMicros;
-      const kept = Math.max(hold, receipt?.reservedMicros ?? 0);
+      const held = receipt?.reservedMicros;
+      const kept = typeof held === 'number' && Number.isSafeInteger(held) && held > hold ? held : hold;
       spentMicros += !sent ? 0 : typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= 0 ? reported : kept;
       // Wake workers waiting for a sibling's hold to clear.
       const wake = released;
