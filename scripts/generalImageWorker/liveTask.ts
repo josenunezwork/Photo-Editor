@@ -111,6 +111,9 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
  * shows the smaller regional hold of the worker's own service, which this tool does not read, so it records no line
  * instead of one the panel would not have shown.
  */
+/** The live task runs with the near-miss second call on (its own slot, within --max-image-cost); the product UI leaves it off. */
+export const LIVE_TASK_NEAR_MISS = 'auto' as const;
+
 export function liveTaskPaidShownBeforeStart(
   options: Pick<LiveTaskOptions, 'maxImageCostMicros' | 'paidGraphicPrint' | 'markedArea'>,
   planner: Pick<GeneralImageLauncherBackendConfiguration, 'imageCost'>,
@@ -120,7 +123,10 @@ export function liveTaskPaidShownBeforeStart(
   if (planner.imageCost === null || options.maxImageCostMicros <= 0 || options.markedArea) return null;
   return describePendingPaidAction({
     entry: 'start', allowImageServices: true, perImageMicros: planner.imageCost, maxCallHoldMicros: planner.imageCost, view, remainingAllowanceMicros: options.maxImageCostMicros,
-    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput) }),
+    // The live task's controller declares the near-miss slot for its Start turn (LIVE_TASK_NEAR_MISS), so the line
+    // recorded as shown includes it, as the turn it plans does.
+    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput),
+      nearMissRefine: LIVE_TASK_NEAR_MISS === 'auto' }),
   });
 }
 
@@ -414,8 +420,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
       createTaskId: () => 'live-task',
       ...(options.paidGraphicPrint ? {} : { paidGraphicPrint: false }),
-      // The near-miss second call is on here (its own slot, within --max-image-cost); the product UI leaves it off.
-      nearMissSecondPaid: 'auto',
+      nearMissSecondPaid: LIVE_TASK_NEAR_MISS,
       ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
     });
     let firstCandidateSeconds: number | null = null;

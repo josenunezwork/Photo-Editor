@@ -24,6 +24,8 @@ export const NEAR_MISS_BOX_MARGIN_PX = 8;
 /** The refinement must cut the residual's departure by this share and by at least NEAR_MISS_MIN_GAIN_LEVELS. */
 export const NEAR_MISS_MIN_RELATIVE_GAIN = 0.25;
 export const NEAR_MISS_MIN_GAIN_LEVELS = 1;
+/** A fill whose spread is under this share of its ring's reads as flat (texture lost) to the witness. */
+export const NEAR_MISS_FLAT_FILL_SPREAD_SHARE = 0.5;
 const RING_INNER_PX = 2;
 const RING_OUTER_PX = 10;
 const NORM_GRID = 10_000;
@@ -232,7 +234,8 @@ function median(values: number[]): number {
 
 /**
  * How far the residual zone departs from the ring just outside it (2-10 px), in luma levels: the mean absolute departure
- * from the ring's median (or the median step when larger), plus any texture the fill lost (ring 3x3 high-pass MAD above the fill's).
+ * from the ring's median beyond the ring's own spread (or the median step when larger), plus the texture the fill lost
+ * (the larger of the ring's 3x3 high-pass MAD and its coarse spread above the fill's).
  * A soft lighter blur scores on both terms; a leftover object over part of the residual scores on the first.
  */
 export function measureNearMissResidualDeparture(raster: Raster, zone: PaidRemovalZone): number {
@@ -282,11 +285,22 @@ export function measureNearMissResidualDeparture(raster: Raster, zone: PaidRemov
   };
   // The median step, or the mean absolute departure from the ring's median when larger: a leftover that covers only part
   // of the residual (finding boxes are grown, so it is often under half) moves the mean but not the median.
+  // A departure is counted only beyond the ring's own spread (mean absolute deviation about its median), so the true
+  // surface of a striped or busy ring scores near 0 rather than its own texture amplitude.
   const ringMedian = median(ring.slice());
-  const meanDeparture = inside.reduce((sum, v) => sum + Math.abs(v - ringMedian), 0) / inside.length;
+  const spread = (values: number[], centre: number) => values.reduce((sum, v) => sum + Math.abs(v - centre), 0) / values.length;
+  const ringSpread = spread(ring, ringMedian);
+  const meanDeparture = inside.reduce((sum, v) => sum + Math.max(0, Math.abs(v - ringMedian) - ringSpread), 0) / inside.length;
   const tone = Math.max(Math.abs(median(inside) - ringMedian), meanDeparture);
-  const textureLoss = hpInside.length && hpRing.length ? Math.max(0, mad(hpRing) - mad(hpInside)) : 0;
-  return tone + textureLoss;
+  // Texture the fill lost: fine texture (3x3 high-pass MAD), or the coarse spread of the ring's surface (a flat grey
+  // fill over stripes keeps the tone but loses all of the spread). Review round 2: a flat fill must not score cleaner
+  // than the true surface; the flow skips its flatter-fill check for the near-miss pass, so this term carries it.
+  const fineLoss = hpInside.length && hpRing.length ? Math.max(0, mad(hpRing) - mad(hpInside)) : 0;
+  // Counted only for a fill carrying under half the ring's spread: a ring that mixes two surfaces (the paid fill and
+  // the photo around it) has more spread than either, and a true fill of one of them must not pay for that.
+  const insideSpread = spread(inside, median(inside.slice()));
+  const coarseLoss = insideSpread < NEAR_MISS_FLAT_FILL_SPREAD_SHARE * ringSpread ? ringSpread - insideSpread : 0;
+  return tone + Math.max(fineLoss, coarseLoss);
 }
 
 export interface NearMissChoiceInput {

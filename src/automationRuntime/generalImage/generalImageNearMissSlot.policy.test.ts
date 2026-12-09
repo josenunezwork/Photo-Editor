@@ -256,7 +256,7 @@ describe('the near-miss call has its own slot', () => {
     }
   });
 
-  it('a one-call turn planned with the near-miss slot keeps the empty-reply give-back for its first call', async () => {
+  it('a turn planned with the near-miss slot keeps the empty-reply give-back, and the retry uses up the near-miss place', async () => {
     let view = { ...initialGeneralImageTaskView(), assignmentId: 'assignment-1', taskId: 'task-1' };
     const imageEdit = vi.fn(async (request: { maxCostMicros: number }) => ({ pixels: draft(130), summary: 'Edited.', measurements: {},
       chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros }));
@@ -264,9 +264,10 @@ describe('the near-miss call has its own slot', () => {
       view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'task-1' }; },
       disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: vi.fn(),
     });
-    const dispatch = () => spend.dispatchImageEdit({
+    const dispatch = (nearMiss = false) => spend.dispatchImageEdit({
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Remove.', source: sourceAsset, mask: personMask, maxCostMicros: REGIONAL, cropOnly: true,
-    }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels });
+    }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels, ...(nearMiss ? { nearMiss: true } : {}) });
+    const dispatchNearMiss = () => dispatch(true);
     try {
       spend.startAssignment(10_000_000, false, ['near-miss']);
       spend.planTurn(REGIONAL, 10_000_000);
@@ -276,6 +277,8 @@ describe('the near-miss call has its own slot', () => {
       await dispatch();
       expect(spend.releaseTurnPaidCallSlot()).toBe(false);
       await expect(dispatch()).rejects.toMatchObject({ sourceKind: 'source:generative' });
+      // Shown as two tries: the first call and its retry were both; the near-miss call has no place left.
+      await expect(dispatchNearMiss()).rejects.toMatchObject({ sourceKind: 'source:generative' });
       expect(imageEdit).toHaveBeenCalledTimes(2);
     } finally {
       spend.dispose();

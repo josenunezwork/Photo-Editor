@@ -1083,12 +1083,19 @@ export function createGeneralImageSpendLedger(
    * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
    * in a one-call turn. In a turn shown as "up to N tries" the retry must instead fit a slot still free, so the
    * turn never sends more calls than were shown. The near-miss slot is not counted (it is the near-miss call's own),
-   * and an empty near-miss reply gives nothing back. Returns whether the place was given back.
+   * but the retry uses up its place, and an empty near-miss reply gives nothing back. Returns whether the place was given back.
    */
   function releaseTurnPaidCallSlot(): boolean {
     if (turnEmptyGiveBack || state.turnPaidImageCallLimit - (turnNearMissPlanned ? 1 : 0) > 1
-      || lastTurnSlot?.turn !== turnSequence || lastTurnSlot.nearMiss) return false;
+      || lastTurnSlot?.turn !== turnSequence || lastTurnSlot.nearMiss
+      || (turnNearMissPlanned && state.turnNearMissHold === null)) return false;
     turnEmptyGiveBack = true;
+    // The retry takes the near-miss slot's place (review round 2): a turn shown as "up to 2 tries" sends the first
+    // call and its retry, and then no near-miss call, so it never sends more calls than were shown.
+    if (turnNearMissPlanned) {
+      state.turnNearMissHold = null;
+      state.turnPaidImageCallLimit -= 1;
+    }
     freeTurnSlot(lastTurnSlot);
     ports.set({ pendingPaidTurn: pendingPaidTurn() });
     return true;

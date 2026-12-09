@@ -84,6 +84,11 @@ The flow wiring landed in `layerProgramFlow.ts` (`startNearMissPaid`). Three cho
   showed one image but could send two, the slot turned on `sendSecondPaidDraft`, and it broke the owner-approved
   empty-reply retry. Pinned by `generalImageNearMissSlot.policy.test.ts`.
 
+  Review round 2 (2026-12-08): an 'auto' turn kept both the empty-reply give-back and the near-miss slot, so a turn
+  shown as two tries could send three; the retry now uses up the near-miss slot's place. The CLI's recorded "shown
+  before start" line now includes the near-miss slot. Pinned by `generalImageNearMissAttack.policy.test.ts` and
+  `scripts/generalImageWorker/liveTask.test.ts`.
+
 - **Found by the $0 real-flow replay** (`layerProgramFlow.nearMissReplay.test.ts`, synthetic, plus a saved live
   watch response through `NEAR_MISS_REPLAY_DIR`). Each was proven by break-and-restore.
   1. The fence is the registered paid zone, not the first patch's written alpha. Where the provider returned the
@@ -93,6 +98,10 @@ The flow wiring landed in `layerProgramFlow.ts` (`startNearMissPaid`). Three cho
   3. The witness tone term is the larger of the median step and the mean absolute departure from the ring's median.
      The finding boxes are grown by 8 px, so a leftover often covers under half of the residual, and the median
      alone missed it ("no-measurable-gain").
+  4. (Review round 2) The tone counts a departure only beyond the ring's own spread, and the witness adds the coarse
+     spread a fill lost when it carries under half the ring's (`NEAR_MISS_FLAT_FILL_SPREAD_SHARE`), so a flat grey fill
+     over stripes no longer scores cleaner than the true surface. This stands in for the flatter-fill check the flow
+     skips for this pass; the leftover-object fix still holds on the saved replay (41.4 -> 0.4).
 
 Default: the flow's setting resolves to `'auto'`, but the task controller plans the near-miss slot only when the
 caller passes `'auto'`, so in the product UI the call is not made (no slot) until every paid control that can start
