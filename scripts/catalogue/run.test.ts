@@ -864,21 +864,26 @@ it('parallel prepare closes late successful startups and preserves the primary f
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 });
 
-it('parallel prepare preserves affinity on a non-prefix selection and serializes the shared cleaner', async () => {
+it('parallel prepare preserves affinity on a non-prefix selection and cleans sources in the slot children', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-selection-'));
   try {
     const options = await parallelFixture(root);
-    const sessions = parallelSessions(false);
+    // Real slot children: this test asserts the off-thread clean path.
+    const sessions = parallelSessions(false, undefined, false);
     const createGuard = prepareMarkGuard.createPrepareMarkGuard;
-    let cleans = 0, active = 0, peak = 0, learned = 0;
+    let cleans = 0, offThread = 0, learned = 0;
     vi.spyOn(prepareMarkGuard, 'createPrepareMarkGuard').mockImplementation(count => {
       const guard = createGuard(count);
       return { ...guard,
         learn: async sources => { learned++; await guard.learn(sources); },
-        cleanSource: async bytes => {
-          cleans++; active++; peak = Math.max(peak, active);
-          try { await new Promise<void>(resolve => setImmediate(resolve)); return await guard.cleanSource(bytes); }
-          finally { active--; }
+        cleanSource: async (bytes, offload) => {
+          cleans++;
+          // In-process cleans stay serialized inside the guard (prepareMarkGuard.test.ts); here every clean has a child.
+          return guard.cleanSource(bytes, offload && (async job => {
+            const outcome = await offload(job);
+            if (outcome && 'result' in outcome) offThread++;
+            return outcome;
+          }));
         } };
     });
     const result = (await runCatalogue({ ...options, concurrency: 3, only: ['parallel-1.png', 'parallel-4.png', 'parallel-5.png'] }, () => {}))!;
@@ -887,9 +892,9 @@ it('parallel prepare preserves affinity on a non-prefix selection and serializes
     expect(sessions.analysis.size).toBe(6);
     expect(sessions.rendered).toHaveLength(3);
     for (const row of sessions.rendered) expect(row.session).toBe(sessions.analysis.get(row.name));
-    expect({ learned, cleans, peak }).toEqual({ learned: 1, cleans: 6, peak: 1 });
+    expect({ learned, cleans, offThread }).toEqual({ learned: 1, cleans: 6, offThread: 6 });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
-});
+}, 30_000);
 
 it.each([1, 3])('parallel prepare resumes a successful durable prefix byte-identically at concurrency %s', async concurrency => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-exact-resume-'));
