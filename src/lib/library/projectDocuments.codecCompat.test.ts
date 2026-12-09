@@ -241,6 +241,20 @@ describe('project snapshot pixel codec compatibility across the move to the reco
     expect(mask?.data).toEqual(maskPixels().data);
   });
 
+  it('reads every layer and mask before the first encode goes to the worker, so one save is one moment', async () => {
+    const counts = await installInProcessRecoveryWorker();
+    const { document } = photoDocument();
+    const readsAt: number[] = [];
+    await saveProjectDocumentSnapshot({
+      document, fidelity: 'editable', composite: compositePixels(),
+      readLayerPixels: () => { readsAt.push(counts.encode); return sourcePixels(); },
+      readMaskPixels: () => { readsAt.push(counts.encode); return maskPixels(); },
+    });
+
+    expect(readsAt).toEqual([0, 0]);
+    expect(counts.encode).toBe(3);
+  });
+
   it('still saves and reads when the worker dies', async () => {
     const dead = installDeadRecoveryWorker();
     const ids = await storeOldCodecSnapshot('old-codec-doc');

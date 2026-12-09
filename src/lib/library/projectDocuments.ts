@@ -804,15 +804,25 @@ function* prepareProjectDocumentSnapshotSteps(input: ProjectDocumentSnapshotInpu
     return ref;
   }
 
-  const compositeRef = yield* encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
-
+  // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
+  // live layers, and a save must capture all of them at the same moment, not between worker round trips.
+  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
   if (input.fidelity !== 'flattened') {
     for (const layer of document.layers) {
       const sourceSize = layerSourceSize(layer);
       const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
+      if (sourcePixels) assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+      const maskPixels = layer.hasMask && readMaskPixels ? readMaskPixels(layer) : null;
+      if (maskPixels) assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
+      captured.push({ layer, sourcePixels, maskPixels });
+    }
+  }
 
+  const compositeRef = yield* encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
+
+  if (input.fidelity !== 'flattened') {
+    for (const { layer, sourcePixels, maskPixels } of captured) {
       if (sourcePixels) {
-        assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
         const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
         if (
           sourcePixels === composite
@@ -828,13 +838,8 @@ function* prepareProjectDocumentSnapshotSteps(input: ProjectDocumentSnapshotInpu
         }
       }
 
-      if (layer.hasMask && readMaskPixels) {
-        const maskPixels = readMaskPixels(layer);
-
-        if (maskPixels) {
-          assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-          yield* encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
-        }
+      if (maskPixels) {
+        yield* encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
       }
     }
   }
