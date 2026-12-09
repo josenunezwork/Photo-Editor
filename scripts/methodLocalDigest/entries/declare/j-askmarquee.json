@@ -1,0 +1,6 @@
+{
+  "lane": "j-askmarquee",
+  "files": ["src/engine/ops/registry.ts"],
+  "kind": "equivalent",
+  "reason": "effectsHash adds a `selection` key only when a node carries selection:'ignore'. Saved Looks never set it (only the Ask selection-neutral compiler does), so their hashes and outputs are byte-identical; executor clip skipping applies only to marked nodes."
+}
