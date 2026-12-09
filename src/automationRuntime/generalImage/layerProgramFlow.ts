@@ -214,6 +214,7 @@ import {
 import {
   attachConcreteFixesToVerdict,
   compareLayerProgramVerdicts,
+  compareReviewerDecidedPaidVerdicts,
   changedPixelBoundingBox,
   shouldSkipReview,
   synthesizeVerdict,
@@ -4464,6 +4465,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         let candidateWasPaid = pendingPaidRepair !== null;
         const paidCandidate = pendingPaidRepair ? { route: pendingPaidRepair.regionalRoute ?? 'review-finding' as const, layerId: pendingPaidRepair.layer.id } : null;
         let paidWonComparison = false;
+        let paidReviewerDecides = false;
         if (pendingPaidRepair) {
           const evidence: PendingPaidRepair = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
@@ -4631,6 +4633,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
           paidWonComparison = !reviewerDecides;
+          paidReviewerDecides = reviewerDecides;
           onProgram?.(program);
         }
         if (surgicalModelCheck && evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
@@ -5672,7 +5675,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // roll it back.
         const paidStands = paidWonComparison && !measured.fastFailed && !verdict.doubts.some(doubt =>
           doubt.primitive === 'protected-detail' && !bestVerdict?.doubts.some(old => old.findingId === doubt.findingId));
-        const comparison = paidStands ? -1 : bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
+        // A paid draft the reviewer decides (a soft showdown loss) is ranked on the critic's reading, not on calibration
+        // gating that differs between its generative layer and the local inpaint layer.
+        const compareVerdicts = paidReviewerDecides ? compareReviewerDecidedPaidVerdicts : compareLayerProgramVerdicts;
+        const comparison = paidStands ? -1 : bestVerdict ? compareVerdicts(verdict, bestVerdict, {
           resolvedTargetFinding: evaluatingRepair ? lastRepairTargetDoubt?.findingId : undefined,
         }) : -1;
         // A repair the critic could not review (a malformed, truncated, timed-out or failed reply) is unreviewed, not
