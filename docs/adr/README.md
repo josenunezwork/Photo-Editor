@@ -258,3 +258,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0249 | [ADR draft (w7-nearmiss): a near-miss paid removal may get one focused second regional call](0249-adr-draft-w7-nearmiss-a-near-miss-paid-removal-may-get-one.md) |
 | 0250 | [ADR — Draft: The paid graphic print asks for the graphic at its own size, asks differently the second time, and is judged against what a real print does](0250-adr-draft-the-paid-graphic-print-asks-for-the-graphic-at-its.md) |
 | 0251 | [Draft ADR g-nearmissui: the near-miss second call is on in the product screens](0251-draft-adr-g-nearmissui-the-near-miss-second-call-is-on-in.md) |
+| 0252 | [Draft ADR catnb3: the catalogue clean plate is a Nano Banana 3 hard-mask crop](0252-draft-adr-catnb3-the-catalogue-clean-plate-is-a-nano-banana-3-hard-mask-crop.md) |

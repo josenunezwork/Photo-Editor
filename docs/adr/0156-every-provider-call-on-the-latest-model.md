@@ -71,7 +71,8 @@ own output limit, so a larger reply settles at its real cost as an overage. Hold
 $0.15 regional floor); the full-photo bound rises from $0.62 to $0.81 with the larger input limit. Nano Banana 3 calls
 carry the execution revision suffix `-nb3-v1`. `gemini-nano-banana-2.1` stays priced and admitted
 (`--gemini-image-model nano-banana-2.1`), on its own canvases and bodies, so a saved configuration still runs. The
-offline pilot and catalogue clean-plate scripts still name 2.1 with their own fixed 1K carrier table.
+offline pilot still names 2.1 with its own fixed 1K carrier table. The catalogue clean plate moved to Nano Banana 3 with
+the tagged hard mask on 2026-12-09 (ADR 0252) and keeps the 2.1 envelope for photos that cannot take the crop.
 
 Review follow-up, same day. Without an output cap the regional quote is no longer a bound, so the Nano Banana 3 price
 row carries its own measured allowance. Thought tokens on 34 live 1K regional calls: minimal (removal, clean plate)
