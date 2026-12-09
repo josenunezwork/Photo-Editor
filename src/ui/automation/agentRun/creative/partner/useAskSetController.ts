@@ -258,6 +258,9 @@ interface AskSetPrepTarget {
   readonly initialThumb: string | null;
 }
 
+/** The set's tone samples keyed by photo id, in the order the run reached the photos. */
+type AskSetTonePool = Map<string, ProductToneSample>;
+
 /** The set's blur rule: very soft, or much softer than the set's median sharpness. */
 function isBlurryAgainstSet(sharpness: number, median: number): boolean {
   return sharpness < 16 || (sharpness < median * 0.18 && sharpness < 34);
@@ -296,7 +299,8 @@ interface AskSetPrepContext {
    * that came before it (settleRetryTone), or carried over by a scope change that brings back only kept photos.
    */
   toneSettled: boolean;
-  readonly collectedToneSamples: ProductToneSample[];
+  /** The set's tone pool, one sample per photo id: whatever path measures a photo, it never counts twice. */
+  readonly collectedToneSamples: AskSetTonePool;
   /** Photos whose place in the tone pool is decided (measured, set aside, failed, or kept), in the run's order. */
   readonly reached: Set<string>;
   readonly provisionalAdjustments: Map<string, ImageToneAdjustment>;
@@ -907,7 +911,7 @@ export function useAskSetController(options: {
     setPreparing(value);
   }, []);
   const referenceProfileRef = useRef<ReferenceLookProfile | null>(null);
-  const frozenToneSamplesRef = useRef<readonly ProductToneSample[]>([]);
+  const frozenToneSamplesRef = useRef<ReadonlyMap<string, ProductToneSample>>(new Map());
   /** The whole-set tone target the set settled to (final plan); a Retry is matched to it, not to a new median. */
   const frozenToneTargetRef = useRef<ToneTarget | null>(null);
   const followUpStateRef = useRef<SetFollowUpConversationState>({
@@ -1082,7 +1086,7 @@ export function useAskSetController(options: {
     lastChangeKindRef.current = null;
     lastKeptIdsRef.current = [];
     referenceProfileRef.current = null;
-    frozenToneSamplesRef.current = [];
+    frozenToneSamplesRef.current = new Map();
     frozenToneTargetRef.current = null;
     setInspection(null);
     setStorageNotice(null);
@@ -1636,6 +1640,35 @@ export function useAskSetController(options: {
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
+  /** The set-level blur check the run's settle pass applies: every photo not kept, judged against one median. */
+  const applySetBlur = useCallback((median: number) => commitTiles(current => current.map(tile => {
+    if (isTileFrozen(tile.id)) return tile;
+    const internal = internalMapRef.current.get(tile.id);
+    const blurry = Boolean(internal && isBlurryAgainstSet(internal.sharpnessScore, median));
+    return blurry === tile.isBlurry ? tile : { ...tile, isBlurry: blurry };
+  })), [commitTiles, isTileFrozen]);
+
+  /**
+   * The one place a photo's preparation ends ready (drafted, a product choice, a scene photo, set aside): its
+   * preparation Retry flags are cleared, so its next Retry is routed by what it is now (an engine failure goes back
+   * to the engine), and it gets the set's blur check. During the run and its stopped-run settle the blur check waits
+   * for the set-level pass over the settled median (applySetBlur); a Retry is judged at once against that median.
+   */
+  const settleTilePrepared = useCallback((tileId: string, ctx: AskSetPrepContext, mode: 'set' | 'retry' | 'measure') => {
+    const internal = internalMapRef.current.get(tileId);
+    if (!internal) return;
+    internal.prepFailed = false;
+    internal.errorNote = undefined;
+    const settled = prepSettledSharpRef.current;
+    const median = settled?.ctx === ctx ? settled.median
+      : mode === 'retry' ? setSharpnessMedian(internalMapRef.current.values()) : null;
+    commitTiles(current => current.map(item => {
+      if (item.id !== tileId) return item;
+      const isBlurry = median === null ? item.isBlurry : isBlurryAgainstSet(internal.sharpnessScore, median);
+      return item.prepRetry || item.isBlurry !== isBlurry ? { ...item, prepRetry: false, isBlurry } : item;
+    }));
+  }, [commitTiles]);
+
   /**
    * Prepares one photo of the set on this device: reads it, cuts it out when asked, analyses it and renders its
    * draft. The set run calls it per photo; a preparation Retry calls it again for one photo ('retry' plans tone
@@ -1771,6 +1804,7 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note: skipNote,
           }));
+          settleTilePrepared(entry.id, ctx, mode);
           return 'set-aside';
         }
 
@@ -1793,28 +1827,29 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note,
           }));
+          settleTilePrepared(entry.id, ctx, mode);
           return 'choose';
         }
 
         if (mode === 'measure') {
           // The photo joins the tone pool where the run would have joined it; its draft waits for its own Retry.
-          if (toneMatchMod) collectedToneSamples.push(internal.toneSample);
+          if (toneMatchMod) collectedToneSamples.set(entry.id, internal.toneSample);
           return 'measured';
         }
         let provisionalTone: ImageToneAdjustment | null = null;
         if (toneMatchMod && mode === 'set') {
-          collectedToneSamples.push(internal.toneSample);
-          const provisionalPlan = toneMatchMod.planSetToneMatch(collectedToneSamples, toneBounds);
+          collectedToneSamples.set(entry.id, internal.toneSample);
+          const provisionalPlan = toneMatchMod.planSetToneMatch([...collectedToneSamples.values()], toneBounds);
           provisionalTone = provisionalPlan.adjustments.get(entry.id) ?? null;
           if (provisionalTone) provisionalAdjustments.set(entry.id, provisionalTone);
         } else if (toneMatchMod && pointLanded) {
           // A point-fixed photo is planned from outside the frozen samples, exactly as its point fix planned it.
-          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, frozenToneSamplesRef.current, internal.toneSample, compiled);
+          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, [...frozenToneSamplesRef.current.values()], internal.toneSample, compiled);
         } else if (toneMatchMod) {
           // One rule for every Retry: its tone target is the one its never-failed siblings were rendered with, frozen
           // once (retryPreparedTile settles it first after a Stop that came before the run's settle pass). The set is
           // not rewritten, so no other draft or kept photo moves, and the fresh sample never joins that target.
-          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, frozenToneSamplesRef.current, internal.toneSample, compiled, true,
+          provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, [...frozenToneSamplesRef.current.values()], internal.toneSample, compiled, true,
             frozenToneTargetRef.current);
         }
         internal.toneAdjustment = provisionalTone;
@@ -1909,6 +1944,7 @@ export function useAskSetController(options: {
           colorRangeFractions: analyzed.statistics?.colorRangeFractions,
           note: internal.defaultNote,
         }));
+        settleTilePrepared(entry.id, ctx, mode);
       } catch {
         if (signal.aborted) return 'aborted';
         internal.prepFailed = true;
@@ -1924,7 +1960,7 @@ export function useAskSetController(options: {
       }
       return 'drafted';
     },
-    [makePngUrl, readWorkingPixelsForTarget],
+    [makePngUrl, readWorkingPixelsForTarget, settleTilePrepared],
   );
 
   /**
@@ -1933,7 +1969,7 @@ export function useAskSetController(options: {
    * pool, so they store the same target.
    */
   const freezeSetTone = useCallback((ctx: AskSetPrepContext, toneMatchMod: NonNullable<AskSetPrepInputs['toneMatchMod']>) => {
-    const plan = toneMatchMod.planSetToneMatch(ctx.collectedToneSamples, ctx.toneBounds);
+    const plan = toneMatchMod.planSetToneMatch([...ctx.collectedToneSamples.values()], ctx.toneBounds);
     if (prepContextRef.current === ctx) {
       frozenToneSamplesRef.current = ctx.collectedToneSamples;
       frozenToneTargetRef.current = { targetLuminance: plan.targetLuminance, targetNeutralPoint: plan.targetNeutralPoint,
@@ -1953,10 +1989,15 @@ export function useAskSetController(options: {
     if (ctx.toneSettled || !inputs.toneMatchMod) return true;
     for (const entry of ctx.targets) {
       if (signal.aborted || prepContextRef.current !== ctx) return false;
-      if (ctx.reached.has(entry.id)) continue;
+      // Only photos without a sample are measured: one the run pooled before Stop (Stop during its draft render) is
+      // already in the pool, exactly as the run's settle pass would see it.
+      if (ctx.reached.has(entry.id) || ctx.collectedToneSamples.has(entry.id)) {
+        ctx.reached.add(entry.id);
+        continue;
+      }
       const internal = internalMapRef.current.get(entry.id);
       if (internal && isTileFrozen(entry.id)) {
-        if (internal.toneSample) ctx.collectedToneSamples.push(internal.toneSample);
+        if (internal.toneSample) ctx.collectedToneSamples.set(entry.id, internal.toneSample);
       } else if (internal) {
         const outcome = await prepareSetTile(entry, ctx, inputs, signal, 'measure');
         if (outcome === 'aborted' || signal.aborted || prepContextRef.current !== ctx) return false;
@@ -1967,9 +2008,11 @@ export function useAskSetController(options: {
     if (prepSettledSharpRef.current?.ctx !== ctx && [...internalMapRef.current.values()].some(item => Number.isFinite(item.sharpnessScore))) {
       prepSettledSharpRef.current = { ctx, median: setSharpnessMedian(internalMapRef.current.values()) };
     }
+    // The run's set-level blur check, which Stop kept the run from applying, over the same median.
+    if (prepSettledSharpRef.current?.ctx === ctx) applySetBlur(prepSettledSharpRef.current.median);
     ctx.toneSettled = true;
     return true;
-  }, [freezeSetTone, isTileFrozen, prepareSetTile]);
+  }, [applySetBlur, freezeSetTone, isTileFrozen, prepareSetTile]);
 
   const runPreparation = useCallback(
     async (
@@ -2128,7 +2171,7 @@ export function useAskSetController(options: {
       // The kept photos a scope change brings back were rendered with the old set's frozen tone target. If they are
       // all it brings back, the new context carries that target, so a later Retry is matched to it.
       const carriedTone = preserveKept && prepContextRef.current?.toneSettled
-        ? { samples: [...frozenToneSamplesRef.current], target: frozenToneTargetRef.current } : null;
+        ? { samples: [...frozenToneSamplesRef.current.values()], target: frozenToneTargetRef.current } : null;
       tearDownReplacedSet(preserveKept);
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
@@ -2142,7 +2185,7 @@ export function useAskSetController(options: {
       setIntent(compiled);
       const activeCompiled = compiled;
       const toneBounds = { matchWhiteBalance: compiled.toneMatch === 'full', scope: compiled.toneScope };
-      const collectedToneSamples: ProductToneSample[] = [];
+      const collectedToneSamples: AskSetTonePool = new Map();
       const provisionalAdjustments = new Map<string, ImageToneAdjustment>();
       let recordedFirstMs = null as number | null;
       const patchTile = (tileId: string, updater: (prev: AskSetTileView) => AskSetTileView) => {
@@ -2342,7 +2385,7 @@ export function useAskSetController(options: {
               internal.toneSample = { ...internal.toneSample, id: keptIdRemap.get(internal.toneSample.id)! };
             }
           }
-          collectedToneSamples.push(...remapped);
+          for (const sample of remapped) collectedToneSamples.set(sample.id, sample);
           frozenToneTargetRef.current = carriedTone.target;
           for (const entry of rawTargets) ctx.reached.add(entry.id);
           ctx.toneSettled = true;
@@ -2375,7 +2418,7 @@ export function useAskSetController(options: {
         const internal = internalMapRef.current.get(entry.id);
         if (!internal) continue;
         if (isTileFrozen(entry.id)) {
-          if (internal.toneSample) collectedToneSamples.push(internal.toneSample);
+          if (internal.toneSample) collectedToneSamples.set(entry.id, internal.toneSample);
           ctx.reached.add(entry.id);
           setPreparedCount(idx + 1);
           continue;
@@ -2437,14 +2480,7 @@ export function useAskSetController(options: {
 
       if (abort.signal.aborted) return;
 
-      const settledTiles = commitTiles(current =>
-        current.map(tile => {
-          if (isTileFrozen(tile.id)) return tile;
-          const internal = internalMapRef.current.get(tile.id);
-          const blurry = Boolean(internal && isBlurryAgainstSet(internal.sharpnessScore, medSharp));
-          return blurry === tile.isBlurry ? tile : { ...tile, isBlurry: blurry };
-        }),
-      );
+      const settledTiles = applySetBlur(medSharp);
       const outcomes = countAskSetOutcomes(settledTiles);
       const toneSummary = askSetToneSummary(settledTiles);
 
@@ -2456,7 +2492,7 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [beginSetLifecycleEvent, captureReply, commitTiles, freezeSetTone, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
+    [applySetBlur, beginSetLifecycleEvent, captureReply, commitTiles, freezeSetTone, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
       prepareSetTile, readWorkingPixelsForTarget, tearDownReplacedSet],
   );
 
@@ -3419,16 +3455,8 @@ export function useAskSetController(options: {
         showError();
         return;
       }
+      // A ready outcome already went through settleTilePrepared (flags cleared, the set's blur check).
       latestPrepRetryRef.current.delete(tileId);
-      if (outcome !== 'failed') {
-        internal.prepFailed = false;
-        internal.errorNote = undefined;
-        // The same blur check the set's settle pass gave its siblings, against the same set median.
-        const settled = prepSettledSharpRef.current;
-        const median = settled?.ctx === ctx ? settled.median : setSharpnessMedian(internalMapRef.current.values());
-        const blurry = isBlurryAgainstSet(internal.sharpnessScore, median);
-        commitTiles(current => current.map(item => item.id === tileId && item.isBlurry !== blurry ? { ...item, isBlurry: blurry } : item));
-      }
     })();
     return true;
   }, [commitTiles, isTileFrozen, prepareSetTile, settleRetryTone]);
@@ -3658,7 +3686,7 @@ export function useAskSetController(options: {
         let toneAdjustment = internal.toneAdjustment;
         if (activeIntent.toneMatch !== 'none') {
           const { planSetToneMatch } = await import('@/lib/marketplace/toneMatch');
-          toneAdjustment = toneAgainstFrozenSet(planSetToneMatch, frozenToneSamplesRef.current, analyzed.toneSample, activeIntent);
+          toneAdjustment = toneAgainstFrozenSet(planSetToneMatch, [...frozenToneSamplesRef.current.values()], analyzed.toneSample, activeIntent);
         }
         const candidate: InternalTileData = {
           ...internal,

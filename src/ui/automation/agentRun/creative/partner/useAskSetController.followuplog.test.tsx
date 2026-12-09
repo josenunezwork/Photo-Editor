@@ -526,11 +526,16 @@ function mulberry32(seed: number) {
 /** Follow-up renders (no signal) wait while `hold` is set; preparation and Retry renders carry a signal and pass. */
 function holdFollowUpRenders() {
   const real = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
-  const state = { hold: null as Promise<void> | null, held: 0 };
+  // `draftHold` holds the `draftAt`-th preparation render (a set run's first drafts carry a signal) from now on.
+  const state = { hold: null as Promise<void> | null, held: 0, draftHold: null as Promise<void> | null, draftAt: 0, drafts: 0 };
   vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
     if (!signal && state.hold) {
       state.held += 1;
       await state.hold;
+    }
+    if (signal && state.draftHold) {
+      state.drafts += 1;
+      if (state.drafts === state.draftAt) await state.draftHold;
     }
     return real(payload, signal);
   });
@@ -557,7 +562,7 @@ const reached = {
   refusedWhileRendering: 0, refusedWhileRetrying: 0, clickWhileRendering: 0, stopWhileRendering: 0, closeWhileRendering: 0,
   newWhileRendering: 0, scopeWhileRendering: 0, reuseWhileRendering: 0, stopDuringRead: 0, closeDuringRead: 0, newDuringRead: 0,
   stopDuringWarmUp: 0, closeDuringWarmUp: 0, newDuringWarmUp: 0, shownRetriesProbed: 0,
-  stopDuringAnalysis: 0, stoppedPhotosRetried: 0, retries: 0, allFailedSets: 0, undoThat: 0, compared: 0,
+  stopDuringAnalysis: 0, stopDuringRender: 0, stoppedPhotosRetried: 0, retries: 0, allFailedSets: 0, undoThat: 0, compared: 0,
 };
 
 const STEP_KINDS = ['all', 'all', 'one', 'one', 'undo', 'undo', 'undo', 'undoN', 'skip', 'include', 'retry', 'retry', 'retry', 'retry', 'busy', 'busy',
@@ -721,8 +726,12 @@ async function runProperty(seed: number) {
   };
 
   const steps = 6 + Math.floor(rand() * 5);
+  // Stop during a draft render is drawn from its own stream, inserted before a step, so the other steps' draws (and
+  // the races they reach) stay those of the sequences before it was added.
+  const renderRand = mulberry32(seed ^ 0x5bd1e995);
   for (let i = 0; i < steps; i += 1) {
-    const kind = pick(STEP_KINDS);
+    const kind = renderRand() < 0.2 ? 'stopRender' : pick(STEP_KINDS);
+    if (kind === 'stopRender') i -= 1;
     if (kind === 'all' || kind === 'one') {
       const w = words();
       trace.push(w.text);
@@ -865,6 +874,31 @@ async function runProperty(seed: number) {
       // The sequence goes on with a brighter set, as the oracle is.
       if (kind !== 'newWarm') await act(() => hook.result.current.startSetDraft(brighter(count)));
       newSet();
+    } else if (kind === 'stopRender') {
+      // Stop while the set run renders photo #n's first draft (its sample already taken): #n and the photos after it
+      // offer Retry, and every Retry shown prepares its photo.
+      // Only a photo's first read fails, and the opening set has read every photo: each photo before #n renders.
+      const n = 1 + Math.floor(renderRand() * count);
+      trace.push(`new set, Stop while #${n}'s draft renders`);
+      const draft = gate();
+      renders.drafts = 0;
+      renders.draftAt = n;
+      renders.draftHold = draft.opened;
+      let preparation!: Promise<void>;
+      act(() => { preparation = hook.result.current.startSetDraft(brighter(count)); });
+      await waitFor(() => expect(renders.drafts >= renders.draftAt || !view().preparing).toBe(true));
+      const heldRender = renders.drafts >= renders.draftAt;
+      act(() => hook.result.current.stop());
+      renders.draftHold = null;
+      draft.open();
+      await act(() => preparation);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      newSet();
+      if (heldRender) {
+        reached.stopDuringRender += 1;
+        expect(view().tiles.slice(n - 1).every(tile => tile.status === 'error' && tile.prepRetry), fail('photos from the stopped render on offer Retry')).toBe(true);
+      }
+      await probeShownRetries(kind);
     } else if (kind === 'stopRead' || kind === 'closeRead') {
       trace.push(kind === 'stopRead' ? 'new set, Stop during its thumbnail read' : 'new set, close during its thumbnail read');
       const before = tilesSnapshot();
@@ -935,10 +969,10 @@ it('the property sequences refused messages while words rendered and while a Ret
 });
 
 it('the property sequences hit Stop and close while words rendered, during a new set\'s read and during analysis', () => {
-  console.info(`stop/close/new/scope/reuse while rendering: ${reached.stopWhileRendering}/${reached.closeWhileRendering}/${reached.newWhileRendering}/${reached.scopeWhileRendering}/${reached.reuseWhileRendering}; stop/close/new during read: ${reached.stopDuringRead}/${reached.closeDuringRead}/${reached.newDuringRead}; stop/close/new during warm-up: ${reached.stopDuringWarmUp}/${reached.closeDuringWarmUp}/${reached.newDuringWarmUp}; shown Retries probed: ${reached.shownRetriesProbed}; stop during analysis: ${reached.stopDuringAnalysis}`);
+  console.info(`stop/close/new/scope/reuse while rendering: ${reached.stopWhileRendering}/${reached.closeWhileRendering}/${reached.newWhileRendering}/${reached.scopeWhileRendering}/${reached.reuseWhileRendering}; stop/close/new during read: ${reached.stopDuringRead}/${reached.closeDuringRead}/${reached.newDuringRead}; stop/close/new during warm-up: ${reached.stopDuringWarmUp}/${reached.closeDuringWarmUp}/${reached.newDuringWarmUp}; shown Retries probed: ${reached.shownRetriesProbed}; stop during analysis: ${reached.stopDuringAnalysis}; stop during a draft render: ${reached.stopDuringRender}`);
   for (const key of ['stopWhileRendering', 'closeWhileRendering', 'newWhileRendering', 'scopeWhileRendering', 'reuseWhileRendering',
     'stopDuringRead', 'closeDuringRead', 'newDuringRead', 'stopDuringWarmUp', 'closeDuringWarmUp', 'newDuringWarmUp', 'shownRetriesProbed',
-    'stopDuringAnalysis'] as const) {
+    'stopDuringAnalysis', 'stopDuringRender'] as const) {
     expect(reached[key], key).toBeGreaterThanOrEqual(2);
   }
 });
