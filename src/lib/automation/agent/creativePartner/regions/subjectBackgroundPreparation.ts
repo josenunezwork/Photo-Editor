@@ -260,6 +260,9 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         const rgba = preview ? preview.data
           : ports.captureAsync ? await ports.captureAsync(held, abort.signal) : ports.capture(held);
         if (!isCurrent()) return;
+        // An async full-size read can miss for a passing reason (no renderer yet, GL state); like a thrown
+        // sync read, that leaves the photo 'unavailable' so the next prepare tries again, not 'unsupported'.
+        if (!preview && !rgba && ports.captureAsync) { status = 'unavailable'; return; }
         if (!regionGridIsAdmittedV1(workingSource.width, workingSource.height) || workingSource.width > held.width || workingSource.height > held.height
           || !rgba || rgba.length !== workingSource.width * workingSource.height * 4) { if (isCurrent()) status = 'unsupported'; return; }
         let minAlpha = 255;
