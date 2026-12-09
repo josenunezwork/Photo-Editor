@@ -1733,6 +1733,12 @@ export const removalDraftDefectsForTest = {
   WITNESS_WINDOW_ADVISORY_REACH,
 };
 
+/** Absolute (a*, b*) seam bar that escalates a witness-clean draft; compared on the rounded score. */
+export const WITNESS_ABSOLUTE_CHROMA_SEAM = 2.91;
+/** The escalation reason name for that bar; it leads the reason string, so it reaches the trace and receipt. */
+export const ABSOLUTE_CHROMA_SEAM_REASON = 'chroma-seam-absolute' as const;
+export type RemovalEscalationOnlyReason = typeof ABSOLUTE_CHROMA_SEAM_REASON;
+
 /**
  * The one escalation decision the removal flow calls after its local draft: escalate to a paid
  * patch only when the deterministic witness sees a defect the local solver left behind.
@@ -1740,8 +1746,17 @@ export const removalDraftDefectsForTest = {
 export function shouldEscalateRemoval(
   draftSignals: RemovalDraftDefectWitness,
 ): Readonly<{ escalate: boolean; reason: string }> {
-  if (!draftSignals.defect) return Object.freeze({ escalate: false, reason: 'clean-local-draft' });
   const s = draftSignals.scores;
+  if (!draftSignals.defect) {
+    // A draft the witness calls clean but whose (a*, b*) seam is past an absolute bar still escalates: the relative
+    // chroma bar misses coloured seams on busy surrounds (q5-escalrecall: fresh 93->98/107, v3 159->178/273 unfixable
+    // caught, false escalation unchanged on both banks).
+    if (s.chromaSeamStep >= WITNESS_ABSOLUTE_CHROMA_SEAM) {
+      return Object.freeze({ escalate: true,
+        reason: `${ABSOLUTE_CHROMA_SEAM_REASON} ${s.chromaSeamStep} >= ${WITNESS_ABSOLUTE_CHROMA_SEAM}` });
+    }
+    return Object.freeze({ escalate: false, reason: 'clean-local-draft' });
+  }
   const detail = draftSignals.kinds.map((kind) => {
     switch (kind) {
       case 'contour': return s.invertedContour !== null && !(s.retainedContour !== null && s.retainedContour > MARK_CONTOUR_LIMIT)
