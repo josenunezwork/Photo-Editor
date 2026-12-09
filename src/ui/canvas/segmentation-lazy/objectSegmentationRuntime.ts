@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
+import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { browserUrl, loadWasmOnce, type LiteRtModule } from './localSegmentationRuntime';
 
 interface Disposable { delete(): void }
@@ -20,18 +21,54 @@ export interface ObjectSegmentationRuntimeOptions {
   readonly caches?: Pick<CacheStorage, 'open'> | null;
   /** Replaces the verified download, for tests of the runtime itself. */
   readonly loadModelBytes?: (signal?: AbortSignal) => Promise<Uint8Array>;
+  /** First-use download progress; never called when the model is already cached. `null` ends the download. */
+  readonly onDownloadProgress?: (progress: ObjectModelDownload | null) => void;
 }
 
 async function intact(bytes: Uint8Array): Promise<boolean> {
   return bytes.byteLength === SALIENT_OBJECT_MODEL.byteLength && await sha256Bytes(bytes) === SALIENT_OBJECT_MODEL.sha256;
 }
 
+/** At most one report per this many bytes, so a 176 MB download posts a few hundred messages, not tens of thousands. */
+const PROGRESS_STEP = 1 << 20;
+
+/**
+ * Reads the response body, reporting bytes received against the model's pinned size (the size the copy names). The
+ * collected bytes are exactly what `arrayBuffer()` would return; the hash check after this decides whether they are
+ * the model.
+ */
+async function readModelBody(response: Response, onProgress?: (progress: ObjectModelDownload) => void): Promise<Uint8Array> {
+  const total = SALIENT_OBJECT_MODEL.byteLength;
+  onProgress?.({ loaded: 0, total });
+  if (!response.body || !onProgress) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    onProgress?.({ loaded: bytes.byteLength, total });
+    return bytes;
+  }
+  const chunks: Uint8Array[] = [];
+  const reader = response.body.getReader();
+  let loaded = 0, reported = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); loaded += value.byteLength;
+    if (loaded - reported >= PROGRESS_STEP || loaded >= total) { reported = loaded; onProgress({ loaded, total }); }
+  }
+  if (loaded !== reported) onProgress({ loaded, total });
+  if (chunks.length === 1) return chunks[0]!;
+  const bytes = new Uint8Array(loaded);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
 /**
  * The model bytes: from this browser's cache when they are intact, otherwise one download from the pinned URL. The
  * request carries no credentials, no referrer and nothing about any photograph. Bytes that fail the hash are never
- * cached, and a cached copy that fails it is deleted.
+ * cached, and a cached copy that fails it is deleted. `onProgress` hears about the download only (a cached model
+ * reports nothing) and always ends with `null`, whether the download succeeded or not.
  */
-export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal } = {}): Promise<Uint8Array> {
+export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly onProgress?: (progress: ObjectModelDownload | null) => void } = {}): Promise<Uint8Array> {
   const storage = options.caches === undefined ? (typeof caches === 'undefined' ? null : caches) : options.caches;
   let cache: Cache | null = null;
   try { cache = storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { cache = null; }
@@ -44,9 +81,13 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
     }
   }
   options.signal?.throwIfAborted();
-  const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
-  if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const { onProgress } = options;
+  let bytes: Uint8Array;
+  try {
+    const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
+    if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
+    bytes = await readModelBody(response, onProgress);
+  } finally { onProgress?.(null); }
   if (!await intact(bytes)) throw new LocalObjectModelCorruptError();
   // A full quota only costs the next run another download; the verified bytes are still used now.
   if (cache) await cache.put(SALIENT_OBJECT_MODEL.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
@@ -68,7 +109,7 @@ export class ObjectSegmentationRuntime {
     this.compiled ??= (async () => {
       const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as LiteRtModule))();
       await loadWasmOnce(module, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
-      const bytes = this.options.loadModelBytes ? await this.options.loadModelBytes(signal) : await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}) });
+      const bytes = this.options.loadModelBytes ? await this.options.loadModelBytes(signal) : await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) });
       let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
       if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
       model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;

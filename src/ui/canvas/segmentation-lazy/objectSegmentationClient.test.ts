@@ -36,3 +36,30 @@ it('starts LiteRT in a classic worker with a same-origin WASM path and transfers
   }
   expect(post).toHaveBeenLastCalledWith({ kind: 'detach', id: 1 });
 });
+
+it('passes the model download the worker reports to the page, and clears it when the worker says it is over', async () => {
+  let started = null as { onmessage: ((event: MessageEvent) => void) | null } | null;
+  class ModelWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor() { started = this; }
+    postMessage = vi.fn();
+  }
+  class WorkerUrl extends URL {
+    static createObjectURL = vi.fn(() => 'blob:local-model-worker');
+    static revokeObjectURL = vi.fn();
+  }
+  vi.stubGlobal('Worker', ModelWorker);
+  vi.stubGlobal('MessageChannel', MessageChannel);
+  vi.stubGlobal('URL', WorkerUrl);
+  const { connectObjectSegmentation } = await import('./objectSegmentationClient');
+  const { currentObjectModelDownload } = await import('@/lib/segmentation/objectModelDownload');
+  const connection = connectObjectSegmentation(vi.fn());
+  try {
+    started!.onmessage!({ data: { kind: 'model-download', progress: { loaded: 10, total: 100 } } } as MessageEvent);
+    expect(currentObjectModelDownload()).toEqual({ loaded: 10, total: 100 });
+    started!.onmessage!({ data: { kind: 'something-else' } } as MessageEvent);
+    expect(currentObjectModelDownload()).toEqual({ loaded: 10, total: 100 });
+    started!.onmessage!({ data: { kind: 'model-download', progress: null } } as MessageEvent);
+    expect(currentObjectModelDownload()).toBeNull();
+  } finally { connection.disconnect(); }
+});
