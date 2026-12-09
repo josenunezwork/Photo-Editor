@@ -141,7 +141,7 @@ describe('audit-set', () => {
     await mkdir(join(input, 'more'));
     const audit = await auditCatalogueSet({ input, limit: 3 });
     expect(audit.unreadable).toEqual([
-      { source: 'p2-zero.jpg', reason: 'header-unreadable: empty, damaged or not a PNG, JPEG or WebP' },
+      { source: 'p2-zero.jpg', reason: 'header-unreadable: empty, damaged or not a PNG, JPEG, WebP or HEIC' },
       { source: 'more/', reason: 'subfolder-not-read' },
       { source: 'scan.tif', reason: 'unsupported-format' },
       { source: 'shot.avif', reason: 'unsupported-format' },

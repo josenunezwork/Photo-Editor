@@ -28,19 +28,19 @@ const prepareAll = vi.fn(async (options: Options) => {
 });
 
 describe('catalogue release --recursive', () => {
-  it('admits WebP and .jpe originals in a flat release and still lists HEIC, AVIF and TIFF', async () => {
-    const options = await tree(['a.jpg', 'b.webp', 'c.WEBP', 'd.jpe', 'e.heic', 'f.avif', 'g.tif']);
+  it('admits WebP, HEIC and .jpe originals in a flat release and still lists AVIF and TIFF', async () => {
+    const options = await tree(['a.jpg', 'b.webp', 'c.WEBP', 'd.jpe', 'e.heic', 'e2.HEIF', 'f.avif', 'g.tif']);
     const plan = await planCatalogueRelease({ ...options, dryRun: true, jobs: 1, concurrency: 1 });
-    expect(plan).toMatchObject({ count: 4, skipped: ['e.heic', 'f.avif', 'g.tif'].map(source => ({ source, reason: 'unsupported-format', photo: true })) });
+    expect(plan).toMatchObject({ count: 6, skipped: ['f.avif', 'g.tif'].map(source => ({ source, reason: 'unsupported-format', photo: true })) });
     const report = await runCatalogueRelease({ ...options, jobs: 1, concurrency: 1 }, { prepare: prepareAll, method: vi.fn() });
-    expect(report).toMatchObject({ count: 4, released: 4, skippedPhotos: 3, exitCode: 2 });
-    expect(report.rows.map(row => row.source)).toEqual(['a.jpg', 'b.webp', 'c.WEBP', 'd.jpe']);
+    expect(report).toMatchObject({ count: 6, released: 6, skippedPhotos: 2, exitCode: 2 });
+    expect(report.rows.map(row => row.source)).toEqual(['a.jpg', 'b.webp', 'c.WEBP', 'd.jpe', 'e.heic', 'e2.HEIF']);
   });
 
-  it('hands originals Prepare cannot read (WebP, .jpe) straight to Method, which decodes them', async () => {
-    const options = await tree(['a.jpg', 'b.webp', 'c.jpe']);
+  it('hands originals Prepare cannot read (WebP, HEIC, .jpe) straight to Method, which decodes them', async () => {
+    const options = await tree(['a.jpg', 'b.webp', 'c.jpe', 'd.heic']);
     // Prepare's own refusal for anything but .png/.jpg/.jpeg: an error row, never a hold.
-    const prepare = vi.fn(async () => ['a.jpg', 'b.webp', 'c.jpe'].map(source => ({ sourceImage: source, listingId: source, imageId: source,
+    const prepare = vi.fn(async () => ['a.jpg', 'b.webp', 'c.jpe', 'd.heic'].map(source => ({ sourceImage: source, listingId: source, imageId: source,
       status: source === 'a.jpg' ? 'prepared' as const : 'error' as const, complete: true, approvedForRelease: source === 'a.jpg',
       sourceSha256: 'a'.repeat(64), outputs: source === 'a.jpg' ? [{ path: source, sha256: 'b'.repeat(64) }] : [],
       exceptions: source === 'a.jpg' ? [] : [{ reason: 'unsupported-extension', blocking: true }] })));
@@ -48,26 +48,26 @@ describe('catalogue release --recursive', () => {
       failures: [], sourceSha256: 'a'.repeat(64), originalUnchanged: true, outputs: [{ path: source + '-result.png', sha256: 'c'.repeat(64), verified: true as const }] })));
     const report = await runCatalogueRelease({ ...options, jobs: 1, concurrency: 1 }, { prepare, method });
     expect(method).toHaveBeenCalledOnce();
-    expect(method.mock.calls[0]![0].sources).toEqual(['b.webp', 'c.jpe']);
-    expect(report).toMatchObject({ count: 3, released: 3, held: 0, exitCode: 0 });
-    expect(report.rows.map(row => [row.source, row.route])).toEqual([['a.jpg', 'prepare'], ['b.webp', 'method'], ['c.jpe', 'method']]);
+    expect(method.mock.calls[0]![0].sources).toEqual(['b.webp', 'c.jpe', 'd.heic']);
+    expect(report).toMatchObject({ count: 4, released: 4, held: 0, exitCode: 0 });
+    expect(report.rows.map(row => [row.source, row.route])).toEqual([['a.jpg', 'prepare'], ['b.webp', 'method'], ['c.jpe', 'method'], ['d.heic', 'method']]);
     // A Method hold names Method's reason only, not Prepare's format refusal.
     method.mockImplementationOnce(async ({ sources }) => (sources ?? []).map(source => ({ source, status: 'needs-check' as const,
       failures: ['not-separated'], sourceSha256: 'a'.repeat(64), originalUnchanged: true, outputs: [] })));
-    const held = await runCatalogueRelease({ ...(await tree(['a.jpg', 'b.webp', 'c.jpe'])), jobs: 1, concurrency: 1 }, { prepare, method });
-    expect(held.rows.slice(1).map(row => row.reasons)).toEqual([['not-separated'], ['not-separated']]);
+    const held = await runCatalogueRelease({ ...(await tree(['a.jpg', 'b.webp', 'c.jpe', 'd.heic'])), jobs: 1, concurrency: 1 }, { prepare, method });
+    expect(held.rows.slice(1).map(row => row.reasons)).toEqual([['not-separated'], ['not-separated'], ['not-separated']]);
     expect(held.holdGroups.map(group => group.reason)).not.toContain('unsupported-extension');
   });
 
   it('releases each folder into the same relative folder, lists unreadable entries once and resumes', async () => {
-    const options = await tree(['a.jpg', 'sub/b.webp', 'sub/deep/c.png', 'sub/deep/d.heic', 'only-heic/e.heic']);
+    const options = await tree(['a.jpg', 'sub/b.webp', 'sub/deep/c.png', 'sub/deep/d.avif', 'only-avif/e.avif']);
     const run = { ...options, recursive: true as const, jobs: 1, concurrency: 1 };
     const plan = await planCatalogueRelease({ ...run, dryRun: true });
     expect(plan).toMatchObject({ recursive: true, count: 3, folders: [{ folder: '.', count: 1 }, { folder: 'sub', count: 1 }, { folder: 'sub/deep', count: 1 }] });
     await expect(readdir(options.out)).rejects.toThrow();
 
     const report = await runCatalogueRelease(run, { prepare: prepareAll, method: vi.fn() });
-    const skipped = ['only-heic/e.heic', 'sub/deep/d.heic'].map(source => ({ source, reason: 'unsupported-format', photo: true }));
+    const skipped = ['only-avif/e.avif', 'sub/deep/d.avif'].map(source => ({ source, reason: 'unsupported-format', photo: true }));
     expect(report).toMatchObject({ schema: 'catalogue-release-tree-v1', complete: true, count: 3, released: 3, held: 0, skippedPhotos: 2, exitCode: 2, skipped });
     expect(report.folders).toEqual([
       { folder: '.', report: 'report.json', count: 1, released: 1, held: 0, exitCode: 0 },
@@ -76,7 +76,7 @@ describe('catalogue release --recursive', () => {
     ]);
     const deep = JSON.parse(await readFile(join(options.out, 'sub/deep/report.json'), 'utf8')) as { rows: { source: string }[]; skipped: unknown };
     expect(deep.rows.map(row => row.source)).toEqual(['c.png']);
-    expect(deep.skipped).toEqual([{ source: 'd.heic', reason: 'unsupported-format', photo: true }]);
+    expect(deep.skipped).toEqual([{ source: 'd.avif', reason: 'unsupported-format', photo: true }]);
     expect(JSON.parse(await readFile(join(options.out, RELEASE_TREE_REPORT), 'utf8'))).toEqual(JSON.parse(JSON.stringify(report)));
     // One canvas for the whole tree: every folder's Look has the same size.
     const sizes = await Promise.all(['', 'sub', 'sub/deep'].map(async folder =>
@@ -87,7 +87,7 @@ describe('catalogue release --recursive', () => {
     expect(await runCatalogueRelease(run, { prepare: prepareAll, method: vi.fn() })).toEqual(report);
     expect(releaseTreeSummaryText(report, '/r/' + RELEASE_TREE_REPORT).split('\n')).toEqual([
       'Release complete: 3 of 3 photos released in 3 folder(s), 0 held, 2 not read.',
-      '  not read: only-heic/e.heic (unsupported-format)', '  not read: sub/deep/d.heic (unsupported-format)',
+      '  not read: only-avif/e.avif (unsupported-format)', '  not read: sub/deep/d.avif (unsupported-format)',
       'Report: /r/release-tree.json (exit 2)']);
   });
 
@@ -97,6 +97,6 @@ describe('catalogue release --recursive', () => {
     const options = await tree(['a.jpg', 'sub/b.jpg']);
     expect(await planCatalogueRelease({ ...options, dryRun: true, jobs: 1, concurrency: 1 }))
       .toMatchObject({ count: 1, skipped: [{ source: 'sub/', reason: 'subfolder-not-read', photo: true }] });
-    await expect(planCatalogueRelease({ ...(await tree(['sub/x.heic'])), recursive: true, dryRun: true })).rejects.toThrow(/PNG, JPEG or WebP/u);
+    await expect(planCatalogueRelease({ ...(await tree(['sub/x.avif'])), recursive: true, dryRun: true })).rejects.toThrow(/PNG, JPEG, WebP or HEIC/u);
   });
 });

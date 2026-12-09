@@ -21,23 +21,23 @@ describe('catalogue folder scan', () => {
     const root = await tree(['a.png', 'b.PNG', 'c.jpg', 'd.JPEG', 'e.jpe', 'f.webp', 'g.WEBP',
       'h.heic', 'i.HEIF', 'j.avif', 'k.tif', 'l.tiff', 'm.gif', 'n.bmp', 'o.psd', 'z-notes.txt', '.DS_Store']);
     const scan = await scanCatalogueFolder(root);
-    expect(scan.images).toEqual(['a.png', 'b.PNG', 'c.jpg', 'd.JPEG', 'e.jpe', 'f.webp', 'g.WEBP']);
+    expect(scan.images).toEqual(['a.png', 'b.PNG', 'c.jpg', 'd.JPEG', 'e.jpe', 'f.webp', 'g.WEBP', 'h.heic', 'i.HEIF']);
     expect(scan.skipped).toEqual([
-      ...['h.heic', 'i.HEIF', 'j.avif', 'k.tif', 'l.tiff', 'm.gif', 'n.bmp', 'o.psd'].map(source => ({ source, reason: 'unsupported-format', photo: true })),
+      ...['j.avif', 'k.tif', 'l.tiff', 'm.gif', 'n.bmp', 'o.psd'].map(source => ({ source, reason: 'unsupported-format', photo: true })),
       { source: 'z-notes.txt', reason: 'not-an-image', photo: false },
     ]);
   });
 
   it('reads subfolders only when recursive, naming entries by relative path', async () => {
-    const root = await tree(['a.jpg', 'sub/b.webp', 'sub/deep/c.png', 'sub/deep/d.heic', 'only-heic/e.heic', 'empty/', '.hidden/f.jpg']);
+    const root = await tree(['a.jpg', 'sub/b.webp', 'sub/deep/c.png', 'sub/deep/d.avif', 'sub/deep/g.heic', 'only-avif/e.avif', 'empty/', '.hidden/f.jpg']);
     expect(await scanCatalogueFolder(root)).toEqual({
       images: ['a.jpg'],
-      skipped: [{ source: 'empty/', reason: 'subfolder-not-read', photo: true }, { source: 'only-heic/', reason: 'subfolder-not-read', photo: true },
+      skipped: [{ source: 'empty/', reason: 'subfolder-not-read', photo: true }, { source: 'only-avif/', reason: 'subfolder-not-read', photo: true },
         { source: 'sub/', reason: 'subfolder-not-read', photo: true }],
     });
     expect(await scanCatalogueFolder(root, { recursive: true })).toEqual({
-      images: ['a.jpg', 'sub/b.webp', 'sub/deep/c.png'],
-      skipped: [{ source: 'only-heic/e.heic', reason: 'unsupported-format', photo: true }, { source: 'sub/deep/d.heic', reason: 'unsupported-format', photo: true }],
+      images: ['a.jpg', 'sub/b.webp', 'sub/deep/c.png', 'sub/deep/g.heic'],
+      skipped: [{ source: 'only-avif/e.avif', reason: 'unsupported-format', photo: true }, { source: 'sub/deep/d.avif', reason: 'unsupported-format', photo: true }],
     });
   });
 

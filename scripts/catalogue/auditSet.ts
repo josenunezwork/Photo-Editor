@@ -10,7 +10,7 @@ import {
 } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { decodeSourceSrgb, heicHeaderSize, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchInput, batchRead, refuseHeldOutPath } from './batchJournal';
 import { deriveSetTarget, SET_TARGET_LONG_EDGES, SET_TARGET_MAX_SAMPLES, SET_TARGET_MIN_SAMPLES, type CatalogueSetTarget } from './deriveSetTarget';
 import { NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
@@ -118,7 +118,7 @@ export async function fileHeaderLongEdge(path: string): Promise<number | null> {
 
 /** Long edge of an original from its header prefix, or null when the header does not say. */
 export function headerLongEdge(bytes: Uint8Array, totalBytes = bytes.byteLength): number | null {
-  const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes);
+  const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes) ?? heicHeaderSize(bytes);
   return size ? Math.max(size.width, size.height) : null;
 }
 
@@ -195,7 +195,7 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
 
   const rows: CatalogueSetRowMetrics[] = [];
   const unreadable: { source: string; reason: string }[] = [];
-  // WebP and colour-managed sources the CPU decoder declines go through one Chromium decoder, started only when needed.
+  // WebP and colour-managed sources the CPU decoder declines (HEIC decodes in process) go through one Chromium decoder, started only when needed.
   let browser = null as Promise<BrowserColorDecoder> | null;
   try {
     for (const name of evenlySpaced(names, limit)) {
@@ -222,7 +222,7 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
 
   // A photo whose header cannot be read is left out of the size rule; say so even when it was not a decoded sample.
   for (const [name, edge] of headerEdges) {
-    if (edge === null && !unreadable.some(item => item.source === name)) unreadable.push({ source: name, reason: 'header-unreadable: empty, damaged or not a PNG, JPEG or WebP' });
+    if (edge === null && !unreadable.some(item => item.source === name)) unreadable.push({ source: name, reason: 'header-unreadable: empty, damaged or not a PNG, JPEG, WebP or HEIC' });
   }
   for (const item of skipped) if (item.photo) unreadable.push({ source: item.source, reason: item.reason });
 
@@ -289,7 +289,7 @@ export function formatAuditTable(audit: CatalogueSetAudit): string {
 
 export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N] [--recursive]\n'
   + '(also: npm --silent run method -- audit-set --in DIR [--out DIR] [--limit N] [--recursive])\n'
-  + 'Local, read-only unless --out is given: derives the Look target for a folder of PNG, JPEG or WebP originals and lists the\n'
+  + 'Local, read-only unless --out is given: derives the Look target for a folder of PNG, JPEG, WebP or HEIC originals and lists the\n'
   + 'photos that drift from the set. --recursive also reads subfolders as one set, naming photos by relative path.\n'
   + 'The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
 

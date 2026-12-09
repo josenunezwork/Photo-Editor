@@ -1,7 +1,8 @@
 // Source decoding for the marketplace batch CLI. Pure JS (jpeg-js, pngjs) handles standard sRGB
 // and matrix/shaper wide-gamut ICC profiles (Adobe RGB, Display P3, ProPhoto RGB) directly;
 // Profiled CMYK JPEGs use the local Pillow/LittleCMS codec over pipes. Other browser-only inputs
-// convert to sRGB through Chromium's skcms pipeline when decodeSourceSrgb is used.
+// convert to sRGB through Chromium's skcms pipeline when decodeSourceSrgb is used. HEIC/HEIF goes through the
+// editor's own libheif decoder (`decodeHeic`), loaded only when a HEIC file arrives.
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer as createHttpServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { inspectEmbeddedColorTransform } from './iccConvert';
 
 export interface DecodedSource {
-  readonly format: 'jpeg' | 'png' | 'webp';
+  readonly format: 'jpeg' | 'png' | 'webp' | 'heic';
   readonly width: number;
   readonly height: number;
   /** Straight-alpha sRGB RGBA8 after orientation and embedded-profile conversion. */
@@ -46,6 +47,37 @@ export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
   if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
   if (bytes.length >= 12 && Buffer.from(bytes.subarray(0, 4)).toString() === 'RIFF' && Buffer.from(bytes.subarray(8, 12)).toString() === 'WEBP') return 'webp';
   return null;
+}
+
+const HEIC_BRANDS = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs', 'mif1', 'msf1']);
+const ascii = (bytes: Uint8Array, start: number) => String.fromCharCode(bytes[start]!, bytes[start + 1]!, bytes[start + 2]!, bytes[start + 3]!);
+const u32 = (bytes: Uint8Array, at: number) => ((bytes[at]! << 24) >>> 0) + (bytes[at + 1]! << 16) + (bytes[at + 2]! << 8) + bytes[at + 3]!;
+
+/** True for an ISO-BMFF HEIF still image (HEIC); AVIF, which shares the container, is not one. */
+export function sniffHeic(bytes: Uint8Array): boolean {
+  if (bytes.length < 16 || ascii(bytes, 4) !== 'ftyp') return false;
+  const end = Math.min(bytes.length, Math.max(16, u32(bytes, 0)));
+  const brands = [ascii(bytes, 8)];
+  for (let at = 16; at + 4 <= end; at += 4) brands.push(ascii(bytes, at));
+  if (brands.some(brand => brand === 'avif' || brand === 'avis')) return false;
+  return brands.some(brand => HEIC_BRANDS.has(brand));
+}
+
+/**
+ * Size of a HEIC from its header prefix: the largest `ispe` (image spatial extent) property, which is the full
+ * picture (tiles and thumbnails are smaller). Rotation is not applied, so only the long edge is meaningful, and a
+ * single coded image reports its coded size, which a clean-aperture crop can trim by less than one 64 px coding block.
+ */
+export function heicHeaderSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (!sniffHeic(bytes)) return null;
+  let best: { width: number; height: number } | null = null;
+  for (let at = 4; at + 16 <= bytes.length; at += 1) {
+    if (bytes[at] !== 0x69 || ascii(bytes, at) !== 'ispe' || u32(bytes, at - 4) !== 20) continue;
+    const width = u32(bytes, at + 8);
+    const height = u32(bytes, at + 12);
+    if (width > 0 && height > 0 && (!best || width * height > best.width * best.height)) best = { width, height };
+  }
+  return best;
 }
 
 function jpegHeader(bytes: Uint8Array): { precision: number; components: number; width: number; height: number } | null {
@@ -111,6 +143,7 @@ export function applyOrientation(rgba: Uint8Array, width: number, height: number
 
 export function decodeSource(bytes: Uint8Array): DecodeResult {
   const format = sniffFormat(bytes);
+  if (format === null && sniffHeic(bytes)) return { ok: false, reason: HEIC_NEEDS_DECODER };
   if (format === null) return { ok: false, reason: 'unsupported-format: not a JPEG, PNG or WebP signature' };
   if (format === 'webp') return { ok: false, reason: 'webp-requires-browser' };
   if (format === 'jpeg') {
@@ -180,6 +213,36 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
 }
 
 export class BrowserColorDecoderUnavailableError extends Error {}
+
+const HEIC_NEEDS_DECODER = 'heic-requires-decoder';
+
+/**
+ * HEIC through the editor's own decoder (`decodeHeic`: libheif, upright, primary image). Pixels without a colour
+ * profile are sRGB as decoded; a profile (or a wide-gamut `nclx` box, which the decoder turns into one) is carried
+ * into a tagged PNG that takes the PNG route here, exactly as the editor's open path does.
+ */
+async function decodeHeicSource(bytes: Uint8Array, getBrowserDecoder?: () => Promise<BrowserColorDecoder>): Promise<DecodeResult> {
+  const header = heicHeaderSize(bytes);
+  if (header && header.width * header.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
+  const { decodeHeic, ForeignImageDecodeError } = await import('@/lib/image/foreignImageDecode');
+  let image;
+  try { image = await decodeHeic(bytes); }
+  catch (error) {
+    if (error instanceof ForeignImageDecodeError) return { ok: false, reason: 'decode-failed: ' + error.message };
+    // Only loading the decoder fails any other way: the optional package is missing from node_modules.
+    return { ok: false, reason: 'heic-decoder-unavailable: the libheif-js package is not installed (run npm install)' };
+  }
+  if (image.width * image.height > MAX_PIXELS) return { ok: false, reason: 'too-large' };
+  if (!image.iccProfile) {
+    let alphaInput = false;
+    for (let i = 3; i < image.data.length; i += 4) if (image.data[i] !== 255) { alphaInput = true; break; }
+    return { ok: true, source: { format: 'heic', width: image.width, height: image.height, rgba: image.data, orientation: 1, alphaInput } };
+  }
+  const [{ encodeRgba8Png }, { embedPngIccProfile }] = await Promise.all([import('@/lib/export/pngWriter'), import('@/lib/export/metadata')]);
+  const png = encodeRgba8Png({ width: image.width, height: image.height, data: image.data }, { level: 1 });
+  const tagged = await decodeSourceSrgb(await embedPngIccProfile(png, image.iccProfile, 'Source ICC'), getBrowserDecoder);
+  return tagged.ok ? { ok: true, source: { ...tagged.source, format: 'heic', orientation: 1 } } : tagged;
+}
 
 const CMYK_CONVERSION = `
 import io, struct, sys
@@ -416,7 +479,8 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
 
 /**
  * Colour-managed source admission: converts RGB matrix ICC profiles in process, decodes profiled
- * CMYK JPEGs over pipes and delegates WebP, RGB LUT profiles and 16-bit PNGs to Chromium.
+ * CMYK JPEGs over pipes and HEIC through the editor's libheif decoder, and delegates WebP, RGB LUT
+ * profiles and 16-bit PNGs to Chromium.
  */
 export async function decodeSourceSrgb(
   bytes: Uint8Array,
@@ -424,6 +488,7 @@ export async function decodeSourceSrgb(
 ): Promise<DecodeResult> {
   const direct = decodeSource(bytes);
   if (direct.ok) return direct;
+  if (direct.reason === HEIC_NEEDS_DECODER) return decodeHeicSource(bytes, getBrowserDecoder);
   if (direct.reason.startsWith(CMYK_ICC_NEEDS_MANAGED_DECODE)) {
     return decodeProfiledCmykJpeg(bytes, direct.reason.slice(CMYK_ICC_NEEDS_MANAGED_DECODE.length));
   }
