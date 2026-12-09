@@ -120,6 +120,25 @@ describe('shuffledOps', () => {
   });
 });
 
+describe('non-removal goals', () => {
+  // The goalbank study (tone, reframe, backdrop goals) reads a null as "wording/order does not matter": that only
+  // holds if both variants still rewrite those prompts instead of throwing or changing nothing.
+  const goals = ['Warm up the colours of the photo slightly.', 'Crop to a square centred on the product.', 'Replace the background behind the product with plain white.'];
+  it('rewrites the hint sentences and the operations order of tone, reframe and backdrop plan prompts', () => {
+    for (const goal of goals) {
+      const sent = { ...request!, goal, requirements: [{ id: 'req-1', text: goal, status: 'open' as const }] };
+      const main = projectAgyRequest(sent);
+      expect(texts(main).some(text => text.includes(goal))).toBe(true);
+      const neutral = neutralProjection(main);
+      expect(changedBlocks(main, neutral)).toHaveLength(1);
+      const after = texts(neutral)[changedBlocks(main, neutral)[0]!]!;
+      for (const [from, to] of NEUTRAL_HINT_REWRITES) { expect(after).not.toContain(from); expect(after).toContain(to); }
+      const shuffled = shuffledProjection(main);
+      expect(changedBlocks(main, shuffled)).toHaveLength(1);
+    }
+  });
+});
+
 describe('plannerReplay --variant wiring', () => {
   it('loads both modules as projection variants and rewrites arm B prompts only', async () => {
     for (const file of ['neutralHints.ts', 'shuffledOps.ts']) {
