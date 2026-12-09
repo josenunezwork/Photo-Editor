@@ -89,6 +89,11 @@ export interface GenerativeSourceRequest {
    * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.
    */
   readonly graphicPrint?: true;
+  /**
+   * The near-miss second call (`nearMissRefinement.ts`, `markNearMissSecondPaidSource`): the port lets it take only the
+   * turn's own near-miss slot, and no other call can take that slot.
+   */
+  readonly nearMiss?: true;
 }
 
 export interface AssetMarkReplaceContext {

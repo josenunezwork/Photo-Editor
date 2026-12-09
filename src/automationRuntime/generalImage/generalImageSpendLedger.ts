@@ -4,7 +4,7 @@ import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/im
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
-import { paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
+import { nearMissSlotFits, paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
@@ -26,8 +26,11 @@ interface SpendLedgerPorts {
   readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
 }
 
-/** A paid call's place in one turn: that turn's own first call (`extraHoldMicros` null), or an extra slot with this worst-case hold. */
-type TurnSlot = Readonly<{ turn: number; extraHoldMicros: number | null }>;
+/**
+ * A paid call's place in one turn: that turn's own first call (`extraHoldMicros` null), or an extra slot with this
+ * worst-case hold; `nearMiss` marks the near-miss slot, which only the near-miss second call takes.
+ */
+type TurnSlot = Readonly<{ turn: number; extraHoldMicros: number | null; nearMiss?: true }>;
 
 interface InFlightImageEdit {
   readonly assignmentId: string | null;
@@ -68,25 +71,47 @@ export function createGeneralImageSpendLedger(
     /** The current turn's free slots (paidTurnCalls.ts); `turnPaidImageCallLimit` counts every planned slot. */
     turnFirstFree: true,
     turnFreeExtraHolds: [] as number[],
+    /** The near-miss slot's hold while it is free (`paidTurnCalls.ts`, `nearMissSlotFits`); null when none is free. */
+    turnNearMissHold: null as number | null,
     /** The hold the person was shown for the turn's first call (`planTurn`, `agreeFirstCallHold`); null until the turn is planned. */
     turnFirstHoldMicros: null as number | null,
   };
   let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
+  /**
+   * The turn's disclosure record: the extra slots the controls that began or run this turn worded it with (tries),
+   * set once when the turn begins and never reset within it. Planning state (`turnDeclaredExtras`, the planned holds)
+   * can be narrower than what was shown (a continuation of an 'auto' task declares no near-miss slot, yet its Continue
+   * control shows the task's tries), so the empty-reply give-back reads this, never the planning state.
+   */
+  let turnShownExtras: readonly PaidTurnSlotKind[] = [];
   let turnPlanned = false;
   let turnEmptyGiveBack = false;
   let turnSequence = 0;
+  /** The turn was planned with a near-miss slot (taken or not): it is the near-miss call's own and never another call's. */
+  let turnNearMissPlanned = false;
   let lastTurnSlot = null as TurnSlot | null;
+  /** What the turn's last call reserved: an empty-reply retry in a near-miss turn must fit the near-miss hold. */
+  let lastTurnReserved = 0;
+  /** The empty-reply retry took the near-miss slot's place and is held to its hold; nothing raises it again this turn. */
+  let turnRetryCapped = false;
   const remainingTurnImages = () => Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls);
+  /** Every free extra hold, the near-miss slot's last: what an in-turn paid control shows may still be held. */
+  const freeExtraHolds = () => [...state.turnFreeExtraHolds, ...(state.turnNearMissHold !== null ? [state.turnNearMissHold] : [])];
   /**
    * What the paid controls read for the turn in progress. `remainingExtraHolds` appears only while an extra slot is
    * free, so a one-call turn's view is the same object shape as before.
    */
   const pendingPaidTurn = () => Object.freeze({
     remainingImages: remainingTurnImages(), pausedProposalImages: null,
-    ...(state.turnFreeExtraHolds.length > 0 ? { remainingExtraHolds: Object.freeze([...state.turnFreeExtraHolds]) } : {}),
+    ...(freeExtraHolds().length > 0 ? { remainingExtraHolds: Object.freeze(freeExtraHolds()) } : {}),
   });
-  const takeTurnSlot = (slot: 'first' | number): TurnSlot => {
+  const takeTurnSlot = (slot: 'first' | 'near-miss' | number): TurnSlot => {
     state.turnPaidImageCalls += 1;
+    if (slot === 'near-miss') {
+      const hold = state.turnNearMissHold!;
+      state.turnNearMissHold = null;
+      return { turn: turnSequence, extraHoldMicros: hold, nearMiss: true };
+    }
     if (slot === 'first') {
       state.turnFirstFree = false;
       return { turn: turnSequence, extraHoldMicros: null };
@@ -98,6 +123,7 @@ export function createGeneralImageSpendLedger(
     if (!slot || slot.turn !== turnSequence) return;
     state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
     if (slot.extraHoldMicros === null) state.turnFirstFree = true;
+    else if (slot.nearMiss) state.turnNearMissHold = slot.extraHoldMicros;
     else state.turnFreeExtraHolds.push(slot.extraHoldMicros);
   };
   let pollAfterStopPending = false;
@@ -545,6 +571,8 @@ export function createGeneralImageSpendLedger(
       readonly begin: (reservedMicros: number) => RequestToken;
       readonly end: (token: RequestToken) => void;
       readonly onDelivered: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => Result;
+      /** The near-miss second call: it may take the turn's near-miss slot and no other. */
+      readonly nearMiss?: boolean;
     },
   ): Promise<Result> {
     const { signal, onDelivered } = run;
@@ -552,7 +580,10 @@ export function createGeneralImageSpendLedger(
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
-    const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(), reserved) : null;
+    // The near-miss second call takes the near-miss slot only; every other call never sees that slot.
+    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit ? null
+      : run.nearMiss === true ? nearMissSlotFits(turnSlots(), reserved) ? 'near-miss' as const : null
+        : paidTurnSlotFor(turnSlots(), reserved);
     if (freeSlot === null) {
       throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
     }
@@ -562,6 +593,7 @@ export function createGeneralImageSpendLedger(
     state.taskImageCalls += 1;
     const slot = takeTurnSlot(freeSlot);
     lastTurnSlot = slot;
+    lastTurnReserved = reserved;
     const reservationAssignment = ports.view().assignmentId;
     const reservationTask = ports.view().taskId;
     const inFlight: InFlightImageEdit = {
@@ -1002,18 +1034,24 @@ export function createGeneralImageSpendLedger(
 
   /**
    * Begins a turn: its own first call, plus the extra slots its routes declared (`1` is a one-call turn). The
-   * extras are not usable until `planTurn` gives them holds.
+   * extras are not usable until `planTurn` gives them holds. `shownSlots` is what the turn's controls word it with
+   * (`shownTurnExtraSlots`); absent, the declared slots. It is never fewer than the declared slots.
    */
-  function startTurn(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+  function startTurn(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1, shownSlots: readonly PaidTurnSlotKind[] = []) {
     turnDeclaredExtras = extraSlots === 1 ? [] : extraSlots;
+    turnShownExtras = shownSlots.length > turnDeclaredExtras.length ? shownSlots : turnDeclaredExtras;
     turnPlanned = false;
     turnEmptyGiveBack = false;
     turnSequence += 1;
     lastTurnSlot = null;
+    lastTurnReserved = 0;
+    turnRetryCapped = false;
     state.turnPaidImageCalls = 0;
     state.turnPaidImageCallLimit = 1;
     state.turnFirstFree = true;
     state.turnFreeExtraHolds = [];
+    state.turnNearMissHold = null;
+    turnNearMissPlanned = false;
     state.turnFirstHoldMicros = null;
   }
 
@@ -1030,10 +1068,17 @@ export function createGeneralImageSpendLedger(
     const shown = firstCallHoldMicros === null ? null : Math.min(firstCallHoldMicros, maxCallHoldMicros);
     if (!turnPlanned) state.turnFirstHoldMicros = shown;
     else if (state.turnFirstHoldMicros !== null && shown !== null) state.turnFirstHoldMicros = Math.min(state.turnFirstHoldMicros, shown);
-    const holds = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
+    const planned = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
+    // The near-miss slot is kept apart: no call but the near-miss one can take it (`dispatchImageEdit`).
+    const holds = planned.filter((_, index) => turnDeclaredExtras[index] !== 'near-miss');
+    const nearMissIndex = turnDeclaredExtras.indexOf('near-miss');
+    const nearMissHold = nearMissIndex >= 0 && nearMissIndex < planned.length ? planned[nearMissIndex]! : null;
     state.turnFreeExtraHolds = turnPlanned ? holds.slice(0, state.turnFreeExtraHolds.length) : [...holds];
+    if (!turnPlanned) turnNearMissPlanned = nearMissHold !== null;
+    else if (nearMissHold === null) turnNearMissPlanned = false;
+    state.turnNearMissHold = turnNearMissPlanned ? nearMissHold : null;
     turnPlanned = true;
-    state.turnPaidImageCallLimit = 1 + state.turnFreeExtraHolds.length;
+    state.turnPaidImageCallLimit = 1 + state.turnFreeExtraHolds.length + (turnNearMissPlanned ? 1 : 0);
   }
 
   /**
@@ -1041,34 +1086,63 @@ export function createGeneralImageSpendLedger(
    * answer, Continue all show the service's per-call hold): a first call not yet reserved may now hold that much.
    */
   function agreeFirstCallHold(holdMicros: number) {
-    if (state.turnFirstHoldMicros !== null && state.turnFirstFree) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
+    if (state.turnFirstHoldMicros !== null && state.turnFirstFree && !turnRetryCapped) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
   }
 
   function turnSlots() {
-    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: state.turnFirstHoldMicros };
+    // The near-miss slot appears only while it is free, so a turn without one reads exactly as before.
+    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: state.turnFirstHoldMicros,
+      ...(state.turnNearMissHold !== null ? { nearMissHoldMicros: state.turnNearMissHold } : {}) };
   }
 
   /**
    * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
-   * in a one-call turn. In a turn shown as "up to N tries" the retry must instead fit a slot still free, so the
-   * turn never sends more calls than were shown. Returns whether the place was given back.
+   * in a turn shown as one call ("1 image", no tries). A turn shown in tries (its disclosure record names extra
+   * slots, even if the allowance then dropped them to "1 try", or the turn itself declared none) gives nothing back: its retry must fit a slot still free, so the
+   * turn never sends more calls than were shown. The one exception is a turn whose only extra is the near-miss slot
+   * and that slot is still free: the retry takes that slot's place AND its hold (review round 2, agy-carbon), so the
+   * first call plus its retry reserve and settle no more than the first hold plus the near-miss hold that were shown,
+   * and no near-miss call follows. A retry that would reserve more than the near-miss hold gets nothing back. An
+   * empty near-miss reply gives nothing back. Returns whether the place was given back.
    */
   function releaseTurnPaidCallSlot(): boolean {
-    if (turnEmptyGiveBack || state.turnPaidImageCallLimit > 1 || lastTurnSlot?.turn !== turnSequence) return false;
+    if (turnEmptyGiveBack || lastTurnSlot?.turn !== turnSequence || lastTurnSlot.nearMiss) return false;
+    if (turnShownExtras.length > 0) {
+      const nearMissHold = state.turnNearMissHold;
+      const onlyNearMissFree = turnNearMissPlanned && nearMissHold !== null && state.turnFreeExtraHolds.length === 0
+        && state.turnPaidImageCallLimit === 2 && turnDeclaredExtras.every(kind => kind === 'near-miss');
+      if (!onlyNearMissFree || lastTurnReserved > nearMissHold) return false;
+      turnEmptyGiveBack = true;
+      turnRetryCapped = true;
+      // The near-miss slot is gone for good: a later `planTurn` of this turn (its calls are back at 0) must not plan it again.
+      turnNearMissPlanned = false;
+      state.turnNearMissHold = null;
+      state.turnPaidImageCallLimit -= 1;
+      freeTurnSlot(lastTurnSlot);
+      state.turnFirstHoldMicros = state.turnFirstHoldMicros === null ? nearMissHold : Math.min(state.turnFirstHoldMicros, nearMissHold);
+      ports.set({ pendingPaidTurn: pendingPaidTurn() });
+      return true;
+    }
+    if (state.turnPaidImageCallLimit > 1) return false;
     turnEmptyGiveBack = true;
     freeTurnSlot(lastTurnSlot);
     ports.set({ pendingPaidTurn: pendingPaidTurn() });
     return true;
   }
 
-  function startTask(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+  function startTask(extraSlots: readonly PaidTurnSlotKind[] | 1 = 1, shownSlots: readonly PaidTurnSlotKind[] = []) {
     state.taskImageCeilings = 0;
     state.taskImageCalls = 0;
-    startTurn(extraSlots);
+    startTurn(extraSlots, shownSlots);
     clearStop();
   }
 
-  function startAssignment(allowance: number, reuse: boolean, extraSlots: readonly PaidTurnSlotKind[] | 1 = 1) {
+  function startAssignment(
+    allowance: number,
+    reuse: boolean,
+    extraSlots: readonly PaidTurnSlotKind[] | 1 = 1,
+    shownSlots: readonly PaidTurnSlotKind[] = [],
+  ) {
     state.assignmentAllowance = allowance;
     if (!reuse) {
       state.assignmentSettled = 0;
@@ -1079,7 +1153,7 @@ export function createGeneralImageSpendLedger(
       clearOpenImageCalls(true);
     }
     state.imageServiceBlocked = null;
-    startTask(extraSlots);
+    startTask(extraSlots, shownSlots);
     recomputeAssignmentReserved();
   }
 
