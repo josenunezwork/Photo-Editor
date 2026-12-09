@@ -1,6 +1,6 @@
 import { selectionValueAt, type Selection } from '@/model/Selection';
-import type { RasterLayerGeometry } from '@/lib/layer/layerTransform';
-import type { BrushSample } from '@/tools/paint/brush';
+import { prepareSourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
+import { dabPitch, dabPressure, walkDabPositions, type BrushSample } from '@/tools/paint/brush';
 
 export interface SmudgeOptions {
   size: number;
@@ -25,6 +25,8 @@ const SMUDGE_TILE_MASK = SMUDGE_TILE_SIZE - 1;
 const SMUDGE_TILE_BYTES = SMUDGE_TILE_SIZE * SMUDGE_TILE_SIZE * 4;
 const SMUDGE_LUT_SIZE = 4096;
 const SMUDGE_FAST_MIN_RADIUS = 8;
+/** The pickup's alpha is a float mix of bytes; above this it is an opaque 255. */
+const SMUDGE_OPAQUE_ALPHA = 255 - 1e-6;
 
 const cachedSmudgeLuts = new Map<number, Float32Array>();
 
@@ -60,6 +62,7 @@ export interface SmudgeStroke {
   tilesX?: number;
   readRegion?: SmudgeRegionReader;
   packScratch?: Uint8Array;
+  /** Pickup colour per brush cell, premultiplied by its alpha (0..255 scale). */
   accumulator: Float32Array;
   accumulatorSet: Uint8Array;
   accumulatorSize: number;
@@ -119,18 +122,19 @@ export function extendSmudgeStroke(stroke: SmudgeStroke, sample: BrushSample, op
   const distance = Math.hypot(displayDx, displayDy);
   if (distance <= 0.0001) return;
 
-  const pitch = Math.max(0.5, options.size * Math.max(1, options.spacing) / 100);
-  let next = pitch - stroke.distanceSinceLastDab;
-  while (next <= distance) {
-    const t = next / distance;
-    applySmudgeDab(stroke, {
+  // Pressure always sizes a smudge dab, so the pitch follows the dab (see `dabPitch`).
+  stroke.distanceSinceLastDab = walkDabPositions(
+    distance,
+    stroke.distanceSinceLastDab,
+    stroke.last.pressure,
+    sample.pressure,
+    (pressure) => dabPitch(options.size, options.spacing, pressure),
+    (t) => applySmudgeDab(stroke, {
       x: stroke.last.x + dx * t,
       y: stroke.last.y + dy * t,
       pressure: stroke.last.pressure + (sample.pressure - stroke.last.pressure) * t,
-    }, options);
-    next += pitch;
-  }
-  stroke.distanceSinceLastDab = (stroke.distanceSinceLastDab + distance) % pitch;
+    }, options),
+  );
   stroke.last = sample;
 }
 
@@ -165,7 +169,7 @@ function getOrLoadSmudgeTile(stroke: SmudgeStroke, tx: number, ty: number): Uint
 }
 
 export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, options: SmudgeOptions): void {
-  const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
+  const pressure = dabPressure(sample.pressure);
   const radius = Math.max(0.5, options.size * pressure * 0.5);
   const radiusX = Math.max(0.5, radius * stroke.width / Math.max(1, stroke.geometry.size.w));
   const radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.geometry.size.h));
@@ -189,14 +193,11 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
   const oneMinusRate = 1 - rate;
   const selection = stroke.selection;
   const hasSelection = selection !== null;
-  const cos = hasSelection ? Math.cos(stroke.geometry.rotation) : 1;
-  const sin = hasSelection ? Math.sin(stroke.geometry.rotation) : 0;
-  const scaleX = stroke.geometry.size.w / Math.max(1, stroke.width);
-  const scaleY = stroke.geometry.size.h / Math.max(1, stroke.height);
-  const halfDisplayW = stroke.geometry.size.w * 0.5;
-  const halfDisplayH = stroke.geometry.size.h * 0.5;
-  const centerDocX = stroke.geometry.offset.x + halfDisplayW;
-  const centerDocY = stroke.geometry.offset.y + halfDisplayH;
+  // The same source-to-document map the brush and gradient clip with, so quad layers clip where their pixels land.
+  const toDocument = hasSelection
+    ? prepareSourceToDocumentPoint({ ...stroke.geometry, sourceSize: { w: stroke.width, h: stroke.height } })
+    : null;
+  const documentPoint = { x: 0, y: 0 };
   const accumulator = stroke.accumulator;
   const accumulatorSet = stroke.accumulatorSet;
   const useTiles = stroke.tiles !== undefined;
@@ -220,7 +221,6 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
     if (rowMinX > rowMaxX) continue;
 
     const gyRow = gy * accSize;
-    const scaledY = hasSelection ? (y + 0.5) * scaleY - halfDisplayH : 0;
     const ty = y >>> SMUDGE_TILE_SHIFT;
     const localRowBase = (y & SMUDGE_TILE_MASK) << SMUDGE_TILE_SHIFT;
     const flatRowBase = y * stroke.width;
@@ -258,11 +258,9 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
       if (mask <= 0) continue;
 
       let coverage = mask;
-      if (hasSelection) {
-        const scaledX = (x + 0.5) * scaleX - halfDisplayW;
-        const documentX = centerDocX + scaledX * cos - scaledY * sin;
-        const documentY = centerDocY + scaledX * sin + scaledY * cos;
-        coverage *= selectionValueAt(selection, documentX, documentY);
+      if (toDocument) {
+        if (!toDocument(x + 0.5, y + 0.5, documentPoint)) continue;
+        coverage *= selectionValueAt(selection, documentPoint.x, documentPoint.y);
         if (coverage <= 0) continue;
       }
 
@@ -270,18 +268,23 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
       const accumulatorOffset = accumulatorPixel * 4;
       const wasSet = accumulatorSet[accumulatorPixel] !== 0;
 
+      let buffer = flatPixels;
+      let target = (flatRowBase + x) * 4;
       if (useTiles) {
         const tx = x >>> SMUDGE_TILE_SHIFT;
         if (tx !== cachedTx) {
           cachedTx = tx;
           cachedTile = getOrLoadSmudgeTile(stroke, tx, ty);
         }
-        const target = (localRowBase + (x & SMUDGE_TILE_MASK)) * 4;
-        const tile = cachedTile!;
-        const c0 = tile[target]!;
-        const c1 = tile[target + 1]!;
-        const c2 = tile[target + 2]!;
-        const c3 = tile[target + 3]!;
+        buffer = cachedTile!;
+        target = (localRowBase + (x & SMUDGE_TILE_MASK)) * 4;
+      }
+      const c0 = buffer[target]!;
+      const c1 = buffer[target + 1]!;
+      const c2 = buffer[target + 2]!;
+      const c3 = buffer[target + 3]!;
+      if (c3 === 255 && (!wasSet || accumulator[accumulatorOffset + 3]! > SMUDGE_OPAQUE_ALPHA)) {
+        // Opaque paint over opaque pickup: premultiplied and straight colour are the same numbers.
         const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
         const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
         const p2 = wasSet ? rate * accumulator[accumulatorOffset + 2]! + oneMinusRate * c2 : c2;
@@ -290,28 +293,42 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
         accumulator[accumulatorOffset + 1] = p1;
         accumulator[accumulatorOffset + 2] = p2;
         accumulator[accumulatorOffset + 3] = p3;
-        tile[target] = Math.round(c0 + (p0 - c0) * coverage);
-        tile[target + 1] = Math.round(c1 + (p1 - c1) * coverage);
-        tile[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
-        tile[target + 3] = Math.round(c3 + (p3 - c3) * coverage);
+        buffer[target] = Math.round(c0 + (p0 - c0) * coverage);
+        buffer[target + 1] = Math.round(c1 + (p1 - c1) * coverage);
+        buffer[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
+        buffer[target + 3] = Math.round(c3 + (p3 - c3) * coverage);
       } else {
-        const target = (flatRowBase + x) * 4;
-        const c0 = flatPixels[target]!;
-        const c1 = flatPixels[target + 1]!;
-        const c2 = flatPixels[target + 2]!;
-        const c3 = flatPixels[target + 3]!;
-        const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
-        const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
-        const p2 = wasSet ? rate * accumulator[accumulatorOffset + 2]! + oneMinusRate * c2 : c2;
-        const p3 = wasSet ? rate * accumulator[accumulatorOffset + 3]! + oneMinusRate * c3 : c3;
-        accumulator[accumulatorOffset] = p0;
-        accumulator[accumulatorOffset + 1] = p1;
-        accumulator[accumulatorOffset + 2] = p2;
-        accumulator[accumulatorOffset + 3] = p3;
-        flatPixels[target] = Math.round(c0 + (p0 - c0) * coverage);
-        flatPixels[target + 1] = Math.round(c1 + (p1 - c1) * coverage);
-        flatPixels[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
-        flatPixels[target + 3] = Math.round(c3 + (p3 - c3) * coverage);
+        // Transparency is involved, so colour is mixed premultiplied by alpha: the colour
+        // stored under a transparent texel weighs nothing, in the pickup and on the layer.
+        const weight = c3 / 255;
+        const m0 = c0 * weight;
+        const m1 = c1 * weight;
+        const m2 = c2 * weight;
+        if (!wasSet) {
+          accumulator[accumulatorOffset] = m0;
+          accumulator[accumulatorOffset + 1] = m1;
+          accumulator[accumulatorOffset + 2] = m2;
+          accumulator[accumulatorOffset + 3] = c3;
+        } else {
+          const p0 = rate * accumulator[accumulatorOffset]! + oneMinusRate * m0;
+          const p1 = rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * m1;
+          const p2 = rate * accumulator[accumulatorOffset + 2]! + oneMinusRate * m2;
+          const p3 = rate * accumulator[accumulatorOffset + 3]! + oneMinusRate * c3;
+          accumulator[accumulatorOffset] = p0;
+          accumulator[accumulatorOffset + 1] = p1;
+          accumulator[accumulatorOffset + 2] = p2;
+          accumulator[accumulatorOffset + 3] = p3;
+          const alpha = c3 + (p3 - c3) * coverage;
+          const alphaByte = Math.round(alpha);
+          buffer[target + 3] = alphaByte;
+          // A texel that ends fully transparent keeps its stored colour.
+          if (alphaByte > 0) {
+            const unpremultiply = 255 / alpha;
+            buffer[target] = Math.min(255, Math.round((m0 + (p0 - m0) * coverage) * unpremultiply));
+            buffer[target + 1] = Math.min(255, Math.round((m1 + (p1 - m1) * coverage) * unpremultiply));
+            buffer[target + 2] = Math.min(255, Math.round((m2 + (p2 - m2) * coverage) * unpremultiply));
+          }
+        }
       }
 
       accumulatorSet[accumulatorPixel] = 1;

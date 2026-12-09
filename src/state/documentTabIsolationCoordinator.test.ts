@@ -38,6 +38,13 @@ describe('runTransientDocumentIsolation', () => {
     expect(p.disposeTransient).toHaveBeenCalledOnce();
     expect(p.finish).toHaveBeenCalledOnce();
   });
+  it('surfaces a work rejection that carries no reason instead of resolving as success', async () => {
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a reasonless rejection is the case under test
+    const p = ports({ work: vi.fn(() => Promise.reject()) });
+    await expect(runTransientDocumentIsolation('lease', p)).rejects.toBeUndefined();
+    expect(p.release).toHaveBeenCalledOnce();
+    expect(p.finish).toHaveBeenCalledOnce();
+  });
   it('quarantines and never disposes when release rejects its restoration proof', async () => {
     const releaseFailure = new Error('restoration proof failed');
     const p = ports({

@@ -64,12 +64,6 @@ export interface EffectComparisonGeometry {
   visibleDocumentRect: EffectComparisonRect;
 }
 
-export interface EffectComparisonStatusMeta {
-  ariaLabel: string;
-  label: string;
-  tooltip: string;
-}
-
 export interface EffectComparisonCaptureKeyInput {
   backdropGeneration: number;
   canvasSize: CanvasSize;
@@ -477,32 +471,6 @@ export function effectComparisonVisibleGeometry(
     documentRect,
     split: safeSplit,
     visibleDocumentRect,
-  };
-}
-
-export function effectComparisonStatusMeta(input: {
-  enabled: boolean;
-  peek: boolean;
-  split: number;
-  summary: EffectComparisonSummary;
-}): EffectComparisonStatusMeta | null {
-  if (!input.enabled && !input.peek) {
-    return null;
-  }
-
-  if (input.peek) {
-    return {
-      ariaLabel: 'Showing Before effects. ' + input.summary.scope,
-      label: 'Before effects',
-      tooltip: 'Release the Before-effects peek shortcut to return. ' + input.summary.scope,
-    };
-  }
-
-  const percent = Math.round(normalizeEffectComparisonSplit(input.split) * 100).toString() + '%';
-  return {
-    ariaLabel: 'Effects comparison active at ' + percent + ' Before effects. ' + input.summary.scope,
-    label: 'Compare ' + percent,
-    tooltip: 'Drag the divider to compare Before effects with After. ' + input.summary.scope,
   };
 }
 

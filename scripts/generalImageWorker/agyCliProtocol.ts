@@ -9,6 +9,7 @@ import {
   type GeneralImageModelUsage,
   type GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
+import { agyWirePreview } from './agyPreviewJpeg';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
 /** Engine planner and critic default (owner, 2026-12-05): Gemini 4 Hydrogen at low effort. */
@@ -75,6 +76,16 @@ const ACP_OUTPUT_RULES = [
  * Images are passed inline as ACP base64 image blocks because `agy --input-format stream-json` rejects image blocks.
  */
 export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProjectedRequest {
+  try {
+    return projectAgyRequestWith(request, false);
+  } catch (error) {
+    if (!(error instanceof GeneralImageModelTurnError) || error.detail !== 'agy-cli:input-bound') throw error;
+    // Review crops travel lossless; a turn too large for the wire cap falls back to JPEG crops before it is refused.
+    return projectAgyRequestWith(request, true);
+  }
+}
+
+function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCrops: boolean): AgyCliProjectedRequest {
   const contract = prepareGeneralImageModelContract(request, true);
   const schemaText = JSON.stringify(contract.schema);
   if (Buffer.byteLength(schemaText) > MAX_SCHEMA_BYTES) throw new GeneralImageModelTurnError('provider-refused');
@@ -105,8 +116,9 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     if (++imageCount > AGY_CLI_MAX_IMAGES) {
       throw new GeneralImageModelTurnError('invalid-proposal', null, 'agy-cli:image-count-limit');
     }
-    const mimeType = `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp';
-    const data = match[2]!;
+    const wire = agyWirePreview(pendingPreviewMetadata ?? '', { mimeType: `image/${match[1]}` as 'image/png' | 'image/jpeg' | 'image/webp', data: match[2]! }, { shrinkReviewCrops });
+    const mimeType = wire.mimeType;
+    const data = wire.data;
     totalBytes += Buffer.byteLength(data);
     promptBlocks.push(Object.freeze({ type: 'image', mimeType, data }));
     const meta = pendingPreviewMetadata ?? '';
@@ -169,16 +181,82 @@ export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outpu
 }
 
 /**
- * Extracts a single raw JSON object string: accepts a bare `{...}` object or one unambiguous ` ```json ` fenced block
- * (even with brief surrounding prose) while rejecting multiple fenced blocks, unclosed fences, or competing objects.
+ * Returns the text of the only balanced top-level `{...}` in `text`, or null when there is none, more than one, a stray
+ * brace outside it, or an unclosed one. Quotes are tracked only inside an object, so prose apostrophes never open a string.
+ */
+function soleBalancedObject(text: string): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let start = -1;
+  let found: string | null = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"' && depth > 0) {
+      inString = true;
+    } else if (char === '{') {
+      if (depth === 0) {
+        if (found !== null) return null;
+        start = index;
+      }
+      depth += 1;
+    } else if (char === '}') {
+      if (depth === 0) return null;
+      depth -= 1;
+      if (depth === 0) found = text.slice(start, index + 1);
+    }
+  }
+  if (depth !== 0 || inString || found === null) return null;
+  // An object that is an element of a JSON array in the surrounding text is not a sole top-level object. A comma with
+  // no bracket in play ("Sure, {...}" or "{...}, hope that helps") is prose.
+  if (unclosedBrackets(text.slice(0, start)) > 0 || closingBrackets(text.slice(start + found.length)) > 0) return null;
+  return found;
+}
+
+/** Counts `[` still open at the end of `text`, ignoring brackets inside balanced double-quoted spans. */
+function unclosedBrackets(text: string): number {
+  let open = 0;
+  for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
+    if (char === '[') open += 1;
+    else if (char === ']' && open > 0) open -= 1;
+  }
+  return open;
+}
+
+/** Counts `]` in `text` that close nothing opened within it, ignoring brackets inside balanced double-quoted spans. */
+function closingBrackets(text: string): number {
+  let open = 0;
+  let closing = 0;
+  for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
+    if (char === '[') open += 1;
+    else if (char === ']') {
+      if (open > 0) open -= 1;
+      else closing += 1;
+    }
+  }
+  return closing;
+}
+
+/**
+ * Extracts a single raw JSON object string: accepts a bare `{...}` object, one unambiguous ` ```json ` fenced block
+ * (multi-line or written on one line, even with brief surrounding prose), or exactly one balanced top-level object with
+ * prose around it; rejects multiple fenced blocks, unclosed fences, an object outside the fence, or competing objects.
  */
 export function extractAgyJsonText(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) return trimmed;
   const fenceMarkers = trimmed.match(/```/g);
-  if (!fenceMarkers || fenceMarkers.length !== 2) return null;
-  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed);
+  if (!fenceMarkers) return soleBalancedObject(trimmed);
+  if (fenceMarkers.length !== 2) return null;
+  const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```/i.exec(trimmed)
+    ?? /```(?:json)?[ \t]*(\{[^\r\n]*\})[ \t]*```/i.exec(trimmed);
   if (!fenced || fenced.index === undefined) return null;
   const candidate = fenced[1]!.trim();
   if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null;
@@ -207,6 +285,11 @@ export interface AgyCliStreamDiagnostic {
   readonly thoughtChunks: number;
   readonly thoughtTokens: number | null;
   readonly stopReason: string | null;
+  /**
+   * Set only when the reply parsed as JSON without a record `proposal` at its root: `host-wrapped` when the bare object,
+   * wrapped as `{"proposal": ...}`, passed the unchanged contract admission; `missing` when it did not.
+   */
+  readonly proposalEnvelope?: 'host-wrapped' | 'missing';
 }
 
 export type AgyCliAdmission = Readonly<{
@@ -250,7 +333,10 @@ export function admitAgyStream(
   let stopReason: string | null = null;
   let usage: GeneralImageModelUsage | null = null;
 
-  const buildDiagnostic = (admission: AgyCliStreamDiagnostic['admission']): AgyCliStreamDiagnostic => Object.freeze({
+  const buildDiagnostic = (
+    admission: AgyCliStreamDiagnostic['admission'],
+    proposalEnvelope?: AgyCliStreamDiagnostic['proposalEnvelope'],
+  ): AgyCliStreamDiagnostic => Object.freeze({
     version: 1,
     admission,
     events,
@@ -261,6 +347,7 @@ export function admitAgyStream(
     thoughtChunks,
     thoughtTokens,
     stopReason,
+    ...(proposalEnvelope ? { proposalEnvelope } : {}),
   });
 
   const refuse = (
@@ -415,6 +502,18 @@ export function admitAgyStream(
     return Object.freeze({ proposal, error: null, diagnostic: buildDiagnostic('accepted'), usage });
   } catch (error) {
     if (!(error instanceof GeneralImageModelTurnError)) throw error;
-    return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
+    const missingEnvelope = error.reason === 'invalid-json' && (!isRecord(parsed) || !isRecord(parsed.proposal));
+    if (!missingEnvelope) return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
+    // A reply that is exactly the proposal object without its `{"proposal": ...}` envelope is admitted only when the
+    // wrapped value passes the unchanged contract; otherwise the original refusal stands and the provider may retry it.
+    if (isRecord(parsed) && !Object.hasOwn(parsed, 'proposal') && typeof parsed.kind === 'string') {
+      try {
+        const proposal = validateGeneralImageModelProposal({ proposal: parsed }, request);
+        return Object.freeze({ proposal, error: null, diagnostic: buildDiagnostic('accepted', 'host-wrapped'), usage });
+      } catch (wrappedError) {
+        if (!(wrappedError instanceof GeneralImageModelTurnError)) throw wrappedError;
+      }
+    }
+    return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused', 'missing'), usage });
   }
 }

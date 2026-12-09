@@ -410,6 +410,24 @@ describe('full-drawable no-op comparison', () => {
     expect(drawableMatchesBackup({ captureTiles: capture }, 'backup', 'live', 300, 270)).toBe(false);
     expect(capture).toHaveBeenCalledTimes(2);
   });
+  it('reads only the grid tiles a promised written rect touches', () => {
+    const before = new FakeDrawable(1024, 768, () => 0.25);
+    const after = new FakeDrawable(1024, 768, () => 0.25);
+    after.data[(300 * 1024 + 600) * 4] = 0.5;
+    const capture = vi.fn((id: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => (id === 'backup' ? before : after).capture(rects));
+    const ports = { captureTiles: capture };
+    expect(drawableMatchesBackup(ports, 'backup', 'live', 1024, 768, { x: 530, y: 270, w: 200, h: 100 })).toBe(false);
+    expect(capture.mock.calls.map((call) => call[1][0])).toEqual([
+      { x: 512, y: 256, width: 256, height: 256 }, { x: 512, y: 256, width: 256, height: 256 },
+    ]);
+    capture.mockClear();
+    // A rect that misses the changed tile, runs off the drawable and starts between grid lines.
+    expect(drawableMatchesBackup(ports, 'backup', 'live', 1024, 768, { x: 700, y: 600, w: 900, h: 900 })).toBe(true);
+    expect(capture.mock.calls.map((call) => `${String(call[1][0]?.x)},${String(call[1][0]?.y)}`)).toEqual([
+      '512,512', '512,512', '768,512', '768,512',
+    ]);
+    expect(drawableMatchesBackup(ports, 'backup', 'live', 1024, 768, { x: Number.NaN, y: 0, w: 4, h: 4 })).toBe(false);
+  });
   it('keeps history when capture is missing, incomplete or fails', () => {
     expect(drawableMatchesBackup(null, 'backup', 'live', 2, 2)).toBe(false);
     expect(drawableMatchesBackup({ captureTiles: () => [] }, 'backup', 'live', 2, 2)).toBe(false);

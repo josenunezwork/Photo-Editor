@@ -88,7 +88,7 @@ export function layerCss(layer: Layer, selector = layerCssSelector(layer.name)):
   ];
 
   if (Math.abs(rotationDegrees) > 0.0001) {
-    lines.push('  transform-origin: top left;');
+    lines.push('  transform-origin: center;');
     lines.push('  transform: rotate(' + cssNumber(rotationDegrees, 3) + 'deg);');
   }
 
@@ -142,8 +142,4 @@ export function layerClipboardPayload(format: LayerClipboardFormat, layer: Layer
     successMessage: layerCssCopySuccess(layer.name),
     text: layerCss(layer, layerCssSelector(layer.name)),
   };
-}
-
-export function layerCssClipboardPayload(layer: Layer): LayerCssClipboardPayload {
-  return layerClipboardPayload('css', layer);
 }

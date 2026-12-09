@@ -690,7 +690,7 @@ function ColorPanelBody() {
         </div>
       </div>
 
-      <div className="text-[10px] uppercase tracking-normal text-muted" hidden={!essentials}>{activeColorName}</div>
+      <div className="text-[11px] text-secondary" hidden={!essentials}>{activeColorName}</div>
       <div
         className={clsx(
           'grid items-center gap-2 text-[11px] text-secondary',
@@ -872,7 +872,7 @@ function PinnedColorReadouts({
     <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[10px] uppercase tracking-normal text-muted" id={headingId}>Pinned picker readouts</div>
+          <div className="text-[11px] text-secondary" id={headingId}>Pinned picker readouts</div>
           {/* The StatusBar pattern: a bare span is role=generic, where ARIA 1.2
               prohibits naming, so the count sentence was dropped. Hide the
               abbreviated readout and put the sentence beside it as content. */}
@@ -1461,7 +1461,7 @@ function ColorSwatchGrid({
 }) {
   return (
     <div className="rounded border border-border bg-input p-2">
-      <div className="mb-2 text-[10px] uppercase tracking-normal text-muted">{label}</div>
+      <div className="mb-2 text-[11px] text-secondary">{label}</div>
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color) => {
@@ -1524,7 +1524,7 @@ function RecentColorGrid({
     <div className="rounded border border-border bg-input p-2">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[10px] uppercase tracking-normal text-muted">Recent</div>
+          <div className="text-[11px] text-secondary">Recent</div>
           <Tooltip content={countMeta.tooltip} side="bottom">
             {/* The StatusBar pattern; a bare span may not carry a name. */}
             <span className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
@@ -1671,7 +1671,7 @@ function SavedColorGrid({
           `ml-auto` keeps it right-aligned there — and identical on one line at a widened dock. */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="text-[10px] uppercase tracking-normal text-muted">Saved</div>
+          <div className="text-[11px] text-secondary">Saved</div>
           <Tooltip content={capacityMeta.tooltip} side="bottom">
             {/* The StatusBar pattern; a bare span may not carry a name. */}
             <span
@@ -1857,7 +1857,7 @@ function ColorHarmonyGrid({
   return (
     <div className="rounded border border-border bg-input p-2">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-[10px] uppercase tracking-normal text-muted">Harmony</div>
+        <div className="text-[11px] text-secondary">Harmony</div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1915,7 +1915,7 @@ function ColorToneGrid({
   return (
     <div className="rounded border border-border bg-input p-2">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-[10px] uppercase tracking-normal text-muted">Tints & Shades</div>
+        <div className="text-[11px] text-secondary">Tints & Shades</div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />

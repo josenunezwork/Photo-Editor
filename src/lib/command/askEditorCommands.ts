@@ -38,13 +38,19 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   return withoutArticles !== spoken ? matchAskEditorCommands(commands, withoutArticles) : [];
 }
 
+/** The menu registers tools as `tool:<name>`; Ask's tool checks also accept `tool.<name>`, so keep both spellings. */
+function toolCommand(commands: readonly PaletteCommand[], tool: 'heal' | 'clone'): PaletteCommand | undefined {
+  return commands.find(command => command.id === `tool:${tool}` || command.id === `tool.${tool}`);
+}
+
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
-  if (isSpotHealRequest(words)) return commands.filter(command => command.id === 'tool:heal' || command.id === 'tool.heal').slice(0, 1);
+  if (isSpotHealRequest(words)) {
+    const heal = toolCommand(commands, 'heal');
+    return heal ? [heal] : [];
+  }
   if (isRetouchRemoveRequest(words)) {
-    const heal = commands.find(command => command.id === 'tool:heal' || command.id === 'tool.heal');
-    const clone = commands.find(command => command.id === 'tool:clone' || command.id === 'tool.clone');
-    return [heal, clone].filter((command): command is PaletteCommand => command !== undefined);
+    return [toolCommand(commands, 'heal'), toolCommand(commands, 'clone')].filter((command): command is PaletteCommand => command !== undefined);
   }
   // Printing has no registered editor command.
   if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];

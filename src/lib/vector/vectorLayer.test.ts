@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  primaryVectorShape,
   vectorContentSummary,
   vectorGradientKindOptions,
   vectorLayerKind,
@@ -85,20 +84,6 @@ describe('vectorContentSummary', () => {
     };
 
     expect(vectorContentSummary(content)).toBe('1 shape · 1 anchor');
-  });
-});
-
-describe('primaryVectorShape', () => {
-  it('returns the first shape, which is the one the Inspector edits in v1', () => {
-    const rect = contentFromPath(shapePathFromRect('rect', { x: 0, y: 0, w: 4, h: 4 }));
-    const ellipse = contentFromPath(shapePathFromRect('ellipse', { x: 0, y: 0, w: 4, h: 4 }));
-    const content: VectorContent = { shapes: [{ ...rect.shapes[0]!, id: 'first' }, { ...ellipse.shapes[0]!, id: 'second' }] };
-
-    expect(primaryVectorShape(content)?.id).toBe('first');
-  });
-
-  it('returns null for empty content', () => {
-    expect(primaryVectorShape({ shapes: [] })).toBeNull();
   });
 });
 

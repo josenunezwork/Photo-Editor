@@ -2,7 +2,7 @@
   "runner": "perf3-document-io-v1",
   "mode": "all",
   "tag": "qualified-io-candidate-a",
-  "root": "/Users/josenunez/Projects/Photo Editor",
+  "root": "~/Projects/Photo Editor",
   "ref": "795db2ad92988459e98260940ea36279af5d7a91",
   "sourceSha256": {
     "src/ui/canvas/CanvasView.tsx": "c6e8a34fe5873ee76a2888ea85a953b40e24bc4d62a43dce7b9c52e1f0ba4f05",

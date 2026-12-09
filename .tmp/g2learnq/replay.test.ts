@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -36,7 +37,7 @@ vi.mock('@/lib/automation/generalImage/methodLocalSubject', async importOriginal
   };
 });
 
-const development = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/catalogue-full/mailboxes';
+const development = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/catalogue-full/mailboxes`;
 const subject = { part: 'subject' } as const;
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const readJson = async (path: string) => JSON.parse(await readFile(await roleMethodDevelopmentPath(path), 'utf8'));

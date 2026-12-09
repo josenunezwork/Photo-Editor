@@ -46,7 +46,7 @@ export function stopsToBlendIfRange(stops: readonly number[]): BlendIfRange {
 }
 
 /** Stop names in track order, used for aria labels and the numeric readouts. */
-export const BLEND_IF_STOP_LABELS: readonly string[] = [
+const BLEND_IF_STOP_LABELS: readonly string[] = [
   'Black start',
   'Black end',
   'White start',

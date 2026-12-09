@@ -2,7 +2,16 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const streamed: string[] = [];
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, createReadStream: ((path: string, ...rest: unknown[]) => { streamed.push(String(path)); return (actual.createReadStream as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof actual.createReadStream };
+});
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request } from '@/lib/segmentation/sam31Protocol';
 import { withWorkerRequestReceipt, WorkerRequestJournal } from './requestReceipt';
@@ -41,6 +50,8 @@ function supervisedFixture() {
       sent.push(input.requestId);
       if (input.requestId === 'abort') {
         dispatches.emit('in-flight');
+        // The warm child finishes the cancelled request; its reply is stale and must be discarded.
+        setTimeout(() => child.stdout.write(JSON.stringify(response(input)) + '\n'), 10);
         return;
       }
       queueMicrotask(() => {
@@ -66,7 +77,7 @@ async function stopSharedRequest(runner: Sam31Runner, dispatches: EventEmitter, 
 
 describe('SAM 3.1 native runner lifecycle', () => {
   it('serves each of five normal requests after five in-flight Stops', async () => {
-    const { runner, sent, dispatches } = supervisedFixture();
+    const { runner, sent, dispatches, spawn } = supervisedFixture();
     const shutdown = new AbortController().signal;
     const input = request();
     try {
@@ -75,6 +86,7 @@ describe('SAM 3.1 native runner lifecycle', () => {
         await expect(runner.segmentShared(input, shutdown, shutdown)).resolves.toEqual(response(input));
       }
       expect(sent).toEqual(Array.from({ length: 5 }, () => ['abort', input.requestId]).flat());
+      expect(spawn).toHaveBeenCalledTimes(1);
     } finally {
       await runner.close();
     }
@@ -90,9 +102,9 @@ describe('SAM 3.1 native runner lifecycle', () => {
       }
       await stopSharedRequest(runner, dispatches, signal);
       await expect(runner.segment(crash, signal)).rejects.toThrow('sam31-child-closed');
-      expect(spawn).toHaveBeenCalledTimes(5);
+      expect(spawn).toHaveBeenCalledTimes(4);
       await expect(runner.segment(request(), signal)).rejects.toThrow('sam31-unavailable');
-      expect(spawn).toHaveBeenCalledTimes(5);
+      expect(spawn).toHaveBeenCalledTimes(4);
     } finally {
       await runner.close();
     }
@@ -152,8 +164,8 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const shutdown = new AbortController();
     const pending = runner.prewarmPhoto(request().source, new AbortController().signal, shutdown.signal);
     const refused = expect(pending).rejects.toThrow('sam31-cancelled');
-    await turn(); shutdown.abort(); await turn(); expect(child.killed).toBe(true);
-    child.emit('close', null); await refused; await runner.close();
+    await turn(); shutdown.abort(); await turn(); expect(child.killed).toBe(false);
+    await refused; const closing = runner.close(); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await closing;
   });
   it('refuses a changed digest or pre-cancelled photo before native startup', async () => {
     const { runner, spawn } = fixture(); const caller = new AbortController(); caller.abort();
@@ -229,34 +241,74 @@ describe('SAM 3.1 native runner lifecycle', () => {
   it('kills its only child after a malformed source-bound result', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
   });
-  it('reaps a cancelled shared inference before returning its permit', async () => {
-    const { runner, child } = fixture();
+  it('cancels a shared inference without killing the warm child and discards its stale reply', async () => {
+    const { runner, child, spawn } = fixture();
     const shutdown = new AbortController();
     const starting = runner.warmup(shutdown.signal);
     await turn();
     ready(child);
     await starting;
+    const sent: Sam31Request[] = [];
+    child.stdin.on('data', (chunk: Buffer) => { sent.push(JSON.parse(chunk.toString()) as Sam31Request); });
     const task = new AbortController();
     const input = request();
     const pending = runner.segmentShared(input, task.signal, shutdown.signal);
-    let settled = false;
-    const refused = expect(pending.finally(() => { settled = true; })).rejects.toMatchObject({ name: 'AbortError' });
+    const refused = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     await turn();
     task.abort();
-    await turn();
-    expect(child.killed).toBe(true);
-    expect(settled).toBe(false);
-    child.stdout.write(JSON.stringify(response(input)) + '\n');
-    child.emit('close', null);
     await refused;
-    expect(runner.snapshot().state).toBe('unavailable');
-    await runner.close();
+    expect(child.killed).toBe(false);
+    expect(runner.snapshot().state).toBe('ready');
+    const next = { ...input, requestId: 'next' };
+    const following = runner.segment(next, new AbortController().signal);
+    await turn();
+    expect(sent).toHaveLength(1); // the next request waits for the child to finish the cancelled one
+    child.stdout.write(JSON.stringify(response(input)) + '\n'); // stale reply, discarded
+    await turn();
+    expect(sent).toHaveLength(2);
+    child.stdout.write(JSON.stringify(response(next)) + '\n');
+    await expect(following).resolves.toMatchObject({ requestId: 'next' });
+    expect(spawn).toHaveBeenCalledOnce();
+    expect(child.killed).toBe(false);
+    const closing = runner.close(); child.emit('close', null); await closing;
   });
-
-  it('aborts the exact owned child and refuses a late response', async () => {
+  it('cancels the in-flight request, keeps the owned child resident and discards a late response', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; expect(runner.failed).toBe(false);
-    const controller = new AbortController(); const pending = runner.segment(request(), controller.signal); const rejected = expect(pending).rejects.toThrow('sam31-cancelled'); await turn(); controller.abort(); await turn(); expect(child.killed).toBe(true); child.stdout.write(JSON.stringify(response(request())) + '\n'); child.emit('close', null); await rejected;
-    expect(runner.failed).toBe(true);
+    const controller = new AbortController(); const pending = runner.segment(request(), controller.signal); const rejected = expect(pending).rejects.toThrow('sam31-cancelled'); await turn(); controller.abort(); await turn(); expect(child.killed).toBe(false); await rejected;
+    child.stdout.write(JSON.stringify(response(request())) + '\n'); await turn();
+    expect(runner.failed).toBe(false); expect(child.killed).toBe(false);
+    const closing = runner.close(); child.emit('close', null); await closing;
+  });
+  it('sends a sourceRef instead of the pixels once the child has encoded the photo', async () => {
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
+    const sent: Array<{ source: { rgbaBase64?: string; sourceRef?: unknown } }> = []; child.stdin.on('data', (chunk: Buffer) => { sent.push(JSON.parse(chunk.toString())); });
+    const first = request(); const one = runner.segment(first, new AbortController().signal); await turn();
+    expect(sent[0].source.rgbaBase64).toBe(first.source.rgbaBase64);
+    child.stdout.write(JSON.stringify(response(first)) + '\n'); await one;
+    const second = { ...first, requestId: 'two' }; const two = runner.segment(second, new AbortController().signal); await turn();
+    expect(JSON.stringify(sent[1]).length).toBeLessThan(1024);
+    expect(sent[1].source).toEqual({ sourceRef: { sha256: first.source.sha256, width: 1, height: 1 } });
+    child.stdout.write(JSON.stringify(response(second)) + '\n'); await two;
+    // A cache-miss answer makes the runner resend the pixels once, then the answer arrives normally.
+    const third = { ...first, requestId: 'three' }; const three = runner.segment(third, new AbortController().signal); await turn();
+    expect(sent[2].source.sourceRef).toBeDefined();
+    child.stdout.write(JSON.stringify({ kind: 'cache-miss', sourceSha256: first.source.sha256 }) + '\n'); await turn();
+    expect(sent).toHaveLength(4); expect(sent[3].source.rgbaBase64).toBe(first.source.rgbaBase64);
+    child.stdout.write(JSON.stringify(response(third)) + '\n'); await expect(three).resolves.toMatchObject({ requestId: 'three' });
+    expect(child.killed).toBe(false);
+    const closing = runner.close(); child.emit('close', null); await closing;
+  });
+  it('does not hash the checkpoint in the parent (the native child verifies it once)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sam31-'));
+    try {
+      const checkpoint = join(dir, 'model.pt'); await writeFile(checkpoint, 'weights');
+      await mkdir(join(dir, 'code', 'muggled_sam', 'v3p1_sam', 'resources'), { recursive: true });
+      await writeFile(join(dir, 'code', 'muggled_sam', 'v3p1_sam', 'resources', 'samv3_bpe_vocab_table.txt.lzma'), 'x');
+      const runner = new Sam31Runner({ python: process.execPath, checkpoint, codeRoot: join(dir, 'code') });
+      streamed.length = 0;
+      await expect((runner as unknown as { verifyRuntime(): Promise<void> }).verifyRuntime()).rejects.toThrow('untrusted-sam31');
+      expect(streamed).not.toContain(checkpoint);
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
   it('does not report ready before the fixed child handshake and accepts repeated valid interactive calls', async () => {
     const { runner, child, spawn } = fixture(); const status = runner.warmup(new AbortController().signal); await turn();

@@ -619,6 +619,36 @@ it('keeps edited controls after authoring until the person chooses to use the au
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
 });
 
+it('writes the person’s too-small and enlargement choices over the authored Look before the samples are tried', async () => {
+  // The engine states its own default enlargement and no too-small choice; the person's explicit choices must win.
+  const authored = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Engine suggestion', request });
+  if (authored.definition.schema !== 'general-image-method-v6') throw Error('Unexpected method fixture');
+  expect(authored.definition.artifact.whenTooSmall).toBeUndefined();
+  mocks.author.mockResolvedValueOnce({ status: 'authored', method: authored.definition, model: 'test-model',
+    spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } });
+  mocks.trySamples.mockResolvedValueOnce([]);
+  await openRequest();
+  await screen.findByRole('textbox', { name: COPY.requestLabel });
+  screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
+  // A 1200 square is larger than these photos, so the too-small choice shows. The size Select needs pointer capture.
+  const polyfilled = ['hasPointerCapture', 'releasePointerCapture', 'setPointerCapture', 'scrollIntoView'] as const;
+  for (const key of polyfilled) Object.defineProperty(Element.prototype, key, { configurable: true, value: () => false });
+  try {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: COPY.resultSizeLabel }));
+    await user.click(await screen.findByRole('option', { name: COPY.squareSize(1200) }));
+  } finally { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); }
+  fireEvent.click(await screen.findByRole('radio', { name: COPY.whenTooSmallKeepSize }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.enlargementAdjust }));
+  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.5' } });
+  await reviewAndConfirm();
+  await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledOnce());
+  const tried = mocks.trySamples.mock.calls[0]![1] as GeneralImageMethodVersion;
+  if (tried.definition.schema !== 'general-image-method-v6') throw Error('Unexpected tried version');
+  expect(tried.provenance.model).toBe('test-model');
+  expect(tried.definition.artifact).toMatchObject({ whenTooSmall: 'keep-size', maxEnlargement: 1.5, keepSizeMinFill: 0.5 });
+});
+
 it('restores a finished uncertain charge on reopen and dismisses only the tab’s receipt', async () => {
   const runId = crypto.randomUUID();
   const spend = { calls: 1, actualMicros: 0, unsettledMicros: 500_000 };

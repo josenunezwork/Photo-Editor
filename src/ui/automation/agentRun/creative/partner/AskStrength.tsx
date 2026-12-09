@@ -100,11 +100,12 @@ export function useAskStrength(view: CreativeAssignmentViewV1, dispatch: AskStre
   return { value, pending: local !== null, enabled: view.actions['set-strength'].enabled, set };
 }
 
-const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-panel text-[14px] leading-none text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+/** Quiet 24 px ghost steps beside the slider (44 px on a coarse pointer); the slider is the control people see. */
+const STEP_BUTTON_CLASS = 'focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[13px] leading-none text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
 /**
- * The bar's strength control: −, a continuous slider, +. Arrow keys step by 5, Page Up/Down by 25, Home/End go to 0 and
- * 200; each key sends at once. The slider (the app's own primitive) carries the percent for assistive technology.
+ * The bar's strength control: a quiet −, a continuous slider (neutral track, coral fill), a quiet +, and the value.
+ * Arrow keys step by 5, Page Up/Down by 25, Home/End go to 0 and 200; each key sends at once. The slider (the app's own primitive) carries the percent for assistive technology.
  */
 export function AskStrengthControlView({ control }: Readonly<{ control: AskStrengthControl }>) {
   const { value, enabled, set } = control;
@@ -120,7 +121,7 @@ export function AskStrengthControlView({ control }: Readonly<{ control: AskStren
   };
   const down = Math.ceil(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP - ASK_STRENGTH_STEP;
   const up = Math.floor(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP + ASK_STRENGTH_STEP;
-  return <div role="group" aria-label={ASK_COPY.strength} data-ask-strength="true" className="flex shrink-0 items-center gap-1.5">
+  return <div role="group" aria-label={ASK_COPY.strength} data-ask-strength="true" className="flex shrink-0 items-center gap-1">
     <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown} title={ASK_COPY.strengthDown}
       disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button>
     <div style={{ width: 'var(--ask-strength-slider-width, 96px)' }} onKeyDownCapture={keyDown}>
@@ -130,7 +131,7 @@ export function AskStrengthControlView({ control }: Readonly<{ control: AskStren
     </div>
     <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthUp} title={ASK_COPY.strengthUp}
       disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button>
-    <span aria-hidden="true" data-ask-strength-value="true" style={{ display: 'var(--ask-strength-value-display, block)' }} className="w-11 shrink-0 text-right text-[11px] tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
+    <span aria-hidden="true" data-ask-strength-value="true" style={{ display: 'var(--ask-strength-value-display, block)' }} className="numeric w-9 shrink-0 text-right text-[11px] leading-4 tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
   </div>;
 }
 

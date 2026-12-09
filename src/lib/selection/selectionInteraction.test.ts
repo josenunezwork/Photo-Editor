@@ -16,6 +16,7 @@ describe('selectionInteraction', () => {
     expect(resolveModifierCombineMode({ shiftKey: true, altKey: false }, 'replace')).toBe('add');
     expect(resolveModifierCombineMode({ shiftKey: false, altKey: true }, 'replace')).toBe('subtract');
     expect(resolveModifierCombineMode({ shiftKey: true, altKey: true }, 'replace')).toBe('intersect');
+    expect(resolveModifierCombineMode({ shiftKey: false, altKey: false }, 'subtract')).toBe('subtract');
   });
 
   it('consumes initial Shift/Alt on marquee press for boolean combine when a selection exists, then unlocks constraints after release', () => {

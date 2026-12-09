@@ -299,8 +299,8 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
     const g = data[offset + 1] / 255;
     const b = data[offset + 2] / 255;
     const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
-    // Normalized chroma axes; the 0.5 factor keeps full-saturation primaries
-    // inside the unit circle so the graticule targets line up at radius ~0.75.
+    // The Rec. 601 Pb/Pr divisors bring B-Y and R-Y to about ±0.5, so a full-saturation
+    // primary plots near half the radius (pure red at ~0.57), inside the 0.75 target boxes.
     const u = ((b - y) / 1.772) * scale;
     const v = ((r - y) / 1.402) * scale;
     const px = Math.round(center + u * radius);

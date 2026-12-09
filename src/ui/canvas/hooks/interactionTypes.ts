@@ -5,12 +5,13 @@ import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
+import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
+import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
@@ -69,6 +70,8 @@ export interface HealSession {
   spacing: HealStrokeSpacing;
   dabs: HealStrokeDabs;
   tiles: HealStrokeTiles;
+  /** Layer pixels read so far in this gesture, kept in step with every checked dab upload. */
+  pixels: HealStrokePixels;
   origin: LocalPoint;
   source: LocalPoint | null;
   options: ToolOptionsState;
@@ -245,6 +248,17 @@ export interface GuideDragSession {
   pointerId: number;
   point: LocalPoint;
   position: number;
+}
+
+/** A selection-tool drag that carries the existing selection outline; pixels never move. */
+export interface SelectionMoveSession {
+  pointerId: number;
+  /** The document the press saw; a different live document abandons the move. */
+  document: EditorDocument;
+  selection: Selection;
+  start: LocalPoint;
+  /** Whole document px, already clamped so the outline stays inside the photo. */
+  delta: LocalPoint;
 }
 
 export interface RectDragSession {

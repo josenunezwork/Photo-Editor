@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
-import { shardCapacity, loadAwareProcessShards, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -15,6 +15,12 @@ const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 /** The real-catalogue parity suite, split by fixture so its parts run side by side in their own source shard. */
 export const REAL_CATALOGUE_TESTS = ['mailboxes', 'lockers', 'upgraded', 'designer']
   .map(part => `src/lib/automation/generalImage/methodLocalMarginText.catalogue-${part}.test.ts`);
+const REAL_CATALOGUE_PATTERN = /^src\/lib\/automation\/generalImage\/methodLocalMarginText\.catalogue-[^/]+\.test\.ts$/;
+/** The required parts plus every further split of them (`catalogue-<fixture>.part<N>.test.ts`) among the discovered
+ * test files, so each one shares the parts' trigger and their own source shard. @param {string[]} files */
+export function realCatalogueTests(files) {
+  return [...new Set([...REAL_CATALOGUE_TESTS, ...files.filter(file => REAL_CATALOGUE_PATTERN.test(file)).sort()])];
+}
 /** The base Vitest test timeout (vitest.config.ts) and the multiple a lander run gives it. */
 const BASE_TEST_TIMEOUT_MS = 30_000;
 const LANDER_TIMEOUT_SCALE = 3;
@@ -1025,8 +1031,8 @@ export async function main(argv = process.argv.slice(2)) {
         // Keep a direct editor-unit rerun usable for a catalogue failure. The import scan also sees deleted dependencies,
         // and the photos are read from disk rather than imported by Vitest.
         if (options.only === 'editor-unit' || (changed?.length
-          && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles(REAL_CATALOGUE_TESTS)))) {
-          relatedEditor.push(...REAL_CATALOGUE_TESTS);
+          && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles(realCatalogueTests(allUnits))))) {
+          relatedEditor.push(...realCatalogueTests(allUnits));
         }
         // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
         const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
@@ -1047,7 +1053,7 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s${overlapDiscovery ? ' (beside the checks)' : ''} ===`);
     units = { related, selected: selectedUnits.length, total: allUnits.length };
     console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
-    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT), REAL_CATALOGUE_TESTS) : [];
+    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT), realCatalogueTests(allUnits)) : [];
     const sharded = capacity.parallel && shards.some(shard => shard.id !== 'all');
     console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process}${shards.some(shard => shard.id === 'source-catalogue') ? ' catalogue=1' : ''} reports=${reportRoot}`);
     unitSteps = shards.map(shard => ({
@@ -1056,8 +1062,9 @@ export async function main(argv = process.argv.slice(2)) {
       env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
       unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
       // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
-      // unsharded command keeps the serial route: after the checks and the artifact checks.
-      after: options.only ? [] : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : [],
+      // unsharded command keeps the serial route: after the checks and the artifact checks. A late process
+      // controller waits for the source shard it replaces (planProcessShards).
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
     }));
     return sharded;

@@ -266,6 +266,32 @@ describe('photographic curve gestures', () => {
   });
 });
 
+describe('flat curve layout (E2-2)', () => {
+  it('raises only the graph, shares one row for Channel and preset, and keeps the instructions as the graph description', () => {
+    const h = fixture();
+    // At most one border between the panel edge and the curve: the graph's own.
+    for (let node = h.graph.parentElement; node && node !== document.body; node = node.parentElement) {
+      expect(node.className).not.toMatch(/(^|\s)border(\s|$)/);
+    }
+    expect(h.graph.getAttribute('class')).toContain('bg-panel-raised');
+    const channel = screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel });
+    const preset = screen.getByRole('combobox', { name: CURVE_EDIT_COPY.presets });
+    expect(channel.closest('[data-curve-controls-row]')).toBe(preset.closest('[data-curve-controls-row]'));
+    expect(channel.closest('[data-curve-controls-row]')).not.toBeNull();
+    // Keyboard instructions stay reachable through aria-describedby, off screen until there is feedback.
+    const description = document.getElementById(h.graph.getAttribute('aria-describedby')!)!;
+    expect(description.textContent).toBe(CURVE_EDIT_COPY.help);
+    expect(description.className).toContain('sr-only');
+    const help = screen.getByRole('button', { name: CURVE_EDIT_COPY.helpLabel });
+    expect(help.getAttribute('aria-describedby')).toBe(description.id);
+    // The picker is a ghost toggle on the graph's corner, not a full-width slab.
+    const picker = screen.getByRole('button', { name: CURVE_EDIT_COPY.picker });
+    expect(picker.parentElement).toBe(h.graph.parentElement);
+    expect(picker.getAttribute('aria-pressed')).toBe('false');
+    expect(picker.className).not.toContain('w-full');
+  });
+});
+
 describe('photo tone sampling', () => {
   const sample = { width: 2, height: 2, data: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 128, 128, 128, 0]) };
   it('addresses top-left pixels and the selected channel, rejects empty space', () => {

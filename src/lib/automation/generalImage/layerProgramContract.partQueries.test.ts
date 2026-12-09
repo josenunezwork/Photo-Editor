@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import {
+  generalImageLayerProgramReplyAllowed,
+  parseLayer,
+  parseLayerMatteExpr,
+  parseMatteExpr,
+  parsePartQuery,
+  type GeneralImageLayerProgramContext,
+  type LayerProgramWireScene,
+} from './layerProgramContract';
+import type { LayerProgram } from './layerProgramTypes';
+
+const box = { left: 1000, top: 2000, right: 3000, bottom: 4000 };
+
+describe('PartQuery sam-points', () => {
+  it('round-trips clicks, a seed box, within and a label, dropping null optionals', () => {
+    const query = { kind: 'sam-points', foreground: [[1200, 2500], [1800, 3000]], background: [[2900, 3900]], box, within: { part: 'panel' }, label: 'cable' };
+    expect(parsePartQuery(query)).toEqual(query);
+    expect(parsePartQuery({ kind: 'sam-points', foreground: [[0, 10000]], background: [], box: null, within: null, label: null }))
+      .toEqual({ kind: 'sam-points', foreground: [[0, 10000]], background: [] });
+    expect(parsePartQuery({ kind: 'sam-points', foreground: [], background: [[5, 5]], box })).toEqual({ kind: 'sam-points', foreground: [], background: [[5, 5]], box });
+  });
+
+  it('refuses a prompt SAM cannot answer', () => {
+    const nine = Array.from({ length: 9 }, (_, i) => [i * 100, i * 100]);
+    for (const bad of [
+      { kind: 'sam-points', foreground: [], background: [[5, 5]] }, // nothing to aim at
+      { kind: 'sam-points', foreground: nine, background: [] }, // more than 8 on a side
+      { kind: 'sam-points', foreground: [[10001, 5]], background: [] }, // off the grid
+      { kind: 'sam-points', foreground: [[1.5, 5]], background: [] },
+      { kind: 'sam-points', foreground: [[1, 2, 3]], background: [] },
+      { kind: 'sam-points', foreground: [[1, 2]] }, // background required
+      { kind: 'sam-points', foreground: [[1, 2]], background: [], label: '' },
+      { kind: 'sam-points', foreground: [[1, 2]], background: [], within: { part: 'bad id!' } },
+      { kind: 'sam-points', foreground: [[1, 2]], background: [], extra: true },
+    ]) expect(parsePartQuery(bad), JSON.stringify(bad)).toBeNull();
+  });
+});
+
+describe('PartQuery scattered-defects', () => {
+  it('round-trips surface, polarity and near; every field is optional', () => {
+    const query = { kind: 'scattered-defects', surface: { pick: 2 }, polarity: 'dark', near: box };
+    expect(parsePartQuery(query)).toEqual(query);
+    expect(parsePartQuery({ kind: 'scattered-defects', surface: null, polarity: null, near: null })).toEqual({ kind: 'scattered-defects' });
+  });
+
+  it('refuses an unknown polarity, a bad surface or a degenerate box', () => {
+    expect(parsePartQuery({ kind: 'scattered-defects', polarity: 'both' })).toBeNull();
+    expect(parsePartQuery({ kind: 'scattered-defects', surface: { pick: 0 } })).toBeNull();
+    expect(parsePartQuery({ kind: 'scattered-defects', near: { left: 10, top: 10, right: 10, bottom: 20 } })).toBeNull();
+  });
+});
+
+describe('PartQuery attached-shadow', () => {
+  it('needs the part whose shadow it is', () => {
+    expect(parsePartQuery({ kind: 'attached-shadow', of: { part: 'cable' } })).toEqual({ kind: 'attached-shadow', of: { part: 'cable' } });
+    expect(parsePartQuery({ kind: 'attached-shadow' })).toBeNull();
+    expect(parsePartQuery({ kind: 'attached-shadow', of: null })).toBeNull();
+  });
+});
+
+describe('PartQuery color-region', () => {
+  it('round-trips a seed inside its box, within and tolerance', () => {
+    const query = { kind: 'color-region', seed: [2000, 3000], near: box, within: { part: 'shirt' }, tolerance: 12 };
+    expect(parsePartQuery(query)).toEqual(query);
+    expect(parsePartQuery({ kind: 'color-region', seed: [1000, 4000], near: box, within: null, tolerance: null }))
+      .toEqual({ kind: 'color-region', seed: [1000, 4000], near: box });
+  });
+
+  it('refuses a seed outside the box, a missing box and an out-of-range tolerance', () => {
+    expect(parsePartQuery({ kind: 'color-region', seed: [999, 3000], near: box })).toBeNull();
+    expect(parsePartQuery({ kind: 'color-region', seed: [2000, 3000] })).toBeNull();
+    expect(parsePartQuery({ kind: 'color-region', seed: [2000, 3000], near: box, tolerance: 1 })).toBeNull();
+    expect(parsePartQuery({ kind: 'color-region', seed: [2000, 3000], near: box, tolerance: 31 })).toBeNull();
+  });
+});
+
+describe('MatteExpr ring px on the wire', () => {
+  it('admits a negative px (the band inside the matte) in a layer matte, never 0 or past the limit', () => {
+    expect(parseLayerMatteExpr({ ring: { part: 'a' }, px: -3 })).toEqual({ ring: { part: 'a' }, px: -3 });
+    expect(parseLayerMatteExpr({ ring: { part: 'a' }, px: -64 })).toEqual({ ring: { part: 'a' }, px: -64 });
+    for (const px of [0, -65, 65]) expect(parseLayerMatteExpr({ ring: { part: 'a' }, px }), String(px)).toBeNull();
+    expect(parseLayer({ id: 'l', kind: 'patch', where: { part: 'a' }, protect: { ring: { part: 'a' }, px: -2 }, source: { inpaint: 'lama' }, detail: 'none' }))
+      .toMatchObject({ protect: { ring: { part: 'a' }, px: -2 } });
+  });
+
+  it('keeps host-composed mattes (repair rungs, unions) on the outward ring, as before inner rings', () => {
+    expect(parseMatteExpr({ ring: { part: 'a' }, px: -3 })).toBeNull();
+    expect(parseMatteExpr({ union: [{ part: 'a' }, { ring: { part: 'a' }, px: -3 }] })).toBeNull();
+    expect(parseMatteExpr({ ring: { part: 'a' }, px: 3 })).toEqual({ ring: { part: 'a' }, px: 3 });
+  });
+});
+
+const scene: LayerProgramWireScene = {
+  native: { width: 1000, height: 800 },
+  working: { width: 1000, height: 800 },
+  backdrop: 'plain',
+  subject: null,
+  tilt: 0,
+  corners: [],
+  logoReference: false,
+  upscale: false,
+  markRemoval: true,
+  inpaintLamaAvailable: true,
+  parts: [{ pick: 1, id: 'table', kind: 'floor', label: 'Table', box: { left: 0, top: 5000, right: 10000, bottom: 10000 }, reliable: true }],
+};
+const program: LayerProgram = {
+  programId: 'lp-q', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+  intent: [{ id: 'i1', say: 'Remove the stain.', layerId: 'fix' }],
+  queries: [{ id: 'stain', query: { kind: 'find', noun: 'stain', count: 'one' } }],
+  pre: [{ id: 'fix', kind: 'patch', where: { part: 'stain' }, source: { inpaint: 'lama' }, detail: 'none' }],
+  reframe: null, post: [], attempts: [],
+};
+const doubt = { layerId: 'fix', primitive: 'seam', about: 'where', box: null, from: 'review', gating: true, note: 'Missed.' } as const;
+const repairContext: GeneralImageLayerProgramContext = {
+  mode: 'repair', scene, refusedRungs: [], currentProgram: program,
+  repair: { targetLayerId: 'fix', doubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] },
+};
+
+/** A repair reply that grounds one query and patches it. */
+function reply(id: string, query: unknown) {
+  return { kind: 'layer-program-repair', targetLayerId: 'fix', queries: [{ id, query }],
+    replacementLayers: [{ id: 'fix', kind: 'patch', where: { part: id }, source: { inpaint: 'lama' }, detail: 'none' }], reframe: null, summary: 'Fix.' };
+}
+
+describe('repair-turn query scopes', () => {
+  it('refuses a query whose scope names an unknown part', () => {
+    expect(generalImageLayerProgramReplyAllowed(reply('shadow', { kind: 'attached-shadow', of: { part: 'nope' } }), repairContext, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(reply('pts', { kind: 'sam-points', foreground: [[2000, 3000]], background: [], within: { pick: 9 } }), repairContext, false)).toBe(false);
+  });
+});

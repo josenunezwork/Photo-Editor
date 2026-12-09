@@ -71,6 +71,18 @@ export interface HardwareInventoryAuditStats {
   readonly hallucinatedCount: number;
   readonly minEdgeRetention: number;
   readonly adversarialRejected: number;
+  /** 1 when the audit could not run within its memory bounds; the result is then refused (fail closed), never admitted. */
+  readonly unaudited: number;
+  /** Bounded crops the audit ran on: 1 for a raster at or under the single-pass limit, more for a focused tiled run. */
+  readonly tiles: number;
+  /** Largest crop (pixels) one pass held; never above the single-pass limit. */
+  readonly maxTilePixels: number;
+  /** Source-visible repeated hardware (on the whole-context lattice) that the draft deleted. */
+  readonly latticeRemoved: number;
+  /** Draft hardware added on a lattice site the source showed blank (not under the mark). */
+  readonly latticeAdded: number;
+  /** New compact hardware the draft drew over an opaque occluder with no lattice support (included in hallucinatedCount). */
+  readonly opaqueInvented: number;
 }
 
 export interface HardwareInventoryAudit {
@@ -98,6 +110,21 @@ export interface ThroughInkHardwareInput {
   readonly snrThreshold?: number;
   readonly erasureRatio?: number;
   readonly nccThreshold?: number;
+  /**
+   * The mark's own pixels when the caller knows them (a site under the mark may legitimately gain lattice hardware);
+   * defaults to overlayMask. An all-zero core treats every written site as visible in the source.
+   */
+  readonly markCore?: Uint8Array;
+  /**
+   * The whole frame this raster was cropped from, with the crop's offset, so periodic hardware outside a tight crop
+   * still defines the lattice (clean centroids are then detected on the frame minus the crop's write area).
+   */
+  readonly fullFrameContext?: Readonly<{ raster: Raster; x: number; y: number }>;
+  /**
+   * False: summary audit for callers that only read verdicts and counts (alphaMap, coverMap, invertedRgb and island
+   * masks come back empty). Default true keeps full-raster outputs, which caps a tiled audit at MAX_RETAINED_AUDIT_PIXELS.
+   */
+  readonly retainRasters?: boolean;
 }
 
 export interface ThroughInkRecoveryCandidate {
@@ -114,6 +141,21 @@ const DEFAULT_SNR_THRESHOLD = 4.5;
 const DEFAULT_ERASURE_RATIO = 0.45;
 const DEFAULT_NCC_THRESHOLD = 0.78;
 const MAX_THROUGH_INK_PIXELS = 262_144;
+/** Focused/tiled audit: each crop's core plus its context pad stays within MAX_THROUGH_INK_PIXELS (512 x 512). */
+const AUDIT_TILE_CORE = 384;
+const AUDIT_TILE_PAD = 64;
+/** Beyond this many crops the audit refuses (fail closed) rather than run unbounded. */
+const MAX_AUDIT_TILES = 64;
+/** Full-raster outputs (20 bytes per pixel) are only materialised up to this size; summary audits have no cap. */
+const MAX_RETAINED_AUDIT_PIXELS = 4_194_304;
+/** Clean-centroid detection crops for lattice context (core plus a pad wider than the 85 px component limit). */
+const CONTEXT_TILE_CORE = 768;
+const CONTEXT_TILE_PAD = 96;
+/** Context margin around the write area searched for repeated clean hardware when no full frame is given. */
+const LATTICE_CONTEXT_MARGIN = 256;
+/** Hardware centroid matching tolerance between source and draft, and the on-lattice site tolerance. */
+const HARDWARE_MATCH_PX = 6;
+const LATTICE_SITE_PX = 7.5;
 
 // ── 2. Raster, Gradient, and Mask Primitives ───────────────────────────────────
 function clamp(v: number, lo: number, hi: number): number {
@@ -573,6 +615,30 @@ function nearestCleanSubstrate(rgb: Float32Array, unknown: Uint8Array, width: nu
 }
 // ── 3. Blind Ink, Opacity, and Substrate Recovery ──────────────────────────────
 
+/** Excess (8-bit levels) beyond the gamut that sensor noise, JPEG ringing and a specular edge cannot explain. */
+const IMPOSSIBLE_TRANSMISSION_EXCESS = 40;
+const MAX_IMPOSSIBLE_TRANSMISSION_SHARE = 0.05;
+
+/** Share of the mark whose through-ink inversion lands far outside [0, 255]: physically impossible for translucent ink. */
+export function impossibleTransmissionShare(
+  srcRgb: Float32Array,
+  mark: Uint8Array,
+  alpha: number,
+  ink: readonly [number, number, number],
+): number {
+  const transmit = Math.max(1 - alpha, 0.12);
+  let total = 0, impossible = 0;
+  for (let p = 0; p < mark.length; p++) {
+    if (!mark[p]) continue;
+    total++;
+    for (let c = 0; c < 3; c++) {
+      const clean = (srcRgb[p * 3 + c]! - alpha * ink[c]!) / transmit;
+      if (clean < -IMPOSSIBLE_TRANSMISSION_EXCESS || clean > 255 + IMPOSSIBLE_TRANSMISSION_EXCESS) { impossible++; break; }
+    }
+  }
+  return total ? impossible / total : 0;
+}
+
 /**
  * Estimate translucent ink colour and peak opacity blindly from (source, draft, overlayMask)
  * using shadow-invariant deviation from scalar darkening and two-pass Tukey-biweight IRLS.
@@ -967,6 +1033,11 @@ function estimateBlindInkAndAlpha(
   // Without a measured transmission slope from substrate variance, blind inversion cannot separate
   // achromatic embossed/engraved shading or near-opaque marks from real hardware under translucent ink.
   if (aMin > 0.78 || rgbChromaNorm(ink) < 24 || rgbChromaNorm(im0) < 16 || rgbChromaDelta(im0, bm0) < 18) {
+    return { valid: false, alphaScalar: alpha, inkRgb: ink, medianResidual: 99, usedFallback: true, samples: coreIdx.length };
+  }
+  // Ink that transmits cannot leave a pixel outside what that ink gives over black or white. A mark where a real share of
+  // pixels inverts far outside the gamut carries its own opaque print (a sticker's lettering), and nothing shows through it.
+  if (impossibleTransmissionShare(srcRgb, inkRegion, alpha, ink) > MAX_IMPOSSIBLE_TRANSMISSION_SHARE) {
     return { valid: false, alphaScalar: alpha, inkRgb: ink, medianResidual: 99, usedFallback: true, samples: coreIdx.length };
   }
   const fbCheck = medianInkRegionResidual(alpha, ink);
@@ -1770,21 +1841,91 @@ export function fitPeriodicHardwareLattice(
 }
 // ── 6. Hardware Inventory Audit ────────────────────────────────────────────────
 
+/** What one bounded pass measures; the lattice and the verdict are decided over all passes in finishHardwareInventory. */
+interface HardwareInventoryMeasure {
+  readonly writableCount: number;
+  readonly opacityFit: ThroughInkOpacityFit;
+  readonly invertedRgb: Float32Array;
+  readonly islands: readonly ThroughInkHardwareIsland[];
+  readonly duplicatedMatches: readonly DuplicateHardwareMatch[];
+  /** Through-ink introduced 2D stamps without donor support (hallucination candidates before the lattice check). */
+  readonly unsupported: readonly (readonly [number, number])[];
+  /** Compact source hardware inside the write area and outside the mark (visible in the source). */
+  readonly srcVisible: readonly (readonly [number, number])[];
+  /** srcVisible centroids the draft no longer shows. */
+  readonly vanished: readonly (readonly [number, number])[];
+  /** Compact draft hardware inside the write area with no source counterpart. */
+  readonly appeared: readonly Readonly<{ pt: readonly [number, number]; underMark: boolean; throughInk: boolean }>[];
+  /** Every compact draft hardware centroid inside the write area (a lattice site it fills is not missing). */
+  readonly drawn: readonly (readonly [number, number])[];
+  /** Bounding box of the write area, or null when nothing is writable. */
+  readonly writeBox: PixelRect | null;
+}
+
+function emptyOpacityFit(size: number, input: ThroughInkHardwareInput): ThroughInkOpacityFit {
+  return {
+    valid: false, alphaScalar: 0, shadowScale: 1, inkRgb: input.inkRgb ?? [0, 0, 0], shadowRgb: input.shadowRgb ?? DEFAULT_SHADOW_RGB,
+    medianResidual: 99, usedFallback: true, samples: 0, alphaMap: new Float32Array(size), coverMap: new Float32Array(size),
+  };
+}
+
+const EMPTY_LATTICE: PeriodicHardwareLattice = {
+  fitted: false, origin: [0, 0], dxCol: 0, dyRow: 0, residualPx: Number.POSITIVE_INFINITY,
+  matchedDetections: 0, expectedSites: [], missingSites: [], extraSites: [],
+};
+
 /**
- * Audit a removal draft for erased through-ink hardware/structure islands, ZNCC-confirmed
- * duplicated donor stamps, periodic lattice mismatches, and unsupported invented 2D stamps.
+ * Audit a removal draft for erased through-ink hardware/structure islands, ZNCC-confirmed duplicated donor stamps,
+ * periodic lattice mismatches, deleted or added repeated hardware, and unsupported invented 2D stamps (through
+ * translucent ink or over an opaque occluder). Rasters above the single-pass limit run focused on the write area in
+ * bounded tiles; when even that cannot run, the audit refuses (admitted false, stats.unaudited 1). It never skips.
  */
 export function auditHardwareInventory(input: ThroughInkHardwareInput): HardwareInventoryAudit {
+  const { source, draft } = input;
+  const size = source.width * source.height;
+  if (draft.width !== source.width || draft.height !== source.height) return unauditedHardwareInventory(input, 0);
+  if (size <= MAX_THROUGH_INK_PIXELS) {
+    const measured = measureHardwareInventory(input);
+    const cleanPts = measured.writableCount ? input.cleanCentroids ?? contextCleanCentroids(input) ?? detectCleanHardwareCentroids(source, cleanExclusion(input)) : [];
+    return finishHardwareInventory(measured, cleanPts, input, { tiles: 1, maxTilePixels: size });
+  }
+  return auditHardwareInventoryFocused(input);
+}
+
+function cleanExclusion(input: ThroughInkHardwareInput): Uint8Array {
+  const { authorizedWriteMask, protectedMask } = input;
+  const excluded = new Uint8Array(authorizedWriteMask.length);
+  for (let p = 0; p < excluded.length; p++) {
+    if (authorizedWriteMask[p] === 255 || (protectedMask && protectedMask[p])) excluded[p] = 1;
+  }
+  return excluded;
+}
+
+function unauditedHardwareInventory(input: ThroughInkHardwareInput, tiles: number): HardwareInventoryAudit {
+  return {
+    admitted: false,
+    opacityFit: emptyOpacityFit(0, input),
+    invertedRgb: new Float32Array(0),
+    erasedIslands: [],
+    intactIslands: [],
+    duplicatedMatches: [],
+    lattice: EMPTY_LATTICE,
+    hallucinatedCount: 0,
+    stats: {
+      reached: 0, triggered: 1, latticeFitted: 0, latticeMissing: 0, erasedCount: 0, duplicatedCount: 0, hallucinatedCount: 0,
+      minEdgeRetention: 1, adversarialRejected: 1, unaudited: 1, tiles, maxTilePixels: 0, latticeRemoved: 0, latticeAdded: 0, opaqueInvented: 0,
+    },
+  };
+}
+
+/** One bounded pass (the raster must be at most MAX_THROUGH_INK_PIXELS). */
+function measureHardwareInventory(input: ThroughInkHardwareInput): HardwareInventoryMeasure {
   const { source, draft, authorizedWriteMask, overlayMask, protectedMask } = input;
   const { width, height } = source;
   const size = width * height;
   const snrThreshold = input.snrThreshold ?? DEFAULT_SNR_THRESHOLD;
   const erasureRatio = input.erasureRatio ?? DEFAULT_ERASURE_RATIO;
   const nccThreshold = input.nccThreshold ?? DEFAULT_NCC_THRESHOLD;
-  const emptyLattice: PeriodicHardwareLattice = {
-    fitted: false, origin: [0, 0], dxCol: 0, dyRow: 0, residualPx: Number.POSITIVE_INFINITY,
-    matchedDetections: 0, expectedSites: [], missingSites: [], extraSites: [],
-  };
 
   const writable = new Uint8Array(size);
   let writableCount = 0;
@@ -1803,20 +1944,10 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
     cohortOpacity: input.cohortOpacity,
   });
 
-  if (!writableCount || size > MAX_THROUGH_INK_PIXELS) {
+  if (!writableCount) {
     return {
-      admitted: true,
-      opacityFit,
-      invertedRgb: rgbaToRgbFloat(source.data, size),
-      erasedIslands: [],
-      intactIslands: [],
-      duplicatedMatches: [],
-      lattice: emptyLattice,
-      hallucinatedCount: 0,
-      stats: {
-        reached: 0, triggered: 0, latticeFitted: 0, latticeMissing: 0,
-        erasedCount: 0, duplicatedCount: 0, hallucinatedCount: 0, minEdgeRetention: 1, adversarialRejected: 0,
-      },
+      writableCount: 0, opacityFit, invertedRgb: rgbaToRgbFloat(source.data, size), islands: [], duplicatedMatches: [],
+      unsupported: [], srcVisible: [], vanished: [], appeared: [], drawn: [], writeBox: null,
     };
   }
 
@@ -2274,31 +2405,109 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
     }
   }
 
+  // --- 2b. Visible hardware deleted or added, under any occluder ---
+  // Compact hardware the source shows inside the write area (outside the mark) must survive, and the draft may not
+  // draw new compact hardware where the source had none. The lattice decides which of these are repeated hardware.
+  const notWritable = Uint8Array.from(writable, value => (value ? 0 : 1));
+  const srcPts = detectCleanHardwareCentroids(source, notWritable);
+  const drfPts = detectCleanHardwareCentroids(draft, notWritable);
+  const core = input.markCore ?? overlayMask;
+  const at = ([x, y]: readonly [number, number]) => clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1);
+  const near = (pts: readonly (readonly [number, number])[], [x, y]: readonly [number, number]) =>
+    pts.some(([px, py]) => Math.hypot(px - x, py - y) <= HARDWARE_MATCH_PX);
+  const changedNear = ([x, y]: readonly [number, number]): boolean => {
+    let sum = 0, n = 0;
+    const cx = Math.round(x), cy = Math.round(y);
+    for (let yy = Math.max(0, cy - 2); yy <= Math.min(height - 1, cy + 2); yy++) {
+      for (let xx = Math.max(0, cx - 2); xx <= Math.min(width - 1, cx + 2); xx++) {
+        const i = (yy * width + xx) * 4;
+        sum += (Math.abs(source.data[i]! - draft.data[i]!) + Math.abs(source.data[i + 1]! - draft.data[i + 1]!)
+          + Math.abs(source.data[i + 2]! - draft.data[i + 2]!)) / 3;
+        n++;
+      }
+    }
+    return n > 0 && sum / n >= 10;
+  };
+  const srcVisible = srcPts.filter(pt => !core[at(pt)]);
+  const vanished = srcVisible.filter(pt => !near(drfPts, pt) && changedNear(pt));
+  const appeared = drfPts.filter(pt => !near(srcPts, pt) && changedNear(pt))
+    .map(pt => ({ pt, underMark: Boolean(core[at(pt)]), throughInk: opacityFit.valid }));
+
+  let bx0 = width, by0 = height, bx1 = -1, by1 = -1;
+  for (let p = 0; p < size; p++) {
+    if (!writable[p]) continue;
+    const x = p % width, y = (p - x) / width;
+    if (x < bx0) bx0 = x; if (x > bx1) bx1 = x;
+    if (y < by0) by0 = y; if (y > by1) by1 = y;
+  }
+  return {
+    writableCount, opacityFit, invertedRgb, islands, duplicatedMatches, unsupported: unsupportedCentroids,
+    srcVisible, vanished, appeared, drawn: drfPts, writeBox: { x: bx0, y: by0, width: bx1 - bx0 + 1, height: by1 - by0 + 1 },
+  };
+}
+
+/** Fit the lattices over every pass's evidence and decide the verdict. */
+function finishHardwareInventory(
+  measured: HardwareInventoryMeasure,
+  cleanPts: readonly (readonly [number, number])[],
+  input: ThroughInkHardwareInput,
+  tiling: Readonly<{ tiles: number; maxTilePixels: number }>,
+): HardwareInventoryAudit {
+  const { width, height } = input.source;
+  const snrThreshold = input.snrThreshold ?? DEFAULT_SNR_THRESHOLD;
+  const { opacityFit, invertedRgb, islands, duplicatedMatches } = measured;
+  const base = { unaudited: 0, tiles: tiling.tiles, maxTilePixels: tiling.maxTilePixels };
+  if (!measured.writableCount) {
+    return {
+      admitted: true, opacityFit, invertedRgb, erasedIslands: [], intactIslands: [], duplicatedMatches: [], lattice: EMPTY_LATTICE,
+      hallucinatedCount: 0,
+      stats: {
+        reached: 0, triggered: 0, latticeFitted: 0, latticeMissing: 0, erasedCount: 0, duplicatedCount: 0, hallucinatedCount: 0,
+        minEdgeRetention: 1, adversarialRejected: 0, ...base, latticeRemoved: 0, latticeAdded: 0, opaqueInvented: 0,
+      },
+    };
+  }
   const erasedIslands = islands.filter(item => item.erased);
   const intactIslands = islands.filter(item => !item.erased);
 
   // --- 3. Periodic hardware lattice audit ---
-  const excludedForClean = new Uint8Array(size);
-  for (let p = 0; p < size; p++) {
-    if (authorizedWriteMask[p] === 255 || (protectedMask && protectedMask[p])) excludedForClean[p] = 1;
-  }
-  const cleanPts = input.cleanCentroids ?? detectCleanHardwareCentroids(source, excludedForClean);
   const candPts: [number, number][] = [
     ...intactIslands.map(i => [i.centroid[0], i.centroid[1]] as [number, number]),
     ...duplicatedMatches.map(m => [m.bbox.x + m.bbox.width * 0.5, m.bbox.y + m.bbox.height * 0.5] as [number, number]),
+    ...measured.drawn.map(([x, y]) => [x, y] as [number, number]),
   ];
   const lattice = fitPeriodicHardwareLattice(cleanPts, {
-    authorizedMask: authorizedWriteMask,
+    authorizedMask: input.authorizedWriteMask,
     width,
     height,
     candidateCentroids: candPts,
   });
-  const latticeMissing = lattice.fitted ? lattice.missingSites.length : 0;
+  // A missing site is one the mark hid; a visible site the source shows blank is not missing (a visible element the
+  // draft deleted is latticeRemoved below).
+  const core = input.markCore ?? input.overlayMask;
+  const hidden = ([x, y]: readonly [number, number]) =>
+    Boolean(core[clamp(Math.round(y), 0, height - 1) * width + clamp(Math.round(x), 0, width - 1)]);
+  const latticeMissing = lattice.fitted ? lattice.missingSites.filter(hidden).length : 0;
   let hallucinatedCount = 0;
-  for (const [ux, uy] of unsupportedCentroids) {
-    const onLattice = lattice.expectedSites.some(([sx, sy]) => Math.hypot(ux - sx, uy - sy) <= 7.5);
+  for (const [ux, uy] of measured.unsupported) {
+    const onLattice = lattice.expectedSites.some(([sx, sy]) => Math.hypot(ux - sx, uy - sy) <= LATTICE_SITE_PX);
     if (!onLattice) hallucinatedCount++;
   }
+  // Repeated hardware: the lattice is fitted on clean hardware outside the write area only (with fullFrameContext, the
+  // whole frame around a crop), so the mark's own glyphs can never define it. A source-visible element on a lattice
+  // site that the draft deleted, or a blank visible site the draft filled, changes the product's hardware.
+  const onSite = ([x, y]: readonly [number, number]) =>
+    lattice.fitted && lattice.expectedSites.some(([sx, sy]) => Math.hypot(x - sx, y - sy) <= LATTICE_SITE_PX);
+  const latticeRemoved = measured.vanished.filter(onSite).length;
+  const latticeAdded = measured.appeared.filter(item => !item.underMark && onSite(item.pt)).length;
+  // Over an opaque occluder the source cannot attest anything; new compact hardware is invented unless the lattice
+  // predicts it there (through translucent ink the unsupported-stamp check above decides instead). A surround already
+  // dotted with compact off-lattice detail (speckle, grain, knots) abstains: there a new blob is texture continuation.
+  const box = measured.writeBox;
+  const ringClutter = box ? cleanPts.filter(([x, y]) => x >= box.x - 48 && x < box.x + box.width + 48
+    && y >= box.y - 48 && y < box.y + box.height + 48 && !onSite([x, y])).length : 0;
+  const opaqueInvented = ringClutter >= 3 ? 0 : measured.appeared.filter(item => !item.throughInk && !onSite(item.pt)).length;
+  hallucinatedCount += opaqueInvented;
   let minEdgeRetention = 1;
   for (const island of islands) {
     if (island.snr >= snrThreshold && island.energyRatio < minEdgeRetention) {
@@ -2307,7 +2516,7 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
   }
 
   const admitted = erasedIslands.length === 0 && duplicatedMatches.length === 0
-    && latticeMissing === 0 && hallucinatedCount === 0;
+    && latticeMissing === 0 && hallucinatedCount === 0 && latticeRemoved === 0 && latticeAdded === 0;
   return {
     admitted,
     opacityFit,
@@ -2327,8 +2536,223 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
       hallucinatedCount,
       minEdgeRetention,
       adversarialRejected: admitted ? 0 : 1,
+      ...base,
+      latticeRemoved,
+      latticeAdded,
+      opaqueInvented,
     },
   };
+}
+
+function cropRaster(image: Raster, rect: PixelRect): Raster {
+  const data = new Uint8Array(rect.width * rect.height * 4);
+  for (let y = 0; y < rect.height; y++) {
+    const from = ((rect.y + y) * image.width + rect.x) * 4;
+    data.set(image.data.subarray(from, from + rect.width * 4), y * rect.width * 4);
+  }
+  return { width: rect.width, height: rect.height, data };
+}
+
+function cropPlane(plane: Uint8Array, width: number, rect: PixelRect, core?: PixelRect): Uint8Array {
+  const out = new Uint8Array(rect.width * rect.height);
+  for (let y = 0; y < rect.height; y++) {
+    const gy = rect.y + y;
+    if (core && (gy < core.y || gy >= core.y + core.height)) continue;
+    for (let x = 0; x < rect.width; x++) {
+      const gx = rect.x + x;
+      if (core && (gx < core.x || gx >= core.x + core.width)) continue;
+      out[y * rect.width + x] = plane[gy * width + gx]!;
+    }
+  }
+  return out;
+}
+
+function padRect(core: PixelRect, pad: number, width: number, height: number): PixelRect {
+  const x = Math.max(0, core.x - pad), y = Math.max(0, core.y - pad);
+  return { x, y, width: Math.min(width, core.x + core.width + pad) - x, height: Math.min(height, core.y + core.height + pad) - y };
+}
+
+function splitRect(rect: PixelRect, step: number): PixelRect[] {
+  const out: PixelRect[] = [];
+  for (let y = rect.y; y < rect.y + rect.height; y += step) {
+    for (let x = rect.x; x < rect.x + rect.width; x += step) {
+      out.push({ x, y, width: Math.min(step, rect.x + rect.width - x), height: Math.min(step, rect.y + rect.height - y) });
+    }
+  }
+  return out;
+}
+
+/** Clean hardware centroids over `rect` of `image`, detected in bounded crops; a centroid belongs to its crop's core. */
+function detectCleanHardwareCentroidsTiled(
+  image: Raster,
+  excludedAt: (x: number, y: number) => boolean,
+  rect: PixelRect,
+): [number, number][] {
+  const out: [number, number][] = [];
+  for (const core of splitRect(rect, CONTEXT_TILE_CORE)) {
+    const crop = padRect(core, CONTEXT_TILE_PAD, image.width, image.height);
+    const excluded = new Uint8Array(crop.width * crop.height);
+    for (let y = 0; y < crop.height; y++) {
+      for (let x = 0; x < crop.width; x++) if (excludedAt(crop.x + x, crop.y + y)) excluded[y * crop.width + x] = 1;
+    }
+    for (const [cx, cy] of detectCleanHardwareCentroids(cropRaster(image, crop), excluded)) {
+      const gx = cx + crop.x, gy = cy + crop.y;
+      if (gx >= core.x && gx < core.x + core.width && gy >= core.y && gy < core.y + core.height) out.push([gx, gy]);
+    }
+  }
+  out.sort((a, b) => Math.round(a[1] * 10) - Math.round(b[1] * 10) || Math.round(a[0] * 10) - Math.round(b[0] * 10));
+  return out;
+}
+
+/**
+ * Clean centroids from the whole frame around a crop (input.fullFrameContext), in crop coordinates. The search spans
+ * the crop plus max(512, crop side) on every side, which holds at least one neighbouring unit of a door or panel row.
+ */
+function contextCleanCentroids(input: ThroughInkHardwareInput): [number, number][] | null {
+  const context = input.fullFrameContext;
+  if (!context) return null;
+  const { width, height } = input.source;
+  const frame = context.raster;
+  const roi: PixelRect = { x: context.x, y: context.y, width, height };
+  const span = padRect(roi, Math.max(512, width, height), frame.width, frame.height);
+  const { authorizedWriteMask, protectedMask } = input;
+  const excludedAt = (fx: number, fy: number): boolean => {
+    const x = fx - roi.x, y = fy - roi.y;
+    if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    const p = y * width + x;
+    return authorizedWriteMask[p] === 255 || Boolean(protectedMask && protectedMask[p]);
+  };
+  return detectCleanHardwareCentroidsTiled(frame, excludedAt, span).map(([x, y]) => [x - roi.x, y - roi.y]);
+}
+
+/**
+ * Above the single-pass limit: audit only the write area's bounding box, in crops whose core plus context pad stay
+ * within MAX_THROUGH_INK_PIXELS. Each written pixel belongs to exactly one crop core; donors and context come from the
+ * pad. The opacity fit of the crop with the most mark pixels seeds the ink for the others. Fails closed when the
+ * crop count or the retained output would exceed its bound.
+ */
+function auditHardwareInventoryFocused(input: ThroughInkHardwareInput): HardwareInventoryAudit {
+  const { source, draft, authorizedWriteMask, overlayMask, protectedMask } = input;
+  const { width, height } = source;
+  const size = width * height;
+  const retain = input.retainRasters !== false;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      if (authorizedWriteMask[p] !== 255 || (protectedMask && protectedMask[p]) || source.data[p * 4 + 3] !== 255 || draft.data[p * 4 + 3] !== 255) continue;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) {
+    const opacityFit = emptyOpacityFit(retain ? size : 0, input);
+    const empty: HardwareInventoryMeasure = {
+      writableCount: 0, opacityFit, invertedRgb: retain ? rgbaToRgbFloat(source.data, size) : new Float32Array(0),
+      islands: [], duplicatedMatches: [], unsupported: [], srcVisible: [], vanished: [], appeared: [], drawn: [], writeBox: null,
+    };
+    return finishHardwareInventory(empty, [], input, { tiles: 0, maxTilePixels: 0 });
+  }
+  if (retain && size > MAX_RETAINED_AUDIT_PIXELS) return unauditedHardwareInventory(input, 0);
+  const box: PixelRect = { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  const whole = padRect(box, AUDIT_TILE_PAD, width, height);
+  const cores = whole.width * whole.height <= MAX_THROUGH_INK_PIXELS ? [box] : splitRect(box, AUDIT_TILE_CORE);
+  if (cores.length > MAX_AUDIT_TILES) return unauditedHardwareInventory(input, cores.length);
+
+  const overlayIn = (core: PixelRect) => {
+    let n = 0;
+    for (let y = core.y; y < core.y + core.height; y++) for (let x = core.x; x < core.x + core.width; x++) if (overlayMask[y * width + x]) n++;
+    return n;
+  };
+  const ordered = cores.map(core => ({ core, mark: overlayIn(core) })).sort((a, b) => b.mark - a.mark).map(item => item.core);
+
+  let ink: Pick<ThroughInkHardwareInput, 'inkRgb' | 'shadowRgb' | 'cohortOpacity'> = {
+    inkRgb: input.inkRgb, shadowRgb: input.shadowRgb, cohortOpacity: input.cohortOpacity,
+  };
+  let reference: ThroughInkOpacityFit | null = null;
+  const invertedRgb = retain ? rgbaToRgbFloat(source.data, size) : new Float32Array(0);
+  const alphaMap = new Float32Array(retain ? size : 0);
+  const coverMap = new Float32Array(retain ? size : 0);
+  const islands: ThroughInkHardwareIsland[] = [];
+  const duplicatedMatches: DuplicateHardwareMatch[] = [];
+  const unsupported: [number, number][] = [];
+  const srcVisible: [number, number][] = [];
+  const vanished: [number, number][] = [];
+  const appeared: { pt: readonly [number, number]; underMark: boolean; throughInk: boolean }[] = [];
+  const drawn: [number, number][] = [];
+  let writableCount = 0, maxTilePixels = 0;
+  const toFrame = (crop: PixelRect, mask: Uint8Array): Uint8Array => {
+    if (!retain) return new Uint8Array(0);
+    const out = new Uint8Array(size);
+    for (let y = 0; y < crop.height; y++) out.set(mask.subarray(y * crop.width, (y + 1) * crop.width), (crop.y + y) * width + crop.x);
+    return out;
+  };
+  const shift = (crop: PixelRect, [x, y]: readonly [number, number]): [number, number] => [x + crop.x, y + crop.y];
+  const shiftBox = (crop: PixelRect, b: PixelRect): PixelRect => ({ ...b, x: b.x + crop.x, y: b.y + crop.y });
+
+  for (const core of ordered) {
+    const crop = padRect(core, AUDIT_TILE_PAD, width, height);
+    maxTilePixels = Math.max(maxTilePixels, crop.width * crop.height);
+    const measured = measureHardwareInventory({
+      ...input,
+      ...ink,
+      source: cropRaster(source, crop),
+      draft: cropRaster(draft, crop),
+      authorizedWriteMask: cropPlane(authorizedWriteMask, width, crop, core),
+      overlayMask: cropPlane(overlayMask, width, crop),
+      ...(protectedMask ? { protectedMask: cropPlane(protectedMask, width, crop) } : {}),
+      ...(input.markCore ? { markCore: cropPlane(input.markCore, width, crop) } : {}),
+      fullFrameContext: undefined,
+    });
+    if (!reference) {
+      reference = measured.opacityFit;
+      if (measured.opacityFit.valid && !input.inkRgb) {
+        ink = { inkRgb: measured.opacityFit.inkRgb, shadowRgb: measured.opacityFit.shadowRgb, cohortOpacity: measured.opacityFit.alphaScalar };
+      }
+    }
+    if (!measured.writableCount) continue;
+    writableCount += measured.writableCount;
+    if (retain) {
+      for (let y = core.y; y < core.y + core.height; y++) {
+        for (let x = core.x; x < core.x + core.width; x++) {
+          const p = y * width + x;
+          const q = (y - crop.y) * crop.width + (x - crop.x);
+          alphaMap[p] = measured.opacityFit.alphaMap[q]!;
+          coverMap[p] = measured.opacityFit.coverMap[q]!;
+          invertedRgb[p * 3] = measured.invertedRgb[q * 3]!;
+          invertedRgb[p * 3 + 1] = measured.invertedRgb[q * 3 + 1]!;
+          invertedRgb[p * 3 + 2] = measured.invertedRgb[q * 3 + 2]!;
+        }
+      }
+    }
+    for (const island of measured.islands) {
+      islands.push({ ...island, bbox: shiftBox(crop, island.bbox), mask: toFrame(crop, island.mask), centroid: shift(crop, island.centroid) });
+    }
+    for (const match of measured.duplicatedMatches) {
+      duplicatedMatches.push({ ...match, bbox: shiftBox(crop, match.bbox), donorBbox: shiftBox(crop, match.donorBbox), mask: toFrame(crop, match.mask) });
+    }
+    for (const pt of measured.unsupported) unsupported.push(shift(crop, pt));
+    for (const pt of measured.srcVisible) srcVisible.push(shift(crop, pt));
+    for (const pt of measured.vanished) vanished.push(shift(crop, pt));
+    for (const item of measured.appeared) appeared.push({ ...item, pt: shift(crop, item.pt) });
+    for (const pt of measured.drawn) drawn.push(shift(crop, pt));
+  }
+  const fit = reference ?? emptyOpacityFit(0, input);
+  const opacityFit: ThroughInkOpacityFit = { ...fit, alphaMap, coverMap };
+  const cleanPts = input.cleanCentroids ?? contextCleanCentroids(input) ?? detectCleanHardwareCentroidsTiled(
+    source,
+    (x, y) => {
+      const p = y * width + x;
+      return authorizedWriteMask[p] === 255 || Boolean(protectedMask && protectedMask[p]);
+    },
+    padRect(box, LATTICE_CONTEXT_MARGIN, width, height),
+  );
+  return finishHardwareInventory(
+    { writableCount, opacityFit, invertedRgb, islands, duplicatedMatches, unsupported, srcVisible, vanished, appeared, drawn, writeBox: box },
+    cleanPts,
+    input,
+    { tiles: cores.length, maxTilePixels },
+  );
 }
 // ── 7. Recovery Proposal ───────────────────────────────────────────────────────
 

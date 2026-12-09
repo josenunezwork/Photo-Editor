@@ -23,13 +23,13 @@ export function InspectorInlineDisclosure({ children, id, onOpenChange, open, su
       <button
         aria-controls={open ? contentId : undefined}
         aria-expanded={open}
-        className="focus-ring flex min-h-8 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+        className="focus-ring flex min-h-7 w-full min-w-0 items-center gap-2 px-3 py-1 text-left transition-colors duration-150 ease-pro hover:bg-hover"
         onClick={() => onOpenChange(!open)}
         type="button"
       >
         <Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
-        <span className="min-w-0 flex-1 truncate text-[10px] font-semibold uppercase tracking-normal text-muted">{title}</span>
-        <span className="numeric max-w-[52%] truncate text-right text-[10px] text-secondary">{summary}</span>
+        <span className="shrink-0 text-[12px] font-semibold text-primary">{title}</span>
+        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary">{summary}</span>
       </button>
       {open ? <div id={contentId}>{children}</div> : null}
     </div>

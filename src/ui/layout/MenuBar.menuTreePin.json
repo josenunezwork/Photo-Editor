@@ -30,6 +30,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Try Sample",
             "sideEffect": "external"
           },
@@ -44,6 +47,9 @@
           {
             "label": "Try Sample: Handoff",
             "sideEffect": "external"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Open Recent…",
@@ -102,24 +108,27 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
-                "label": "Export OpenRaster (.ora)",
+                "label": "Export OpenRaster (.ora)…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "sideEffect": "external",
                 "opensDialog": true
               },
               {
-                "label": "Export OpenRaster — Flattened (.ora)",
+                "label": "Export OpenRaster — Flattened (.ora)…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "sideEffect": "external",
                 "opensDialog": true
               },
               {
-                "label": "Export Photoshop (.psd)",
+                "label": "Export Photoshop (.psd)…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "sideEffect": "external",
@@ -149,6 +158,9 @@
             "commandId": "editor.file.export-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Copy to Clipboard",
@@ -302,12 +314,13 @@
             ]
           },
           {
-            "label": "Paste / Place Image",
+            "label": "Paste Photo",
             "shortcut": "Ctrl+V",
+            "commandId": "editor.edit.paste-place-image",
             "sideEffect": "external"
           },
           {
-            "label": "Handoff & Status",
+            "label": "Share Details",
             "children": [
               {
                 "label": "Copy Editor Handoff Pack",
@@ -486,9 +499,10 @@
             "disabledReason": "Select a raster layer first"
           },
           {
-            "label": "Smooth Fill (Poisson)",
+            "label": "Smooth Fill",
             "disabled": true,
-            "disabledReason": "Select a raster layer first"
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.edit.smooth-fill-poisson"
           },
           {
             "label": "Remove Red-eye",
@@ -1904,7 +1918,7 @@
             "opensDialog": true
           },
           {
-            "label": "Sky",
+            "label": "Sky…",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a sky",
             "commandId": "editor.select.sky",
@@ -2284,7 +2298,7 @@
             "humanOnly": true
           },
           {
-            "label": "Inspect Pixel Provenance…",
+            "label": "Inspect Pixel Provenance",
             "disabled": true,
             "disabledReason": "Open or create a document before inspecting pixel provenance",
             "commandId": "editor.view.inspect-pixel-provenance",
@@ -2334,7 +2348,7 @@
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before/After Effects",
+            "label": "Show Before and After",
             "shortcut": "Y",
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
@@ -2412,7 +2426,7 @@
             "opensDialog": true
           },
           {
-            "label": "Creative Studio…",
+            "label": "Creative Studio",
             "disabled": true,
             "disabledReason": "Open or create a document before opening Creative Studio",
             "commandId": "editor.window.creative-studio"
@@ -2635,6 +2649,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Try Sample",
             "sideEffect": "external"
           },
@@ -2649,6 +2666,9 @@
           {
             "label": "Try Sample: Handoff",
             "sideEffect": "external"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Open Recent…",
@@ -2707,24 +2727,27 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
-                "label": "Export OpenRaster (.ora)",
+                "label": "Export OpenRaster (.ora)…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "sideEffect": "external",
                 "opensDialog": true
               },
               {
-                "label": "Export OpenRaster — Flattened (.ora)",
+                "label": "Export OpenRaster — Flattened (.ora)…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "sideEffect": "external",
                 "opensDialog": true
               },
               {
-                "label": "Export Photoshop (.psd)",
+                "label": "Export Photoshop (.psd)…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "sideEffect": "external",
@@ -2754,6 +2777,9 @@
             "commandId": "editor.file.export-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Copy to Clipboard",
@@ -2907,12 +2933,13 @@
             ]
           },
           {
-            "label": "Paste / Place Image",
+            "label": "Paste Photo",
             "shortcut": "Ctrl+V",
+            "commandId": "editor.edit.paste-place-image",
             "sideEffect": "external"
           },
           {
-            "label": "Handoff & Status",
+            "label": "Share Details",
             "children": [
               {
                 "label": "Copy Editor Handoff Pack",
@@ -3091,9 +3118,10 @@
             "disabledReason": "Select a raster layer first"
           },
           {
-            "label": "Smooth Fill (Poisson)",
+            "label": "Smooth Fill",
             "disabled": true,
-            "disabledReason": "Select a raster layer first"
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.edit.smooth-fill-poisson"
           },
           {
             "label": "Remove Red-eye",
@@ -4509,7 +4537,7 @@
             "opensDialog": true
           },
           {
-            "label": "Sky",
+            "label": "Sky…",
             "disabled": true,
             "disabledReason": "Open or create a document before selecting a sky",
             "commandId": "editor.select.sky",
@@ -4889,7 +4917,7 @@
             "humanOnly": true
           },
           {
-            "label": "Inspect Pixel Provenance…",
+            "label": "Inspect Pixel Provenance",
             "disabled": true,
             "disabledReason": "Open or create a document before inspecting pixel provenance",
             "commandId": "editor.view.inspect-pixel-provenance",
@@ -4939,7 +4967,7 @@
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before/After Effects",
+            "label": "Show Before and After",
             "shortcut": "Y",
             "disabled": true,
             "disabledReason": "Open or create a document before comparing effects",
@@ -5017,7 +5045,7 @@
             "opensDialog": true
           },
           {
-            "label": "Creative Studio…",
+            "label": "Creative Studio",
             "disabled": true,
             "disabledReason": "Open or create a document before opening Creative Studio",
             "commandId": "editor.window.creative-studio"
@@ -5232,6 +5260,9 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Try Sample",
             "sideEffect": "external"
           },
@@ -5246,6 +5277,9 @@
           {
             "label": "Try Sample: Handoff",
             "sideEffect": "external"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Open Recent…",
@@ -5300,22 +5334,25 @@
             "opensDialog": true
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Layered Interchange",
             "children": [
               {
-                "label": "Export OpenRaster (.ora)",
+                "label": "Export OpenRaster (.ora)…",
                 "disabled": false,
                 "sideEffect": "external",
                 "opensDialog": true
               },
               {
-                "label": "Export OpenRaster — Flattened (.ora)",
+                "label": "Export OpenRaster — Flattened (.ora)…",
                 "disabled": false,
                 "sideEffect": "external",
                 "opensDialog": true
               },
               {
-                "label": "Export Photoshop (.psd)",
+                "label": "Export Photoshop (.psd)…",
                 "disabled": false,
                 "sideEffect": "external",
                 "opensDialog": true
@@ -5341,6 +5378,9 @@
             "commandId": "editor.file.export-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Copy to Clipboard",
@@ -5486,12 +5526,13 @@
             ]
           },
           {
-            "label": "Paste / Place Image",
+            "label": "Paste Photo",
             "shortcut": "Ctrl+V",
+            "commandId": "editor.edit.paste-place-image",
             "sideEffect": "external"
           },
           {
-            "label": "Handoff & Status",
+            "label": "Share Details",
             "children": [
               {
                 "label": "Copy Editor Handoff Pack",
@@ -5670,9 +5711,10 @@
             "disabledReason": "Select a raster layer first"
           },
           {
-            "label": "Smooth Fill (Poisson)",
+            "label": "Smooth Fill",
             "disabled": true,
-            "disabledReason": "Select a raster layer first"
+            "disabledReason": "Select a raster layer first",
+            "commandId": "editor.edit.smooth-fill-poisson"
           },
           {
             "label": "Remove Red-eye",
@@ -7067,7 +7109,7 @@
             "opensDialog": true
           },
           {
-            "label": "Sky",
+            "label": "Sky…",
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a sky",
             "commandId": "editor.select.sky",
@@ -7443,7 +7485,7 @@
             "humanOnly": true
           },
           {
-            "label": "Inspect Pixel Provenance…",
+            "label": "Inspect Pixel Provenance",
             "disabled": false,
             "disabledReason": "Open or create a document before inspecting pixel provenance",
             "commandId": "editor.view.inspect-pixel-provenance",
@@ -7489,7 +7531,7 @@
             "commandId": "editor.view.toggle-pixel-grid"
           },
           {
-            "label": "Show Before/After Effects",
+            "label": "Show Before and After",
             "shortcut": "Y",
             "disabled": true,
             "disabledReason": "Add or enable an effect, layer style, or adjustment layer to compare",
@@ -7567,7 +7609,7 @@
             "opensDialog": true
           },
           {
-            "label": "Creative Studio…",
+            "label": "Creative Studio",
             "disabled": false,
             "commandId": "editor.window.creative-studio"
           },

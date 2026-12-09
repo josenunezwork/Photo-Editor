@@ -43,7 +43,7 @@
     "typecheckScriptsSeconds": 2.42
   },
   "offlineReplay": {
-    "inputDirectory": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/",
+    "inputDirectory": "~/.gimpshop-tools/paid-receipts/pmexport/",
     "titleProvenance": "First line of each ID-bearing captured review row.",
     "skuProvenance": "Original product CSV joined by exact unique captured source filename.",
     "stateMapping": {

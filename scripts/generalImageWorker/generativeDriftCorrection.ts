@@ -149,11 +149,15 @@ function isUniformSourceRing(source: Uint8Array, samples: readonly number[]): bo
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
  * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
  * any person mask; every other byte stays the candidate's. Skips leave the candidate unchanged: no mask (1), too few
- * calibration pixels after structural exclusion (2), a fit that does not lower the calibration median local-mean
- * deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency exposure/white-balance envelope (5).
+ * calibration pixels after structural exclusion (2; the drift reported is then the pool's, over pool pixels farther
+ * than the 9x9 local mean's reach from the mask, when the mask has at least 64 pixels and at least 5000 such pool
+ * pixels remain, else the agreeing pixels'), a fit that does not
+ * lower the calibration median local-mean deltaE by 0.5 (3), apply: false (4), or a shift outside the low-frequency
+ * exposure/white-balance envelope (5).
  * When the boundary ring is a uniform background and global calibration skips, a bounded per-channel linear-light
  * offset matches the ring (6), or the candidate is flagged uniformBoundaryRefused (7) so an uncorrected rectangle is
- * never pasted onto a uniform backdrop.
+ * never pasted onto a uniform backdrop. After failed calibration, 7 is not returned when at least 5000 pool pixels
+ * beyond the 9x9 local mean's reach from the mask agree within maxAfterDeltaE; skip 2 then reports their drift.
  */
 export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array, mask: Uint8Array | null, width: number, height: number, options: GenerativeDriftCorrectionOptions = {}): GenerativeDriftCorrection {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || source.length !== width * height * 4 || candidate.length !== source.length || mask !== null && mask.length !== source.length) throw new Error('Generative drift correction dimensions are invalid.');
@@ -201,19 +205,39 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
   const sourceBand = lowBand(source, source, width, height, samples), candidateBand = lowBand(candidate, source, width, height, samples);
   const distances = Float64Array.from(samples, (_, at) => deltaE(sourceBand, at * 3, candidateBand, at * 3)), before = quantile(distances, 0.5), p90Before = quantile(distances, 0.9);
   if (kept.length < MIN_CALIBRATION_PIXELS) {
-    if (maskPixels >= UNIFORM_RING_MIN_MASK_PIXELS && pool.length >= MIN_CALIBRATION_PIXELS) {
-      const poolStride = Math.max(1, Math.ceil(pool.length / MAX_FIT_SAMPLES));
-      const poolSamples = pool.filter((_, at) => at % poolStride === 0);
-      if (isUniformSourceRing(source, poolSamples)) {
-        const poolSource = lowBand(source, source, width, height, poolSamples);
-        const poolCandidate = lowBand(candidate, source, width, height, poolSamples);
-        const poolBefore = quantile(Float64Array.from(poolSamples, (_, at) => deltaE(poolSource, at * 3, poolCandidate, at * 3)), 0.5);
-        if (poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
-          return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.uniformBoundaryRefused);
-        }
+    // Calibration failed, so the agreeing pixels (`kept`, empty when the carrier recoloured or reframed the whole
+    // surround) cannot stand for the drift: report the median local-mean deltaE over the whole calibration pool.
+    // Only when the pool is a real ring (the uniform refusal's own preconditions): a tiny mask or a short collar has
+    // 9x9 local means that reach into the edited mask interior, so there the pool would report the edit as drift.
+    if (maskPixels < UNIFORM_RING_MIN_MASK_PIXELS || pool.length < MIN_CALIBRATION_PIXELS) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+    const poolStride = Math.max(1, Math.ceil(pool.length / MAX_FIT_SAMPLES));
+    const poolSamples = pool.filter((_, at) => at % poolStride === 0);
+    // The reported drift reads only pool pixels whose 9x9 local mean holds no mask pixel: a thin collar around a large
+    // mask can hold 5000 pixels that all see the edit. Too few such pixels gives null, and main's value is kept.
+    const farDrift = (): number | null => {
+      const touchesMask = dilate(inside, width, height, LOW_BAND_RADIUS);
+      const far = pool.filter(index => touchesMask[index] === 0);
+      if (far.length < MIN_CALIBRATION_PIXELS) return null;
+      const farStride = Math.max(1, Math.ceil(far.length / MAX_FIT_SAMPLES));
+      const farSamples = far.filter((_, at) => at % farStride === 0);
+      const farSource = lowBand(source, source, width, height, farSamples), farCandidate = lowBand(candidate, source, width, height, farSamples);
+      return quantile(Float64Array.from(farSamples, (_, at) => deltaE(farSource, at * 3, farCandidate, at * 3)), 0.5);
+    };
+    let farBefore = undefined as number | null | undefined;
+    // The pooled drift feeds only the uniform refusal, so a non-uniform ring skips computing it.
+    if (isUniformSourceRing(source, poolSamples)) {
+      const poolSource = lowBand(source, source, width, height, poolSamples), poolCandidate = lowBand(candidate, source, width, height, poolSamples);
+      const poolBefore = quantile(Float64Array.from(poolSamples, (_, at) => deltaE(poolSource, at * 3, poolCandidate, at * 3)), 0.5);
+      if (poolBefore > maxAfter && poolBefore <= UNIFORM_RING_REFUSE_MAX_DELTA_E) {
+        // The pool's median can be the edit bleeding into the collar's local means. The refusal stands unless at least
+        // 5000 pool pixels beyond the local mean's reach agree within maxAfter; too few such pixels keeps the refusal.
+        farBefore = farDrift();
+        if (farBefore === null || farBefore > maxAfter) return result(output, poolBefore, poolBefore, kept.length, DRIFT_SKIP_CODE.uniformBoundaryRefused);
       }
     }
-    return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+    if (farBefore === undefined) farBefore = farDrift();
+    if (farBefore === null) return result(output, before, before, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
+    return result(output, farBefore, farBefore, kept.length, DRIFT_SKIP_CODE.tooFewPixels);
   }
 
   const uniformFallback = (): GenerativeDriftCorrection | null => {

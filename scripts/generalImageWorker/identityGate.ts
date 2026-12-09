@@ -100,16 +100,16 @@ export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
 });
 export type IdentityGateThresholds = { readonly [K in keyof typeof IDENTITY_GATE_THRESHOLDS]: number };
 export const IDENTITY_GATE_REASONS = Object.freeze({
-  productHue: 'product colour shifted',
-  productLettering: 'product lettering degraded',
-  personToneShifted: 'person colour tone shifted',
-  personGreyed: 'person lost colour and turned grey',
-  personSeam: 'visible seam inside the person region',
-  edgesDamaged: 'edges damaged',
-  edgesSmeared: 'edges smeared into the subject',
-  facialFeaturesShifted: 'facial features shifted',
-  personChanged: 'person appearance changed',
-  collateralStrong: 'unexpected changes outside the edited area',
+  productHue: 'The product\u2019s colour changed.',
+  productLettering: 'The lettering on the product got worse.',
+  personToneShifted: 'A person\u2019s colours changed.',
+  personGreyed: 'A person lost their colour and turned grey.',
+  personSeam: 'There is a visible line around a person.',
+  edgesDamaged: 'Edges in the photo were damaged.',
+  edgesSmeared: 'Edges blurred into the subject.',
+  facialFeaturesShifted: 'A person\u2019s face looks different.',
+  personChanged: 'A person looks different.',
+  collateralStrong: 'Something outside the edited area changed.',
 });
 /** Rules that can fail an image; only person-identity is a hard veto (product-hue and product-lettering are measurement-only). */
 export const IDENTITY_GATE_HARD_RULES = Object.freeze({ productHue: false, productLettering: false, personIdentity: true });
@@ -1289,7 +1289,7 @@ function evaluatePersonSafety(
     }
     const isSmallPerson = isSmallPersonBBox(bbox) || deepInteriorCount < 32;
     if (isSmallPerson) {
-      const smallNote = 'Small person region checked without erosion using overall relative colour shift.';
+      const smallNote = 'A small person in the photo was checked by overall colour.';
       if (!notes.includes(smallNote)) notes.push(smallNote);
       // Measure unblurred native pixels inside the uneroded mask so sigma-1 Gaussian blur across the silhouette
       // boundary cannot bleed unchanged background into a narrow small person and dilute real colour shifts.

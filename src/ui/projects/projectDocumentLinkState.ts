@@ -41,8 +41,21 @@ export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyReque
   epoch: 0, fileCopyRequest: null,
 }));
 const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();
+let observingLocalWrites = false;
 
-subscribeLocalProjectWrites((project, previous) => {
+/**
+ * Starts recording this tab's own photo-head writes; idempotent. Called when the first link is
+ * remembered, never at import: a top-level call reads libraryNotifications' listener set, and when
+ * Rollup places this module in a chunk that editor-core imports back, that read hits the set before
+ * it is initialized and production fails to boot (TDZ). Before any link exists the listener is a no-op.
+ */
+export function observeLocalProjectWrites(): void {
+  if (observingLocalWrites) return;
+  observingLocalWrites = true;
+  subscribeLocalProjectWrites(recordLocalProjectWrite);
+}
+
+function recordLocalProjectWrite(project: LibraryProject, previous: LibraryProject): void {
   if (project.createdAt !== previous.createdAt) return;
   for (const link of projectDocumentLinks.values()) {
     if (link.projectId !== project.id || link.projectCreatedAt !== project.createdAt) continue;
@@ -53,7 +66,7 @@ subscribeLocalProjectWrites((project, previous) => {
       localHeads.set(link, { head, versionIds: ref.versions?.map(version => version.id) ?? [] });
     }
   }
-});
+}
 
 export function projectPhotoConflictOrigin(project: LibraryProject, ref: LibraryDocumentRef, document: Document | null): ProjectPhotoConflictOrigin {
   const link = document && getProjectDocumentLink(document.id);

@@ -15,6 +15,41 @@ import {
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal, generalImageFollowupPreview } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
+import { requestsRemovalRepair } from './generalImageProgramTask';
+
+/** Closed cause of the latest failed follow-up pass (host state only, never model text). */
+export type GeneralImageFollowupFailureCause = import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker
+  | 'planner-cannot' | 'limit' | 'unknown';
+
+const REGIONAL_GATE_CAUSE: Readonly<Record<NonNullable<NonNullable<GeneralImageTaskView['regionalRepairTrace']>[number]['gate']>, GeneralImageFollowupFailureCause>> = {
+  consent: 'consent-off', service: 'service-unavailable', capacity: 'no-headroom', comparison: 'no-headroom',
+  'removal-layer': 'scope-refused', spent: 'scope-refused', matte: 'scope-refused', people: 'scope-refused',
+  feasibility: 'scope-refused', program: 'scope-refused', live: 'unknown',
+};
+
+/** A follow-up regional repair this pass refused (the trace is reset at each flow run); null when none was refused. */
+export function refusedFollowupRegionalRepair(view: GeneralImageTaskView | null) {
+  const trace = view?.regionalRepairTrace ?? [];
+  if (trace.some(event => event.route === 'followup' && event.admitted)) return null;
+  return trace.find(event => event.route === 'followup' && !event.admitted) ?? null;
+}
+
+/**
+ * Reads the cause from the pass's own closed state: provider failure, regional gate, route blocker, then the planner.
+ * `priorServiceFailure` is the failure the owner showed before this pass; an unchanged one belongs to an earlier pass.
+ */
+export function classifyGeneralImageFollowupFailure(owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null,
+  priorServiceFailure: GeneralImageTaskView['imageServiceFailure'] = null): GeneralImageFollowupFailureCause {
+  if (view?.imageServiceFailure && view.imageServiceFailure !== priorServiceFailure) return 'provider-error';
+  const refused = view?.regionalRepairTrace?.filter(event => !event.admitted && event.gate !== null).at(-1);
+  if (refused?.gate) return REGIONAL_GATE_CAUSE[refused.gate];
+  if (requestsRemovalRepair(words)) {
+    const blocker = owner.imageRouteBlocker?.() ?? null;
+    if (blocker) return blocker;
+  }
+  if (view && (view.modelRefusalCause || view.phase === 'unsupported' || view.phase === 'partial' || view.phase === 'failed' || view.candidates.length > 0)) return 'planner-cannot';
+  return 'unknown';
+}
 
 interface Step { compositeKeep?: NonNullable<ReturnType<NonNullable<GeneralImageTaskController['retainCompositeKeep']>>>; candidate: GeneralImageCandidate; request: string; source: GeneralImageAsset; strength: number; pixels: GeneralImagePixels; full?: GeneralImagePixels; owner: GeneralImageTaskController; mask: GeneralImageAsset | null; canonicalRegionKey: string | null; areaEdit: boolean; areaOrigin: GeneralImageAreaOrigin; isPaidImageCandidate: boolean; isGenerativeDerived: boolean; }
 
@@ -24,7 +59,7 @@ function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
   if (!decoded) return true;
   return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, mask.width * mask.height));
 }
-export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; }
+export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; /** True only when the image service is available, allowed by consent, and one regional call fits the remaining allowance. Always set by this controller. */ readonly imageRouteAvailable?: boolean; /** Closed cause of the latest failed pass while its notice shows; null otherwise. */ readonly failureCause?: GeneralImageFollowupFailureCause | null; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
   preview(): GeneralImagePixels | null;
@@ -70,6 +105,12 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let keptSourceKey: string | null = null;
   let keptPixels: GeneralImagePixels | null = null;
   let notice: string | null = null;
+  let failureCause: GeneralImageFollowupFailureCause = 'unknown';
+  let passPriorServiceFailure: GeneralImageTaskView['imageServiceFailure'] = null;
+  const failPass = (owner: GeneralImageTaskController, words: string, view: GeneralImageTaskView | null) => {
+    notice = COPY.unsupported;
+    failureCause = classifyGeneralImageFollowupFailure(owner, words, view, passPriorServiceFailure);
+  };
   let spentImage = 0, spentModel = 0, passes = 0;
   let sharedAssignmentId: string | null = null;
   let sharedLedgerBacked = false;
@@ -291,6 +332,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       && step.candidate.layerProgram === true
       && view.layerProgram != null;
     if (canLayerProgramDiff) {
+      passPriorServiceFailure = view.imageServiceFailure ?? null;
       pending = true; notice = null; const ticket = ++generation; const prevCandidateId = step.candidate.id;
       passes += 1; request = words; stoppedByKeep = false; emit();
       try {
@@ -299,10 +341,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         const next = active.getSnapshot();
         if (next.phase === 'needs-input' && next.question !== null) notice = null;
         else if (next.phase === 'stopped') notice = null;
-        else if (next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
-          notice = COPY.unsupported;
+        // A refused regional repair re-delivers the unchanged draft; that is a failed pass, not a new step.
+        else if (refusedFollowupRegionalRepair(next) || next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
+          failPass(active, words, next);
         }
-      } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
+      } catch { if (!disposed && ticket === generation) failPass(active, words, null); }
       finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
       return;
     }
@@ -310,7 +353,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const nextRequest = replanFrame && action.kind !== 'retry'
       ? COPY.replanFrame(step.request, words)
       : generalImageFollowupGoal(step?.request ?? original.goal, words, action.kind === 'retry');
-    if (nextRequest.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { notice = COPY.unsupported; emit(); return; }
+    if (nextRequest.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { notice = COPY.unsupported; failureCause = 'unknown'; emit(); return; }
+    passPriorServiceFailure = null; // the pass runs on a fresh owner
     pending = true; notice = null; const ticket = ++generation; emit();
     try {
       if (kept) {
@@ -373,7 +417,6 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         ...(abandonedReplay ? { skipProgramMemory: true } : {}),
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
-        originalReferenceSharing: undefined,
         goal: nextRequest,
         assets,
         ...(inheritedAreaEdit ? { areaEdit: true, canonicalRegionKey: inheritedCanonicalRegionKey, ...(original.canonicalRegion ? { canonicalRegion: original.canonicalRegion } : {}), areaOrigin: inheritedAreaOrigin } : {}),
@@ -388,8 +431,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const next = pass.getSnapshot();
       if (next.phase === 'needs-input' && next.question !== null) notice = null;
       else if (next.phase === 'stopped') notice = null;
-      else if (!next.candidates.some(item => item.hardChecks === 'passed')) notice = COPY.unsupported;
-    } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
+      else if (refusedFollowupRegionalRepair(next) || !next.candidates.some(item => item.hardChecks === 'passed')) failPass(pass, words, next);
+    } catch { if (!disposed && ticket === generation) failPass(active, words, null); }
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
   async function prepareKept(): Promise<boolean> {
@@ -553,6 +596,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const pass = active;
       if (disposed || !pass.authorizeWholePhoto) return;
       notice = null;
+      passPriorServiceFailure = pass.getSnapshot().imageServiceFailure ?? null;
       const ticket = ++generation;
       emit();
       try {
@@ -560,10 +604,10 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         if (disposed || ticket !== generation || pass !== active) return;
         const next = pass.getSnapshot();
         if (next.phase !== 'needs-input' && next.phase !== 'stopped' && !next.candidates.some(item => item.hardChecks === 'passed')) {
-          notice = COPY.unsupported;
+          failPass(pass, '', next);
         }
       } catch {
-        if (!disposed && ticket === generation && pass === active) notice = COPY.unsupported;
+        if (!disposed && ticket === generation && pass === active) failPass(pass, '', null);
       } finally {
         if (!disposed && ticket === generation && pass === active) emit();
       }
@@ -586,7 +630,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           original = { ...original, binding: capture.binding, sourceKey: capture.sourceKey,
             assets: [capture.asset, capture.selectionMask!, ...original.assets.filter(asset => asset.role === 'reference'), ...(references ?? [])],
             areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
-            nativeSourceSize: undefined, originalReferenceSharing: undefined };
+            nativeSourceSize: undefined };
           publicationBase = capture.asset;
           changedCounts = new WeakMap();
           steps = [];
@@ -628,7 +672,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
   sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: strengthOf(chosen()), strengthAvailable: !hasCompositeProductPreview(chosen()?.pixels)
-    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isStrengthLocked(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });

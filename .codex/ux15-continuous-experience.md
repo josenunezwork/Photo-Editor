@@ -17,7 +17,7 @@ repeated rounds using only GPT-6 subagents, with local commits and testing
 deferred until requested. During that phase, source inspection and independent
 code review were used, and no executable qualification was claimed.
 
-The main checkout is `/Users/josenunez/Projects/Photo Editor`. It was clean on
+The main checkout is `~/Projects/Photo Editor`. It was clean on
 `main` at `a40305be6a69398b5bc2e9c5b99aecc908116a3e` before this round. UX14 is
 the preceding implementation and published baseline.
 
@@ -28,7 +28,7 @@ Agent Run intake, Agent Run outcomes, canvas controls, and color/layers.
 Bounded GPT-6 Sol implementation lanes use separate managed worktrees named
 `ux-navigation`, `ux-panels`, `ux-dialogs`, `ux-projects`, `ux-agent-intake`,
 `ux-agent-outcomes`, `ux-canvas`, and `ux-color-layers`. Each path is rooted at
-`/Users/josenunez/.codex/worktrees/<name>/Photo Editor`.
+`~/.codex/worktrees/<name>/Photo Editor`.
 
 The root owns serial integration, this spec, its index, `PLAN.md`, and
 `CHANGELOG.md`. Each builder receives an exclusive source-file list. During

@@ -2,12 +2,11 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 import type { ExportMetadata, NormalizedExportMetadata } from './metadata';
-import { exportResizeDimensions, resolveExportOptions } from './exportOptions';
+import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
 import { normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
   exportMimeType,
-  uint8ArrayToArrayBuffer,
   type DeepEncodeOptions,
   type EncodeOptions,
   type ExportFormat,
@@ -145,23 +144,51 @@ async function finalizeRasterExport(
   }
 
   const metadataModule = await import('./metadata');
+  const tag = async (source: Uint8Array): Promise<Uint8Array> => {
+    const withDensity = !carriesDensity ? source : format === 'png'
+      ? metadataModule.embedPngPixelDensity(source, resolution)
+      : metadataModule.embedJpegPixelDensity(source, resolution);
+    const bytes = !metadata
+      ? withDensity
+      : format === 'png'
+        ? metadataModule.embedPngExportMetadata(withDensity, metadata)
+        : metadataModule.embedJpegExportMetadata(withDensity, metadata);
+    return profile ? await metadataModule.embedExportSrgbProfile(bytes, format as 'jpeg' | 'png' | 'webp') : bytes;
+  };
+  if (format === 'jpeg') {
+    const spliced = await metadataModule.spliceJpegHeader(blob, exportMimeType(format), tag);
+    if (spliced) return spliced;
+  }
   const source = new Uint8Array(await blob.arrayBuffer());
-  const withDensity = !carriesDensity ? source : format === 'png'
-    ? metadataModule.embedPngPixelDensity(source, resolution)
-    : metadataModule.embedJpegPixelDensity(source, resolution);
-  const bytes = !metadata
-    ? withDensity
-    : format === 'png'
-      ? metadataModule.embedPngExportMetadata(withDensity, metadata)
-      : metadataModule.embedJpegExportMetadata(withDensity, metadata);
-  const tagged = profile ? await metadataModule.embedExportSrgbProfile(bytes, format as 'jpeg' | 'png' | 'webp') : bytes;
-  return new Blob([uint8ArrayToArrayBuffer(tagged)], { type: exportMimeType(format) });
+  if (format === 'webp') {
+    const { srgbIccProfile } = await import('./srgbProfile');
+    return new Blob(metadataModule.webpSrgbProfileParts(source, srgbIccProfile()) as BlobPart[], { type: exportMimeType(format) });
+  }
+  return new Blob([await tag(source) as BlobPart], { type: exportMimeType(format) });
+}
+
+/**
+ * The writer's own PNG bytes with density, metadata and profile spliced in a single pass: the Blob
+ * is the only copy of the finished file. Any other shape takes the chained embeds, same bytes.
+ */
+async function finalizePngExport(
+  bytes: Uint8Array,
+  metadata: NormalizedExportMetadata | null,
+  resolution: number | undefined,
+  omitColorProfile = false,
+): Promise<Blob> {
+  const type = exportMimeType('png');
+  const profile = !omitColorProfile;
+  if (!metadata && !profile && normalizeImageDpi(resolution) === null) return new Blob([bytes as BlobPart], { type });
+  const metadataModule = await import('./metadata');
+  const parts = await metadataModule.pngExportBlobParts(bytes, { resolution, metadata, profile });
+  if (parts) return new Blob(parts as BlobPart[], { type });
+  return finalizeRasterExport(new Blob([bytes as BlobPart], { type }), 'png', metadata, resolution, omitColorProfile);
 }
 
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
   options = resolveExportOptions(pixels, options);
-  const dimensions = options.resize ? exportResizeDimensions(pixels.width, pixels.height, options.resize)
-    : { width: Math.max(1, Math.round(pixels.width * (options.scale ?? 1))), height: Math.max(1, Math.round(pixels.height * (options.scale ?? 1))) };
+  const dimensions = exportOutputDimensions(pixels.width, pixels.height, options);
   if (dimensions.width !== pixels.width || dimensions.height !== pixels.height) {
     const { resizeExportPixels } = await import('./resize');
     pixels = resizeExportPixels(pixels, dimensions.width, dimensions.height);
@@ -200,19 +227,19 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       kind: 'jpeg',
       width: pixels.width,
     }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
-    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+    return new Blob([bytes as BlobPart], { type: mimeType });
   }
 
   if (options.format === 'tiff' || options.format === 'bmp') {
     const writerPixels: PixelBuffer = {
       width: pixels.width,
       height: pixels.height,
-      data: new Uint8Array(sourceData),
+      data: sourceData,
     };
     const bytes = options.format === 'bmp'
       ? (await import('./bmp')).encodeBmp(writerPixels, { resolution: options.resolution })
       : await encodeTiffExport(writerPixels, metadata, options.resolution);
-    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+    return new Blob([bytes as BlobPart], { type: mimeType });
   }
 
   if (options.format === 'pdf') {
@@ -220,12 +247,12 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     const bytes = await encodePdf({
       kind: 'rgba',
       pixels: {
-        data: new Uint8Array(sourceData),
+        data: sourceData,
         height: pixels.height,
         width: pixels.width,
       },
     }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
-    return new Blob([uint8ArrayToArrayBuffer(bytes)], { type: mimeType });
+    return new Blob([bytes as BlobPart], { type: mimeType });
   }
 
   if (options.format === 'png') {
@@ -234,13 +261,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // up to sixteen code values at alpha 8. Nothing is being resampled on this
     // path, so the canvas was pure loss. Resizing uses a linear-light,
     // alpha-aware resampler before this native-size writer.
-    const { encodeRgba8PngFast } = await import('./pngWriter');
-
-    return finalizeRasterExport(
-      await encodeRgba8PngFast({ data: sourceData, height: pixels.height, width: pixels.width }),
-      options.format,
-      metadata,
-      options.resolution, options.omitColorProfile,
+    const { encodeRgba8PngFastBytes } = await import('./pngWriter');
+    return finalizePngExport(
+      encodeRgba8PngFastBytes({ data: sourceData, height: pixels.height, width: pixels.width }),
+      metadata, options.resolution, options.omitColorProfile,
     );
   }
 
@@ -251,7 +275,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // writer preserves colored detail at high quality; lower settings favor size.
     const { default: encodeJpeg } = await import('jpeg-js/lib/encoder.js');
     const { data } = encodeJpeg(raster, Math.round(quality * 100));
-    encoded = new Blob([uint8ArrayToArrayBuffer(data)], { type: mimeType });
+    encoded = new Blob([data as BlobPart], { type: mimeType });
   } else if (options.format === 'webp' && quality === 1) {
     encoded = await encodeFullQualityWebp(raster, alpha);
   } else {

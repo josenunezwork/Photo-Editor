@@ -156,7 +156,7 @@ export function TextLayerDialog({
           <span className="text-[11px] text-muted">Size</span>
           <NumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.fontSizeInputLabel}
-            label="Px"
+            label="px"
             max={400}
             min={6}
             onChange={(event) => {
@@ -171,10 +171,10 @@ export function TextLayerDialog({
           />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Line</span>
+          <span className="text-[11px] text-muted">Line height</span>
           <NumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.lineHeightInputLabel}
-            label="Ht"
+            label="×"
             max={3}
             min={0.5}
             onChange={(event) => {
@@ -189,10 +189,10 @@ export function TextLayerDialog({
           />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Track</span>
+          <span className="text-[11px] text-muted">Tracking</span>
           <NumberInput
             aria-label={TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel}
-            label="Px"
+            label="px"
             max={80}
             min={-20}
             onChange={(event) => {
@@ -220,7 +220,7 @@ export function TextLayerDialog({
         </div>
         {/* Why Create is off, readable without hovering; nothing while it is on. */}
         {missingReason ? <p className="text-[11px] text-secondary">{missingReason}</p> : null}
-        <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel="Add Text Layer" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

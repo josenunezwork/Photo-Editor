@@ -242,6 +242,18 @@ describe('document geometry planning', () => {
     expect(planDocumentGeometry(documentWithLayer(), { kind: 'not-a-real-operation' } as never)).toEqual({ kind: 'refused', reason: 'invalid-operation' });
   });
 
+  it('predicts the same retained bytes whether the selection owns its buffer or views a larger one', () => {
+    const document = documentWithLayer();
+    const owned = createSelectionFromMask(100, 50, new Float32Array(5000).fill(1));
+    const view = { ...owned, data: new Float32Array(new ArrayBuffer(5000 * 4 * 64), 0, 5000) };
+    view.data.set(owned.data);
+    const fromOwned = planDocumentGeometry({ ...document, selection: owned }, { kind: 'flip-horizontal' });
+    const fromView = planDocumentGeometry({ ...document, selection: view }, { kind: 'flip-horizontal' });
+    if (fromOwned.kind !== 'planned') throw new Error('Expected a geometry plan.');
+    // The flip writes a fresh selection, so the source's backing size cannot change what the after-document retains.
+    expect(fromView).toMatchObject({ kind: 'planned', predictedRetainedBytes: fromOwned.predictedRetainedBytes });
+  });
+
   it('binds materialization to the exact document identity, id, and revision without bumping it', () => {
     const document = documentWithLayer();
     const selection = createSelectionFromMask(100, 50, new Float32Array(5000).fill(1));

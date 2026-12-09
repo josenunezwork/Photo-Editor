@@ -25,7 +25,7 @@ The implementation lane that inherits this specification is bound by these rules
 
 ## 1. Evidence
 
-Raw-material citations in this section resolve against `/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/`. They are dated hypotheses only; every product claim below is re-checked against the repository source.
+Raw-material citations in this section resolve against `/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/`. They are dated hypotheses only; every product claim below is re-checked against the repository source.
 
 ### 1.1 The requested product cut is narrow
 

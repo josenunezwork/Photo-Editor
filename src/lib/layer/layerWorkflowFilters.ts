@@ -19,7 +19,7 @@ export const DEFAULT_LAYER_WORKFLOW_FILTERS: LayerWorkflowFilters = {
 type FilterLayer = Pick<Layer, 'type' | 'text' | 'vector' | 'smartObject' | 'visible' | 'locked' | 'hasMask' | 'maskEnabled'>;
 
 /** Classification follows layerTypeLabel, including sidecars before raster Smart Objects. */
-export function layerWorkflowType(layer: FilterLayer): Exclude<LayerWorkflowType, 'all'> {
+function layerWorkflowType(layer: FilterLayer): Exclude<LayerWorkflowType, 'all'> {
   if (layer.text) return 'text';
   if (layer.vector) return 'vector';
   if (layer.type === 'group') return 'group';

@@ -48,9 +48,10 @@ if (given.includes('--save-settings')) {
   process.stdout.write(`Saved ${String(Object.keys(settings).length)} settings to ${path}. Start the engine with: npm run engine\n`);
   process.exit(0);
 }
-const merged = mergeEngineSettings(given.filter(value => value !== '--doctor'), await readEngineSettings(path));
+const commandLine = given.filter(value => value !== '--doctor');
+const merged = mergeEngineSettings(commandLine, await readEngineSettings(path));
 const doctorPorts = engineDoctorPorts(process.env, CODEX_CLI_DEFAULT_EXECUTABLE, AGY_CLI_DEFAULT_EXECUTABLE);
-const prepared = await prepareEngineLaunch(merged, doctorPorts);
+const prepared = await prepareEngineLaunch(merged, doctorPorts, commandLine);
 let args = prepared.args;
 const checks = prepared.checks;
 process.stdout.write(engineDoctorReport(checks));

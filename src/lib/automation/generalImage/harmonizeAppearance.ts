@@ -1,0 +1,785 @@
+/**
+ * Appearance harmonization for pasted or placed objects: match a subject's exposure, contrast, white
+ * balance and (optionally) directional lighting to the scene ring around it, in linear light.
+ *
+ * A pure TypeScript port of the statistics in `scripts/generalImageWorker/harmonizeSubject.py`
+ * (CIELAB mean/contrast/cast transfer with clamps, neutral-pixel white balance, IRLS planar plus
+ * hemispherical log-linear illumination field from the ring, keeps specular highlights, and
+ * skin damping). Hole repair, floor-edge recovery and rim-light wrap are not ported.
+ *
+ * Two additions over the Python step:
+ * - every edited pixel is held within `maxCoreDeltaE` (CIEDE2000, measured on the encoded 8-bit result
+ *   against the source pixel), so a product's own colours cannot drift beyond a stated distance;
+ * - the solve returns resolution-independent parameters (`HarmonizeAppearanceParams`, plain JSON)
+ *   that `replayHarmonizeAppearance` applies per pixel at native resolution without resampling grain.
+ *
+ * Nothing outside `subject \ protect` is written, alpha is never written, and when the solved change
+ * is below one CIEDE2000 unit on the subject core the source bytes are returned unchanged.
+ */
+import {
+  deltaE2000Lab,
+  encodeLinear,
+  labToLinearRgb,
+  linearRgbToLab,
+  srgb8ToLab,
+  SRGB8_TO_LINEAR,
+  type CieLab,
+} from '@/lib/marketplace/color';
+
+export const HARMONIZE_APPEARANCE_REVISION = 'harmonize-appearance-v1';
+
+export type HarmonizeMode = 'wb-and-tone' | 'directional-relight';
+
+export interface HarmonizeAppearanceInput {
+  readonly width: number;
+  readonly height: number;
+  /** Straight-alpha sRGB8 RGBA. */
+  readonly rgba: Uint8ClampedArray | Uint8Array;
+  /** Subject matte on the image grid; >= 128 is subject. */
+  readonly subject: Uint8Array;
+  /** Pixels never written and never measured (hardware, labels, people); >= 128 is protected. */
+  readonly protect?: Uint8Array;
+  readonly mode: HarmonizeMode;
+  /** 0..1, default 1. */
+  readonly strength?: number;
+  /** Largest CIEDE2000 any edited pixel may move from its source, 0.5..50, default 12. */
+  readonly maxCoreDeltaE?: number;
+  /** Scene ring width outside the subject, 4..96 px, default 16. */
+  readonly bandPx?: number;
+  /** Inward feather of the edit at the subject edge, 0..8 px, default 2. */
+  readonly featherPx?: number;
+  /** Bound skin-tone chroma and hue drift, default true. */
+  readonly protectSkin?: boolean;
+}
+
+type Vec3 = [number, number, number];
+
+export interface HarmonizeSpatialParams {
+  /** Subject box centre and half extent as fractions of image width / height. */
+  readonly cx: number;
+  readonly cy: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly meanU: number;
+  readonly meanV: number;
+  readonly gx: Vec3;
+  readonly gy: Vec3;
+  readonly dx: number;
+  readonly dy: number;
+  readonly hemiShift: Vec3;
+  readonly hemiLo: Vec3;
+  readonly hemiHi: Vec3;
+  readonly r2: number;
+  readonly gradMag: number;
+}
+
+export interface HarmonizeAppearanceParams {
+  readonly revision: typeof HARMONIZE_APPEARANCE_REVISION;
+  readonly mode: HarmonizeMode;
+  /** True when the solved change is negligible; replay returns the source bytes. */
+  readonly identity: boolean;
+  readonly strength: number;
+  readonly maxCoreDeltaE: number;
+  readonly protectSkin: boolean;
+  /** Feather in working pixels; replay scales it by native / working width. */
+  readonly featherPx: number;
+  readonly workingWidth: number;
+  readonly workingHeight: number;
+  readonly subjectMean: Vec3;
+  readonly lShift: number;
+  readonly lGain: number;
+  readonly aShift: number;
+  readonly bShift: number;
+  readonly chromaGain: number;
+  readonly spatial: HarmonizeSpatialParams | null;
+}
+
+export interface HarmonizeReplayMeasurements {
+  readonly editedPixels: number;
+  readonly clampedPixels: number;
+  readonly clampedPct: number;
+  readonly changedPixels: number;
+  readonly maxChannelDelta: number;
+}
+
+export interface HarmonizeAppearanceMeasurements extends HarmonizeReplayMeasurements {
+  readonly deltaEBefore: number;
+  readonly deltaEAfter: number;
+  /** -1 when the subject or ring has no neutral pixels to read a cast from. */
+  readonly castDeltaEBefore: number;
+  readonly castDeltaEAfter: number;
+  readonly clampedGains: number;
+  readonly colorFromNeutrals: boolean;
+  readonly studioWhiteRing: boolean;
+  readonly ringPixels: number;
+  readonly corePixels: number;
+  readonly directionalR2: number;
+  /** Mean CIEDE2000 the solve would move core pixels (identity below 1). */
+  readonly meanCoreShift: number;
+}
+
+export type HarmonizeAppearanceResult =
+  | {
+      readonly ok: true;
+      readonly rgba: Uint8ClampedArray;
+      readonly params: HarmonizeAppearanceParams;
+      readonly measurements: HarmonizeAppearanceMeasurements;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+const RIM = 2;
+const L_SHIFT = 12;
+const L_GAIN: readonly [number, number] = [0.8, 1.25];
+const AB_SHIFT = 6;
+const C_GAIN: readonly [number, number] = [0.9, 1.1];
+const NEUTRAL = 8;
+const MIN_NEUTRAL = 200;
+const STUDIO_L = 96;
+const STUDIO_C = 3;
+const SPATIAL_R2 = 0.25;
+const SPATIAL_GRAD = 0.1;
+const IDENTITY_DE = 1;
+const MAX_SOLVE_PIXELS = 4_194_304;
+const LUMA: Vec3 = [0.2126, 0.7152, 0.0722];
+
+// ---------------------------------------------------------------------------------------------
+// Solve
+// ---------------------------------------------------------------------------------------------
+
+export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeAppearanceResult {
+  const { width, height, rgba, mode } = input;
+  validateGrid(width, height, rgba, input.subject, input.protect);
+  if (width * height > MAX_SOLVE_PIXELS) throw new RangeError('harmonize working image is larger than 4 MP; solve on a working copy and replay at native size.');
+  if (mode !== 'wb-and-tone' && mode !== 'directional-relight') throw new RangeError(`Unknown harmonize mode ${String(mode)}.`);
+  const strength = boundedNumber(input.strength, 1, 0, 1, 'strength');
+  const maxCoreDeltaE = boundedNumber(input.maxCoreDeltaE, 12, 0.5, 50, 'maxCoreDeltaE');
+  const band = Math.round(boundedNumber(input.bandPx, 16, 4, 96, 'bandPx'));
+  const featherPx = boundedNumber(input.featherPx, 2, 0, 8, 'featherPx');
+  const protectSkin = input.protectSkin ?? true;
+
+  const n = width * height;
+  const inside = new Uint8Array(n);
+  const visible = new Uint8Array(n);
+  let insideCount = 0;
+  for (let p = 0; p < n; p++) {
+    if (input.subject[p]! >= 128) { inside[p] = 1; insideCount++; }
+    if (rgba[p * 4 + 3]! > 0 && !(input.protect && input.protect[p]! >= 128)) visible[p] = 1;
+  }
+  if (insideCount === 0 || insideCount === n) return { ok: false, reason: 'subject matte needs both subject and scene pixels' };
+
+  const depthIn = chamferDistance(inside, width, height, 1);
+  const depthOut = chamferDistance(inside, width, height, 0);
+  let coreIdx: number[] = [];
+  for (let p = 0; p < n; p++) if (inside[p] && visible[p] && depthIn[p]! > RIM) coreIdx.push(p);
+  if (coreIdx.length < 64) {
+    coreIdx = [];
+    for (let p = 0; p < n; p++) if (inside[p] && visible[p]) coreIdx.push(p);
+  }
+  let ringIdx: number[] = [];
+  for (let p = 0; p < n; p++) {
+    if (!inside[p] && visible[p] && depthOut[p]! > RIM && depthOut[p]! <= band + RIM) ringIdx.push(p);
+  }
+  const ringLabAll = ringIdx.map(p => labAt(rgba, p));
+  // A neutral studio sweep carries white-balance evidence but no exposure; drop it from the scene
+  // statistics when enough real scene remains, otherwise treat the ring as a sweep.
+  const nonWhite = ringIdx.filter((_, i) => !isStudioWhite(ringLabAll[i]!));
+  const studioWhiteRing = ringIdx.length >= 16 && nonWhite.length < 16;
+  if (!studioWhiteRing && nonWhite.length >= 16) ringIdx = nonWhite;
+  if (coreIdx.length < 16 || ringIdx.length < 16) return { ok: false, reason: 'subject interior or scene ring has too few visible pixels' };
+
+  const labS = coreIdx.map(p => labAt(rgba, p));
+  const labR = studioWhiteRing ? ringLabAll : ringIdx.map(p => labAt(rgba, p));
+  const statsS = labStats(labS);
+  const statsR = labStats(labR);
+  const neutralS = neutralMask(labS);
+  const neutralR = neutralMask(labR);
+  const castS = meanAb(labS, neutralS);
+  const castR = studioWhiteRing ? ([0, 0] as [number, number]) : meanAb(labR, neutralR);
+
+  let clampedGains = 0;
+  const clamp = (value: number, lo: number, hi: number): number => {
+    if (value < lo || value > hi) clampedGains++;
+    return Math.min(hi, Math.max(lo, value));
+  };
+  let lShift = 0; let lGain = 1; let aShift = 0; let bShift = 0; let chromaGain = 1;
+  let colorFromNeutrals: boolean;
+  if (studioWhiteRing) {
+    colorFromNeutrals = countTrue(neutralS) >= 64;
+    if (colorFromNeutrals && castS) {
+      aShift = clamp(-castS[0], -AB_SHIFT, AB_SHIFT);
+      bShift = clamp(-castS[1], -AB_SHIFT, AB_SHIFT);
+    }
+  } else {
+    lShift = clamp(statsR.mean[0] - statsS.mean[0], -L_SHIFT, L_SHIFT);
+    lGain = clamp(statsR.lStd / Math.max(statsS.lStd, 1e-6), L_GAIN[0], L_GAIN[1]);
+    colorFromNeutrals = countTrue(neutralS) >= MIN_NEUTRAL && countTrue(neutralR) >= MIN_NEUTRAL && !!castS && !!castR;
+    const da = colorFromNeutrals ? castR![0] - castS![0] : 0.5 * (statsR.mean[1] - statsS.mean[1]);
+    const db = colorFromNeutrals ? castR![1] - castS![1] : 0.5 * (statsR.mean[2] - statsS.mean[2]);
+    aShift = clamp(da, -AB_SHIFT, AB_SHIFT);
+    bShift = clamp(db, -AB_SHIFT, AB_SHIFT);
+    chromaGain = clamp(statsR.cStd / Math.max(statsS.cStd, 1e-6), C_GAIN[0], C_GAIN[1]);
+  }
+
+  const spatial = mode === 'directional-relight' && !studioWhiteRing && strength > 0
+    ? fitSpatialField(rgba, width, height, ringIdx, inside, coreIdx)
+    : null;
+
+  const solved: HarmonizeAppearanceParams = {
+    revision: HARMONIZE_APPEARANCE_REVISION,
+    mode,
+    identity: false,
+    strength,
+    maxCoreDeltaE,
+    protectSkin,
+    featherPx,
+    workingWidth: width,
+    workingHeight: height,
+    subjectMean: [round(statsS.mean[0], 6), round(statsS.mean[1], 6), round(statsS.mean[2], 6)],
+    lShift: round(strength * lShift, 6),
+    lGain: round(1 + strength * (lGain - 1), 6),
+    aShift: round(strength * aShift, 6),
+    bShift: round(strength * bShift, 6),
+    chromaGain: round(1 + strength * (chromaGain - 1), 6),
+    spatial,
+  };
+
+  // Predicted movement of the core under the solved transfer decides identity.
+  let shiftSum = 0;
+  for (let i = 0; i < coreIdx.length; i++) {
+    const p = coreIdx[i]!;
+    const next = transformPixel(solved, rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!, p % width, Math.floor(p / width), width, height, 1);
+    shiftSum += deltaE2000Lab(labS[i]!, linearRgbToLab(next[0], next[1], next[2]));
+  }
+  const meanCoreShift = shiftSum / coreIdx.length;
+  const params: HarmonizeAppearanceParams = meanCoreShift < IDENTITY_DE || strength === 0 ? { ...solved, identity: true } : solved;
+
+  const replay = applyParams(params, width, height, rgba, inside, input.protect, depthIn);
+  const after = labStats(coreIdx.map(p => labAt(replay.rgba, p)));
+  const castAfter = meanAb(coreIdx.map(p => labAt(replay.rgba, p)), neutralS);
+  const castDe = (a: readonly number[] | null, b: readonly number[] | null) =>
+    a && b ? round(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!), 3) : -1;
+
+  return {
+    ok: true,
+    rgba: replay.rgba,
+    params,
+    measurements: {
+      ...replay.measurements,
+      deltaEBefore: round(dist3(statsS.mean, statsR.mean), 3),
+      deltaEAfter: round(dist3(after.mean, statsR.mean), 3),
+      castDeltaEBefore: castDe(castS, castR),
+      castDeltaEAfter: castDe(castAfter, castR),
+      clampedGains,
+      colorFromNeutrals,
+      studioWhiteRing,
+      ringPixels: ringIdx.length,
+      corePixels: coreIdx.length,
+      directionalR2: spatial ? spatial.r2 : 0,
+      meanCoreShift: round(meanCoreShift, 4),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Replay (any resolution)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Applies solved parameters to an image of any size, typically the native-resolution source with
+ * the subject and protect mattes upscaled to it. Per-pixel and deterministic; never resamples.
+ */
+export function replayHarmonizeAppearance(
+  params: HarmonizeAppearanceParams,
+  image: { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray | Uint8Array },
+  subject: Uint8Array,
+  protect?: Uint8Array,
+): { readonly rgba: Uint8ClampedArray; readonly measurements: HarmonizeReplayMeasurements } {
+  const { width, height, rgba } = image;
+  validateGrid(width, height, rgba, subject, protect);
+  if (params.revision !== HARMONIZE_APPEARANCE_REVISION) throw new RangeError(`Unsupported harmonize revision ${String(params.revision)}.`);
+  const inside = new Uint8Array(width * height);
+  for (let p = 0; p < inside.length; p++) inside[p] = subject[p]! >= 128 ? 1 : 0;
+  const depthIn = chamferDistance(inside, width, height, 1);
+  return applyParams(params, width, height, rgba, inside, protect, depthIn);
+}
+
+function applyParams(
+  params: HarmonizeAppearanceParams,
+  width: number,
+  height: number,
+  rgba: Uint8ClampedArray | Uint8Array,
+  inside: Uint8Array,
+  protect: Uint8Array | undefined,
+  depthIn: Float32Array,
+): { rgba: Uint8ClampedArray; measurements: HarmonizeReplayMeasurements } {
+  const out = new Uint8ClampedArray(rgba);
+  let edited = 0;
+  let clamped = 0;
+  let changed = 0;
+  let maxDelta = 0;
+  if (!params.identity) {
+    const feather = params.featherPx * (width / params.workingWidth);
+    for (let p = 0; p < inside.length; p++) {
+      if (!inside[p] || rgba[p * 4 + 3]! === 0 || (protect && protect[p]! >= 128)) continue;
+      let ramp = 1;
+      if (feather > 0) {
+        const t = Math.min(1, Math.max(0, (depthIn[p]! - 0.5) / feather));
+        ramp = t * t * (3 - 2 * t);
+      }
+      if (ramp <= 0) continue;
+      edited++;
+      const r8 = rgba[p * 4]!; const g8 = rgba[p * 4 + 1]!; const b8 = rgba[p * 4 + 2]!;
+      const next = transformPixel(params, r8, g8, b8, p % width, Math.floor(p / width), width, height, ramp);
+      const encoded = clampToDeltaE(r8, g8, b8, next, params.maxCoreDeltaE);
+      if (encoded.clamped) clamped++;
+      let pixelDelta = 0;
+      for (let c = 0; c < 3; c++) {
+        out[p * 4 + c] = encoded.rgb[c]!;
+        pixelDelta = Math.max(pixelDelta, Math.abs(encoded.rgb[c]! - rgba[p * 4 + c]!));
+      }
+      if (pixelDelta > 0) changed++;
+      maxDelta = Math.max(maxDelta, pixelDelta);
+    }
+  }
+  return {
+    rgba: out,
+    measurements: {
+      editedPixels: edited,
+      clampedPixels: clamped,
+      clampedPct: edited ? round(clamped / edited, 6) : 0,
+      changedPixels: changed,
+      maxChannelDelta: maxDelta,
+    },
+  };
+}
+
+/** Source pixel -> harmonized linear RGB (before 8-bit encoding and the ΔE clamp). */
+function transformPixel(
+  params: HarmonizeAppearanceParams,
+  r8: number, g8: number, b8: number,
+  x: number, y: number, width: number, height: number,
+  ramp: number,
+): Vec3 {
+  const src: Vec3 = [SRGB8_TO_LINEAR[r8]!, SRGB8_TO_LINEAR[g8]!, SRGB8_TO_LINEAR[b8]!];
+  const lab = srgb8ToLab(r8, g8, b8);
+  const [muL, muA, muB] = params.subjectMean;
+  let L = (lab.l - muL) * params.lGain + muL + params.lShift;
+  let A = (lab.a - muA) * params.chromaGain + muA + params.aShift;
+  let B = (lab.b - muB) * params.chromaGain + muB + params.bShift;
+  const skin = params.protectSkin && isSkin(r8, g8, b8, lab);
+  if (skin) {
+    // Skin keeps luminance matching but bounds the white-balance shift (<= 2 Lab), chroma loss (>= 92 %) and hue (<= 4 deg).
+    const shift = Math.hypot(params.aShift, params.bShift);
+    const k = shift > 1e-6 ? Math.min(1, 2 / shift) : 1;
+    const sa = lab.a + params.aShift * k;
+    const sb = lab.b + params.bShift * k;
+    const c0 = Math.hypot(lab.a, lab.b);
+    const c1 = Math.hypot(sa, sb);
+    const h0 = Math.atan2(lab.b, lab.a);
+    const h1 = Math.atan2(sb, sa);
+    const wrapped = ((((h1 - h0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    const dh = Math.min(0.0698, Math.max(-0.0698, wrapped));
+    const cc = Math.max(c1, c0 * 0.92);
+    A = cc * Math.cos(h0 + dh);
+    B = cc * Math.sin(h0 + dh);
+  }
+  L = Math.min(100, Math.max(0, L));
+  const raw = labToLinearRgb({ l: L, a: A, b: B });
+  const next: Vec3 = [clamp01(raw[0]), clamp01(raw[1]), clamp01(raw[2])];
+  const spec = specularWeight(src);
+  if (params.spatial) {
+    const gain = spatialGain(params.spatial, x, y, width, height, params.strength, skin);
+    for (let c = 0; c < 3; c++) {
+      const g = 1 + (gain[c]! - 1) * (1 - 0.85 * spec);
+      next[c] = clamp01(next[c]! * g);
+    }
+  }
+  const keep = 0.85 * spec;
+  for (let c = 0; c < 3; c++) {
+    const v = next[c]! * (1 - keep) + src[c]! * keep;
+    next[c] = src[c]! * (1 - ramp) + v * ramp;
+  }
+  return next;
+}
+
+/**
+ * Encodes to sRGB8 and holds the pixel within `maxDe` CIEDE2000 of its source, measured on the encoded
+ * bytes. Bisects the linear-light step from the source; t = 0 is the source itself, so the bound always holds.
+ */
+function clampToDeltaE(r8: number, g8: number, b8: number, next: Vec3, maxDe: number): { rgb: Vec3; clamped: boolean } {
+  const srcLab = srgb8ToLab(r8, g8, b8);
+  const full: Vec3 = [encodeLinear(next[0]), encodeLinear(next[1]), encodeLinear(next[2])];
+  if (deltaE2000Lab(srcLab, srgb8ToLab(full[0], full[1], full[2])) <= maxDe) return { rgb: full, clamped: false };
+  const src: Vec3 = [SRGB8_TO_LINEAR[r8]!, SRGB8_TO_LINEAR[g8]!, SRGB8_TO_LINEAR[b8]!];
+  let lo = 0;
+  let hi = 1;
+  let best: Vec3 = [r8, g8, b8];
+  for (let i = 0; i < 14; i++) {
+    const t = 0.5 * (lo + hi);
+    const candidate: Vec3 = [
+      encodeLinear(src[0] + t * (next[0] - src[0])),
+      encodeLinear(src[1] + t * (next[1] - src[1])),
+      encodeLinear(src[2] + t * (next[2] - src[2])),
+    ];
+    if (deltaE2000Lab(srcLab, srgb8ToLab(candidate[0], candidate[1], candidate[2])) <= maxDe) {
+      lo = t;
+      best = candidate;
+    } else {
+      hi = t;
+    }
+  }
+  return { rgb: best, clamped: true };
+}
+
+function spatialGain(model: HarmonizeSpatialParams, x: number, y: number, width: number, height: number, strength: number, skin: boolean): Vec3 {
+  const u = ((x + 0.5) / width - model.cx) / model.rx - model.meanU;
+  const v = ((y + 0.5) / height - model.cy) / model.ry - model.meanV;
+  const cosH = Math.min(1, Math.max(-1, u * model.dx + v * model.dy));
+  const logGain: Vec3 = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const combined = 0.7 * (u * model.gx[c]! + v * model.gy[c]!) + 0.3 * cosH * model.hemiShift[c]!;
+    const lo = Math.max(model.hemiLo[c]!, -0.37);
+    const hi = Math.min(model.hemiHi[c]!, 0.37);
+    logGain[c] = Math.min(hi, Math.max(lo, combined));
+  }
+  if (skin) {
+    // Skin keeps the luminance gradient without a spatial chromaticity shift.
+    const luma = dot(logGain, LUMA);
+    logGain[0] = luma; logGain[1] = luma; logGain[2] = luma;
+  }
+  return [Math.exp(strength * logGain[0]), Math.exp(strength * logGain[1]), Math.exp(strength * logGain[2])];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Directional illumination field (IRLS planar log-linear fit on the scene ring)
+// ---------------------------------------------------------------------------------------------
+
+function fitSpatialField(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  ringIdx: readonly number[],
+  inside: Uint8Array,
+  coreIdx: readonly number[],
+): HarmonizeSpatialParams | null {
+  let minX = width; let maxX = -1; let minY = height; let maxY = -1; let count = 0;
+  for (let p = 0; p < inside.length; p++) {
+    if (!inside[p]) continue;
+    const x = p % width; const y = Math.floor(p / width);
+    if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    count++;
+  }
+  if (ringIdx.length < 24 || count < 16) return null;
+  const cx = 0.5 * (minX + maxX);
+  const cy = 0.5 * (minY + maxY);
+  const rx = Math.max(0.5 * (maxX - minX), 1);
+  const ry = Math.max(0.5 * (maxY - minY), 1);
+  const m = ringIdx.length;
+  const u = new Float64Array(m);
+  const v = new Float64Array(m);
+  const lin: Vec3[] = [];
+  const logR: Vec3[] = [];
+  let uMin = Infinity; let uMax = -Infinity; let vMin = Infinity; let vMax = -Infinity;
+  for (let i = 0; i < m; i++) {
+    const p = ringIdx[i]!;
+    u[i] = ((p % width) - cx) / rx;
+    v[i] = (Math.floor(p / width) - cy) / ry;
+    uMin = Math.min(uMin, u[i]!); uMax = Math.max(uMax, u[i]!); vMin = Math.min(vMin, v[i]!); vMax = Math.max(vMax, v[i]!);
+    const l: Vec3 = [SRGB8_TO_LINEAR[rgba[p * 4]!]!, SRGB8_TO_LINEAR[rgba[p * 4 + 1]!]!, SRGB8_TO_LINEAR[rgba[p * 4 + 2]!]!];
+    lin.push(l);
+    logR.push([Math.log(Math.max(l[0], 0.02)), Math.log(Math.max(l[1], 0.02)), Math.log(Math.max(l[2], 0.02))]);
+  }
+  if (uMax - uMin < 0.8 && vMax - vMin < 0.8) return null;
+
+  const weights = new Float64Array(m).fill(1);
+  let beta: [Vec3, Vec3, Vec3] | null = null; // beta[k][c]: k = intercept, u, v
+  for (let iter = 0; iter < 2; iter++) {
+    const ata = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const atb: [Vec3, Vec3, Vec3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < m; i++) {
+      const d = [1, u[i]!, v[i]!];
+      const w = weights[i]!;
+      for (let r = 0; r < 3; r++) {
+        for (let s = 0; s < 3; s++) ata[r * 3 + s] += w * d[r]! * d[s]!;
+        for (let c = 0; c < 3; c++) atb[r]![c] += w * d[r]! * logR[i]![c]!;
+      }
+    }
+    const solved = solve3(ata, atb);
+    if (!solved) return null;
+    beta = solved;
+    const resid = new Float64Array(m);
+    for (let i = 0; i < m; i++) {
+      let s = 0;
+      for (let c = 0; c < 3; c++) {
+        const e = logR[i]![c]! - (beta[0][c]! + beta[1][c]! * u[i]! + beta[2][c]! * v[i]!);
+        s += e * e;
+      }
+      resid[i] = Math.sqrt(s);
+    }
+    const mad = Math.max(medianOf(resid) * 1.4826, 0.05);
+    for (let i = 0; i < m; i++) weights[i] = Math.min(1, (2.5 * mad) / Math.max(resid[i]!, 1e-6));
+  }
+  if (!beta) return null;
+  let wSum = 0;
+  const meanLog: Vec3 = [0, 0, 0];
+  for (let i = 0; i < m; i++) {
+    wSum += weights[i]!;
+    for (let c = 0; c < 3; c++) meanLog[c] += weights[i]! * logR[i]![c]!;
+  }
+  if (wSum <= 1e-6) return null;
+  for (let c = 0; c < 3; c++) meanLog[c] /= wSum;
+  const ssTot: Vec3 = [0, 0, 0];
+  const ssRes: Vec3 = [0, 0, 0];
+  for (let i = 0; i < m; i++) {
+    for (let c = 0; c < 3; c++) {
+      const pred = beta[0][c]! + beta[1][c]! * u[i]! + beta[2][c]! * v[i]!;
+      ssTot[c] += weights[i]! * (logR[i]![c]! - meanLog[c]!) ** 2;
+      ssRes[c] += weights[i]! * (logR[i]![c]! - pred) ** 2;
+    }
+  }
+  const r2 = Math.max(...[0, 1, 2].map(c => (ssTot[c]! > 1e-6 ? 1 - ssRes[c]! / Math.max(ssTot[c]!, 1e-6) : 0)));
+  const gx: Vec3 = [beta[1][0], beta[1][1], beta[1][2]];
+  const gy: Vec3 = [beta[2][0], beta[2][1], beta[2][2]];
+  const gradMags = [0, 1, 2].map(c => Math.hypot(gx[c]!, gy[c]!));
+  const gradMag = Math.max(...gradMags);
+  if (r2 < SPATIAL_R2 || gradMag < SPATIAL_GRAD) return null;
+
+  let domX = (gx[0] + gx[1] + gx[2]) / 3;
+  let domY = (gy[0] + gy[1] + gy[2]) / 3;
+  let domN = Math.hypot(domX, domY);
+  if (domN < 1e-5) {
+    const c = gradMags.indexOf(gradMag);
+    domX = gx[c]!; domY = gy[c]!;
+    domN = Math.max(Math.hypot(domX, domY), 1e-5);
+  }
+  const dx = domX / domN;
+  const dy = domY / domN;
+  let hemiLo: Vec3 = [-0.37, -0.37, -0.37];
+  let hemiHi: Vec3 = [0.37, 0.37, 0.37];
+  let hemiShift: Vec3 = [0, 0, 0];
+  const lit: Vec3[] = [];
+  const shad: Vec3[] = [];
+  for (let i = 0; i < m; i++) {
+    const proj = u[i]! * dx + v[i]! * dy;
+    if (proj > 0.25) lit.push(lin[i]!);
+    else if (proj < -0.25) shad.push(lin[i]!);
+  }
+  if (lit.length >= 8 && shad.length >= 8) {
+    const medAll = channelMedians(lin);
+    const medLit = channelMedians(lit);
+    const medShad = channelMedians(shad);
+    const logLit: Vec3 = [0, 0, 0];
+    const logShad: Vec3 = [0, 0, 0];
+    for (let c = 0; c < 3; c++) {
+      logLit[c] = clampRange(Math.log(medLit[c]! / medAll[c]!), -0.45, 0.45);
+      logShad[c] = clampRange(Math.log(medShad[c]! / medAll[c]!), -0.45, 0.45);
+    }
+    hemiLo = [Math.min(logLit[0], logShad[0]), Math.min(logLit[1], logShad[1]), Math.min(logLit[2], logShad[2])];
+    hemiHi = [Math.max(logLit[0], logShad[0]), Math.max(logLit[1], logShad[1]), Math.max(logLit[2], logShad[2])];
+    hemiShift = [0.5 * (logLit[0] - logShad[0]), 0.5 * (logLit[1] - logShad[1]), 0.5 * (logLit[2] - logShad[2])];
+  }
+  let su = 0;
+  let sv = 0;
+  for (const p of coreIdx) {
+    su += ((p % width) - cx) / rx;
+    sv += (Math.floor(p / width) - cy) / ry;
+  }
+  const r6 = (vec: Vec3): Vec3 => [round(vec[0], 6), round(vec[1], 6), round(vec[2], 6)];
+  return {
+    cx: round((cx + 0.5) / width, 9),
+    cy: round((cy + 0.5) / height, 9),
+    rx: round(rx / width, 9),
+    ry: round(ry / height, 9),
+    meanU: round(su / coreIdx.length, 6),
+    meanV: round(sv / coreIdx.length, 6),
+    gx: r6(gx),
+    gy: r6(gy),
+    dx: round(dx, 6),
+    dy: round(dy, 6),
+    hemiShift: r6(hemiShift),
+    hemiLo: r6(hemiLo),
+    hemiHi: r6(hemiHi),
+    r2: round(r2, 4),
+    gradMag: round(gradMag, 4),
+  };
+}
+
+/** Solves A X = B for a symmetric 3x3 A and three right-hand columns; null when ill-conditioned. */
+function solve3(a: number[], b: [Vec3, Vec3, Vec3]): [Vec3, Vec3, Vec3] | null {
+  const m = [
+    [a[0]!, a[1]!, a[2]!, b[0][0], b[0][1], b[0][2]],
+    [a[3]!, a[4]!, a[5]!, b[1][0], b[1][1], b[1][2]],
+    [a[6]!, a[7]!, a[8]!, b[2][0], b[2][1], b[2][2]],
+  ];
+  const scale = Math.max(Math.abs(a[0]!), Math.abs(a[4]!), Math.abs(a[8]!), 1e-300);
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < 3; r++) if (Math.abs(m[r]![col]!) > Math.abs(m[pivot]![col]!)) pivot = r;
+    if (Math.abs(m[pivot]![col]!) < 1e-6 * scale) return null;
+    [m[col], m[pivot]] = [m[pivot]!, m[col]!];
+    for (let r = 0; r < 3; r++) {
+      if (r === col) continue;
+      const f = m[r]![col]! / m[col]![col]!;
+      for (let k = col; k < 6; k++) m[r]![k] -= f * m[col]![k]!;
+    }
+  }
+  const out: [Vec3, Vec3, Vec3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) out[r][c] = m[r]![3 + c]! / m[r]![r]!;
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Statistics and colour helpers
+// ---------------------------------------------------------------------------------------------
+
+function labAt(rgba: Uint8ClampedArray | Uint8Array, p: number): CieLab {
+  return srgb8ToLab(rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!);
+}
+
+function labStats(labs: readonly CieLab[]): { mean: Vec3; lStd: number; cStd: number } {
+  const n = Math.max(labs.length, 1);
+  let sl = 0; let sa = 0; let sb = 0; let sc = 0;
+  for (const lab of labs) { sl += lab.l; sa += lab.a; sb += lab.b; sc += Math.hypot(lab.a, lab.b); }
+  const mean: Vec3 = [sl / n, sa / n, sb / n];
+  const mc = sc / n;
+  let vl = 0; let vc = 0;
+  for (const lab of labs) { vl += (lab.l - mean[0]) ** 2; vc += (Math.hypot(lab.a, lab.b) - mc) ** 2; }
+  return { mean, lStd: Math.sqrt(vl / n), cStd: Math.sqrt(vc / n) };
+}
+
+/**
+ * Pixels that show the illuminant cast. The Python step takes chroma < 8 directly, which misses every
+ * grey once a strong cast pushes it past 8; here neutrality is read relative to the median a* and b* of the
+ * low-chroma population (chroma < 8 + 2 x the largest allowed cast shift), so a cast grey still counts.
+ */
+function neutralMask(labs: readonly CieLab[]): Uint8Array {
+  const mask = new Uint8Array(labs.length);
+  const limit = NEUTRAL + 2 * AB_SHIFT;
+  const as: number[] = [];
+  const bs: number[] = [];
+  for (const lab of labs) {
+    if (lab.l > 15 && lab.l < 97 && Math.hypot(lab.a, lab.b) < limit) { as.push(lab.a); bs.push(lab.b); }
+  }
+  if (as.length === 0) return mask;
+  const ma = medianOf(Float64Array.from(as));
+  const mb = medianOf(Float64Array.from(bs));
+  labs.forEach((lab, i) => {
+    if (lab.l > 15 && lab.l < 97 && Math.hypot(lab.a, lab.b) < limit && Math.hypot(lab.a - ma, lab.b - mb) < NEUTRAL) mask[i] = 1;
+  });
+  return mask;
+}
+
+function meanAb(labs: readonly CieLab[], mask: Uint8Array): [number, number] | null {
+  let sa = 0; let sb = 0; let k = 0;
+  for (let i = 0; i < labs.length; i++) {
+    if (!mask[i]) continue;
+    sa += labs[i]!.a; sb += labs[i]!.b; k++;
+  }
+  return k ? [sa / k, sb / k] : null;
+}
+
+function isStudioWhite(lab: CieLab): boolean {
+  return lab.l > STUDIO_L && Math.hypot(lab.a, lab.b) < STUDIO_C;
+}
+
+function specularWeight(lin: Vec3): number {
+  const y = dot(lin, LUMA);
+  const cMax = Math.max(lin[0], lin[1], lin[2]);
+  const cMin = Math.min(lin[0], lin[1], lin[2]);
+  const sat = (cMax - cMin) / Math.max(cMax, 1e-6);
+  let tl = clamp01((y - 0.72) / 0.24);
+  tl = tl * tl * (3 - 2 * tl);
+  const ts = 1 - clamp01(sat / 0.35);
+  return tl * ts;
+}
+
+function isSkin(r: number, g: number, b: number, lab: CieLab): boolean {
+  const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+  const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  const c = Math.hypot(lab.a, lab.b);
+  const h = (Math.atan2(lab.b, lab.a) * 180) / Math.PI;
+  return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && lab.l >= 20 && lab.l <= 92
+    && lab.a >= 3 && lab.a <= 35 && lab.b >= 4 && lab.b <= 45 && c >= 7 && c <= 52 && h >= 18 && h <= 76;
+}
+
+/**
+ * 3-4 chamfer distance (in pixels) from each pixel whose mask equals `target` to the nearest pixel
+ * that does not. The image border is not a boundary, matching SciPy's `distance_transform_edt`.
+ */
+function chamferDistance(mask: Uint8Array, width: number, height: number, target: 0 | 1): Float32Array {
+  const INF = 1e9;
+  const d = new Float64Array(width * height);
+  for (let p = 0; p < d.length; p++) d[p] = mask[p] === target ? INF : 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      let v = d[p]!;
+      if (v === 0) continue;
+      if (x > 0) v = Math.min(v, d[p - 1]! + 3);
+      if (y > 0) {
+        v = Math.min(v, d[p - width]! + 3);
+        if (x > 0) v = Math.min(v, d[p - width - 1]! + 4);
+        if (x < width - 1) v = Math.min(v, d[p - width + 1]! + 4);
+      }
+      d[p] = v;
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = width - 1; x >= 0; x--) {
+      const p = y * width + x;
+      let v = d[p]!;
+      if (v === 0) continue;
+      if (x < width - 1) v = Math.min(v, d[p + 1]! + 3);
+      if (y < height - 1) {
+        v = Math.min(v, d[p + width]! + 3);
+        if (x < width - 1) v = Math.min(v, d[p + width + 1]! + 4);
+        if (x > 0) v = Math.min(v, d[p + width - 1]! + 4);
+      }
+      d[p] = v;
+    }
+  }
+  const out = new Float32Array(d.length);
+  for (let p = 0; p < d.length; p++) out[p] = d[p]! >= INF ? Number.MAX_VALUE : d[p]! / 3;
+  return out;
+}
+
+function channelMedians(values: readonly Vec3[]): Vec3 {
+  const out: Vec3 = [0, 0, 0];
+  for (let c = 0; c < 3; c++) out[c] = Math.max(medianOf(Float64Array.from(values, v => v[c]!)), 0.02);
+  return out;
+}
+
+function medianOf(values: Float64Array): number {
+  if (values.length === 0) return 0;
+  const sorted = Float64Array.from(values).sort();
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid]! : 0.5 * (sorted[mid - 1]! + sorted[mid]!);
+}
+
+function validateGrid(width: number, height: number, rgba: ArrayLike<number>, subject: Uint8Array, protect: Uint8Array | undefined): void {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8) throw new RangeError('harmonize image must be at least 8x8.');
+  if (rgba.length !== width * height * 4) throw new RangeError('harmonize rgba length does not match the grid.');
+  if (subject.length !== width * height) throw new RangeError('subject matte must be on the image grid.');
+  if (protect && protect.length !== width * height) throw new RangeError('protect matte must be on the image grid.');
+}
+
+function boundedNumber(value: number | undefined, fallback: number, lo: number, hi: number, name: string): number {
+  const v = value ?? fallback;
+  if (!Number.isFinite(v) || v < lo || v > hi) throw new RangeError(`${name} must be within ${lo}..${hi}.`);
+  return v;
+}
+
+function countTrue(mask: Uint8Array): number {
+  let k = 0;
+  for (let i = 0; i < mask.length; i++) k += mask[i]!;
+  return k;
+}
+
+const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
+const clampRange = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const dist3 = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const round = (v: number, digits: number): number => {
+  const f = 10 ** digits;
+  return Math.round(v * f) / f;
+};

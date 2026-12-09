@@ -22,7 +22,7 @@ Recorded before implementation or paid work. The contract contradiction below ac
 | 12. Green guard never reaches changed code | Count actual classifier executions and distinguish prototype from product execution | Two diagnostic component traces; zero changed production functions |
 | 13. Lane grows without a deliverable | Resolve contract feasibility before implementation | Stopped at a reproduced contradictory requirement |
 | 14. Browser port collision | Choose a free strict port if visual verification is reached | No browser or server started |
-| 15. Worktree pruning loses evidence | Archive script and receipts under permanent lane directory | /Users/josenunez/.gimpshop-tools/paid-receipts/dtonefoot/ |
+| 15. Worktree pruning loses evidence | Archive script and receipts under permanent lane directory | ~/.gimpshop-tools/paid-receipts/dtonefoot/ |
 | 16. Opt-in gain presented as default gain | Separate catalogue keep, rebuild, Look add, and Ask routes | No gains claimed on any route |
 | 17. Landing typecheck fails | Run both typechecks before READY | Not READY; no TypeScript product or test files changed |
 | 18. Photos enter git | Commit only numeric/text receipts | No images generated or committed |
@@ -32,7 +32,7 @@ Recorded before implementation or paid work. The contract contradiction below ac
 
 ## Evidence and method
 
-Worktree: `/Users/josenunez/.gimpshop-worktrees/cx-dtonefoot`, branch `cx/dtonefoot`.
+Worktree: `~/.gimpshop-worktrees/cx-dtonefoot`, branch `cx/dtonefoot`.
 Initial tree was clean. HEAD and origin/main were both `9726d017c52df4d6ce555ed023e3234048360f3c`.
 
 Companion receipt: `dtonefoot-preflight.json`. It records source-file, decoded-RGBA and native-mask SHA-256 values, component boxes, raw segments, kept segments, and rejected segments.
@@ -53,7 +53,7 @@ This independently agrees with the four front-foot ranges in `src/lib/automation
 Command executed through the shared limiter:
 
 ```text
-/Users/josenunez/.gimpshop-tools/scheduler/slot run --class test -- node node_modules/vite-node/vite-node.mjs --script .tmp/dtonefoot-preflight.ts
+~/.gimpshop-tools/scheduler/slot run --class test -- node node_modules/vite-node/vite-node.mjs --script .tmp/dtonefoot-preflight.ts
 ```
 
 Exit **2**, deliberately signalling that the card's zero-activation assertion fails. Two component traces completed. A first queued command using `npx tsx` was cancelled before acquiring its slot because tsx is not installed locally; the final command uses the existing vite-node installation. No dependency was added. All started commands have exited.
@@ -62,7 +62,7 @@ Exit **2**, deliberately signalling that the card's zero-activation assertion fa
 
 The corrected card explicitly wins over the planning document. Therefore the plan's instruction to replace the control unilaterally was not followed.
 
-The owner/integrator must amend `/Users/josenunez/.gimpshop-tools/scheduler/lanes/dtone-ranked.md` and the matching lane brief:
+The owner/integrator must amend `~/.gimpshop-tools/scheduler/lanes/dtone-ranked.md` and the matching lane brief:
 
 1. At line 158, remove `92-vented-single-tier-3wide-71368gy-u_f.jpg` from the zero-changed-pixel control group. Keep 65-18 as a control, and name an additional genuine single-support control if two real-photo controls are required.
 2. At line 161, add 92-vented to the legged-photo group, subject to every front leg receiving contact, zero gap pixels, and at least 80% retained shadow coverage.

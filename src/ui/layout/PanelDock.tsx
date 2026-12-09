@@ -17,6 +17,7 @@ import {
   Children,
   cloneElement,
   isValidElement,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -26,6 +27,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ComponentProps,
   type Ref,
   type ReactNode,
 } from 'react';
@@ -60,7 +62,6 @@ import {
   loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
-  panelDockBadgeShowsLabel,
   persistAutomationPanelCollapsed,
   persistProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
@@ -69,15 +70,28 @@ import {
   type PanelDockBadgeMeta,
   type PanelDockPanelId,
 } from '@/lib/shell/panelDock';
-import { ColorPanel } from '@/ui/panels/ColorPanel';
-import { HistoryPanel } from '@/ui/panels/HistoryPanel';
-import { LayersPanel } from '@/ui/panels/LayersPanel';
-import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
+import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
+import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
+import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
+import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
 import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
-import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
-import { ScopesPanel } from '@/ui/panels/ScopesPanel';
-import { Panel, Tooltip } from '@/ui/primitives';
+import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
+import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
+import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
+import { DockPanelBoundary } from './DockPanelBoundary';
+
+// The dock re-renders for its own badges and labels (layer, history and colour
+// counts, the active panel), and every mounted panel used to re-render with it:
+// ~2,000 renders for a colour pick. Each panel reads its own store slices, so
+// it is memoised here and re-renders only for what it shows.
+const ColorPanel = memo(ColorPanelBody);
+const HistoryPanel = memo(HistoryPanelBody);
+const LayersPanel = memo(LayersPanelBody);
+const NavigatorPanel = memo(NavigatorPanelBody);
+const PropertiesPanel = memo(PropertiesPanelBody);
+const ChannelsPanel = memo(ChannelsPanelBody);
+const ScopesPanel = memo(ScopesPanelBody);
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -139,6 +153,22 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
   );
 }
 
+/** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */
+function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
+  return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
+}
+
+// The selector runs on every store change; this walks the History stacks only when
+// History or the thumbnail cache (identity or version) changed.
+const historyMemoryLabels = new WeakMap<object, { cache: object; version: number; label: string }>();
+function historyMemoryPercentLabelOf(state: ReturnType<typeof useEditorStore.getState>): string {
+  const memo = historyMemoryLabels.get(state.history);
+  if (memo && memo.cache === state.historyThumbnailCache && memo.version === state.historyThumbnailVersion) return memo.label;
+  const label = historyMemoryUsageMeta(state.history, state.historyThumbnailCache.memoryBytes).percentLabel;
+  historyMemoryLabels.set(state.history, { cache: state.historyThumbnailCache, version: state.historyThumbnailVersion, label });
+  return label;
+}
+
 export function PanelDock({
   consumeAutomationShow,
   automationShowSurface,
@@ -186,13 +216,7 @@ export function PanelDock({
   const historyRedoCount = useEditorStore(
     (state) => state.history.redoStack.length,
   );
-  const historyMemoryPercentLabel = useEditorStore(
-    (state) =>
-      historyMemoryUsageMeta(
-        state.history,
-        state.historyThumbnailCache.memoryBytes,
-      ).percentLabel,
-  );
+  const historyMemoryPercentLabel = useEditorStore(historyMemoryPercentLabelOf);
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);
@@ -933,7 +957,7 @@ function EssentialsFocusDock({
         orientation="horizontal"
         value={activePanel}
       >
-        <div className="graphite-dock-divider border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
+        <div className="graphite-dock-divider border-b border-strong bg-panel px-2 pt-1">
           {/*
             The tab strip already says "Focus dock" by being one, and the
             keyboard affordance is the only part of that row worth keeping. It
@@ -945,7 +969,7 @@ function EssentialsFocusDock({
           <Tabs.List
             aria-describedby={panelHintId}
             aria-label="Essentials panels"
-            className="grid grid-cols-4 gap-1 rounded border border-border bg-input p-1"
+            className="grid grid-cols-4 gap-1"
           >
             {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map((panel) => (
               <EssentialPanelTab
@@ -969,7 +993,8 @@ function EssentialsFocusDock({
             >
               <ScrollArea.Root className="h-full" type="auto">
                 <ScrollArea.Viewport
-                  className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
+                  // Layers fills the dock so its action row sits at the panel foot; its list scrolls itself.
+                  className={clsx('h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full', panel === 'layers' && '[&>div]:!h-full')}
                   data-essential-panel-scroll={panel}
                 >
                   <EssentialPanelContent
@@ -1009,12 +1034,12 @@ function EssentialPanelTab({
       <Tabs.Trigger
         aria-label={label + ' panel. ' + badge.ariaLabel}
         className={clsx(
-          'focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro',
-          'hover:border-border hover:bg-hover hover:text-primary',
-          // Tinted rather than the full `bg-accent-muted` the rest of the app
-          // uses for an active chip: the count badge below is itself
-          // `bg-accent-muted` when active, and the two must not merge.
-          'data-[state=active]:border-accent-muted data-[state=active]:bg-accent-surface-strong data-[state=active]:text-primary',
+          // Icon + label; the active tab is primary text over a 2px accent underline. The count lives in the
+          // tooltip and the accessible name (no badge), so nothing here is smaller than 11px.
+          'focus-ring group relative flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded px-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
+          'hover:bg-hover hover:text-primary',
+          // `aria-selected`, not `data-state`: the Tooltip wrapping this trigger owns data-state while it is open.
+          'aria-selected:text-primary',
         )}
         data-essential-panel-tab={panel}
         ref={panelTabRef}
@@ -1022,20 +1047,19 @@ function EssentialPanelTab({
       >
         <Icon aria-hidden="true" className="h-4 w-4" />
         <span className="max-w-full truncate">{label}</span>
-        {panelDockBadgeShowsLabel(badge) ? (
-          <span
-            aria-hidden="true"
-            className="numeric absolute right-0.5 top-0.5 max-w-[30px] truncate rounded bg-panel px-1 text-[8px] leading-3 text-muted group-data-[state=active]:bg-accent-muted group-data-[state=active]:text-primary"
-          >
-            {badge.label}
-          </span>
-        ) : null}
+        <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-transparent transition-colors duration-150 ease-pro group-aria-selected:bg-accent" />
       </Tabs.Trigger>
     </Tooltip>
   );
 }
 
-function EssentialPanelContent({
+const ESSENTIAL_PANEL_NAMES: Record<EssentialPanelDockPanelId, string> = { layers: 'Layers', properties: 'Inspector', history: 'History', color: 'Color' };
+
+function EssentialPanelContent(props: { active: boolean; panel: EssentialPanelDockPanelId }) {
+  return <DockPanelBoundary name={ESSENTIAL_PANEL_NAMES[props.panel]}><EssentialPanelBody {...props} /></DockPanelBoundary>;
+}
+
+function EssentialPanelBody({
   active,
   panel,
 }: {

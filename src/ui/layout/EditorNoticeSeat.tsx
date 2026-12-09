@@ -14,4 +14,5 @@ export function EditorNotice({ children }: { children: ReactNode }) {
 }
 
 export const EDITOR_NOTICE_CLASS = 'editor-notice pointer-events-none flex min-w-0 max-w-full items-center gap-2 rounded border px-2 text-[12px] text-primary';
-export const EDITOR_NOTICE_MESSAGE_CLASS = 'pointer-events-auto max-h-8 min-w-0 overflow-y-auto leading-4 [overflow-wrap:anywhere]';
+/** Two lines in the hub's fixed notice row; the floating editor seat raises the cap (index.css) so a whole message shows. */
+export const EDITOR_NOTICE_MESSAGE_CLASS = 'pointer-events-auto max-h-[var(--editor-notice-message-max,2rem)] min-w-0 overflow-y-auto leading-4 [overflow-wrap:anywhere]';

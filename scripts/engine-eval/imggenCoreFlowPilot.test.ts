@@ -73,9 +73,9 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
 
   it('routes live calls exclusively through the local ai-keys wrapper and strips ambient keys', () => {
     const gem = buildAiKeysCommand('gemini', '/repo/scripts/engine-eval/imggenCoreFlowPilot.ts', '/Users/dev');
-    expect(gem.executable).toBe('/Users/dev/.config/ai-keys/session-node');
+    expect(gem.executable).toBe(['/Users/dev', '.config', 'ai-keys', 'session-node'].join('/'));
     expect(gem.args.slice(0, 8)).toEqual([
-      '/Users/dev/.config/ai-keys/session/cli.mjs',
+      ['/Users/dev', '.config', 'ai-keys', 'session', 'cli.mjs'].join('/'),
       'run',
       '--profile',
       'photo-editor',

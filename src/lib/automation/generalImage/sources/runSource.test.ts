@@ -472,3 +472,30 @@ describe('sources plug-in seam and runSource', () => {
     expect(opqGamutSpikes).toBe(0);
   });
 });
+
+describe('removal sources replace exactly the matte', () => {
+  it.each([
+    { op: 'remove-mark', params: {} },
+    { inpaint: 'donor' },
+  ] as const satisfies readonly Source[])('fully replaces every matte pixel and leaves every byte outside it identical (%j)', async source => {
+    const width = 48, height = 48;
+    const base = makeCrop(width, height);
+    for (let i = 0; i < width * height; i++) base.data.set(((i % width) % 2 ? [20, 20, 20] : [235, 235, 235]), i * 4);
+    const matte = new Uint8Array(width * height);
+    for (let y = 12; y < 36; y++) for (let x = 12; x < 36; x++) {
+      const edge = Math.min(x - 12, 35 - x, y - 12, 35 - y);
+      matte[y * width + x] = Math.min(255, 70 + edge * 60); // soft: ramps inward over the first 4 px
+    }
+    const plate = makeCrop(width, height, [90, 90, 90]);
+    const produced = vi.fn(async () => plate);
+    const out = await runSourceWithContext(source, base, matte, computeRing(matte, width, height, 8),
+      { runWorkerMarkRemoval: produced, runWorkerDonorInpaint: produced });
+    let rim = 0, outside = 0;
+    for (let i = 0; i < matte.length; i++) {
+      const same = out.data.subarray(i * 4, i * 4 + 4).every((v, k) => v === base.data[i * 4 + k]);
+      if (matte[i]) { if (out.data[i * 4] !== 90) rim++; } else if (!same) outside++;
+    }
+    expect(rim).toBe(0);
+    expect(outside).toBe(0);
+  });
+});

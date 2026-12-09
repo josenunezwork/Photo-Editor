@@ -1,6 +1,5 @@
 import { readFile, realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_VERIFIER_AGREEMENT, GENERAL_IMAGE_VERIFIER_MIN_ADMISSION } from '@/lib/automation/generalImage/boundedVerification';
@@ -8,6 +7,7 @@ import { assertDevPath, calibrationCorpusReceipt, describeTone, digest, loadDevO
 import { JUDGE_FAMILIES, parseCalibrationChecks, type CheckLabel, type JudgeFamily } from './calibrationJudge';
 import { acceptanceCheck, checkType, CONTESTED_LIMIT, indexVotes, majoritiesFor, selectLabelPack, unanimousReference } from './labelPack';
 import type { CalibrationVote } from './rejudge';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const PROVISIONAL_CONTESTED = new Set([
   'cleanup quality', 'color change', 'color coverage', 'composite integration', 'dimensions and background',
@@ -243,6 +243,6 @@ async function main() {
   process.stdout.write(JSON.stringify(calibrateVerifier(candidates.outputs, reference.outputs, votes, predictions, pack.map(item => item.id as string)), null, 2) + '\n');
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
 }

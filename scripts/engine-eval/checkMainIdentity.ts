@@ -21,11 +21,11 @@ import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { IdentityArm } from './mainIdentityArm';
 import { developmentPath } from './removalPhysicsBank';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const exec = promisify(execFile);
 const here = import.meta.dirname;
@@ -230,4 +230,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isEntryModule(import.meta.url)) await main();

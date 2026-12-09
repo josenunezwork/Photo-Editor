@@ -20,7 +20,7 @@ function isStoredBrushTip(value: unknown): value is StoredBrushTip {
     && typeof record.dataUrl === 'string' && record.dataUrl.startsWith('data:image/png;base64,');
 }
 
-export function normalizeStoredBrushTips(values: readonly unknown[]): StoredBrushTip[] {
+function normalizeStoredBrushTips(values: readonly unknown[]): StoredBrushTip[] {
   const seen = new Set<string>();
   const tips: StoredBrushTip[] = [];
   for (const value of values) {

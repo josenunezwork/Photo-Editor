@@ -183,7 +183,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
           {open ? (
             <div
               aria-label="Recent notifications"
-              className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40 [@media(pointer:coarse)]:bottom-12"
+              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40 [@media(pointer:coarse)]:bottom-12"
               data-notification-center-open="true"
               id={panelId}
               ref={panelRef}
@@ -255,18 +255,21 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               </div>
             </div>
           ) : null}
-          <Tooltip content="Review recent editor notifications" side="left">
+          <Tooltip content="Review recent editor notifications" side="top">
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
               aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
-              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="focus-ring floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               onClick={() => setOpen((current) => !current)}
               ref={triggerRef}
               type="button"
             >
-              <Bell aria-hidden="true" className="h-3.5 w-3.5" />
-              {live.hidden > 0 ? <span aria-hidden="true" className="absolute -right-1 -top-1 rounded-full bg-panel-raised px-1 text-[10px] font-semibold text-primary">{live.hidden}</span> : null}
+              {/* E2-1: a 28 px ghost icon inside the 36 px floating capsule, like the view bar's controls beside it. */}
+              <span aria-hidden="true" className="grid h-7 w-7 place-items-center rounded transition-colors duration-150 ease-pro group-hover:bg-hover">
+                <Bell className="h-3.5 w-3.5" />
+              </span>
+              {live.hidden > 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-accent-surface px-1 text-center text-[11px] font-semibold leading-4 text-primary">{live.hidden}</span> : null}
               {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
             </button>
           </Tooltip>

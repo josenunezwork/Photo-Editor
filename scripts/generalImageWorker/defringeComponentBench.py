@@ -101,7 +101,7 @@ def load(source, **constants):
     return ns["defringe_subject_edges"], ns.get("DEFRINGE_REVISION", "?")
 
 
-RUNS = "/Users/josenunez/Projects/Photo Editor Research/20261103-lean"
+RUNS = os.path.join(os.path.expanduser("~"), "Projects/Photo Editor Research/20261103-lean")
 # Task: (case file, person mask, mask whose extra pixels are the held clipboard). The s07
 # mask is the one waves 14-16 used (v4 65% in w14/w15, v5 30% in w16); the s01 mask is
 # waves 13/14/17's (v4 69% in w14, v5 15% in w17).

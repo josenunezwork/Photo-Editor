@@ -1,6 +1,6 @@
 import type { ProjectExportDeliveryKind, ProjectExportManifestIssue } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
-import type { BatchExportResume } from '@/lib/library/batchExportSettings';
+import type { BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';

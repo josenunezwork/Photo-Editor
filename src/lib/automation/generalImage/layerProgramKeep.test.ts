@@ -316,6 +316,13 @@ describe('layerProgramKeep', () => {
       }],
     });
     expect(isNativeResolutionKeepExecution(workingOnlyExec, nativeSize)).toBe(false);
+    // Compression repair reruns on the native pixels at Keep (or writes nothing), so it is native resolution.
+    const repairPatch = workingOnlyExec.retainedPatches[0]!;
+    const repairExec = makeExecution({ retainedPatches: [{ ...repairPatch, nativeReplay: { kind: 'compression-repair' } }] });
+    expect(isNativeResolutionKeepExecution(repairExec, nativeSize)).toBe(true);
+    // A ground ratio falls back to the upsampled working patch when its field does not match the ROI: still not native.
+    const ratio = { kind: 'ground-ratio' as const, ratio: new Float32Array(3).fill(1), width: 1, height: 1 };
+    expect(isNativeResolutionKeepExecution(makeExecution({ retainedPatches: [{ ...repairPatch, nativeReplay: ratio }] }), nativeSize)).toBe(false);
 
     const pixels = encodeGeneralImagePixels(16, 16, makeSolidRgba(16, 16, [100, 100, 100]))!;
     const opRaster = buildLayerProgramOperationRaster(makeAssetExec(400));

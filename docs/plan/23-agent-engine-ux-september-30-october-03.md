@@ -7356,7 +7356,7 @@ focus continuity; additional Sol lanes design cohesive Inspector and Export work
 These receive independent review before isolated implementation. Three new source-only
 worktrees are prepared with hooks disabled and no setup/install commands: agent-layers-ux,
 agent-reference-lifecycle and agent-inspector-ux, each initially at e4e95946 under
-/Users/josenunez/.codex/worktrees/ with its own codex/ branch. Existing engine/intake
+~/.codex/worktrees/ with its own codex/ branch. Existing engine/intake
 remain the first two writer lanes. Root owns all until explicit grants. Main unchanged;
 Astra/Sol Fast only, testing/new material deferred and broader implementation loop ACTIVE.
 

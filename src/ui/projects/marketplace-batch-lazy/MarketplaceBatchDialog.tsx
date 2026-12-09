@@ -1,4 +1,4 @@
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { openDocumentItem, openDocumentResult, type MarketplaceCanvasActions } from './openDocumentSource';
@@ -26,7 +26,7 @@ const unverified = ids.filter(id => MARKETPLACE_PROFILES[id].sourceStatus === 't
 let nextId = 0;
 function fileItem(file: File, origin: 'file' | 'folder', path = file.name): MarketplaceInputItem { return { id: `file-${nextId++}`, name: file.name, path, origin, async load() { return { kind: 'bytes', bytes: new Uint8Array(await file.arrayBuffer()) }; } }; }
 export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions: providedActions }: { onClose(): void; sourceDocument?: Document | null; canvasActions?: MarketplaceCanvasActions | null }) {
-  const availableActions = useOptionalCanvasActions();
+  const availableActions = useCanvasActionsView();
   const canvasActions = providedActions ?? availableActions;
   const engineSetup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get);
   const projects = useLibraryStore(state => state.projects);

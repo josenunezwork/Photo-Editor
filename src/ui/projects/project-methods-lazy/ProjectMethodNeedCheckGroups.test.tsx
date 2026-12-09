@@ -13,6 +13,7 @@ import { ProjectMethodNeedCheckGroups, type ProjectMethodNeedCheckGroupsProps } 
 import { PROJECT_METHOD_TEACH_STEP_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { BUTTON } from './projectMethodsStyles';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import * as reviewResolve from './projectMethodReviewResolve';
 import {
@@ -126,8 +127,9 @@ describe('ProjectMethodNeedCheckGroups', () => {
         row(0, 'a', { reason: 'Unclear edges', failure: { failures: ['not-separated'] } }),
         row(1, 'b', { reason: 'Too small', failure: { failures: ['source-enlargement-required'] } }),
       ]} busy={false} connected={false} terminal />);
-    // The check list lives in each group's More; the control row carries no download of its own.
+    // Each group's More holds that group's check list; the step row's own button downloads every group.
     expect(screen.queryByRole('button', { name: REVIEW_COPY.downloadCheckList })).toBeNull();
+    expect(screen.getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists })).toBeTruthy();
     openMore(document.querySelector<HTMLElement>('[data-project-method-check-group="outline-uncertain"]')!);
     fireEvent.click(screen.getByRole('menuitem', {
       name: REVIEW_COPY.downloadGroupCheckList(PROJECT_METHOD_NEED_CHECK_GROUPS['outline-uncertain'].title),
@@ -346,7 +348,12 @@ describe('ProjectMethodNeedCheckGroups', () => {
     expect(onSelectInProject).toHaveBeenCalledWith(['c2', 'c1']);
 
     // Per-card Open in Editor remains intact.
-    fireEvent.click(croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!);
+    const editorButton = croppedGroup.getAllByRole('button', { name: COPY.openInEditor })[0]!;
+    // Quiet ghost, not a repeated outlined button.
+    expect(editorButton.className).toBe(GHOST);
+    // The reason chips fade at the scrolling edge so no chip reads as clipped at rest.
+    expect(document.querySelector('[data-project-method-reason-chips]')!.className).toMatch(/mask-image/);
+    fireEvent.click(editorButton);
     expect(onOpenInEditor).toHaveBeenCalledExactlyOnceWith('c2', expect.any(HTMLButtonElement));
   });
 
@@ -1252,7 +1259,9 @@ describe('local delivery decisions', () => {
     view.rerender(<DeliveryGroups {...props} rows={[a, b, c]} />);
     await confirm('omit', 2);
     expect(titleOrder()).toEqual(['c']);
-    fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.nextCheck }), { key: 'j' });
+    // One photo left: the step row keeps only its check list, and J from there still moves into the queue.
+    expect(screen.queryByRole('button', { name: REVIEW_COPY.nextCheck })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.downloadAllCheckLists }), { key: 'j' });
     expect(document.activeElement?.getAttribute('data-project-method-result')).toBe('c');
     view.unmount();
 

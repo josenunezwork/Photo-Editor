@@ -48,9 +48,8 @@ interface CreatePinnedColorSamplerOptions {
   now?: number;
 }
 
-function objectRecord(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
+/** The same fields before validation: stored JSON may hold anything under each key. */
+type Unvalidated<T> = { [K in keyof T]: unknown };
 
 function finiteInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null;
@@ -76,7 +75,7 @@ function normalizedTimestamp(value: unknown): number | null {
 }
 
 function normalizeContext(
-  context: ColorSamplerDocumentContext,
+  context: Unvalidated<ColorSamplerDocumentContext>,
   source: ColorSamplerSource,
 ): ColorSamplerDocumentContext {
   const documentRevision = finiteInteger(context.documentRevision);
@@ -90,23 +89,24 @@ function normalizeContext(
   };
 }
 
-function normalizeReadout(readout: ColorSamplerReadout): ColorSamplerReadout | null {
-  const hex = normalizeHexColor(readout.hex);
+function normalizeReadout(readout: Unvalidated<ColorSamplerReadout>): ColorSamplerReadout | null {
+  const hex = typeof readout.hex === 'string' ? normalizeHexColor(readout.hex) : null;
   const x = finiteInteger(readout.x);
   const y = finiteInteger(readout.y);
+  const { target, source, sampleSize } = readout;
 
   if (
     !hex
     || x === null
     || y === null
-    || (readout.target !== 'foreground' && readout.target !== 'background')
-    || (readout.source !== 'merged' && readout.source !== 'layer')
-    || (readout.sampleSize !== 1 && readout.sampleSize !== 3 && readout.sampleSize !== 5)
+    || (target !== 'foreground' && target !== 'background')
+    || (source !== 'merged' && source !== 'layer')
+    || (sampleSize !== 1 && sampleSize !== 3 && sampleSize !== 5)
   ) {
     return null;
   }
 
-  return { ...readout, hex, x, y };
+  return { ...readout, hex, target, source, sampleSize, x, y };
 }
 
 function createSamplerId(): string {
@@ -129,20 +129,18 @@ function storageOrNull(storage?: Storage | null): Storage | null {
   }
 }
 
-function normalizeStoredRecord(value: unknown, fallbackIndex: number): PinnedColorSampler | null {
-  const candidate = objectRecord(value);
-
-  if (!candidate) {
+function normalizeStoredRecord(candidate: unknown, fallbackIndex: number): PinnedColorSampler | null {
+  if (!isRecord(candidate)) {
     return null;
   }
 
   const readout = normalizeReadout({
-    hex: typeof candidate.hex === 'string' ? candidate.hex : '',
-    target: candidate.target as ColorSamplerTarget,
-    source: candidate.source as ColorSamplerSource,
-    sampleSize: candidate.sampleSize as ColorSamplerSize,
-    x: candidate.x as number,
-    y: candidate.y as number,
+    hex: candidate.hex,
+    target: candidate.target,
+    source: candidate.source,
+    sampleSize: candidate.sampleSize,
+    x: candidate.x,
+    y: candidate.y,
   });
   const id = boundedString(candidate.id, 160);
   const capturedAt = normalizedTimestamp(candidate.capturedAt);
@@ -153,11 +151,11 @@ function normalizeStoredRecord(value: unknown, fallbackIndex: number): PinnedCol
   }
 
   const context = normalizeContext({
-    documentId: candidate.documentId as string | null,
-    documentName: candidate.documentName as string | null,
-    documentRevision: candidate.documentRevision as number | null,
-    layerId: candidate.layerId as string | null,
-    layerName: candidate.layerName as string | null,
+    documentId: candidate.documentId,
+    documentName: candidate.documentName,
+    documentRevision: candidate.documentRevision,
+    layerId: candidate.layerId,
+    layerName: candidate.layerName,
   }, readout.source);
 
   return {
@@ -265,11 +263,10 @@ export function loadPinnedColorSamplers(storage?: Storage | null): PinnedColorSa
     }
 
     const parsed: unknown = JSON.parse(raw);
-    const envelope = objectRecord(parsed);
     const candidates = Array.isArray(parsed)
       ? parsed
-      : envelope?.version === 1 && Array.isArray(envelope.records)
-        ? envelope.records
+      : isRecord(parsed) && parsed.version === 1 && Array.isArray(parsed.records)
+        ? parsed.records
         : [];
     const ids = new Set<string>();
     const records: PinnedColorSampler[] = [];

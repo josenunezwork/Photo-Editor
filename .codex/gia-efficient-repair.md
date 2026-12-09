@@ -101,7 +101,7 @@ heterogeneous production batches remain unqualified. No push or deployment.
 ## Local credential reuse
 
 The reviewed login-session helper is installed at
-`~/.config/ai-keys/session/` and starts through the per-user LaunchAgent
+your own key wrapper's session folder and starts through the per-user LaunchAgent
 `com.gimpshop.credential-session`. Fixed shared and Photo Editor profiles remain
 separate; the project profile has no shared or environment fallback. Concurrent
 requests share a single Keychain read, successful reads stay in process memory,

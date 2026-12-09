@@ -218,7 +218,7 @@ export function integerSourceToDocumentOffset(layer: RasterLayerGeometry): Point
   return !layer.quad && Math.abs(layer.rotation) <= 1e-12
     && source.w === layer.size.w && source.h === layer.size.h
     && Number.isInteger(x) && Number.isInteger(y)
-    ? layer.offset : null;
+    ? { x, y } : null;
 }
 
 /** Maps a document point through inverse rotation and display scale to source pixels. */
@@ -293,6 +293,15 @@ export function layerDocumentBounds(layer: LayerGeometry): LayerDocumentBounds {
   };
 }
 
+function emptySelection(width: number, height: number, feather: number): Selection {
+  return createSelectionFromNormalizedMask(width, height, new Float32Array(width * height), feather, null);
+}
+
+/** Bounds of the pixels a resampling scan wrote; null when the scan wrote none (max < min). */
+function boundsFromExtents(minX: number, minY: number, maxX: number, maxY: number): SelectionBounds | null {
+  return maxX < minX || maxY < minY ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
 function selectionMaskValue(selection: Selection, x: number, y: number): number {
   return x >= 0 && y >= 0 && x < selection.width && y < selection.height
     ? selection.data[y * selection.width + x] ?? 0
@@ -322,13 +331,7 @@ function translateSelectionInteger(
   ownedInput: boolean,
 ): Selection {
   if (!selection.bounds || dstWidth === 0 || dstHeight === 0) {
-    return createSelectionFromNormalizedMask(
-      dstWidth,
-      dstHeight,
-      new Float32Array(dstWidth * dstHeight),
-      selection.feather,
-      null,
-    );
+    return emptySelection(dstWidth, dstHeight, selection.feather);
   }
 
   if (
@@ -396,10 +399,7 @@ function translateSelectionInteger(
     }
   }
 
-  const bounds: SelectionBounds | null = maxX < minX || maxY < minY
-    ? null
-    : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
-  return createSelectionFromNormalizedMask(dstWidth, dstHeight, data, selection.feather, bounds);
+  return createSelectionFromNormalizedMask(dstWidth, dstHeight, data, selection.feather, boundsFromExtents(minX, minY, maxX, maxY));
 }
 
 /** Maps a layer-local selection mask through offset/rotation into document space. */
@@ -412,13 +412,7 @@ export function layerSelectionToDocument(
   const height = Math.max(0, Math.floor(finiteOr(documentSize.height, 0)));
 
   if (!selection.bounds || width === 0 || height === 0) {
-    return createSelectionFromNormalizedMask(
-      width,
-      height,
-      new Float32Array(width * height),
-      selection.feather,
-      null,
-    );
+    return emptySelection(width, height, selection.feather);
   }
 
   const transform = quadTransform(layer);
@@ -485,10 +479,7 @@ export function layerSelectionToDocument(
       }
     }
 
-    const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
-      ? null
-      : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
-    return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+    return createSelectionFromNormalizedMask(width, height, data, selection.feather, boundsFromExtents(bMinX, bMinY, bMaxX, bMaxY));
   }
 
   const center = layerRotationCenter(layer);
@@ -517,10 +508,7 @@ export function layerSelectionToDocument(
     }
   }
 
-  const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
-    ? null
-    : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
-  return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+  return createSelectionFromNormalizedMask(width, height, data, selection.feather, boundsFromExtents(bMinX, bMinY, bMaxX, bMaxY));
 }
 
 function mapSourceSelectionToDocument(
@@ -533,13 +521,7 @@ function mapSourceSelectionToDocument(
   const height = Math.max(0, Math.floor(finiteOr(documentSize.height, 0)));
 
   if (!selection.bounds || width === 0 || height === 0) {
-    return createSelectionFromNormalizedMask(
-      width,
-      height,
-      new Float32Array(width * height),
-      selection.feather,
-      null,
-    );
+    return emptySelection(width, height, selection.feather);
   }
 
   const sourceSize = sourceSizeForGeometry(layer);
@@ -613,10 +595,7 @@ function mapSourceSelectionToDocument(
       }
     }
 
-    const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
-      ? null
-      : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
-    return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+    return createSelectionFromNormalizedMask(width, height, data, selection.feather, boundsFromExtents(bMinX, bMinY, bMaxX, bMaxY));
   }
 
   const center = layerRotationCenter(layer);
@@ -649,10 +628,7 @@ function mapSourceSelectionToDocument(
     }
   }
 
-  const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
-    ? null
-    : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
-  return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+  return createSelectionFromNormalizedMask(width, height, data, selection.feather, boundsFromExtents(bMinX, bMinY, bMaxX, bMaxY));
 }
 
 /** Maps a canonical source-pixel selection through display scale/rotation into document space. */
@@ -683,13 +659,7 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
   const height = Math.max(0, Math.floor(sourceSize.h));
 
   if (!selection.bounds || width === 0 || height === 0) {
-    return createSelectionFromNormalizedMask(
-      width,
-      height,
-      new Float32Array(width * height),
-      selection.feather,
-      null,
-    );
+    return emptySelection(width, height, selection.feather);
   }
 
   const displayWidth = Math.max(0, finiteOr(layer.size.w, 0));
@@ -754,10 +724,7 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
       }
     }
 
-    const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
-      ? null
-      : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
-    return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+    return createSelectionFromNormalizedMask(width, height, data, selection.feather, boundsFromExtents(bMinX, bMinY, bMaxX, bMaxY));
   }
 
   const center = layerRotationCenter(layer);
@@ -786,10 +753,7 @@ export function documentSelectionToSource(selection: Selection, layer: RasterLay
     }
   }
 
-  const bounds: SelectionBounds | null = bMaxX < bMinX || bMaxY < bMinY
-    ? null
-    : { x: bMinX, y: bMinY, w: bMaxX - bMinX + 1, h: bMaxY - bMinY + 1 };
-  return createSelectionFromNormalizedMask(width, height, data, selection.feather, bounds);
+  return createSelectionFromNormalizedMask(width, height, data, selection.feather, boundsFromExtents(bMinX, bMinY, bMaxX, bMaxY));
 }
 
 export function layerHasVisibleAncestry(document: Document, layer: Layer): boolean {

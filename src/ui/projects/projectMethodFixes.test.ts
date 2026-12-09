@@ -95,7 +95,7 @@ describe('project method fix ledger', () => {
     ['extra envelope key', JSON.stringify({ v: 1, fixes: [], more: 1 })],
     ['fixes not a list', JSON.stringify({ v: 1, fixes: {} })],
     ['unknown kind', JSON.stringify({ v: 1, fixes: [savedFix({ kind: 'kept' })] })],
-    ['extra record key', JSON.stringify({ v: 1, fixes: [{ ...savedFix(), path: '/Users/x/photo.jpg' }] })],
+    ['extra record key', JSON.stringify({ v: 1, fixes: [{ ...savedFix(), path: '/Users/person/photo.jpg' }] })],
     ['missing record key', JSON.stringify({ v: 1, fixes: [{ ...savedFix(), decidedAt: undefined }] })],
     ['bad head', JSON.stringify({ v: 1, fixes: [savedFix({ fixedHead: { tileDocumentId: 'h', revisionAtAdd: 1 } })] })],
     ['negative ordinal', JSON.stringify({ v: 1, fixes: [savedFix({ ordinal: -1 })] })],

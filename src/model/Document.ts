@@ -18,7 +18,7 @@ import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/i
 import { normalizeLayerQuads } from '@/lib/layer/layerQuad';
 import { activeLayerWorkflowFilterCount, layerMatchesWorkflowFilters, type LayerWorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { cloneEmbeddedSources, type DocumentEmbeddedSources } from './EmbeddedSource';
-import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets } from './LutAsset';
+import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets, type LutAsset } from './LutAsset';
 
 export interface Document {
   id: string;
@@ -57,6 +57,15 @@ export interface CreateDocumentOptions {
   originalEmbeddedSources?: DocumentEmbeddedSources;
 }
 
+/**
+ * The structural canonicalization every new layer array passes through, in
+ * order: parentage before clipping, because a re-rooted layer joins a
+ * different sibling run.
+ */
+function normalizeLayerStack(layers: readonly Layer[]): Layer[] {
+  return normalizeLayerBlendIf(normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)))));
+}
+
 export function createDocument({
   id = createId('doc'),
   name,
@@ -73,7 +82,7 @@ export function createDocument({
   lutAssets = {},
   originalEmbeddedSources = {},
 }: CreateDocumentOptions): Document {
-  const normalizedLayers = normalizeLayerBlendIf(normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)))));
+  const normalizedLayers = normalizeLayerStack(layers);
 
   return {
     id,
@@ -150,7 +159,7 @@ export function bumpRevision(document: Document): Document {
   return { ...document, revision: document.revision + 1 };
 }
 
-export function withLutAsset(document: Document, asset: import('./LutAsset').LutAsset): Document {
+export function withLutAsset(document: Document, asset: LutAsset): Document {
   const existingDigest = lutAssetForDigest(document.lutAssets, asset.digest);
   if (existingDigest) return document;
   assertLutAssetAdmission(document.lutAssets, asset);
@@ -170,7 +179,7 @@ export function pruneUnreferencedLutAssets(document: Document): Document {
       if (effect.type === '3d-lut' && typeof effect.params.assetId === 'string') referenced.add(effect.params.assetId);
     }
   }
-  const retained = Object.create(null) as Record<string, import('./LutAsset').LutAsset>;
+  const retained = Object.create(null) as Record<string, LutAsset>;
   for (const [id, asset] of Object.entries(document.lutAssets)) {
     if (referenced.has(id)) retained[id] = asset;
   }
@@ -183,7 +192,7 @@ export function replaceLayers(
   layers: Layer[],
   activeLayerId = document.activeLayerId,
 ): Document {
-  const normalizedLayers = normalizeLayerBlendIf(normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)))));
+  const normalizedLayers = normalizeLayerStack(layers);
 
   return pruneUnreferencedLutAssets(bumpRevision({
     ...document,

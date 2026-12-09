@@ -1,7 +1,7 @@
 # The AI & Automation workspace
 
 > Historical reference. These project treatment screens have retired. To change a set of photos
-> today, use **Ask** or **Make These Consistent** on the project grid. To queue a saved recipe,
+> today, use **Ask** or **Looks…** on the project page. To queue a saved recipe,
 > choose **Options → Run Recipe…**. See [Ask](ask.md) and [Automation, recipes, and batches](automation-recipes.md).
 
 **AI & Automation** is the per-project workspace you reach from the Project Hub. It holds five
@@ -836,7 +836,7 @@ The new target still needs its own treatment choice and its own review.
 **Help Me Locate Regions With Gemini…** is a collapsed disclosure containing **Optional Region
 Suggestions**. The panel renders only in a development build with a ready local Gemini companion
 and `GIMPSHOP_REGION_SUGGESTIONS=1` — with the Keychain-backed credential wrapper that is
-`~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai,gemini -- env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion`, and
+`<your own key wrapper> run --profile photo-editor --aliases openai,gemini -- env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion`, and
 opening that server sends nothing. It is described as *"This development-only helper can propose up
 to four regions; it never adds, previews, or executes a cleanup itself."* Manual cleanup stays
 local even when it is available.

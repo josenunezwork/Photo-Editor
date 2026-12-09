@@ -94,7 +94,8 @@ export function ProjectMethodRunningView({ summary, recent }: {
     </div>
     <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
       className="h-1 w-full overflow-hidden rounded-full bg-[var(--control-track-fill)]" role="progressbar">
-      <div className="h-full rounded-full bg-action transition-[width] duration-300 ease-pro motion-reduce:transition-none" style={{ width: `${percent}%` }} />
+      {/* Known progress in the energy language: the Ask hue, filling and still between photos. */}
+      <div className="h-full rounded-full bg-ask transition-[width] duration-300 ease-pro motion-reduce:transition-none" data-energy-progress="known" style={{ width: `${percent}%` }} />
     </div>
     <ul aria-label={COPY.recentHeading} className="grid grid-cols-6 gap-2" data-project-method-running-recent="true">
       {shown.map(photo => <li key={photo.id} title={photo.title}>

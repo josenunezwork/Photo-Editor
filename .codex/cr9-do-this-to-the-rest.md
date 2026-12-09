@@ -115,7 +115,7 @@ refuse-with-reason at the cap, or one restore point per batch?”*).
 
 The raw synthesis makes the same dependency explicit: without a new durable Library producer the
 Morning Sheet has nothing to show
-(`/private/tmp/claude-501/-Users-josenunez-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:88-93`).
+(`/private/tmp/claude-501/-Users-USER-Projects-Photo-Editor/69e1b48e-f82e-4252-accf-255cdbf16fcb/scratchpad/magic/fleet-synthesis.md:88-93`).
 The eight judged inputs narrow as follows:
 
 | Judged proposal | What CR9 keeps | What CR9 refuses or defers |

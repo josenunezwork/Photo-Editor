@@ -2,6 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EXPORT_DELIVERY_COPY = {
   failed: 'The export could not finish. Your photo is unchanged. Check your downloads before trying again.',
+  stalled: 'The export stopped responding. Your photo is unchanged and no download was requested. Try again.',
   beforeDownload: 'The export could not finish. Your photo is unchanged and no download was requested. Review the settings and try again.',
   unconfirmed: 'The editor could not confirm the download request. Your photo is unchanged. Check your downloads before trying again.',
   sourceChanged: 'The photo changed before this export. No download was requested for this file. Review the current photo before exporting again.',

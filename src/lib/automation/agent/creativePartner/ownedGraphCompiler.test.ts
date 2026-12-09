@@ -462,6 +462,23 @@ describe('Creative Partner ordered native masked adjustments', () => {
     if (tier === 'S2') expect(result.document.layers[0]!.effects[0]).toEqual(request.sourceDocument.layers[0]!.effects[0]);
   });
 
+  it('adds no empty global adjustment on S3 when the graph has only area work, and still needs one for whole-photo work', () => {
+    const areaOnly = (prefix: string): CreativeAssignmentCompileInputV1 => {
+      const request = masked(1, false, 'S3', prefix);
+      return { ...request, graph: { ...request.graph, operations: request.graph.operations.filter(operation => operation.scope.kind === 'region') },
+        ownedIds: { ...request.ownedIds, adjustmentLayerId: null, globalEffects: [] } };
+    };
+    const preview = areaOnly('preview'), kept = areaOnly('kept');
+    const result = compile(preview), sourceCount = preview.sourceDocument.layers.length;
+    expect(result.document.layers.slice(0, sourceCount)).toEqual(preview.sourceDocument.layers);
+    expect(result.document.layers.slice(sourceCount).map(layer => ({ id: layer.id, mask: layer.hasMask, effects: layer.effects.length })))
+      .toEqual([{ id: 'preview-area-0', mask: true, effects: 1 }]);
+    expect(creativeAssignmentPreparedGraphsMatchV1(result, compile(kept), { from: preview.ownedIds, to: kept.ownedIds })).toBe(true);
+    const withGlobals = masked(1, false, 'S3');
+    expect(compileCreativeAssignmentGraphV1({ ...withGlobals, ownedIds: { ...withGlobals.ownedIds, adjustmentLayerId: null } }))
+      .toEqual({ code: 'refused', reason: 'ownership-changed' });
+  });
+
   it('keeps the whole local exposure→temperature stack inside one native masked adjustment', () => {
     const request = masked(1), scope = { kind: 'region' as const, regionId: 'area-0' };
     if (request.ownedIds.strategy !== 'masked-adjustment-v1') throw new Error('Wrong fixture.');

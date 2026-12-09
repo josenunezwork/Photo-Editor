@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
@@ -392,6 +392,38 @@ describe('Undoing a Keep from Ask puts the kept edit back as the draft', () => {
     await settled(f.controller);
     expect(f.controller.host.restoreUndoneKeep?.(again)).toBe(false);
     expect(f.controller.host.peekRestorableKeep?.()).toBeNull();
+  });
+
+  it('offers a Keep with a marked area, and restores it only once the host has bound the area to the restored photo', async () => {
+    const f = fixture();
+    await f.say('warmer');
+    const drafted = f.view();
+    const region = { ...creativeAssignmentRegionFixtureV1(), source: drafted.source!, referenceBranchId: drafted.currentDraft!.branchId,
+      referenceFrameId: drafted.displayedFrame!.frameId };
+    expect(f.controller.client.dispatch({ type: 'accept-region', region, context: drafted.inputContext! }).code).toBe('accepted');
+    await f.say('more contrast');
+    expect(f.view().currentDraft!.graph.regions).toEqual([region]);
+    f.keep();
+    const snapshot = f.controller.host.peekRestorableKeep?.() ?? null;
+    expect(snapshot?.graph.regions).toEqual([region]);
+    readmit(f);
+    const restored = f.view().source!;
+    const renders = f.stages.render.mock.calls.length;
+    // The kept binding names the photo as it was before the Undo: drafting it would not be the kept edit.
+    expect(f.controller.host.restoreUndoneKeep?.(snapshot)).toBe(false);
+    expect(f.stages.render.mock.calls.length).toBe(renders);
+    expect(f.view().currentDraft).toBeNull();
+    const rebound = { ...region, acceptanceId: 'acceptance-2', source: restored };
+    // What the canvas host does once it has bound the same mask afresh: every reference to the old binding is swapped.
+    const swap = (value: unknown): unknown => Array.isArray(value) ? value.map(swap) : value !== null && typeof value === 'object'
+      ? (value as { acceptanceId?: unknown }).acceptanceId === region.acceptanceId ? rebound
+        : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, swap(item)])) : value;
+    expect(f.controller.host.restoreUndoneKeep?.(swap(snapshot) as typeof snapshot)).toBe(true);
+    await settled(f.controller);
+    expect(f.view().presentation).toBe('exact-draft');
+    expect(f.view().currentDraft!.graph.regions).toEqual([rebound]);
+    expect(f.view().currentDraft!.graph.operations.map(op => op.instanceId)).toEqual(snapshot!.graph.operations.map(op => op.instanceId));
+    expect(f.warmth()).toBe(480);
   });
 
   it('restores a kept crop draft when Undo returns the photo to its pre-crop dimensions', async () => {

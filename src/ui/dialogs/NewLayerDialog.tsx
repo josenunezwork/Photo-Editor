@@ -71,7 +71,7 @@ export function NewLayerDialog({
           <div className="text-muted">New layer</div>
           <div className="numeric text-primary">{setupSummary}</div>
         </div>
-        <DialogButtons actionLabel="Create" onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel="Create Layer" onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

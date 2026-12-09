@@ -261,9 +261,6 @@ export function automationBridgeHealth(input: AutomationBridgeHealthInput): Auto
  * {@link SERIES_RUNNER_HOLD_DEV_ONLY} is a source-level fail-closed refusal
  * rather than a second grep target: its branch is dead in a development build
  * and dropped from a production one, so it appears in neither.
- *
- * See `docs/agents/e2e-discipline.md` § 1b for why waiting better cannot
- * replace it.
  */
 const SERIES_RUNNER_HOLD_DEV_ONLY = 'gimpshop-series-runner-hold-v1 exists only in development builds.';
 

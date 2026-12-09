@@ -9,7 +9,8 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
 import { ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -44,6 +45,7 @@ import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActio
 import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
+  toolHidesContextualActionBar,
 } from '@/lib/shell/contextualActionBar';
 import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
 import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
@@ -479,6 +481,127 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
 
 // ── 4. Command and rendering closure ─────────────────────────────────────────
 
+/**
+ * One menu of the bar. The trigger keeps its identity across renders, so the
+ * closed menu's Radix tree skips the bar's re-renders (see Dropdown) and only
+ * an open menu reads the rebuilt items.
+ */
+const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef }: {
+  admit: (group: string, item: DropdownItem) => boolean;
+  items: DropdownItem[];
+  label: string;
+  triggerRef: RefObject<HTMLButtonElement> | undefined;
+}) {
+  const trigger = useMemo(() => (
+    <button
+      className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+      ref={triggerRef}
+      type="button"
+    >
+      {label}
+    </button>
+  ), [label, triggerRef]);
+  const beforeSelect = useCallback((item: DropdownItem) => admit(label, item), [admit, label]);
+  return <Dropdown beforeSelect={beforeSelect} items={items} trigger={trigger} />;
+});
+
+/**
+ * The bar's right-hand launchers, on plain props and stable handlers so a
+ * document or colour change re-renders none of their tooltips.
+ */
+const MenuBarLaunchers = memo(function MenuBarLaunchers({
+  commandCount, compactPaletteLauncherRef, experienceMode, hasDocument, launch, widePaletteLauncherRef,
+}: {
+  commandCount: number;
+  compactPaletteLauncherRef: RefObject<HTMLButtonElement>;
+  experienceMode: ExperienceMode;
+  hasDocument: boolean;
+  launch: { changeExperienceMode: (mode: ExperienceMode) => void; copyEditorHandoffPack: () => void; openCommandPalette: () => void };
+  widePaletteLauncherRef: RefObject<HTMLButtonElement>;
+}) {
+  const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
+  const experienceToggle = experienceModeToggleMeta(experienceMode);
+  const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
+  return (
+    <>
+    <Tooltip
+      content={(
+        <span className="block max-w-[230px]">
+          <span className="block font-medium">{experienceToggle.label}</span>
+          <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
+          {/* D9-4 — a fresh install lands in Essentials and this toggle is
+              the only in-editor route to Pro, but it stated the action
+              without ever saying what the other workspace adds. The
+              sentence is Preferences' own, so the two cannot disagree. */}
+          <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
+          <span className="mt-1 block leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</span>
+        </span>
+      )}
+      side="bottom"
+    >
+      <button
+        aria-label={experienceToggle.ariaLabel}
+        className={clsx(
+          'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+          'border-border bg-input text-secondary',
+        )}
+        data-experience-mode={experienceMode}
+        onClick={() => launch.changeExperienceMode(experienceToggle.nextMode)}
+        type="button"
+      >
+        {experienceMode === 'essentials' ? (
+          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : (
+          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+        )}
+        <span className="hidden min-[1120px]:inline">{experienceToggle.currentLabel}</span>
+      </button>
+    </Tooltip>
+    {experienceMode === 'pro' ? (
+      <Tooltip content={handoffLauncher.tooltip} side="bottom">
+        <button
+          aria-label={handoffLauncher.ariaLabel}
+          className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={launch.copyEditorHandoffPack}
+          type="button"
+        >
+          <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
+    ) : null}
+    <Tooltip content={paletteLauncher.tooltip} side="bottom">
+      <button
+        aria-label={paletteLauncher.ariaLabel}
+        className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:hidden"
+        onClick={launch.openCommandPalette}
+        ref={compactPaletteLauncherRef}
+        type="button"
+      >
+        <Search aria-hidden="true" className="h-3.5 w-3.5" />
+        <span className="sr-only">{paletteLauncher.compactLabel}</span>
+      </button>
+    </Tooltip>
+    <Tooltip content={paletteLauncher.tooltip} side="bottom">
+      <button
+        aria-label={paletteLauncher.ariaLabel}
+        className="focus-ring mr-2 hidden h-7 min-w-[188px] items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:flex"
+        onClick={launch.openCommandPalette}
+        ref={widePaletteLauncherRef}
+        type="button"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{paletteLauncher.label}</span>
+        </span>
+        <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted">
+          {paletteLauncher.shortcut}
+        </kbd>
+      </button>
+    </Tooltip>
+    </>
+  );
+});
+
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
   const actions = useCanvasActions();
@@ -492,7 +615,8 @@ export function MenuBar() {
   const fileCopyRequest = useProjectDocumentLinkStore(state => state.fileCopyRequest);
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
-  const activeTool = useEditorStore((state) => state.activeTool);
+  // A boolean, not the tool: the menu bar must not re-render on every tool switch.
+  const activeToolHidesActionBar = useEditorStore((state) => toolHidesContextualActionBar(state.activeTool));
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
@@ -1442,7 +1566,7 @@ export function MenuBar() {
    *
    * It commits through the same `applySelection` and the same math, so the
    * dialog and the parameterized run cannot drift. Two deliberate differences:
-   * the reference colour is the caller's rather than the current foreground,
+   * the reference color is the caller's rather than the current foreground,
    * and the composite is sampled locally and dropped instead of being parked in
    * the dialog's composite cache — that cache is document-scoped and belongs
    * to the open live preview, so a headless run must never leave it warm.
@@ -2336,7 +2460,7 @@ export function MenuBar() {
     });
     const creativeStudioItem = (): DropdownItem => ({
       commandId: 'editor.window.creative-studio',
-      label: 'Creative Studio…',
+      label: 'Creative Studio',
       disabled: !hasDocument,
       disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
       // Studio marks the whole app chrome `inert` and focuses its own stage
@@ -2462,6 +2586,7 @@ export function MenuBar() {
             disabledReason: paletteDisabledReason('File', 'Replace Contents'),
             onSelect: () => actions?.replaceContentsFilePicker(),
           },
+          { label: '-' },
           { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
           // Each sample tour item replaces the open document with a fetched
           // sample, so they carry File's external class explicitly rather than
@@ -2471,6 +2596,7 @@ export function MenuBar() {
             sideEffect: 'external' as const,
             onSelect: () => openSampleTourCommand(item),
           })),
+          { label: '-' },
           { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
           { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
           { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
@@ -2498,12 +2624,13 @@ export function MenuBar() {
             sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
           { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : 'Save Project As…', commandId: 'editor.file.save-project-as',
             sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
+          { label: '-' },
           {
             label: 'Layered Interchange',
             children: [
-              { label: 'Export OpenRaster (.ora)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
-              { label: 'Export OpenRaster — Flattened (.ora)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
-              { label: 'Export Photoshop (.psd)', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
+              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
+              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
+              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
             ],
           },
           { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
@@ -2518,6 +2645,7 @@ export function MenuBar() {
             disabled: !hasDocument,
             onSelect: openExportDialog,
           },
+          { label: '-' },
           {
             commandId: 'editor.file.copy-to-clipboard',
             label: 'Copy to Clipboard',
@@ -2603,9 +2731,9 @@ export function MenuBar() {
           // No SHORTCUTS entry: keymap.test.ts requires every SHORTCUTS value to
           // appear as a cheat-sheet row, this chord already has one, and paste
           // is the browser's own event with no keymap branch.
-          { label: 'Paste / Place Image', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
+          { commandId: 'editor.edit.paste-place-image', label: 'Paste Photo', sideEffect: 'external', shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: () => actions?.pasteImageFromClipboard() },
           {
-            label: 'Handoff & Status',
+            label: 'Share Details',
             children: [
               { label: 'Copy Editor Handoff Pack', sideEffect: 'external', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
               { label: 'Copy Automation Recipe Pack', sideEffect: 'external', onSelect: copyAutomationRecipePack },
@@ -2711,7 +2839,7 @@ export function MenuBar() {
           },
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
-          { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+          { commandId: 'editor.edit.smooth-fill-poisson', label: 'Smooth Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
           { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
@@ -3403,7 +3531,7 @@ export function MenuBar() {
           },
           {
             commandId: 'editor.select.sky',
-            label: 'Sky',
+            label: 'Sky…',
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !hasDocument,
@@ -3555,7 +3683,7 @@ export function MenuBar() {
           {
             commandId: 'editor.view.inspect-pixel-provenance',
             humanOnly: true,
-            label: 'Inspect Pixel Provenance…',
+            label: 'Inspect Pixel Provenance',
             disabled: !hasDocument,
             disabledReason: 'Open or create a document before inspecting pixel provenance',
             onSelect: () => actions?.beginPixelProvenanceInspection(),
@@ -3586,7 +3714,7 @@ export function MenuBar() {
           {
             commandAliasTitle: 'Compare Effects',
             commandId: 'editor.view.toggle-before-after-compare',
-            label: compareEffectsEnabled ? 'Hide Before/After Effects' : 'Show Before/After Effects',
+            label: compareEffectsEnabled ? 'Hide Before and After' : 'Show Before and After',
             shortcut: SHORTCUTS.compareEffects,
             disabled: effectComparisonMeta.disabled,
             disabledReason: effectComparisonMeta.disabledReason ?? undefined,
@@ -3964,7 +4092,7 @@ export function MenuBar() {
     newestChangeLabel, selectionCoversCanvas,
   ]);
   const contextualActionBarVisible = contextualActionBarVisibilityMeta({
-    activeTool,
+    activeToolHidesBar: activeToolHidesActionBar,
     commandCenterOpen: commandPaletteOpen,
     experienceMode,
     hasDocument,
@@ -3985,6 +4113,7 @@ export function MenuBar() {
   const admitPaletteCommand = (command: PaletteCommand) => admitPhotoCommand(
     () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
   );
+  const menuAdmission = useStableHandlers({ admitMenuItem });
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
     if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
   };
@@ -4000,9 +4129,11 @@ export function MenuBar() {
     return () => registration.release();
   }, [agentSafePaletteCommands, commandRegistry, hubOpen]);
 
-  const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
-  const experienceToggle = experienceModeToggleMeta(experienceMode);
-  const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
+  const launcherHandlers = useStableHandlers({
+    changeExperienceMode,
+    copyEditorHandoffPack,
+    openCommandPalette: () => setCommandPaletteOpen(true),
+  });
 
   const submitNewDocument = () => {
     void actions?.createNewDocument({ width: newWidth, height: newHeight, dpi: newDpi, fill });
@@ -4198,19 +4329,12 @@ export function MenuBar() {
               width change when a mode switch adds or removes a menu. */}
           <div className="flex min-w-max items-center">
             {visibleMenus.map((menu) => (
-              <Dropdown
-                beforeSelect={(item) => admitMenuItem(menu.label, item)}
+              <MenuBarMenu
+                admit={menuAdmission.admitMenuItem}
                 items={menu.items}
                 key={menu.label}
-                trigger={
-                  <button
-                    className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
-                    ref={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
-                    type="button"
-                  >
-                    {menu.label}
-                  </button>
-                }
+                label={menu.label}
+                triggerRef={menu.label === 'Window' ? windowMenuTriggerRef : undefined}
               />
             ))}
           </div>
@@ -4233,80 +4357,14 @@ export function MenuBar() {
             </Suspense>
           ) : null}
           {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
-          <Tooltip
-            content={(
-              <span className="block max-w-[230px]">
-                <span className="block font-medium">{experienceToggle.label}</span>
-                <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
-                {/* D9-4 — a fresh install lands in Essentials and this toggle is
-                    the only in-editor route to Pro, but it stated the action
-                    without ever saying what the other workspace adds. The
-                    sentence is Preferences' own, so the two cannot disagree. */}
-                <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
-                <span className="mt-1 block leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</span>
-              </span>
-            )}
-            side="bottom"
-          >
-            <button
-              aria-label={experienceToggle.ariaLabel}
-              className={clsx(
-                'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
-                'border-border bg-input text-secondary',
-              )}
-              data-experience-mode={experienceMode}
-              onClick={() => changeExperienceMode(experienceToggle.nextMode)}
-              type="button"
-            >
-              {experienceMode === 'essentials' ? (
-                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              ) : (
-                <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden min-[1120px]:inline">{experienceToggle.currentLabel}</span>
-            </button>
-          </Tooltip>
-          {experienceMode === 'pro' ? (
-            <Tooltip content={handoffLauncher.tooltip} side="bottom">
-              <button
-                aria-label={handoffLauncher.ariaLabel}
-                className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={copyEditorHandoffPack}
-                type="button"
-              >
-                <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
-          ) : null}
-          <Tooltip content={paletteLauncher.tooltip} side="bottom">
-            <button
-              aria-label={paletteLauncher.ariaLabel}
-              className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:hidden"
-              onClick={() => setCommandPaletteOpen(true)}
-              ref={compactCommandPaletteLauncherRef}
-              type="button"
-            >
-              <Search aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="sr-only">{paletteLauncher.compactLabel}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={paletteLauncher.tooltip} side="bottom">
-            <button
-              aria-label={paletteLauncher.ariaLabel}
-              className="focus-ring mr-2 hidden h-7 min-w-[188px] items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:flex"
-              onClick={() => setCommandPaletteOpen(true)}
-              ref={wideCommandPaletteLauncherRef}
-              type="button"
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{paletteLauncher.label}</span>
-              </span>
-              <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted">
-                {paletteLauncher.shortcut}
-              </kbd>
-            </button>
-          </Tooltip>
+          <MenuBarLaunchers
+            commandCount={hubScopedPaletteCommands.length}
+            compactPaletteLauncherRef={compactCommandPaletteLauncherRef}
+            experienceMode={experienceMode}
+            hasDocument={hasDocument}
+            launch={launcherHandlers}
+            widePaletteLauncherRef={wideCommandPaletteLauncherRef}
+          />
         </div>
       </header>
 
@@ -4320,7 +4378,7 @@ export function MenuBar() {
         <Suspense fallback={null}>
           <LayerUngroupDialogHost loadOpen={layerUngroupReviewOpen} onLoadClose={closeLayerUngroupReview} />
           <DocumentSizeDialog
-            actionLabel="Create"
+            actionLabel="Create Document"
             fill={fill}
             height={newHeight}
             includeDpi
@@ -4415,7 +4473,7 @@ export function MenuBar() {
             open={textLayerDialogOpen}
           />
           <SizeOnlyDialog
-            actionLabel="Apply"
+            actionLabel="Resize Canvas"
             anchor={canvasAnchor}
             height={canvasHeight}
             onAnchorChange={setCanvasAnchor}
@@ -4430,7 +4488,7 @@ export function MenuBar() {
             width={canvasWidth}
           />
           <SizeOnlyDialog
-            actionLabel="Scale"
+            actionLabel="Resize Photo"
             aspectLocked={scaleAspectLocked}
             height={scaleHeight}
             onAspectLockedChange={setScaleAspectLock}

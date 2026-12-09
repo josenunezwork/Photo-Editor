@@ -284,6 +284,15 @@ describe('flat export sRGB profiles', () => {
     expect(tagged.slice(20, -2)).toEqual(srgbIccProfile());
     expect(new DataView(tagged.buffer).getUint16(4)).toBe(srgbIccProfile().length + 16);
   });
+  it('keeps a leading JFIF APP0 directly after SOI when it adds the ICC APP2', async () => {
+    const { embedExportSrgbProfile } = await import('./metadata');
+    const jfif = [255, 224, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, 0, 72, 0, 72, 0, 0];
+    const jpeg = new Uint8Array([255, 216, ...jfif, 255, 217]);
+    const tagged = await embedExportSrgbProfile(jpeg, 'jpeg');
+    expect(Array.from(tagged.slice(0, 20))).toEqual([255, 216, ...jfif]);
+    expect(Array.from(tagged.slice(20, 22))).toEqual([255, 226]);
+    expect(await embedExportSrgbProfile(tagged, 'jpeg')).toEqual(tagged);
+  });
   it('replaces existing browser ICC APP2 records instead of writing a duplicate profile', async () => {
     const { embedExportSrgbProfile } = await import('./metadata');
     const jpeg = new Uint8Array([255, 216, 255, 224, 0, 4, 7, 9, 255, 217]);

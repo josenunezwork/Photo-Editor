@@ -5,7 +5,7 @@
  * and dependencyPolicy.ts. Called by scripts/check-docs.ts.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { dependencyPolicyFailures, parseDependencyPolicy } from './dependencyPolicy';
@@ -98,15 +98,22 @@ export function collectReferenceViolations({ root, tracked, referenceFiles }: In
   return { violations, checkedFiles };
 }
 
-/** Every tracked Markdown file plus all generated agent-kit text. */
+/** Text the privacy scan reads: documents, data, code and configuration (the repository is public). */
+export const PRIVACY_TEXT_EXTENSIONS = /\.(?:md|markdown|mdx|txt|json|jsonc|jsonl|ndjson|ts|tsx|mts|cts|js|jsx|mjs|cjs|py|ya?ml|toml|ini|sh|bash|zsh|html?|css|csv|tsv|svg|xml|sql|glsl|frag|vert|wgsl|env|example|lock|log|snap)$/iu;
+
+/** Every tracked text file plus all generated agent-kit text. */
 export function privacyCheckedFiles(tracked: readonly string[]): string[] {
   return tracked.filter((path) =>
-    (path.endsWith('.md') || path.startsWith('automation-agent-kit/')) && !HELD_OUT_PATH.test(path));
+    (PRIVACY_TEXT_EXTENSIONS.test(path) || path.startsWith('automation-agent-kit/')) && !HELD_OUT_PATH.test(path));
 }
 
 export function collectPrivacyHits(root: string, tracked: readonly string[]): Map<string, string[]> {
   const hits = new Map<string, string[]>();
   for (const file of privacyCheckedFiles(tracked)) {
+    // A tracked symlink or a file deleted in the working tree has no text of its own to leak.
+    let regular = false;
+    try { regular = lstatSync(resolve(root, file)).isFile(); } catch { regular = false; }
+    if (!regular) continue;
     const found = privacyHits(file, readText(root, file));
     if (found.length > 0) hits.set(file, found);
   }
@@ -146,7 +153,7 @@ export function runInstructionDocChecks(root: string, markdownFiles: readonly st
   const privacyFailures = privacyBacklogFailures(collectPrivacyHits(root, tracked), privacyBacklog);
   if (privacyFailures.length > 0) {
     errors.push(
-      `Private paths in tracked Markdown or the agent kit (the repository is public). `
+      `Private paths in tracked text files or the agent kit (the repository is public). `
       + `The backlog ${PRIVACY_BACKLOG_PATH} may only shrink:`,
       ...privacyFailures,
     );

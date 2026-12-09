@@ -10,7 +10,7 @@ const source = readFileSync(new URL('./PanelDock.tsx', import.meta.url), 'utf8')
 
 describe('PanelDock scroll affordance', () => {
   it('gives Essentials the same bounded block content width as Pro', () => {
-    const viewports = [...source.matchAll(/<ScrollArea\.Viewport\s+className="([^"]+)"/g)];
+    const viewports = [...source.matchAll(/<ScrollArea\.Viewport\s+(?:\/\/[^\n]*\n\s*)?className=\{?(?:clsx\()?'([^']+)'/g)];
     expect(viewports).toHaveLength(1);
     for (const [, className] of viewports) {
       expect(className).toContain('[&>div]:!block');

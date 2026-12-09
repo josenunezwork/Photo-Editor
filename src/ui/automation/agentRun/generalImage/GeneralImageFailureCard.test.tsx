@@ -10,24 +10,15 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const view = { taskId: 'task-1', phase: 'partial', modelReceipts: [], imageCostMicros: 0, modelCostMicros: 0 } as unknown as GeneralImageTaskView;
 
-function card(diagnosticInDetails?: boolean) {
+function card() {
   return render(<GeneralImageFailureCard view={view} sentence="I couldn’t complete every part of the edit." help={null} disabled={false}
     retryDisabled={false} retryDisclosure={null} retryHold={null} retryBlockedReason={null}
-    onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} onKeepAndFinish={vi.fn()} diagnosticInDetails={diagnosticInDetails} />);
+    onRetry={vi.fn()} onTryOnDevice={vi.fn()} onNewRequest={vi.fn()} onKeepAndFinish={vi.fn()} />);
 }
 
-it('shows Download Diagnostic beside the other actions by default', () => {
+it('never offers Download Diagnostic as a next step: it waits in a closed disclosure', () => {
   const save = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
   card();
-  const download = screen.getByRole('button', { name: COPY.download });
-  expect(download.closest('details')).toBeNull();
-  fireEvent.click(download);
-  expect(save).toHaveBeenCalledTimes(1);
-});
-
-it('tucks only Download Diagnostic into a closed disclosure when asked', () => {
-  const save = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
-  card(true);
   const recovery = screen.getByRole('region', { name: COPY.title });
   expect(within(recovery).getByRole('status').closest('details')).toBeNull();
   for (const label of [COPY.keepAndHeal, COPY.keepAndClone]) expect(within(recovery).getByRole('button', { name: label }).closest('details')).toBeNull();

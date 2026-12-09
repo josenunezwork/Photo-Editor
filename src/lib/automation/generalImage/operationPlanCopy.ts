@@ -14,6 +14,7 @@ export const GENERAL_IMAGE_OPERATION_COPY = Object.freeze({
       case 'clean-sample-fill': return 'Filled the mark from the uniform surface around it.';
       case 'unmix': return 'Recovered detail using the measured transparency of the mark.';
       case 'lama': return 'Reconstructed texture where the mark covered it.';
+      case 'patch-synthesis': return 'Rebuilt the texture from the intact area around the mark.';
     }
   },
 });

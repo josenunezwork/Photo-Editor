@@ -4,7 +4,7 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { createBlankDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { commitMarkRemovalKeep } from './creativePartnerMarkRemoval';
+import { commitMarkRemovalKeep } from './creativePartnerKeepCommits';
 
 function setup() {
   useEditorStore.getState().setDocument(createBlankDocument(320, 280, 'Shop photo'));

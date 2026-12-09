@@ -13,6 +13,8 @@ import {
   scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
+import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
+import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -50,7 +52,7 @@ import {
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
-import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { importResultHasDiagnostics, PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
@@ -69,6 +71,13 @@ import { ProjectsLoading } from './ProjectsLoading';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
+//   2. Projects section component — The lazy detail boundary and the Projects browser: grid, ingest, creation and detail.
+//   3. Detail skeleton — Fallback shown while the detail chunk loads.
+// Search for "── N." to jump. Readers that parse this file as text: ProjectsSection.test.ts, ../projects/folderScanCopy.contract.test.ts, ../../../scripts/vite.config.chunk-policy.test.ts.
+
+// ── 1. Status, sort and drop helpers ─────────────────────────────────────────
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
 const LOAD_ERROR_TITLE_ID = 'projects-load-error-title';
 
@@ -225,10 +234,8 @@ function isIngestableFileName(name: string): boolean {
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
-    || lower.endsWith('.png')
-    || lower.endsWith('.jpg')
-    || lower.endsWith('.jpeg')
-    || lower.endsWith('.webp')
+    || isRasterImageFileName(lower)
+    || hasForeignImageExtension(lower)
   );
 }
 
@@ -237,6 +244,7 @@ function dataTransferHasFiles(event: DragEvent<HTMLElement>): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
 
+// ── 2. Projects section component ────────────────────────────────────────────
 /**
  * `ProjectDetail` pulls in `SyncControls` + `detailModel` (and, when hosted, the
  * sync backend seam) — none of which the landing grid needs. Split behind its own
@@ -1223,6 +1231,11 @@ export function ProjectsSection() {
             cardIngest={cardIngest}
             focusAfterCreation={creationFocusProject.current === selectedProject.id}
             importNotice={importNotices}
+            importStatus={shownImportResults.length > 0 || (landingInView && !landingWithReport) ? {
+              needsLook: shownImportResults.length > 0 && importResultHasDiagnostics(shownImportResults[shownImportResults.length - 1]!),
+              landing: landingInView && !landingWithReport && landingInView.phase !== 'returned' && landingInView.phase !== 'landed'
+                ? dropLandingStatus(landingInView) : null,
+            } : null}
             importResults={{ capture: captureImportResult, publish: publishImportResult }}
             initialCullQuery={cullEntry?.projectId === selectedProject.id ? cullEntry.query : undefined}
             onBack={() => { setCullEntry(null); selectHubProject(null); }}
@@ -1238,7 +1251,8 @@ export function ProjectsSection() {
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
           {!hasNothing ? (
-            <p className="pb-3 text-[11px] text-secondary" data-hub-drop-hint="true">
+            <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
+              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
               {PROJECTS_SECTION_COPY.dropHint}
             </p>
           ) : null}
@@ -1478,6 +1492,7 @@ export function ProjectsSection() {
   );
 }
 
+// ── 3. Detail skeleton ───────────────────────────────────────────────────────
 /** Lightweight fallback while the lazy detail chunk loads on card-open. */
 function ProjectDetailSkeleton() {
   return (

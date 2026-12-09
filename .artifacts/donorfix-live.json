@@ -441,9 +441,9 @@
     "heldMicros": 0,
     "entries": []
   },
-  "cropDirectory": "/Users/josenunez/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a/artifacts/live-review",
+  "cropDirectory": "~/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a/artifacts/live-review",
   "status": "live-smoke-complete",
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a",
+  "archive": "~/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a",
   "archiveFilesVerified": 258,
   "c10DetailChecks": {
     "door3-label": {

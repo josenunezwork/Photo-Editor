@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, type EngineConnection } from './generalImageConnection';
-import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, engineHostMismatch } from './generalImageConnectionCopy';
 import { GENERAL_IMAGE_SETUP_COPY as COPY } from './generalImageSetupCopy';
 
 export function useGeneralImageReconnect() {
@@ -33,10 +33,12 @@ export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconne
   const blocked = phase === 'origin-refused';
   const full = phase === 'capacity';
   const status = blocked ? ENGINE_CONNECTION_COPY.originRefused : phase === 'proof-required' ? ENGINE_CONNECTION_COPY.proofRequired : full ? ENGINE_CONNECTION_COPY.capacity : COPY.engineDisconnected;
+  const hostMismatch = phase === 'proof-required' || blocked ? engineHostMismatch() : null;
   return <div className="grid gap-1" data-general-image-reconnect>
     <p role="status" className="text-[12px] leading-5 text-primary">
       {reconnecting ? COPY.engineReconnecting : status}
     </p>
+    {hostMismatch ? <p data-engine-host-mismatch="true" className="text-[11px] leading-4 text-secondary">{hostMismatch.sentence} <a className="focus-ring text-primary underline" href={hostMismatch.href}>{hostMismatch.linkText}</a>.</p> : null}
     <button type="button" className={`${ASK_CONTROL_CLASS} w-fit aria-disabled:opacity-60`} aria-disabled={reconnecting || disabled || undefined}
       onClick={() => { if (!reconnecting && !disabled) onReconnect(); }}>{COPY.engineReconnect}</button>
     {blocked ? <code className="break-words whitespace-pre-wrap text-[11px] text-primary">{ENGINE_CONNECTION_COPY.command}</code> : <p className="break-words text-[11px] leading-4 text-secondary">

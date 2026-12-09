@@ -8249,7 +8249,7 @@
   ],
   "spendUSD": 0,
   "processesStopped": true,
-  "browserScript": "/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/cx-famwindowr2/check.cjs",
+  "browserScript": "/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/cx-famwindowr2/check.cjs",
   "logs": {
     "red.log": ".tmp/famwindowr2/red.log",
     "final-units.log": ".tmp/famwindowr2/final-units.log",
@@ -8868,7 +8868,7 @@
       "browser.log": ".tmp/famwindowr/browser.log",
       "browser.json": ".tmp/famwindowr/browser.json"
     },
-    "browserScript": "/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/cx-famwindowr/check.cjs",
+    "browserScript": "/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/cx-famwindowr/check.cjs",
     "processesStopped": true,
     "previousFamwindowReceipt": {
       "status": "BLOCKED",

@@ -197,16 +197,17 @@ describe('Inspector text quick actions', () => {
     expect((screen.getByRole('spinbutton', { name: transformGeometryCopy.y }) as HTMLInputElement).value).toBe('27');
   });
 
-  it('keeps text first, source before effects, and the existing roomy empty state', () => {
+  it('keeps text first, source before effects, and the same flat empty state as a raster layer', () => {
     renderInspectorWithTextLayer();
     const text = document.querySelector('[data-inspector-primary="text"]')!;
     const source = document.querySelector('[data-inspector-section="source-provenance"]')!;
     const effects = document.querySelector('[data-inspector-primary="effects-secondary"]')!;
     expect(text.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(source.compareDocumentPosition(effects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // E2-2: one left-aligned Meta line over the quick adds, for every layer kind.
     const starts = screen.getByRole('button', { name: 'Brightness-Contrast' }).parentElement!;
-    expect(starts.className).toContain('flex-wrap');
-    expect(starts.parentElement?.className).toContain('py-5');
+    expect(starts.parentElement?.getAttribute('data-inspector-effects-empty')).toBe('true');
+    expect(starts.parentElement?.className).not.toContain('text-center');
   });
 
   it('keeps document layout controls keyboard-reachable on a zero-layer document', () => {

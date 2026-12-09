@@ -23,15 +23,96 @@ let inDir = '';
 let stems: string[] = [];
 let png: BatchResult;
 let jpegRun: BatchResult;
+// Independent runs (own output dir, read-only input) start together in beforeAll and are awaited by
+// the test that reads them, so the file's wall time is the slowest chain, not the sum of the runs.
+let again: Promise<BatchResult>;
+let codec: Promise<{ triage: { rows: unknown[] }; original: BatchResult; resumed: BatchResult; out: string; first: string; inode: number }>;
+let exitCodes: Promise<number[]>;
+let coreEdit: Promise<BatchResult>;
+let unavailable: Promise<BatchResult>;
+let disappearing: Promise<BatchResult>;
+let texture: Promise<BatchResult>;
+let walmart: Promise<BatchResult>;
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'mkt-batch-'));
   inDir = join(root, 'in');
   await (await import('node:fs/promises')).mkdir(inDir);
   stems = await writeFixtureFolder(inDir);
-  png = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'png'), '--profile', 'amazon-main,ebay', '--sam', 'none', '--concurrency', '3']));
-  jpegRun = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'jpeg'), '--profile', 'amazon-main,ebay', '--format', 'jpeg', '--sam', 'none', '--concurrency', '3']));
-}, 180_000);
+  // At most three pipeline runs at once: each spawns python cutout children with a 60 s timeout, and
+  // an unbounded fan-out starves them on a loaded machine (observed: "cutout child timed out").
+  let active = 0; const waiting: (() => void)[] = [];
+  const q = async (args: string[], deps?: Parameters<typeof runMarketplaceBatch>[1]) => {
+    while (active >= 3) await new Promise<void>(resolve => waiting.push(resolve));
+    active += 1;
+    try { return await runMarketplaceBatch(parseBatchArgs(args), deps); } finally { active -= 1; waiting.shift()?.(); }
+  };
+  const pngRun = q(['--in', inDir, '--out', join(root, 'png'), '--profile', 'amazon-main,ebay', '--sam', 'none', '--concurrency', '3']);
+  const jpegPromise = q(['--in', inDir, '--out', join(root, 'jpeg'), '--profile', 'amazon-main,ebay', '--format', 'jpeg', '--sam', 'none', '--concurrency', '3']);
+  again = q(['--in', inDir, '--out', join(root, 'png-again'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1']);
+  walmart = q(['--in', inDir, '--out', join(root, 'walmart'), '--profile', 'walmart', '--walmart-min', '2200', '--shadow', 'contact-soft', '--sam', 'none', '--limit', '1']);
+  unavailable = q(['--in', inDir, '--out', join(root, 'unavailable-model'), '--profile', 'shopify', '--limit', '1', '--sam', 'sam31', '--sam31-python', join(root, 'missing-python'), '--sam31-checkpoint', join(root, 'missing-model'), '--sam31-code-root', join(root, 'missing-code')]);
+  codec = (async () => {
+    const dir = join(root, 'codec-input'), out = join(root, 'codec-output');
+    await mkdir(dir);
+    await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'a.jpg'));
+    await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'b.webp'));
+    const args = ['--in', dir, '--out', out, '--profile', 'shopify'];
+    const original = await q(args);
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8')) as { rows: unknown[] };
+    const first = join(out, original.report.images[0]!.outputs[0]!.path);
+    const inode = (await stat(first)).ino;
+    const resumed = await q([...args, '--resume', '--include-webp']);
+    return { triage, original, resumed, out, first, inode };
+  })();
+  disappearing = (async () => {
+    const dir = join(root, 'disappearing-input');
+    await mkdir(dir);
+    await cp(inDir, dir, { recursive: true });
+    return q(['--in', dir, '--out', join(root, 'disappearing-output'), '--profile', 'shopify'], {
+      log: line => { if (line.startsWith('separation preflight:')) unlinkSync(join(dir, 'a-white.jpg')); },
+    });
+  })();
+  texture = (async () => {
+    // A blocky texture with no product: the border flood and the border-difference mask both keep the frame.
+    const dir = join(root, 'texture-in');
+    await mkdir(dir);
+    const width = 480; const height = 360; const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const k = Math.floor(x / 12) * 7919 + Math.floor(y / 12) * 104_729;
+      rgba.set([60 + (k % 151), 50 + ((k >> 3) % 163), 40 + ((k >> 5) % 171), 255], (y * width + x) * 4);
+    }
+    await writeFile(join(dir, 'texture.jpg'), jpeg.encode({ width, height, data: rgba }, 95).data);
+    return q(['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none']);
+  })();
+  exitCodes = (async () => {
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      return [
+        await main(['--in', inDir, '--out', join(root, 'exit0'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1']),
+        await main(['--in', inDir, '--profile', 'amazon-main']),
+        await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'walmart']),
+        await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'nope']),
+        await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'ebay', '--shadow', 'spotlight']),
+        await main(['--in', join(root, 'missing'), '--out', join(root, 'x'), '--profile', 'ebay']),
+      ];
+    } finally {
+      out.mockRestore(); err.mockRestore();
+    }
+  })();
+  // The drift reference needs the PNG run's matte as its supplied mask.
+  coreEdit = pngRun.then(async pngResult => {
+    const maskDir = join(root, 'supplied-mask');
+    await mkdir(maskDir);
+    await writeFile(join(maskDir, 'a-white.png'), await readFile(join(root, 'png', pngResult.report.images[0]!.segmentation!.mattePath!)));
+    return q(['--in', inDir, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1', '--mask-dir', maskDir], {
+      spawnChild: (command, args) => spawn(process.execPath, ['-e', CORE_EDIT_PROXY, command, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
+    });
+  });
+  [png, jpegRun] = await Promise.all([pngRun, jpegPromise]);
+  await Promise.allSettled([again, walmart, unavailable, codec, disappearing, texture, exitCodes, coreEdit]);
+}, 300_000);
 
 afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }); });
 
@@ -85,47 +166,26 @@ describe('marketplace batch over generated images (--sam none)', () => {
   });
 
   it('is byte-deterministic for the same input and options', async () => {
-    const again = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'png-again'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1']));
-    expect(again.report.images).toHaveLength(1);
+    expect((await again).report.images).toHaveLength(1);
     const first = await readFile(join(root, 'png', 'images', 'amazon-main', 'a-white.png'));
     const second = await readFile(join(root, 'png-again', 'images', 'amazon-main', 'a-white.png'));
     expect(second.equals(first)).toBe(true);
-  }, 60_000);
+  });
 
   it('reports the default WebP exclusion and reuses finished candidates when admission is requested', async () => {
-    const dir = join(root, 'codec-input'), out = join(root, 'codec-output');
-    await mkdir(dir);
-    await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'a.jpg'));
-    await copyFile(join(inDir, 'a-white.jpg'), join(dir, 'b.webp'));
-    const args = ['--in', dir, '--out', out, '--profile', 'shopify'];
-    const original = await runMarketplaceBatch(parseBatchArgs(args));
+    const { triage, original, resumed, out, first, inode } = await codec;
     expect(original.report.images.map(image => image.stem)).toEqual(['a']);
-    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
     expect(triage.rows).toEqual(expect.arrayContaining([expect.objectContaining({ photo: 'b.webp', status: 'abstained' })]));
-    const first = join(out, original.report.images[0]!.outputs[0]!.path);
-    const inode = (await stat(first)).ino;
-    const resumed = await runMarketplaceBatch(parseBatchArgs([...args, '--resume', '--include-webp']));
     expect(resumed.report.images.map(image => image.stem)).toEqual(['a', 'b']);
     expect((await stat(first)).ino).toBe(inode);
     expect(await readFile(join(out, resumed.report.images[1]!.outputs[0]!.path))).toEqual(await readFile(first));
-  }, 60_000);
+  });
 });
 
 describe('marketplace batch exit codes', () => {
   it('exits 0 on a completed run with failing verdicts and 2 on usage or runtime errors', async () => {
-    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-    try {
-      expect(await main(['--in', inDir, '--out', join(root, 'exit0'), '--profile', 'amazon-main', '--format', 'jpeg', '--limit', '1'])).toBe(0);
-      expect(await main(['--in', inDir, '--profile', 'amazon-main'])).toBe(2);
-      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'walmart'])).toBe(2);
-      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'nope'])).toBe(2);
-      expect(await main(['--in', inDir, '--out', join(root, 'x'), '--profile', 'ebay', '--shadow', 'spotlight'])).toBe(2);
-      expect(await main(['--in', join(root, 'missing'), '--out', join(root, 'x'), '--profile', 'ebay'])).toBe(2);
-    } finally {
-      out.mockRestore(); err.mockRestore();
-    }
-  }, 60_000);
+    expect(await exitCodes).toEqual([0, 2, 2, 2, 2, 2]);
+  });
 });
 
 /**
@@ -156,12 +216,7 @@ child.on('close', (code) => process.exit(code ?? 1));
 
 describe('marketplace batch drift reference', () => {
   it('measures drift against the independently resampled source, so a changed core pixel fails', async () => {
-    const maskDir = join(root, 'supplied-mask');
-    await mkdir(maskDir);
-    await writeFile(join(maskDir, 'a-white.png'), await readFile(join(root, 'png', png.report.images[0]!.segmentation!.mattePath!)));
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'core-edit'), '--profile', 'amazon-main', '--sam', 'none', '--limit', '1', '--mask-dir', maskDir]), {
-      spawnChild: (command, args) => spawn(process.execPath, ['-e', CORE_EDIT_PROXY, command, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
-    });
+    const run = await coreEdit;
     const output = run.report.images[0]!.outputs[0]!;
     expect(output.metrics.drift.changedPixels).toBeGreaterThan(0);
     expect(output.verdict).toMatchObject({ overall: 'fail', driftOverride: true });
@@ -169,44 +224,30 @@ describe('marketplace batch drift reference', () => {
     // The unedited run of the same image does not drift.
     const clean = png.report.images.find(image => image.stem === 'a-white')!.outputs.find(entry => entry.profileId === 'amazon-main')!;
     expect(clean.metrics.drift.changedPixels).toBe(0);
-  }, 60_000);
+  });
 });
 
 describe('marketplace batch subject evidence', () => {
   it('reports unavailable native inference and continues with a local matte without downloading a model', async () => {
     const outDir = join(root, 'unavailable-model');
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', outDir, '--profile', 'shopify', '--limit', '1', '--sam', 'sam31', '--sam31-python', join(root, 'missing-python'), '--sam31-checkpoint', join(root, 'missing-model'), '--sam31-code-root', join(root, 'missing-code')]));
+    const run = await unavailable;
     expect(JSON.parse(await readFile(join(outDir, 'preflight.json'), 'utf8'))).toMatchObject({ model: expect.stringContaining('unavailable'), providerRequests: 0, providerSpend: 0 });
     expect(run.report.images[0]!.segmentation!.route).toBe('plain-background');
     expect(run.report.images[0]!.outputs).toHaveLength(1);
-  }, 60_000);
+  });
   it('continues when one source disappears after inventory and retains its unreadable error row', async () => {
-    const dir = join(root, 'disappearing-input');
-    await mkdir(dir);
-    await cp(inDir, dir, { recursive: true });
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', dir, '--out', join(root, 'disappearing-output'), '--profile', 'shopify']), {
-      log: line => { if (line.startsWith('separation preflight:')) unlinkSync(join(dir, 'a-white.jpg')); },
-    });
+    const run = await disappearing;
     expect(run.report.images[0]).toMatchObject({ source: { sha256: '' }, error: expect.stringContaining('source-unreadable'), outputs: [] });
     expect(run.report.images.slice(1).every(image => image.outputs.length === 1)).toBe(true);
-  }, 60_000);
+  });
   it('fails a background-only photo whose every mask fails the polarity test, with the reason in the report', async () => {
-    // A blocky texture with no product: the border flood and the border-difference mask both keep the frame.
-    const dir = join(root, 'texture-in');
-    await mkdir(dir);
-    const width = 480; const height = 360; const rgba = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const k = Math.floor(x / 12) * 7919 + Math.floor(y / 12) * 104_729;
-      rgba.set([60 + (k % 151), 50 + ((k >> 3) % 163), 40 + ((k >> 5) % 171), 255], (y * width + x) * 4);
-    }
-    await writeFile(join(dir, 'texture.jpg'), jpeg.encode({ width, height, data: rgba }, 95).data);
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none']));
+    const run = await texture;
     const image = run.report.images[0]!;
     expect(image.segmentation).toMatchObject({ route: 'source-retained', status: 'uncertain', reason: expect.stringMatching(/source retained without cropping/) as unknown });
     const output = image.outputs[0]!;
     expect(output.verdict.overall).toBe('fail');
     expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')).toMatchObject({ verdict: 'fail', limit: expect.stringMatching(/^segmentation uncertain: nonuniform-background/) as unknown });
-  }, 60_000);
+  });
 
   it('reports source evidence for confident mattes, and no frame contact for an alpha input', () => {
     const white = png.report.images.find(image => image.stem === 'a-white')!;
@@ -229,12 +270,12 @@ describe('marketplace batch subject evidence', () => {
 describe('marketplace batch Walmart with a shadow', () => {
   it('shadows a 2200 px Walmart canvas on the reduced grid instead of refusing it', async () => {
     // --walmart-min 2200: the marketplace minimum binds the adaptive canvas at 2200 px.
-    const run = await runMarketplaceBatch(parseBatchArgs(['--in', inDir, '--out', join(root, 'walmart'), '--profile', 'walmart', '--walmart-min', '2200', '--shadow', 'contact-soft', '--sam', 'none', '--limit', '1']));
+    const run = await walmart;
     const output = run.report.images[0]!.outputs[0]!;
     expect(run.report.images[0]!.error).toBeNull();
     expect([output.metrics.width, output.metrics.height]).toEqual([2200, 2200]);
     expect(output.canvasChoice?.reason).toBe('minimum');
     expect(output.metrics.shadow.footprintPixels).toBeGreaterThan(0);
     expect(output.verdict.rules.find(rule => rule.rule === 'shadow')!.verdict).toBe('pass');
-  }, 120_000);
+  });
 });

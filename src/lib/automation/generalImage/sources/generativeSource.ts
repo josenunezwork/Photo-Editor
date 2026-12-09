@@ -1,4 +1,8 @@
-import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import {
+  paidMarkSourceScope,
+  paidRemovalZone,
+  type PaidRemovalZone,
+} from '@/lib/automation/generalImage/paidMarkFootprint';
 import {
   isPaidPatchKind,
   PAID_PATCH_KINDS,
@@ -13,6 +17,14 @@ import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin 
 
 export { isPaidPatchKind, PAID_PATCH_KINDS, PAID_PATCH_PROMPT_LIMIT, paidPatchPrompt };
 export type { PaidPatchKind, PaidPatchPromptOptions };
+
+const REMOVAL_REPAIR_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate', 'surgical-repair']);
+
+function sameCropGrid(zone: PaidRemovalZone, crop: RgbCrop): boolean {
+  const pixels = crop.width * crop.height;
+  return zone.roi.x === crop.roi.x && zone.roi.y === crop.roi.y && zone.roi.width === crop.width
+    && zone.roi.height === crop.height && zone.core.length === pixels && zone.protect.length === pixels;
+}
 
 /**
  * Plug-in adapter for generative Sources. Performs zero network I/O itself; delegates strictly
@@ -32,11 +44,15 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       );
     }
     const paidMark = paidMarkSourceScope(source);
+    const removalZone = paidRemovalZone(source);
     const explicitKind = source.generative.kind;
     if (explicitKind !== undefined && !isPaidPatchKind(explicitKind)) {
       throw new TypeError(`Unsupported paid patch prompt kind: ${String(explicitKind)}`);
     }
+    // The full-frame removal lock lives at dispatch (generalImageProgramTask), where the person's goal and any explicit
+    // authority to use the image model are known; the source prompt alone cannot tell them apart.
     const patchKind: PaidPatchKind | undefined = explicitKind ?? (paidMark ? 'remove' : undefined);
+    const cropOnly = Boolean(paidMark || (patchKind !== undefined && REMOVAL_REPAIR_PATCH_KINDS.has(patchKind)));
     let prompt = source.generative.prompt;
     if (patchKind) {
       try {
@@ -51,14 +67,19 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
         throw error;
       }
     }
+    // The soft zone travels to the carrier composition, which weights it before its seam blend and pixel lock (a cut
+    // here, after the lock, could only see a zero ring residual and would stamp a hard edge over the blended seam).
+    const softZone = removalZone && sameCropGrid(removalZone, rgbCrop)
+      ? { core: removalZone.core, protect: removalZone.protect } : null;
     return ctx.runGenerative({
-      ...(paidMark ? { cropOnly: true as const } : {}),
+      ...(cropOnly ? { cropOnly: true as const } : {}),
       ...(patchKind ? { patchKind } : {}),
       prompt,
       refs: source.generative.refs,
       rgbCrop,
       alpha,
       ring,
+      ...(softZone ? { softZone } : {}),
     });
   },
 });

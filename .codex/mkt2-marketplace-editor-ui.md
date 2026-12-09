@@ -1079,7 +1079,7 @@ The focused E2E is extended for real focused Stop completion, single accessible 
 normal keyboard scrolling to near-bottom export at 375 × 812, actual downloaded completion
 JSON, and a positive scrolled results screenshot. It was **not yet run** at this historical
 checkpoint, which waited for
-`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready`.
+`~/Projects/Photo Editor Research/astra-lanes/out/mkt2-fix-browser.ready`.
 The final integration follow-up received the exclusive browser slot explicitly at launch.
 
 ### Frozen implementation and bundle receipt
@@ -1124,7 +1124,7 @@ and census qualification, including positive results screenshots, is recorded be
 
 ## Final combined Phase 1 browser and census receipt — 2026-11-06
 
-Checkout: `/Users/josenunez/Projects/pe-harness-wt/mkt2-takeover-integration`.
+Checkout: `~/Projects/pe-harness-wt/mkt2-takeover-integration`.
 Branch: `codex/marketplace-ui-integration-20261106`. The clean starting/product source is
 `fe2ce813e0047e15c4a238004d503f128406214a`, combining approved CX1/DG2 and MKT2
 `fb3048bef` (implementation `1828d1d18`). The owner explicitly granted the exclusive heavy
@@ -1133,7 +1133,7 @@ No MKT1b candidate, Phase 2, provider/API call, other-checkout edit, merge, reba
 
 All final proof is retained outside Git at:
 
-`/Users/josenunez/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/`
+`~/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/`
 
 Its `README.md` indexes the evidence; `commands.jsonl` records exact commands, environment,
 timestamps and exit codes. `identity.json` records the starting checkout/runtime, and
@@ -1193,8 +1193,8 @@ excluding intake and UI work; this is not an end-to-end responsiveness measureme
 Both full serial tours pass. Commands use separate free port **5320**, after Playwright exits:
 
 ```bash
-node scripts/ui-census.mjs --port 5320 --concurrency 1 --out '/Users/josenunez/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/census-initial'
-node scripts/ui-census.mjs --port 5320 --concurrency 1 --out '/Users/josenunez/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/census-final'
+node scripts/ui-census.mjs --port 5320 --concurrency 1 --out '~/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/census-initial'
+node scripts/ui-census.mjs --port 5320 --concurrency 1 --out '~/Projects/Photo Editor Research/astra-lanes/integration-20261106/mkt2-phase1-browser-final/census-final'
 ```
 
 The initial tour measures `tablet1024touch / hub.marketplace / clipped` falling **1 → 0**

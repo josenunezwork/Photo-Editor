@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -40,18 +41,19 @@ import {
 import { cropRgba, readImageRgba, resizeRgbaBilinear } from './imageIo';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 const execFileAsync = promisify(execFile);
 const EXECUTORS_PY = fileURLToPath(new URL('./forgeExecutors.py', import.meta.url));
 
-const SCRATCH_OUT_ROOT = '/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out';
+const SCRATCH_OUT_ROOT = '/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad/codex/out';
 export const DEFAULT_CONSENSUS_ARCHIVES = [
   `${SCRATCH_OUT_ROOT}/loopnoise2.report/main-a`,
   `${SCRATCH_OUT_ROOT}/loopnoise2.report/main-b`,
   `${SCRATCH_OUT_ROOT}/loopnoise6.report/main-b`,
 ] as const;
-export const DEFAULT_CONSENSUS_REFERENCE = '/Users/josenunez/.gimpshop-worktrees/cx-plan-judges1/node_modules/.cache/engine-judge-calibration/run';
-export const DEFAULT_MAIN_A2_ARCHIVE = '/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2';
+export const DEFAULT_CONSENSUS_REFERENCE = `${homedir()}/.gimpshop-worktrees/cx-plan-judges1/node_modules/.cache/engine-judge-calibration/run`;
+export const DEFAULT_MAIN_A2_ARCHIVE = `${homedir()}/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2`;
 export const DEFAULT_EXPANDED_MAIN_A = `${SCRATCH_OUT_ROOT}/plan-baseline5.report/main-a`;
 export const DEFAULT_EXPANDED_MAIN_B = `${SCRATCH_OUT_ROOT}/plan-baseline5.report/main-b`;
 
@@ -1264,7 +1266,7 @@ async function main() {
   process.stdout.write(json);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => {
     console.error(error instanceof Error ? error.stack ?? error.message : error);
     process.exitCode = 1;

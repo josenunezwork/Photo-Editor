@@ -3,7 +3,7 @@ set -euo pipefail
 workspace="$PWD"
 proof="$workspace/.tmp/r3tonematch"
 script='.tmp/r3tonematch/replay52Arm.ts'
-prepared='/Users/josenunez/.gimpshop-worktrees/cx-idcheck/.tmp/idcheck/rehearsal-inputs'
+prepared="$HOME/.gimpshop-worktrees/cx-idcheck/.tmp/idcheck/rehearsal-inputs"
 fixtures="$workspace/scripts/engine-eval/rehearsal-sam-fixtures"
 image=$(docker --context colima-gimpshop-image-agent image inspect --format '{{.Id}}' gimpshop/general-image-worker:cx-p23merge-main-40bf5141d)
 [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]

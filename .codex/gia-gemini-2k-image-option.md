@@ -8,7 +8,7 @@ The private JPEG profile checks exact carrier geometry before allocation and ind
 
 Only focused mocked adapter and real JPEG codec tests are authorized; no provider dispatch or credential access. Campaign guard must separately opt into exact 2K before any live canary. No quality claim follows from offline checks.
 
-Validation: Node 24 existing binary `/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node`, Vitest exact two focused files: 14/14 passed (4.02 seconds). `git diff --check` passed. Initial existing PATH Node 26 run found decimal-megapixel floating rounding at exact 4.287488; the 4.3 codec bound plus exact carrier guards fixes it. A subsequent Node 26 run was interrupted while a large generic deep-equality assertion consumed time; the full-pixel assertion now uses byte-buffer equality. Accepted proof is the completed Node 24 run. No provider calls, key access, long suite or browser checks.
+Validation: Node 24 existing binary `~/.npm/_npx/387698761821791d/node_modules/node/bin/node`, Vitest exact two focused files: 14/14 passed (4.02 seconds). `git diff --check` passed. Initial existing PATH Node 26 run found decimal-megapixel floating rounding at exact 4.287488; the 4.3 codec bound plus exact carrier guards fixes it. A subsequent Node 26 run was interrupted while a large generic deep-equality assertion consumed time; the full-pixel assertion now uses byte-buffer equality. Accepted proof is the completed Node 24 run. No provider calls, key access, long suite or browser checks.
 
 ## Documented 1K carrier audit
 

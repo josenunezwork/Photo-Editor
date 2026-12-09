@@ -97,14 +97,14 @@ function fixed16ArrayTag(values: readonly number[]): Uint8Array {
  * maps a device value to linear light, so the samples are the sRGB→linear
  * direction; the three channels share one identical curve.
  */
-function toneCurveTag(): Uint8Array {
+function toneCurveTag(toLinear: (encoded: number) => number): Uint8Array {
   const bytes = new Uint8Array(12 + TRC_SAMPLE_COUNT * 2);
   const view = new DataView(bytes.buffer);
   writeSignature(view, 0, 'curv');
   view.setUint32(8, TRC_SAMPLE_COUNT, false);
 
   for (let index = 0; index < TRC_SAMPLE_COUNT; index += 1) {
-    const linear = srgbToLinearChannel(index / (TRC_SAMPLE_COUNT - 1));
+    const linear = Math.min(1, Math.max(0, toLinear(index / (TRC_SAMPLE_COUNT - 1))));
     view.setUint16(12 + index * 2, Math.round(linear * TRC_SAMPLE_MAX), false);
   }
 
@@ -140,20 +140,39 @@ function align4(offset: number): number {
   return offset % 4 === 0 ? offset : offset + (4 - (offset % 4));
 }
 
-function buildSrgbIccProfile(): Uint8Array {
-  const toneCurve = toneCurveTag();
+/** What distinguishes one matrix-TRC RGB profile from another; everything else in the profile is fixed. */
+export interface MatrixTrcProfileSpec {
+  description: string;
+  /** Primaries as XYZ, already adapted to the D50 connection space. */
+  red: readonly number[];
+  green: readonly number[];
+  blue: readonly number[];
+  /** The encoded-to-linear transfer function, on 0..1. */
+  toLinear: (encoded: number) => number;
+}
+
+/** Adapts a D65 XYZ colour to the D50 connection space with the same Bradford matrix the profile declares. */
+export function adaptD65ToD50(xyz: readonly number[]): [number, number, number] {
+  const m = BRADFORD_D65_TO_D50;
+  const [x = 0, y = 0, z = 0] = xyz;
+  return [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
+}
+
+/** Builds a D65 RGB working-space profile in the same fixed, reproducible shape as the sRGB one. */
+export function buildMatrixTrcIccProfile(spec: MatrixTrcProfileSpec): Uint8Array {
+  const toneCurve = toneCurveTag(spec.toLinear);
   // rTRC/gTRC/bTRC are byte-identical, so they share a single tag element —
   // explicitly permitted by ICC and what every reference profile does.
   const tags: ProfileTag[] = [
     { data: toneCurve, signature: 'bTRC' },
-    { data: xyzTag(BLUE_PRIMARY), signature: 'bXYZ' },
+    { data: xyzTag(spec.blue), signature: 'bXYZ' },
     { data: fixed16ArrayTag(BRADFORD_D65_TO_D50), signature: 'chad' },
     { data: textTag(PROFILE_COPYRIGHT), signature: 'cprt' },
-    { data: textDescriptionTag(PROFILE_DESCRIPTION), signature: 'desc' },
+    { data: textDescriptionTag(spec.description), signature: 'desc' },
     { data: toneCurve, signature: 'gTRC' },
-    { data: xyzTag(GREEN_PRIMARY), signature: 'gXYZ' },
+    { data: xyzTag(spec.green), signature: 'gXYZ' },
     { data: toneCurve, signature: 'rTRC' },
-    { data: xyzTag(RED_PRIMARY), signature: 'rXYZ' },
+    { data: xyzTag(spec.red), signature: 'rXYZ' },
     { data: xyzTag(D50_WHITE_POINT), signature: 'wtpt' },
   ].sort((left, right) => (left.signature < right.signature ? -1 : left.signature > right.signature ? 1 : 0));
 
@@ -217,6 +236,8 @@ let cachedProfile: Uint8Array | null = null;
  * writers copy it into their own output buffer.
  */
 export function srgbIccProfile(): Uint8Array {
-  cachedProfile ??= buildSrgbIccProfile();
+  cachedProfile ??= buildMatrixTrcIccProfile({
+    description: PROFILE_DESCRIPTION, red: RED_PRIMARY, green: GREEN_PRIMARY, blue: BLUE_PRIMARY, toLinear: srgbToLinearChannel,
+  });
   return cachedProfile;
 }

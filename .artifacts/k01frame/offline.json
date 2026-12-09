@@ -1,7 +1,7 @@
 {
   "revision": "6a0f01eefe091dd3140d23e481f1360b66c07c9c",
   "baseline": "783d58b19f71ca307907b81bc4f6008a8f41403b",
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/census6/census6-c3a0db04f",
+  "archive": "~/.gimpshop-tools/paid-receipts/census6/census6-c3a0db04f",
   "typecheck": "passed",
   "typecheckScripts": "passed",
   "baselineFailingFirst": {

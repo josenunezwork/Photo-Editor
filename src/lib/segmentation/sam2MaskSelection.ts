@@ -1,0 +1,616 @@
+// Which of the object model's three candidate masks a Point click or a Brush stroke means, and how the chosen
+// 256-square logits become a document-sized mask. Ported from the measured rules of the markseg spike (2026-12-08,
+// 8 demo photos plus 8 untuned cross-check photos), not from the original plan:
+//
+// - Click, "c0-first": candidate 0 is almost always the whole object, but its predicted IoU is often low (0.02 to
+//   0.6 on a lamp, sneaker, headphones, watch), so any IoU floor or "largest valid" ranking rejects exactly the
+//   whole-object mask (that rule scored 2/8; c0-first 6/8). Take c0 when it holds the click and covers at most 0.65
+//   of the frame. Otherwise the largest candidate that holds the click, is object-sized, touches fewer than three
+//   frame edges and has a competitive IoU. Otherwise nothing: a background click is refused, never answered with the
+//   best-scoring wall (the spike's argmax fallback let a white backdrop through on a white-on-white sneaker).
+// - Stroke, "rule E": one decode per sampled stroke point, the click rule per point, then the union. A point whose
+//   mask is frame-sized, touches three edges, or covers more than three times the median of the others landed on
+//   the background and is dropped. The rest vote: masks that overlap (half of the smaller one inside the other)
+//   form one object; the object most points landed on wins, and another survives only if nearly as many points
+//   landed on it (a stroke split evenly across two objects keeps both for Ask's Brush gate to judge). So the tail of
+//   a mug scribble that ran onto the table (5 points on the mug, 3 on the table, measured) is dropped, and so is a
+//   point that fell on the fabric inside a headphone band. Inside an object seen by three or more points, a pixel
+//   needs two of them: one point's loose hull (headphones plus a rim of fabric, measured) adds nothing alone.
+// - Click follow-up: one more decode of the click together with the far end of its mask, used only when that answer
+//   is the same object plus an attached part (selectClickPairPlane); the model has no box or negative prompt, but it
+//   takes two positive points.
+// - Click contact seeds: one more single-point decode just beyond each end of the chosen mask (below, above, left,
+//   right of its outermost cells), unioned only when that point's mask shares a part with the chosen one. The model
+//   sees a lamp's shade+stem and its stem+base as two objects (a click on the shade never returns the base in any
+//   candidate, even with a second point at the stem's end); a point just below the stem lands on the base, and its
+//   mask shares the stem (selectClickSeedPlane).
+// - Both: holes enclosed by the mask and smaller than 1 % of its area are filled (model speckle in texture; a mug
+//   handle's hole is larger and stays), and loose islands under 1 % that hold no prompt point are removed.
+//
+// Worker-safe: pure functions over typed arrays.
+
+import { PROMPT_OBJECT_CANDIDATES, PROMPT_OBJECT_MASK_SIZE } from './promptObjectModel';
+import type { PromptPoint } from './sam2PromptEncode';
+
+const M = PROMPT_OBJECT_MASK_SIZE;
+const PLANE = M * M;
+
+/** Above this share of the frame a candidate is the background, not an object. */
+export const PROMPT_MASK_MAX_COVERAGE = 0.65;
+export const PROMPT_MASK_MIN_COVERAGE = 0.001;
+/** A mask touching this many frame edges is the background or the surface the object stands on. */
+export const PROMPT_MASK_BACKGROUND_EDGES = 3;
+export const PROMPT_MASK_IOU_FLOOR = 0.65;
+export const PROMPT_MASK_IOU_MARGIN = 0.1;
+export const PROMPT_STROKE_OUTLIER_RATIO = 3;
+/** Two stroke points see one object when this share of the smaller mask lies inside the other. */
+export const PROMPT_STROKE_SAME_OBJECT_OVERLAP = 0.5;
+/** Another object survives only when at least this share of the winning object's point count landed on it. */
+export const PROMPT_STROKE_RUNNER_UP_RATIO = 0.75;
+export const PROMPT_MASK_HOLE_FRACTION = 0.01;
+export const PROMPT_MASK_ISLAND_FRACTION = 0.01;
+
+/** One decoder answer: three 256-square logit planes back to back, and their three predicted IoUs. */
+export interface PromptDecode {
+  readonly logits: Float32Array;
+  readonly iou: ArrayLike<number>;
+}
+
+export interface PromptCandidateStats {
+  readonly index: number;
+  readonly iou: number;
+  /** Share of the 256-square plane above zero. */
+  readonly coverage: number;
+  /** Share of the probe points that fall inside the candidate. */
+  readonly contains: number;
+  /** How many of the four frame edges the candidate touches. */
+  readonly edges: number;
+  /** Share of the candidate that lies inside candidate 0 (1 for candidate 0). Absent reads as 1. */
+  readonly insideFirst?: number;
+}
+
+function checkDecode(decode: PromptDecode): void {
+  if (decode.logits.length !== PROMPT_OBJECT_CANDIDATES * PLANE || decode.iou.length !== PROMPT_OBJECT_CANDIDATES) {
+    throw new Error('The object selector returned an unexpected output.');
+  }
+}
+
+export function candidatePlane(decode: PromptDecode, index: number): Float32Array {
+  return decode.logits.subarray(index * PLANE, (index + 1) * PLANE);
+}
+
+export function planeIndex(point: PromptPoint, width: number, height: number): number {
+  const x = Math.min(M - 1, Math.max(0, Math.floor((point.x * M) / width)));
+  const y = Math.min(M - 1, Math.max(0, Math.floor((point.y * M) / height)));
+  return y * M + x;
+}
+
+export function promptCandidateStats(decode: PromptDecode, probes: readonly PromptPoint[], width: number, height: number): PromptCandidateStats[] {
+  checkDecode(decode);
+  const stats: PromptCandidateStats[] = [];
+  const first = candidatePlane(decode, 0);
+  for (let k = 0; k < PROMPT_OBJECT_CANDIDATES; k++) {
+    const plane = candidatePlane(decode, k);
+    let area = 0, shared = 0;
+    for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { area++; if (first[i]! > 0) shared++; }
+    let top = false, bottom = false, left = false, right = false;
+    for (let i = 0; i < M; i++) {
+      top ||= plane[i]! > 0; bottom ||= plane[(M - 1) * M + i]! > 0;
+      left ||= plane[i * M]! > 0; right ||= plane[i * M + M - 1]! > 0;
+    }
+    const inside = probes.filter((p) => plane[planeIndex(p, width, height)]! > 0).length;
+    stats.push({
+      index: k,
+      iou: Number(decode.iou[k]),
+      coverage: area / PLANE,
+      contains: probes.length ? inside / probes.length : 0,
+      edges: Number(top) + Number(bottom) + Number(left) + Number(right),
+      insideFirst: area ? shared / area : 1,
+    });
+  }
+  return stats;
+}
+
+/** A smaller candidate this confident... */
+export const PROMPT_MASK_ON_SURFACE_IOU = 0.65;
+/** ...with less than this share of it inside candidate 0 means candidate 0 is the surface it lies on. */
+export const PROMPT_MASK_ON_SURFACE_INSIDE = 0.75;
+
+/**
+ * A thin thing lying on a surface (a spoon on its saucer, a chain on the linen it encloses, a bag's strap against the
+ * backdrop between it and the bag): candidate 0 holds the click only because the thing is one or two 256-plane cells
+ * wide, and is the surface beside it. The thing itself is a smaller candidate the model is confident about, and most
+ * of it lies outside candidate 0 (0.39 to 0.68 inside, measured). A part of candidate 0's object (a teapot's handle,
+ * a pendant) lies inside it (0.92 or more on 24 photos, thinselect 2026-12-08), so c0-first keeps those. Returns that candidate, the
+ * largest when two qualify, or null.
+ */
+function candidateOnSurface(stats: readonly PromptCandidateStats[], first: PromptCandidateStats): number | null {
+  const on = stats.filter((s) => s.index !== 0 && s.contains > 0 && s.iou >= PROMPT_MASK_ON_SURFACE_IOU
+    && (s.insideFirst ?? 1) < PROMPT_MASK_ON_SURFACE_INSIDE && s.coverage >= PROMPT_MASK_MIN_COVERAGE
+    && s.coverage < first.coverage && s.edges < PROMPT_MASK_BACKGROUND_EDGES);
+  return on.length ? on.reduce((a, b) => (b.coverage > a.coverage ? b : a)).index : null;
+}
+
+/** The click rule over candidate stats measured at the click; null means "no object here". */
+export function pickClickCandidate(stats: readonly PromptCandidateStats[]): number | null {
+  const first = stats.find((s) => s.index === 0);
+  if (first && first.contains > 0 && first.coverage <= PROMPT_MASK_MAX_COVERAGE) return candidateOnSurface(stats, first) ?? 0;
+  const maxIou = Math.max(...stats.map((s) => s.iou));
+  const floor = Math.max(PROMPT_MASK_IOU_FLOOR, maxIou - PROMPT_MASK_IOU_MARGIN);
+  const valid = stats.filter((s) => s.contains > 0 && s.coverage >= PROMPT_MASK_MIN_COVERAGE && s.coverage <= PROMPT_MASK_MAX_COVERAGE
+    && s.edges < PROMPT_MASK_BACKGROUND_EDGES && s.iou >= floor);
+  if (!valid.length) return null;
+  return valid.reduce((a, b) => (b.coverage > a.coverage ? b : a)).index;
+}
+
+export interface PromptPlaneChoice {
+  /** 256-square logits of the chosen mask (for a stroke, the per-pixel maximum of the kept points' masks). */
+  readonly plane: Float32Array;
+  readonly candidates: readonly number[];
+  readonly dropped: number;
+}
+
+export function selectClickPlane(decode: PromptDecode, click: PromptPoint, width: number, height: number): PromptPlaneChoice | null {
+  const k = pickClickCandidate(promptCandidateStats(decode, [click], width, height));
+  return k === null ? null : { plane: candidatePlane(decode, k).slice(), candidates: [k], dropped: 0 };
+}
+
+export interface PromptPointDecode extends PromptDecode {
+  readonly point: PromptPoint;
+}
+
+export function selectStrokePlane(decodes: readonly PromptPointDecode[], width: number, height: number): PromptPlaneChoice | null {
+  const picks: { plane: Float32Array; coverage: number; index: number; inside: Uint8Array; area: number }[] = [];
+  for (const decode of decodes) {
+    const stats = promptCandidateStats(decode, [decode.point], width, height);
+    const k = pickClickCandidate(stats);
+    if (k === null) continue;
+    const s = stats[k]!;
+    if (s.coverage > PROMPT_MASK_MAX_COVERAGE || s.edges >= PROMPT_MASK_BACKGROUND_EDGES) continue;
+    const plane = candidatePlane(decode, k);
+    const inside = new Uint8Array(PLANE);
+    let area = 0;
+    for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { inside[i] = 1; area++; }
+    picks.push({ plane, coverage: s.coverage, index: k, inside, area });
+  }
+  if (!picks.length) return null;
+  const sorted = picks.map((p) => p.coverage).sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  const median = sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  const sized = picks.filter((p) => p.coverage <= PROMPT_STROKE_OUTLIER_RATIO * median);
+  // Group the points by the object they saw (overlapping masks, transitively), then let the points vote.
+  const group = sized.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  for (let i = 0; i < sized.length; i++) {
+    for (let j = i + 1; j < sized.length; j++) {
+      let shared = 0;
+      const a = sized[i]!.inside, b = sized[j]!.inside;
+      for (let p = 0; p < PLANE; p++) shared += a[p]! & b[p]!;
+      if (shared >= PROMPT_STROKE_SAME_OBJECT_OVERLAP * Math.min(sized[i]!.area, sized[j]!.area)) group[root(i)] = root(j);
+    }
+  }
+  const members = new Map<number, number[]>();
+  sized.forEach((_, i) => members.set(root(i), [...(members.get(root(i)) ?? []), i]));
+  const most = Math.max(...[...members.values()].map((m) => m.length));
+  const plane = new Float32Array(PLANE).fill(-Infinity);
+  let kept = 0;
+  const candidates: number[] = [];
+  for (const ids of members.values()) {
+    if (ids.length < PROMPT_STROKE_RUNNER_UP_RATIO * most) continue;
+    kept += ids.length;
+    const need = ids.length >= 3 ? 2 : 1;
+    for (let p = 0; p < PLANE; p++) {
+      let votes = 0, best = -Infinity, low = -Infinity;
+      for (const id of ids) {
+        const v = sized[id]!.plane[p]!;
+        if (v > 0) { votes++; if (v > best) best = v; } else if (v > low) low = v;
+      }
+      // Per-pixel maximum of logits (the union) where enough points agree; elsewhere the strongest "outside" logit.
+      const value = votes >= need ? best : votes > 0 ? Math.min(low, -1) : low;
+      if (value > plane[p]!) plane[p] = value;
+    }
+    candidates.push(...ids.map((id) => sized[id]!.index));
+  }
+  for (let p = 0; p < PLANE; p++) if (!Number.isFinite(plane[p]!)) plane[p] = -1;
+  return { plane, candidates, dropped: decodes.length - kept };
+}
+
+/**
+ * Bilinear upsample of 256-square logits to `width` x `height` (half-pixel centres) and threshold above zero, so
+ * the outline is smooth at document size instead of 256-step stairs. Returns 0/255 alpha.
+ */
+export function upsamplePromptLogits(plane: Float32Array, width: number, height: number): Uint8Array {
+  if (plane.length !== PLANE || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+    throw new Error('Invalid mask for the object selector.');
+  }
+  const out = new Uint8Array(width * height);
+  const x0s = new Int32Array(width), x1s = new Int32Array(width), wxs = new Float32Array(width);
+  for (let x = 0; x < width; x++) {
+    const fx = Math.max(0, Math.min(M - 1, ((x + 0.5) * M) / width - 0.5));
+    x0s[x] = Math.floor(fx); x1s[x] = Math.min(M - 1, x0s[x]! + 1); wxs[x] = fx - x0s[x]!;
+  }
+  for (let y = 0; y < height; y++) {
+    const fy = Math.max(0, Math.min(M - 1, ((y + 0.5) * M) / height - 0.5));
+    const y0 = Math.floor(fy), y1 = Math.min(M - 1, y0 + 1), wy = fy - y0;
+    const r0 = y0 * M, r1 = y1 * M, row = y * width;
+    for (let x = 0; x < width; x++) {
+      const x0 = x0s[x]!, x1 = x1s[x]!, wx = wxs[x]!;
+      const top = plane[r0 + x0]! * (1 - wx) + plane[r0 + x1]! * wx;
+      const bottom = plane[r1 + x0]! * (1 - wx) + plane[r1 + x1]! * wx;
+      const v = top * (1 - wy) + bottom * wy;
+      out[row + x] = v > 0 ? 255 : 0;
+    }
+  }
+  return out;
+}
+
+/** Fills 4-connected background regions that do not reach the frame edge and are under `maxFraction` of the mask's area. */
+export function fillSmallHoles(mask: Uint8Array, width: number, height: number, maxFraction = PROMPT_MASK_HOLE_FRACTION): number {
+  let area = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i]) area++;
+  const limit = maxFraction * area;
+  const seen = new Uint8Array(mask.length), stack = new Int32Array(mask.length), component: number[] = [];
+  let filled = 0;
+  for (let start = 0; start < mask.length; start++) {
+    if (mask[start] || seen[start]) continue;
+    let top = 0, edge = false;
+    component.length = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top]!;
+      component.push(i);
+      const x = i % width, y = (i - x) / width;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) edge = true;
+      if (x > 0 && !mask[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack[top++] = i - 1; }
+      if (x < width - 1 && !mask[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack[top++] = i + 1; }
+      if (y > 0 && !mask[i - width] && !seen[i - width]) { seen[i - width] = 1; stack[top++] = i - width; }
+      if (y < height - 1 && !mask[i + width] && !seen[i + width]) { seen[i + width] = 1; stack[top++] = i + width; }
+    }
+    if (!edge && component.length < limit) { for (const i of component) mask[i] = 255; filled += component.length; }
+  }
+  return filled;
+}
+
+/**
+ * Clears 8-connected mask islands under `minFraction` of the mask's area that hold none of `keep` (the prompt
+ * points), so stray specks on a neighbour go but a small part the person pointed at stays.
+ */
+export function removeSmallIslands(mask: Uint8Array, width: number, height: number, keep: readonly PromptPoint[] = [], minFraction = PROMPT_MASK_ISLAND_FRACTION): number {
+  let area = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i]) area++;
+  const limit = minFraction * area;
+  const kept = new Set(keep.map((p) => Math.min(height - 1, Math.max(0, Math.floor(p.y))) * width + Math.min(width - 1, Math.max(0, Math.floor(p.x)))));
+  const seen = new Uint8Array(mask.length), stack = new Int32Array(mask.length), component: number[] = [];
+  let removed = 0;
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start] || seen[start]) continue;
+    let top = 0, holdsPoint = false;
+    component.length = 0;
+    stack[top++] = start; seen[start] = 1;
+    while (top) {
+      const i = stack[--top]!;
+      component.push(i);
+      if (kept.has(i)) holdsPoint = true;
+      const x = i % width, y = (i - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if ((dx === 0 && dy === 0) || nx < 0 || nx >= width) continue;
+          const j = ny * width + nx;
+          if (mask[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+        }
+      }
+    }
+    if (!holdsPoint && component.length < limit) { for (const i of component) mask[i] = 0; removed += component.length; }
+  }
+  return removed;
+}
+
+export interface PromptMask {
+  readonly width: number;
+  readonly height: number;
+  /** 0/255 per pixel. */
+  readonly alpha: Uint8Array;
+  readonly coverage: number;
+}
+
+/** The chosen logits to the final document-sized mask: upsample, fill speckle holes, drop stray islands. */
+export function finishPromptMask(plane: Float32Array, width: number, height: number, points: readonly PromptPoint[]): PromptMask {
+  const alpha = upsamplePromptLogits(plane, width, height);
+  fillSmallHoles(alpha, width, height);
+  removeSmallIslands(alpha, width, height, points);
+  let area = 0;
+  for (let i = 0; i < alpha.length; i++) if (alpha[i]) area++;
+  return { width, height, alpha, coverage: area / alpha.length };
+}
+
+/** Cells of a plane above zero, as a 0/1 map, and their count. */
+function insideOf(plane: Float32Array): { inside: Uint8Array; area: number } {
+  const inside = new Uint8Array(PLANE);
+  let area = 0;
+  for (let i = 0; i < PLANE; i++) if (plane[i]! > 0) { inside[i] = 1; area++; }
+  return { inside, area };
+}
+
+/**
+ * The follow-up prompt for a click: the interior cell of the chosen mask farthest from the click (in `width` x
+ * `height` pixels), so a second decode of the click and that point together can reach a part attached beyond it.
+ * Null when the click found no object or the mask has no interior cell.
+ */
+export function clickFollowUpPoint(decode: PromptDecode, click: PromptPoint, width: number, height: number): PromptPoint | null {
+  const k = pickClickCandidate(promptCandidateStats(decode, [click], width, height));
+  if (k === null) return null;
+  const { inside } = insideOf(candidatePlane(decode, k));
+  let best = -1, bestDistance = -1;
+  for (let y = 1; y < M - 1; y++) {
+    for (let x = 1; x < M - 1; x++) {
+      const i = y * M + x;
+      if (!inside[i] || !inside[i - 1] || !inside[i + 1] || !inside[i - M] || !inside[i + M]) continue;
+      const dx = ((x + 0.5) * width) / M - click.x, dy = ((y + 0.5) * height) / M - click.y;
+      const distance = dx * dx + dy * dy;
+      if (distance > bestDistance) { bestDistance = distance; best = i; }
+    }
+  }
+  return best < 0 ? null : { x: (((best % M) + 0.5) * width) / M, y: ((Math.floor(best / M) + 0.5) * height) / M };
+}
+
+/** Cells of `mask` in 8-connected parts that do not touch `anchor` (a second object somewhere else in the frame). */
+function detachedArea(mask: Uint8Array, anchor: Uint8Array): number {
+  const seen = new Uint8Array(PLANE), stack = new Int32Array(PLANE);
+  let top = 0, attached = 0, area = 0;
+  for (let i = 0; i < PLANE; i++) {
+    if (mask[i]) area++;
+    if (mask[i] && anchor[i]) { seen[i] = 1; stack[top++] = i; }
+  }
+  while (top) {
+    const i = stack[--top]!;
+    attached++;
+    const x = i % M, y = (i - x) / M;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= M) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= M) continue;
+        const j = ny * M + nx;
+        if (mask[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+      }
+    }
+  }
+  return area - attached;
+}
+
+/** The second mask must keep this share of the first. */
+export const PROMPT_PAIR_KEEPS_FIRST = 0.9;
+/** The second mask replaces the first only when it adds at least this share of it... */
+export const PROMPT_PAIR_MIN_GROWTH = 0.03;
+/** ...and at most this share (an attached part, not the table it stands on). */
+export const PROMPT_PAIR_MAX_GROWTH = 1;
+
+export interface PromptPairDecision {
+  readonly choice: PromptPlaneChoice | null;
+  /** Why the follow-up mask was used or not, for receipts and tests. */
+  readonly reason: 'no-object' | 'first-only' | 'no-pair-candidate' | 'loses-first' | 'no-growth' | 'grows-too-much' | 'more-frame-edges' | 'detached' | 'pair';
+}
+
+/**
+ * Point mark with a follow-up: `first` is the click alone, `second` the click plus {@link clickFollowUpPoint}. The
+ * second decode's candidates qualify only as objects (both points inside, under the coverage cap, fewer than three
+ * frame edges) that keep nearly all of the first mask, grow it by a part's worth (3 % to 100 %), touch no frame edge
+ * the first did not and add nothing detached from it; the qualifying one with the highest predicted IoU is used.
+ * Otherwise the answer is exactly the click alone. Measured on the 8 demo photos (markstable, 2026-12-08): the
+ * bottle's cap and the whole headphones on a click on one cup are added; 23 of 27 marks are unchanged. The lamp's
+ * base is not added (the only candidate that reaches it also touches the frame's bottom edge, and is ragged).
+ */
+export function selectClickPairPlane(first: PromptDecode, second: PromptPointsDecode | null, click: PromptPoint, width: number, height: number): PromptPairDecision {
+  const one = selectClickPlane(first, click, width, height);
+  if (!one) return { choice: null, reason: 'no-object' };
+  if (!second) return { choice: one, reason: 'first-only' };
+  const firstStats = promptCandidateStats(first, [click], width, height)[one.candidates[0]!]!;
+  const pairStats = promptCandidateStats(second, second.points, width, height);
+  const objects = pairStats.filter((s) => s.contains === 1 && s.coverage <= PROMPT_MASK_MAX_COVERAGE && s.edges < PROMPT_MASK_BACKGROUND_EDGES);
+  if (!objects.length) return { choice: one, reason: 'no-pair-candidate' };
+  const a = insideOf(one.plane);
+  let reason: PromptPairDecision['reason'] = 'no-pair-candidate';
+  let best: { index: number; iou: number } | null = null;
+  for (const pick of objects) {
+    const b = insideOf(candidatePlane(second, pick.index));
+    let shared = 0;
+    for (let i = 0; i < PLANE; i++) shared += a.inside[i]! & b.inside[i]!;
+    if (shared < PROMPT_PAIR_KEEPS_FIRST * a.area) { reason = 'loses-first'; continue; }
+    if (b.area < (1 + PROMPT_PAIR_MIN_GROWTH) * a.area) { reason = 'no-growth'; continue; }
+    if (b.area > (1 + PROMPT_PAIR_MAX_GROWTH) * a.area) { reason = 'grows-too-much'; continue; }
+    if (pick.edges > firstStats.edges) { reason = 'more-frame-edges'; continue; }
+    if (detachedArea(b.inside, a.inside) > PROMPT_MASK_ISLAND_FRACTION * b.area) { reason = 'detached'; continue; }
+    if (!best || pick.iou > best.iou) best = { index: pick.index, iou: pick.iou };
+  }
+  if (!best) return { choice: one, reason };
+  return { choice: { plane: candidatePlane(second, best.index).slice(), candidates: [one.candidates[0]!, best.index], dropped: 0 }, reason: 'pair' };
+}
+
+/** A contact seed lands this many 256-plane cells beyond the chosen mask's outermost cell (about 3 % of the frame). */
+export const PROMPT_SEED_GAP = 7;
+/** A seed's mask joins only when at least this share of it lies inside the chosen mask (they share a part)... */
+export const PROMPT_SEED_SHARES_SEED = 0.2;
+/** ...and it covers at least this share of the chosen mask (a shared stem, not a sliver along the outline). */
+export const PROMPT_SEED_SHARES_FIRST = 0.1;
+/** A chosen mask touching more frame edges than this is a backdrop region; it is never grown. */
+export const PROMPT_SEED_MAX_FIRST_EDGES = 1;
+
+/** Which frame edges a plane's mask touches, as top/bottom/left/right bits. */
+function edgeBits(inside: Uint8Array): number {
+  let bits = 0;
+  for (let i = 0; i < M; i++) {
+    if (inside[i]) bits |= 1;
+    if (inside[(M - 1) * M + i]) bits |= 2;
+    if (inside[i * M]) bits |= 4;
+    if (inside[i * M + M - 1]) bits |= 8;
+  }
+  return bits;
+}
+const bitCount = (bits: number) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1) + ((bits >> 3) & 1);
+
+/** The 8-connected part of `inside` that holds `cell`, or null when the cell is outside. */
+export function partAt(inside: Uint8Array, cell: number): Uint8Array | null {
+  if (!inside[cell]) return null;
+  const part = new Uint8Array(PLANE), stack = new Int32Array(PLANE);
+  let top = 0;
+  part[cell] = 1; stack[top++] = cell;
+  while (top) {
+    const i = stack[--top]!;
+    const x = i % M, y = (i - x) / M;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= M) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= M) continue;
+        const j = ny * M + nx;
+        if (inside[j] && !part[j]) { part[j] = 1; stack[top++] = j; }
+      }
+    }
+  }
+  return part;
+}
+
+/**
+ * Contact seeds for a click's chosen `plane`: just beyond the outermost cells of the part holding the click, below,
+ * above, left and right (each at the median of the outermost three rows or columns, {@link PROMPT_SEED_GAP} cells
+ * out), in `width` x `height` pixels. Specks elsewhere in the plane are ignored, a seed off the frame or back inside
+ * the mask is skipped, and a backdrop-like mask (more than {@link PROMPT_SEED_MAX_FIRST_EDGES} frame edges) gets none.
+ */
+export function clickContactSeeds(plane: Float32Array, click: PromptPoint, width: number, height: number): PromptPoint[] {
+  const { inside } = insideOf(plane);
+  const part = partAt(inside, planeIndex(click, width, height));
+  if (!part || bitCount(edgeBits(part)) > PROMPT_SEED_MAX_FIRST_EDGES) return [];
+  let minX = M, maxX = -1, minY = M, maxY = -1;
+  for (let i = 0; i < PLANE; i++) {
+    if (!part[i]) continue;
+    const x = i % M, y = (i - x) / M;
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]!;
+  const along = (rows: boolean, from: number, to: number) => {
+    const values: number[] = [];
+    for (let i = 0; i < PLANE; i++) {
+      if (!part[i]) continue;
+      const x = i % M, y = (i - x) / M, v = rows ? y : x;
+      if (v >= from && v <= to) values.push(rows ? x : y);
+    }
+    return median(values);
+  };
+  const cells: [number, number][] = [
+    [along(true, maxY - 2, maxY), maxY + PROMPT_SEED_GAP],
+    [along(true, minY, minY + 2), minY - PROMPT_SEED_GAP],
+    [minX - PROMPT_SEED_GAP, along(false, minX, minX + 2)],
+    [maxX + PROMPT_SEED_GAP, along(false, maxX - 2, maxX)],
+  ];
+  return cells
+    .filter(([x, y]) => x >= 0 && x < M && y >= 0 && y < M && !inside[y * M + x])
+    .map(([x, y]) => ({ x: ((x + 0.5) * width) / M, y: ((y + 0.5) * height) / M }));
+}
+
+export interface PromptSeedDecision {
+  readonly choice: PromptPlaneChoice;
+  /** Per seed decode, whether its mask joined and if not why, for receipts and tests. */
+  readonly seeds: readonly ('joined' | 'no-object' | 'backdrop' | 'more-frame-edges' | 'no-shared-part' | 'no-growth' | 'grows-too-much' | 'detached')[];
+}
+
+/**
+ * Grows a click's chosen mask with the masks its contact seeds ({@link clickContactSeeds}) found. A seed's mask (the
+ * click rule at the seed) joins only when it is an object (under the coverage cap, fewer than three frame edges,
+ * no frame edge the chosen mask does not touch), shares a part with the chosen mask (at least
+ * {@link PROMPT_SEED_SHARES_SEED} of it inside, covering {@link PROMPT_SEED_SHARES_FIRST} of the chosen mask; a
+ * shadow or table beside the object shares nothing), grows it by 3 % to 100 % and adds nothing detached. Joined
+ * masks are unioned as a per-pixel logit maximum, and the union must still grow by at most 100 %; otherwise the
+ * answer is exactly `first`. Measured on the 8 demo photos (markbase, 2026-12-08): the lamp's base joins a click on
+ * its shade (the base's mask shares the stem).
+ */
+export function selectClickSeedPlane(first: PromptPlaneChoice, seeds: readonly PromptPointDecode[], width: number, height: number): PromptSeedDecision {
+  const a = insideOf(first.plane);
+  const firstEdges = edgeBits(a.inside);
+  const union = first.plane.slice();
+  const reasons: PromptSeedDecision['seeds'][number][] = [];
+  const added: number[] = [];
+  for (const seed of seeds) {
+    const stats = promptCandidateStats(seed, [seed.point], width, height);
+    const k = pickClickCandidate(stats);
+    if (k === null) { reasons.push('no-object'); continue; }
+    if (stats[k]!.coverage > PROMPT_MASK_MAX_COVERAGE || stats[k]!.edges >= PROMPT_MASK_BACKGROUND_EDGES) { reasons.push('backdrop'); continue; }
+    const plane = candidatePlane(seed, k);
+    const b = insideOf(plane);
+    if (edgeBits(b.inside) & ~firstEdges) { reasons.push('more-frame-edges'); continue; }
+    let shared = 0, grown = 0;
+    for (let i = 0; i < PLANE; i++) { shared += a.inside[i]! & b.inside[i]!; grown += b.inside[i]! & (1 - a.inside[i]!); }
+    if (shared < PROMPT_SEED_SHARES_SEED * b.area || shared < PROMPT_SEED_SHARES_FIRST * a.area) { reasons.push('no-shared-part'); continue; }
+    if (grown < PROMPT_PAIR_MIN_GROWTH * a.area) { reasons.push('no-growth'); continue; }
+    if (grown > PROMPT_PAIR_MAX_GROWTH * a.area) { reasons.push('grows-too-much'); continue; }
+    const joined = new Uint8Array(PLANE);
+    for (let i = 0; i < PLANE; i++) joined[i] = a.inside[i]! | b.inside[i]!;
+    if (detachedArea(joined, a.inside) > PROMPT_MASK_ISLAND_FRACTION * b.area) { reasons.push('detached'); continue; }
+    reasons.push('joined');
+    added.push(k);
+    for (let i = 0; i < PLANE; i++) if (plane[i]! > union[i]!) union[i] = plane[i]!;
+  }
+  if (!added.length) return { choice: first, seeds: reasons };
+  const total = insideOf(union).area;
+  if (total > (1 + PROMPT_PAIR_MAX_GROWTH) * a.area) {
+    return { choice: first, seeds: reasons.map((r) => (r === 'joined' ? 'grows-too-much' : r)) };
+  }
+  return { choice: { plane: union, candidates: [...first.candidates, ...added], dropped: 0 }, seeds: reasons };
+}
+
+/**
+ * A click's decodes in the order the runtime makes them: the click alone, then the optional two-point follow-up
+ * (two points), then one single-point decode per contact seed. The pair rule runs first; the seeds grow its answer.
+ */
+export function selectClickMarkPlane(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptPlaneChoice | null {
+  const first = decodes[0];
+  if (!first) return null;
+  const pair = decodes.slice(1).find((d) => d.points.length === 2) ?? null;
+  const { choice } = selectClickPairPlane(first, pair, first.point, width, height);
+  if (!choice) return null;
+  const seeds = decodes.slice(1).filter((d) => d.points.length === 1);
+  return seeds.length ? selectClickSeedPlane(choice, seeds, width, height).choice : choice;
+}
+
+/** The contact seeds for a click whose decodes so far are `decodes` (the click alone, then the optional pair). */
+export function clickSeedPoints(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptPoint[] {
+  const first = decodes[0];
+  if (!first) return [];
+  const pair = decodes.slice(1).find((d) => d.points.length === 2) ?? null;
+  const { choice } = selectClickPairPlane(first, pair, first.point, width, height);
+  return choice ? clickContactSeeds(choice.plane, first.point, width, height) : [];
+}
+
+/** Point mark from all its decodes (see {@link selectClickMarkPlane}). Null means the click found no object. */
+export function resolveClickMarkMask(decodes: readonly PromptPointsDecode[], width: number, height: number): PromptMask | null {
+  const choice = selectClickMarkPlane(decodes, width, height);
+  return choice ? finishPromptMask(choice.plane, width, height, [decodes[0]!.point]) : null;
+}
+
+/** A decoder answer with every point of its prompt (`point` is the one it was decoded for). */
+export interface PromptPointsDecode extends PromptPointDecode {
+  readonly points: readonly PromptPoint[];
+}
+
+/** Point mark with a follow-up decode (see {@link selectClickPairPlane}). Null means the click found no object. */
+export function resolveClickPairMask(first: PromptDecode, second: PromptPointsDecode | null, click: PromptPoint, width: number, height: number): PromptMask | null {
+  const { choice } = selectClickPairPlane(first, second, click, width, height);
+  return choice ? finishPromptMask(choice.plane, width, height, [click]) : null;
+}
+
+/** Point mark: one decode of the click (plus padding). Null means the click found no object; fall back. */
+export function resolveClickMask(decode: PromptDecode, click: PromptPoint, width: number, height: number): PromptMask | null {
+  const choice = selectClickPlane(decode, click, width, height);
+  return choice ? finishPromptMask(choice.plane, width, height, [click]) : null;
+}
+
+/** Brush mark: one decode per sampled stroke point. Null means no point found an object; fall back. */
+export function resolveStrokeMask(decodes: readonly PromptPointDecode[], width: number, height: number): PromptMask | null {
+  const choice = selectStrokePlane(decodes, width, height);
+  return choice ? finishPromptMask(choice.plane, width, height, decodes.map((d) => d.point)) : null;
+}

@@ -19,7 +19,7 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { PlannerExecutableProfileError } from './claudeCliProcess';
-import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage } from './cliPlannerRetry';
+import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
@@ -92,6 +92,15 @@ export interface AgyCliTurnDiagnostic {
   readonly stream: AgyCliStreamDiagnostic | null;
   readonly usage: GeneralImageModelUsage | null;
   readonly sessionReused: boolean;
+  /** JSON-format retries this turn spent (0 or 1): unparseable text or a reply without the proposal envelope. */
+  readonly invalidJson: number;
+  /** Contract-refusal retries this turn spent (0 or 1): parsed JSON whose proposal the contract refused. */
+  readonly invalidProposal: number;
+  /** Silent-hang retries (0 or 1) and clean protocol-reset retries (0 or 1). */
+  readonly inactivityRetries: number;
+  readonly protocolErrorRetries: number;
+  /** The last admitted stream's envelope outcome; null when the reply parsed with its own `proposal` root or no stream was read. */
+  readonly proposalEnvelope: 'host-wrapped' | 'missing' | null;
   readonly chargedMicros: 0;
   readonly delivery: 'refused' | 'pending';
 }
@@ -276,6 +285,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let sessionReused = false;
       let stage: AgyCliTurnDiagnostic['stage'] = 'configuration';
       let delivered = false;
+      let invalidJsonRetries = 0;
+      let invalidProposalRetries = 0;
+      let inactivityRetries = 0;
+      let protocolErrorRetries = 0;
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
@@ -292,11 +305,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           throw new GeneralImageModelTurnError('model-provider-unavailable');
         }
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
-        let invalidJsonRetries = 0;
-        let invalidProposalRetries = 0;
         const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
-        let inactivityRetries = 0;
-        let protocolErrorRetries = 0;
         for (;;) {
           stage = 'process';
           let result: AgyProcessResult;
@@ -371,13 +380,16 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
           if (admission.error || admission.proposal === null) {
             const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+            // Unparseable text (binding-refused) and parsed JSON without the `{"proposal": ...}` envelope that host wrapping
+            // could not admit share the one JSON-format retry; invalid UTF-8 and tool or permission attempts never retry.
             const cleanBindingRefusalForRetry = error.reason === 'invalid-json'
-              && admission.diagnostic.admission === 'binding-refused'
+              && (admission.diagnostic.admission === 'binding-refused'
+                || (admission.diagnostic.admission === 'proposal-refused' && admission.diagnostic.proposalEnvelope === 'missing'))
               && admission.diagnostic.toolCalls === 0
               && admission.diagnostic.permissionRequests === 0;
             if (cleanBindingRefusalForRetry && invalidJsonRetries < 1 && !halted && !signal.aborted && performance.now() < deadline - 5000) {
               invalidJsonRetries += 1;
-              const retryMessage = formatInvalidJsonRetryMessage(request.role);
+              const retryMessage = formatInvalidJsonRetryMessage(request.role, formatSchemaTopLevelReminder(projected.schemaText));
               currentPromptBlocks = Object.freeze([
                 ...projected.promptBlocks,
                 Object.freeze({ type: 'text' as const, text: retryMessage }),
@@ -420,6 +432,11 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           stream,
           usage,
           sessionReused,
+          invalidJson: invalidJsonRetries,
+          invalidProposal: invalidProposalRetries,
+          inactivityRetries,
+          protocolErrorRetries,
+          proposalEnvelope: stream?.proposalEnvelope ?? null,
           chargedMicros: 0,
           delivery: delivered ? 'pending' : 'refused',
         });

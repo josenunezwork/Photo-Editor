@@ -2,11 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -50,8 +50,8 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     // Lane A2's seat: present, empty, before Hold to See Before so Keep's place never moves.
     const seat = bar()!.querySelector('[data-ask-strength-seat="true"]')!;
     expect(seat.childElementCount).toBe(0);
-    expect(seat.className).toContain('h-11');
-    expect((seat as HTMLElement).style.width).toBe('178px');
+    expect(seat.className).toContain('h-7');
+    expect((seat as HTMLElement).style.width).toBe('144px');
     expect(seat.compareDocumentPosition(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(barKeep().disabled).toBe(false);
     expect(panelKeep().disabled).toBe(false);
@@ -307,10 +307,31 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       { id: 'm2', role: 'user', text: 'undo that', requestOrdinal: 2 },
     ];
     const mounted = render(<AskExperience {...props(restoredView, { messages: history })} />);
-    expect(within(bar()!).getByTitle('Warmer, +48 %')).not.toBeNull();
+    // Named by the edits the revived draft holds (the fixture graph), not by an earlier reply.
+    expect(within(bar()!).getByTitle('Warmer, cooler, brighter')).not.toBeNull();
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
     mounted.rerender(<AskExperience {...props({ ...restoredView, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document' }, { messages: history })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
+  });
+
+  it('names a revived draft by its edits, not by the reply to an “Undo that” that drafted the photo back', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const restoredView: CreativeAssignmentViewV1 = {
+      ...checked,
+      reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] },
+    };
+    // Keep “brighter”, draft “warmer”, press “Undo that” (which drafts the photo back), then type “undo”.
+    const history: readonly AskMessage[] = [
+      { id: 'm1', role: 'user', text: 'Make it brighter', reply: 'Brighter, +0.35 EV.', replyDrafted: true, requestOrdinal: 1 },
+      { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 2 },
+      { id: 'm3', role: 'user', text: 'Undo that', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, replyDrafted: true, requestOrdinal: 3 },
+      { id: 'm4', role: 'user', text: 'undo', requestOrdinal: 4 },
+    ];
+    render(<AskExperience {...props(restoredView, { messages: history })} />);
+    const summary = describeCreativeAssignmentGraphSummaryV1(checked.currentDraft!.graph, { maxItems: 4, capitalise: true })!;
+    expect(summary).toBeTruthy();
+    expect(within(bar()!).queryByTitle('Back to your photo')).toBeNull();
+    expect(within(bar()!).getByTitle(summary.replace(/[.!?]+$/u, ''))).not.toBeNull();
   });
 
   it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
@@ -443,4 +464,35 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
   rendered.rerender(<AskDraftBar {...input} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-ask-zero-outside-badge="true"]')).toBeNull();
+});
+
+describe('Ask Keep History name', () => {
+  it('names the step as the bar names the draft, shortened by the bar\'s own shortener, with the whole name kept', () => {
+    expect(askKeepHistoryName('Blurred, 7.2 px.')).toEqual({ label: 'Ask: Blurred, 7.2 px', full: 'Ask: Blurred, 7.2 px' });
+    const long = 'Warmer, +26 %, brighter, +12 %, more contrast, +8 %, sharper, 0.4 px';
+    const named = askKeepHistoryName(long);
+    expect(named.full).toBe(`Ask: ${long}`);
+    expect(named.label.length).toBeLessThan(named.full.length);
+    expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
+  });
+});
+
+it('turns Before off while a Keep settles and back on once it has', () => {
+  const onHoldChange = vi.fn();
+  const input: AskDraftBarProps = {
+    name: 'Brighter', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: true,
+    beforeAvailable: true, holding: false, onHoldChange,
+    keep: { canKeep: false, checking: false, pending: true, samePhoto: false, reason: ASK_COPY.keeping, failure: null, keep: vi.fn() },
+  };
+  const rendered = render(<AskDraftBar {...input} />);
+  const before = () => screen.getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
+  expect(before().disabled).toBe(true);
+  fireEvent.pointerDown(before(), { button: 0, pointerId: 1 });
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).not.toHaveBeenCalled();
+
+  rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: true, pending: false, reason: null }} />);
+  expect(before().disabled).toBe(false);
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).toHaveBeenCalledExactlyOnceWith(true);
 });

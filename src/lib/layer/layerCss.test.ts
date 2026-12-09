@@ -7,7 +7,6 @@ import {
   layerClipboardPayload,
   layerCss,
   layerCssClassName,
-  layerCssClipboardPayload,
   layerCssSelector,
   layerHtml,
   layerHtmlCss,
@@ -40,7 +39,7 @@ describe('layerCss', () => {
       '  width: 240.5px;',
       '  height: 120.25px;',
       '  opacity: 0.625;',
-      '  transform-origin: top left;',
+      '  transform-origin: center;',
       '  transform: rotate(15deg);',
       '  mix-blend-mode: multiply;',
       '}',
@@ -111,11 +110,10 @@ describe('layerCss', () => {
   it('builds clipboard payloads for Properties handoff actions', () => {
     const layer = createRasterLayer({ height: 50, name: 'Card Art', width: 100 });
 
-    expect(layerCssClipboardPayload(layer)).toMatchObject({
+    expect(layerClipboardPayload('css', layer)).toMatchObject({
       successMessage: layerCssCopySuccess(layer.name),
       text: layerCss(layer, '.card-art'),
     });
-    expect(layerClipboardPayload('css', layer).text).toBe(layerCss(layer, '.card-art'));
     expect(layerClipboardPayload('html', layer)).toMatchObject({
       successMessage: layerHtmlCopySuccess(layer.name),
       text: layerHtml(layer),
@@ -124,5 +122,14 @@ describe('layerCss', () => {
       successMessage: layerHtmlCssCopySuccess(layer.name),
       text: layerHtmlCss(layer),
     });
+  });
+});
+
+describe('layerCss rotation origin', () => {
+  it('rotates about the box center, as the layer model does', () => {
+    const layer = createRasterLayer({ height: 40, name: 'Tilted', rotation: Math.PI / 6, width: 100 });
+
+    expect(layerCss(layer)).toContain('transform-origin: center;');
+    expect(layerCss(layer)).not.toContain('top left');
   });
 });

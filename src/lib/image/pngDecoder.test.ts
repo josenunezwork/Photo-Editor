@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { canDecodePngWithoutColorConversion, decodeRgba8Png } from './pngDecoder';
+import { canDecodePngWithoutColorConversion, decodePngPixels, decodeRgba8Png } from './pngDecoder';
 
 function chunk(type: string, payload: Uint8Array): Uint8Array {
   const result = new Uint8Array(payload.length + 12);
@@ -97,5 +97,26 @@ describe('exact native RGBA8 PNG decoding', () => {
       expect(canDecodePngWithoutColorConversion(normal(chunk(type, Uint8Array.of(0)), imageData)), type).toBe(false);
     }
     expect(canDecodePngWithoutColorConversion(new Uint8Array())).toBe(false);
+  });
+
+  it('refuses a few bytes of image data under a huge declared size before allocating its buffers', async () => {
+    const huge = header.slice();
+    new DataView(huge.buffer).setUint32(0, 8192);
+    new DataView(huge.buffer).setUint32(4, 8192);
+    const bytes = png(chunk('IHDR', huge), imageData, end);
+    const allocated: number[] = [];
+    const Original = globalThis.Uint8Array;
+    globalThis.Uint8Array = new Proxy(Original, {
+      construct(target, args: unknown[], newTarget) {
+        if (typeof args[0] === 'number') allocated.push(args[0]);
+        return Reflect.construct(target, args, newTarget) as object;
+      },
+    });
+    try {
+      await expect(decodePngPixels(bytes)).rejects.toThrow('PNG image data is too short for its dimensions.');
+    } finally {
+      globalThis.Uint8Array = Original;
+    }
+    expect(Math.max(0, ...allocated)).toBeLessThan(1024 * 1024);
   });
 });

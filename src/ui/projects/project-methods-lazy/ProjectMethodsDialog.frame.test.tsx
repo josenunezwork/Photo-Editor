@@ -63,8 +63,16 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   const back = within(header).getByRole('button', { name: COPY.back });
   expect(back.className).not.toContain('bg-input');
   const trail = within(header).getByRole('list', { name: COPY.stepTrailLabel });
-  expect(within(trail).getAllByRole('listitem').map(item => item.textContent?.replace('·', '').trim())).toEqual([...COPY.stepTrail]);
-  expect(trail.querySelector('[aria-current="step"]')?.textContent).toBe(COPY.stepTrail[0]);
+  expect([...trail.querySelectorAll('[data-project-method-step-label]')].map(label => label.textContent)).toEqual([...COPY.stepTrail]);
+  // A real stepper: numbered steps, the current one emphasised, the rest waiting; none of them are buttons.
+  const current = trail.querySelector<HTMLElement>('[aria-current="step"]')!;
+  expect(current.querySelector('[data-project-method-step-label]')?.textContent).toBe(COPY.stepTrail[0]);
+  expect([...trail.querySelectorAll('[data-project-method-step-state]')].map(step => step.getAttribute('data-project-method-step-state')))
+    .toEqual(['current', 'upcoming', 'upcoming', 'upcoming']);
+  expect(current.querySelector('[data-project-method-step-number]')?.textContent).toBe('1');
+  expect(within(trail).queryAllByRole('button')).toHaveLength(0);
+  // The trail follows the title instead of sitting alone at the far edge.
+  expect(header.querySelector('[data-project-method-step-title]')?.nextElementSibling).toBe(trail);
   // One header row: Back, the step's title, the trail. The step's own heading stays for focus, screen-reader only.
   expect(within(header).getByText(COPY.samplesTitle).getAttribute('data-project-method-step-title')).toBe('true');
   expect(screen.getByRole('heading', { name: COPY.samplesTitle }).className).toContain('sr-only');

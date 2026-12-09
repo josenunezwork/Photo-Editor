@@ -48,12 +48,15 @@ import { getProjectDocumentLink, recordProjectDocumentCommit } from '@/ui/projec
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+import { withProjectPhotoWrite, type ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
+import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetStorageFit } from './askSetStorage';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, canKeepSetTile, canKeepSetTileInBatch, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageCanvasPort, GeneralImagePublication, GeneralImageSourceBinding, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -209,6 +212,15 @@ interface InternalTileData {
   };
   engineDocumentId?: string;
   defaultNote: string;
+}
+
+/** A busy write lock is this photo's own work in progress, so it keeps the caller's generic note. */
+function photoWriteRefusalNote(refusal: ProjectPhotoWriteRefusal, busy: string): string {
+  return refusal === 'editor-busy' ? busy : PROJECT_PHOTO_TAB_COPY[refusal];
+}
+
+function isPhotoWriteRefusalNote(message: string): boolean {
+  return Object.values(PROJECT_PHOTO_TAB_COPY).some(note => note === message);
 }
 
 function hasRegionalTone(adjustment: ImageToneAdjustment | null | undefined): boolean {
@@ -972,7 +984,7 @@ export function useAskSetController(options: {
       const imageServiceName = status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null;
       if (setup.allowImageServices && imageServiceName !== setup.imageServiceName) { setEngineSpendUnavailable(true); setEngineStarted(false); return; }
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
-      const providerTarget = setup.allowImageServices && status.imageService ? { ...status.imageService, candidateCount: 1 as const } : { provider: 'python' as const, candidateCount: 1 as const };
+      const providerTarget = askCaptureProviderTarget(status, setup.allowImageServices);
       const captureOptions = { selection: 'ignore' as const, areaEdit: false, providerTarget };
       const pinnedWorker = pinGeneralImageFollowupWorker(worker, status);
       const imageHold = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
@@ -2092,7 +2104,11 @@ export function useAskSetController(options: {
             try {
               const current = () => !signal?.aborted && isStillCurrent() && internal.revision === keptRevision;
               if (!current()) throw new Error(ASK_SET_COPY.changed);
-              saved = await saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity, { assertMaySave: current });
+              // Same rule as a Method Keep: never install a head under an editor open in another tab.
+              const locked = await withProjectPhotoWrite(project.id, beforeRef.id,
+                () => saveProjectEdit(project.id, beforeRef, published, actions, currentFidelity, { assertMaySave: current }));
+              if (typeof locked === 'string') throw new Error(photoWriteRefusalNote(locked, COPY.noteSaveFailed));
+              saved = locked;
             } catch (error) {
               if (tentative && published !== beforePhoto) {
                 expectedPhoto = beforePhoto;
@@ -2222,7 +2238,7 @@ export function useAskSetController(options: {
         const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && error.message === ASK_SET_COPY.changed ? ASK_SET_COPY.changed
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {
@@ -2339,7 +2355,8 @@ export function useAskSetController(options: {
         let committed = false;
         let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
         try {
-          result = await mutateProjectTileReferences(pr.projectId, fresh => {
+          // Undo moves the head too, so it is refused under an editor open in another tab like Keep.
+          const locked = await withProjectPhotoWrite(pr.projectId, pr.refId, () => mutateProjectTileReferences(pr.projectId, fresh => {
             const plan = revert.planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
             refusal = plan.refusal;
             if (plan.project) {
@@ -2347,7 +2364,9 @@ export function useAskSetController(options: {
               liveUndo?.apply();
             }
             return plan.project;
-          }, 'version-eviction', now, undefined, undefined, saved => { committed = saved; });
+          }, 'version-eviction', now, undefined, undefined, saved => { committed = saved; }));
+          if (typeof locked === 'string') throw new Error(photoWriteRefusalNote(locked, COPY.noteUndoRefused));
+          result = locked;
         } catch (error) {
           throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.undo, bytes) ?? error;
         } finally { liveUndo?.release(committed); }
@@ -2401,7 +2420,8 @@ export function useAskSetController(options: {
       return true;
     } catch (error) {
       const note = error instanceof StorageFullError ? error.message
-        : error instanceof Error && (error.message === COPY.noteUndoRefused || error.message === COPY.noteUndoNoSlot)
+        : error instanceof Error && (error.message === COPY.noteUndoRefused || error.message === COPY.noteUndoNoSlot
+          || isPhotoWriteRefusalNote(error.message))
           ? error.message : COPY.noteUndoFailed;
       if (internalMapRef.current.get(tileId) === internal) {
         if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {

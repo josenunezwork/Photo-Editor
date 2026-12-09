@@ -57,7 +57,7 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 //     unchanged and fail-closed; no growth allowance can ever waive them.
 //
 // Full measurement method, derivation, and baseline workflow:
-// docs/adr/0162-experience-tied-bundle-guards.md and docs/agents/bundle-audit.md.
+// docs/adr/0162-experience-tied-bundle-guards.md.
 const KB = 1000;
 const MB = 1_000_000;
 
@@ -351,6 +351,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/families-lazy/',
   'src/ui/projects/catalogue-check-lazy/',
   'src/lib/library/batchExportSettings.',
+  'src/lib/library/batchExportNamePlanner.',
   // Install-precached, but parsed only when actual Library maintenance is due.
   'src/lib/library/libraryMaintenance.',
   // Install-precached project tiles parse only through the fixed first-use facade.

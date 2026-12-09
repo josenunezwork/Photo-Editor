@@ -541,7 +541,28 @@ function replayTestProgram(): LayerProgram {
 it('accepts source ranking and rejects unknown ranking', () => {
   const args = ['--capture', '/tmp/dev', '--docker-image', 'test', '--ranking'];
   expect(parseFrozenSolverArgs([...args, 'source']).ranking).toBe('source');
+  expect(parseFrozenSolverArgs([...args, 'compete']).ranking).toBe('compete');
   expect(() => parseFrozenSolverArgs([...args, 'unknown'])).toThrow(/ranking/);
+});
+
+it.each(['off', 'compete'] as const)('in %s mode competes the recorded layer; compete ranks as the flow does without a model', async ranking => {
+  const captureDir = await makeTempDir('eval-frozen-compete-');
+  await writeCapturedRun(captureDir, 'compete', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program: replayTestProgram(), matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+  });
+  const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
+  const report = await rehearseFrozenSolver({
+    captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource: vi.fn() }, dockerImageId: 'test', memory: '512m', ranking,
+    signal: new AbortController().signal, hooks: { createRunSource: () => (_source, crop) => crop },
+  });
+  expect(report).toMatchObject({ competitionsRun: 1, sourcesForcedFromProgram: 0, modeBanner: expect.stringMatching(new RegExp(`^Frozen replay: ${ranking}`)) });
+  const call = compete.mock.calls[0]![0];
+  expect(call.proposals.length).toBeGreaterThan(1);
+  expect(call.rankCandidates).toBeUndefined();
+  // Shared previews plus deferred ranking reach the draft-signal finalist choice; off stops at the physical leader.
+  expect({ sharePreviews: call.sharePreviews, deferRanking: call.deferRanking ?? false })
+    .toEqual(ranking === 'compete' ? { sharePreviews: true, deferRanking: true } : { sharePreviews: false, deferRanking: false });
 });
 
 it.each(['source', 'captured'] as const)('ignores a stale lama pick in %s mode', async ranking => {

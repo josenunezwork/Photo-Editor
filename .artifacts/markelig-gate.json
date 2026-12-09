@@ -6507,7 +6507,7 @@
           "finalPhase": "partial",
           "layerProgramKeep": "published",
           "programmaticKeep": "invalid",
-          "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C06-source-left-result-right.png",
+          "nativeComparison": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C06-source-left-result-right.png",
           "nativeComparisonBox": {
             "x": 400,
             "y": 250,
@@ -6568,7 +6568,7 @@
           "finalPhase": "partial",
           "layerProgramKeep": "published",
           "programmaticKeep": "invalid",
-          "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C07-source-left-result-right.png",
+          "nativeComparison": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C07-source-left-result-right.png",
           "nativeComparisonBox": {
             "x": 495,
             "y": 240,
@@ -6619,7 +6619,7 @@
           "finalPhase": "partial",
           "layerProgramKeep": "published",
           "programmaticKeep": "invalid",
-          "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C10-source-left-result-right.png",
+          "nativeComparison": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C10-source-left-result-right.png",
           "nativeComparisonBox": {
             "x": 435,
             "y": 145,
@@ -6706,7 +6706,7 @@
         "finalPhase": "partial",
         "layerProgramKeep": "published",
         "programmaticKeep": "invalid",
-        "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C06-source-left-result-right.png",
+        "nativeComparison": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C06-source-left-result-right.png",
         "nativeComparisonBox": {
           "x": 400,
           "y": 250,
@@ -6767,7 +6767,7 @@
         "finalPhase": "partial",
         "layerProgramKeep": "published",
         "programmaticKeep": "invalid",
-        "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C07-source-left-result-right.png",
+        "nativeComparison": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C07-source-left-result-right.png",
         "nativeComparisonBox": {
           "x": 495,
           "y": 240,
@@ -6818,7 +6818,7 @@
         "finalPhase": "partial",
         "layerProgramKeep": "published",
         "programmaticKeep": "invalid",
-        "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C10-source-left-result-right.png",
+        "nativeComparison": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C10-source-left-result-right.png",
         "nativeComparisonBox": {
           "x": 435,
           "y": 145,
@@ -6830,7 +6830,7 @@
       }
     ]
   },
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/offline-611800da2",
+  "archive": "~/.gimpshop-tools/paid-receipts/markeligr2/offline-611800da2",
   "specRepairNeeded": "External plan section 5 Gate 1: permit only C10 r1 matte-unconfirmed count 1 to 0 and dependent layers skipped after its false seam resolution is corrected. All 54 identity programs remain unchanged. Not edited outside assigned worktree.",
   "notRun": [
     "fresh held-out qualification",
@@ -6845,5 +6845,5 @@
     "native inspection of rejected provider raster (not retained by evaluator)",
     "matched live baseline A/B"
   ],
-  "archiveFinal": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live"
+  "archiveFinal": "~/.gimpshop-tools/paid-receipts/markeligr2/final-live"
 }

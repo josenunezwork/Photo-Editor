@@ -3,7 +3,9 @@ import { generalImageLiveStage, generalImageStageTiming } from './generalImageSt
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
 import { useEffect, useId, useState } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
-import { Clock3, LoaderCircle } from 'lucide-react';
+import { Clock3 } from 'lucide-react';
+import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COPY as SHARED_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
@@ -56,10 +58,10 @@ export function GeneralImageProgress({ view, worker, now, onStop }: Readonly<Pro
   const elapsed = view.startedAt === null ? null : COPY.elapsed(current - view.startedAt);
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
-  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'border-l-2 border-ask bg-ask-muted px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : 'border-l-2 border-ask pl-2'}`}>
+  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'rounded bg-panel-raised px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : ''}`}>
     {stage ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span role="status" data-general-image-now className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] leading-4 text-primary">
-        {running ? <LoaderCircle className="shrink-0 motion-safe:animate-spin text-ask" size={15} aria-hidden="true" /> : null}
+        <EnergyMark view={askEnergyForPanelStage(stage)} />
         <span>{COPY.stage[stage]}</span>
       </span>
       {elapsed !== null ? <output aria-live="off" aria-label={COPY.elapsedLabel} className="numeric shrink-0 text-[11px] text-secondary">{elapsed}</output> : null}

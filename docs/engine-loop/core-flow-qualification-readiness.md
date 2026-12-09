@@ -160,9 +160,9 @@ All visual inspections used explicit named development paths only, enforced a ru
    - `gimpshop/general-image-worker:cx-lama1-v4` (`sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3`)
    - `gimpshop/general-image-worker:experimental-toolkit-v2` (`sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87`)
 2. Verify local Apple-MPS SAM 3.1 installation (`~/Projects/sam-mac-evaluation-20261031`):
-   - Python: `/Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python`
-   - Checkpoint: `/Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt`
-   - Code root: `/Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam`
+   - Python: `~/Projects/sam-mac-evaluation-20261031/.venv/bin/python`
+   - Checkpoint: `~/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt`
+   - Code root: `~/Projects/sam-mac-evaluation-20261031/muggled_sam`
 3. Keep `PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"` and `DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"`.
 
 ### 5.2 Command A — Batched 3-Pass Interleaved Live DEV A/B (`runInterleavedAb.ts`)
@@ -172,9 +172,9 @@ Runs `A1 B1 B2 A2 A3 B3` interleaved passes across the 24-task development censu
 ```sh
 CANDIDATE_SHA="689370767b4c84d8e020f6af9e6ea57af935fc0d"
 MAIN_SHA="dcc4e36b6dc3197214671cfa0a4580aee613b409"
-OUT_DIR="/Users/josenunez/.gimpshop-worktrees/cx-cf-b23/.tmp/core-flow-interleaved-ab-$(date +%Y%m%d-%H%M%S)"
+OUT_DIR="~/.gimpshop-worktrees/cx-cf-b23/.tmp/core-flow-interleaved-ab-$(date +%Y%m%d-%H%M%S)"
 
-python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane cf-b23 --priority 1 -- \
+python3 ~/.gimpshop-tools/scheduler/sched.py bench-submit --lane cf-b23 --priority 1 -- \
   env PATH="/usr/local/bin:/opt/homebrew/bin:$PATH" \
   DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock" \
   VITE_AGENTIC_BUILD=true \
@@ -183,25 +183,25 @@ python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane 
   --arm "A=$MAIN_SHA" --arm "B=$CANDIDATE_SHA" \
   --image A=gimpshop/general-image-worker:cx-lama1-v4 \
   --image B=gimpshop/general-image-worker:cx-lama1-v4 \
-  --sam-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
-  --sam-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
-  --sam-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam \
+  --sam-python ~/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam-checkpoint ~/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
+  --sam-code-root ~/Projects/sam-mac-evaluation-20261031/muggled_sam \
   --budget-micros 0 \
   --out "$OUT_DIR"
 ```
 
-*(If enabling OpenAI image-edit escalation on DEV frontier tasks, pass `--budget-micros 5000000` inside `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai -- ...`; each edit reserves `$0.50` = `500000` micros and aborts if any single edit settles above `$0.50`.)*
+*(If enabling OpenAI image-edit escalation on DEV frontier tasks, pass `--budget-micros 5000000` inside `<your own key wrapper> run --profile photo-editor --aliases openai -- ...`; each edit reserves `$0.50` = `500000` micros and aborts if any single edit settles above `$0.50`.)*
 
 ### 5.3 Command B — Operator Sequential DEV → Fresh Sealed Held-Out Qualification (`run.ts`)
 
 Run by the benchmark operator in a clean checkout with `holdout-fixtures/` mounted privately under `tests/fixtures/photos/smb/` and registered shared baselines under `~/.gimpshop-tools/engine-baselines/`:
 
 ```sh
-OUT_QUAL="/Users/josenunez/.gimpshop-worktrees/cx-cf-b23/.tmp/core-flow-qualify-$(date +%Y%m%d-%H%M%S)"
-PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+OUT_QUAL="~/.gimpshop-worktrees/cx-cf-b23/.tmp/core-flow-qualify-$(date +%Y%m%d-%H%M%S)"
+PRIOR="/private/tmp/claude-501/-Users-USER--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
 
-python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane cf-b23 --priority 1 -- \
-  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+python3 ~/.gimpshop-tools/scheduler/sched.py bench-submit --lane cf-b23 --priority 1 -- \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env PATH="/usr/local/bin:/opt/homebrew/bin:$PATH" \
   DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock" \

@@ -20,7 +20,7 @@ import {
   reducePlane,
   type FloatPlane,
 } from './imagePyramid';
-import type { CarveImage } from '@/lib/seamCarving';
+import type { RgbaImage } from './rgbaImage';
 
 function plane(width: number, height: number, fill: (x: number, y: number) => number): FloatPlane {
   const data = new Float32Array(width * height);
@@ -34,7 +34,7 @@ function plane(width: number, height: number, fill: (x: number, y: number) => nu
   return { width, height, data };
 }
 
-function solidImage(width: number, height: number, rgba: readonly [number, number, number, number]): CarveImage {
+function solidImage(width: number, height: number, rgba: readonly [number, number, number, number]): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
 
   for (let i = 0; i < data.length; i += 4) {
@@ -274,7 +274,7 @@ describe('blendImagesByWeightMaps', () => {
   });
 
   it('is deterministic', () => {
-    const build = (): CarveImage => {
+    const build = (): RgbaImage => {
       const image = solidImage(24, 24, [0, 0, 0, 255]);
       for (let p = 0; p < 24 * 24; p += 1) {
         image.data[p * 4] = (p * 37) % 256;

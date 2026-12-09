@@ -7,7 +7,7 @@ Read `AGENTS.md`, `PLAN.md`, `docs/agents/e2e-discipline.md`, and
 
 ## Baseline and goal
 
-Starting checkout: `/Users/josenunez/Projects/Photo Editor`, clean `main` at
+Starting checkout: `~/Projects/Photo Editor`, clean `main` at
 `f1107299d5c4600f5b9cb4499213d554ea34987f`. The owner requested UI/UX improvements
 with many subagents. Five independent read-only reviews cover Home, editor
 navigation, panel contents, shared controls, and verification routing.

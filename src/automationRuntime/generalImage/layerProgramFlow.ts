@@ -9,12 +9,30 @@ import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structura
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
+import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import { completePaidMarkFootprint, PAID_MARK_MAX_PROTECTED_CLIP_RATIO, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
-import { evaluateRemovalFloorTrigger } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
+import {
+  buildRemovalZone,
+  completePaidMarkFootprint,
+  PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
+  paidMarkSourceScope,
+  paidRemovalZone,
+  registerPaidMarkSource,
+  registerPaidRemovalZone,
+  type PaidRemovalZone,
+} from '@/lib/automation/generalImage/paidMarkFootprint';
+import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import {
+  evaluateRemovalFloorTrigger,
+  interiorBlotchDominates,
+  measureRemovalDraftDefects,
+  shouldEscalateRemoval,
+  type RemovalDraftDefectInput,
+  type RemovalDraftDefectOptions,
+  type RemovalDraftDefectWitness,
+} from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
-import type { Layer, MatteExpr, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteExpr, PartId, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
@@ -23,8 +41,10 @@ import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
+import { missedSiblingProtectedFrame } from '@/lib/automation/generalImage/sources/missedSiblingProtection';
 import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
-import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { rankCrops, rankCropsWithOptions, type RankCropsHotspot } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { buildVerificationDossier, type DossierRemovalWitness } from '@/lib/automation/generalImage/verificationDossier';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
 import { warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
@@ -47,12 +67,14 @@ import {
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
+import { buildRepairFailureBrief, type FailureBriefTraceEvent } from '@/lib/automation/generalImage/failureBrief';
 import {
   applyPointDisambiguation,
   applyProtectGroundingRepair,
   confirmLayerProgramMattes,
   filterSkippedLayers,
   formatGroundingQuestion,
+  fringeGrowthOf,
   groundLayerProgramQueries,
   type GroundedQueryOutcome,
   type PartQueryResolver,
@@ -101,6 +123,7 @@ import {
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
+  type RetainedProgramPatchLayer,
   type LayerProgramPartialListener,
   type LayerProgramRunnerDeps,
 } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -116,9 +139,10 @@ import {
   backdropComplementProductRef,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
@@ -149,6 +173,7 @@ import type {
   LayerRenderCache,
   LayerRenderCacheEntry,
   NextRepairFn,
+  NormRect,
   PartAtlas,
   PartRef,
   RankCropsFn,
@@ -165,6 +190,7 @@ import type {
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
+  NORM_RECT_GRID,
   REFRAME_LAYER_ID,
   deriveChecks as defaultDeriveChecks,
   evaluateProgramMeasuredChecks,
@@ -172,6 +198,7 @@ import {
   pixelRectToNormRect,
   resolveGroundedMarkTargets,
   type GroundedMarkCoverage,
+  type LayerEffectMeasurement,
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
@@ -185,7 +212,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent, RegionalRepairMaskExtent, RegionalRepairTraceEvent, RegionalRepairWitnessRead } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -349,16 +376,112 @@ const paidRemovalSubstrates = new WeakMap<Extract<Source, { generative: unknown 
 }>>();
 
 export const PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION = 0.40;
+/**
+ * Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. It must reach the end
+ * of a thin object's cast shadow under low light (cable photo: ~110 px on a 1091 px crop; 64 cut it in a straight step).
+ * The soft-zone rule still keeps source bytes wherever the reply did not change; crop sides cap it (buildRemovalZone).
+ */
+export const PAID_REMOVAL_RELIGHT_PER_1024_PX = 100;
 export const UNION_MAX_PRODUCT_PIXEL_FRACTION = 0.50;
 export const UNION_MAX_PRODUCT_BBOX_FRACTION = 0.70;
 export const UNION_MIN_BBOX_CAP_PIXEL_FRACTION = 0.15;
+/** The review measurement line for one layer's measured effect (the repair note quotes it by its `[layerId] ` prefix). */
+export const layerEffectMeasurementLine = (layerId: string, effect: LayerEffectMeasurement) =>
+  `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`;
 
-/** Evaluate recovered dark detail at its original location; added edges elsewhere cannot compensate. */
+/** A `before` pixel belongs to the removed object when a channel sits this many robust sigmas from the surround... */
+const PAID_DETAIL_MARK_SIGMAS = 4;
+/** ...and at least this far in absolute terms, so a flat surround's tiny spread cannot flag its own grain. */
+const PAID_DETAIL_MARK_MIN_DISTANCE = 16;
+/** Pixels along the removed object's contour that also count as the object (ghost outlines straddle it). */
+const PAID_DETAIL_MARK_CONTOUR_PX = 2;
+/** A colour step inside or at the edge of the removed object that its ghost can retrace. */
+const PAID_DETAIL_MARK_EDGE = 24;
+/** Fewest connected ridge pixels that count as a recovered stroke. */
+const PAID_DETAIL_MIN_STROKE_PX = 4;
+/**
+ * Share of the local draft's ridge pixels that strokes must make up. A synthesized texture (a match-ring fill with
+ * matched grain, an inpainter's invented grain) is dense with ridge pixels, and a few percent of them clump into short
+ * streaks that pass the stroke test by chance; a recovered seam or glyph is most of the ridges there are. Measured
+ * 2026-12-07 on a removed white cable: grain fill 6% of ridge pixels in streaks, a drawn seam line 100%.
+ */
+const PAID_DETAIL_MIN_STROKE_SHARE = 0.25;
+/**
+ * A seam step along the removal matte that traces the removed object's silhouette, not a faint fill seam: the same 12
+ * levels the contour measure takes as an edge. Measured 2026-12-07: a grain fill over a white cable stepped 18.7 against
+ * a surround of 2.9; a near-surround fill over a dark sticker stepped 9.3.
+ */
+const SILHOUETTE_MIN_SEAM_STEP = 12;
+
+/**
+ * Per-zone-pixel flag for the removed object's structure band: pixels within a few px of an edge of the object (a
+ * `before` colour far, in robust sigmas of the ring just outside the zone, from that ring's median) as it was before. Those are the pixels the removal was meant to change, so local residue there (a ghost ring,
+ * a tonal outline) is not detail a paid patch can be blamed for removing.
+ */
+function removedObjectPixels(before: Raster, roi: PixelRect, admittedAlpha: Uint8Array): Uint8Array | null {
+  const ring: number[][] = [[], [], []];
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (admittedAlpha[y * roi.width + x]) continue;
+    let near = false;
+    for (let dy = -4; dy <= 4 && !near; dy += 2) for (let dx = -4; dx <= 4; dx += 2) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < roi.width && ny < roi.height && admittedAlpha[ny * roi.width + nx]) { near = true; break; }
+    }
+    if (!near) continue;
+    const at = ((y + roi.y) * before.width + x + roi.x) * 4;
+    for (let c = 0; c < 3; c++) ring[c]!.push(before.data[at + c]!);
+  }
+  if (ring[0]!.length < 16) return null;
+  const median = ring.map(values => values.sort((a, b) => a - b)[values.length >> 1]!);
+  const limit = ring.map((values, c) => {
+    const deviations = values.map(value => Math.abs(value - median[c]!)).sort((a, b) => a - b);
+    return Math.max(PAID_DETAIL_MARK_MIN_DISTANCE, PAID_DETAIL_MARK_SIGMAS * 1.4826 * deviations[deviations.length >> 1]!);
+  });
+  const mark = new Uint8Array(admittedAlpha.length);
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    const i = y * roi.width + x;
+    if (!admittedAlpha[i]) continue;
+    const at = ((y + roi.y) * before.width + x + roi.x) * 4;
+    for (let c = 0; c < 3; c++) if (Math.abs(before.data[at + c]! - median[c]!) > limit[c]!) { mark[i] = 1; break; }
+  }
+  // Residue is a ghost of the object's own structure: its outline and internal edges (a sticker's rim and lettering) as
+  // they were in `before`. Structure the local draft recovered where the object was flat (a glyph or seam from under
+  // it) is not near such an edge, and stays detail the paid patch must keep.
+  const at = (x: number, y: number) => ((y + roi.y) * before.width + x + roi.x) * 4;
+  const step = (p: number, q: number) => Math.max(Math.abs(before.data[p]! - before.data[q]!),
+    Math.abs(before.data[p + 1]! - before.data[q + 1]!), Math.abs(before.data[p + 2]! - before.data[q + 2]!));
+  const markEdge = new Uint8Array(mark.length);
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (!mark[y * roi.width + x]) continue;
+    const p = at(x, y);
+    if ((x > 0 && step(p, at(x - 1, y)) >= PAID_DETAIL_MARK_EDGE) || (x + 1 < roi.width && step(p, at(x + 1, y)) >= PAID_DETAIL_MARK_EDGE)
+      || (y > 0 && step(p, at(x, y - 1)) >= PAID_DETAIL_MARK_EDGE) || (y + 1 < roi.height && step(p, at(x, y + 1)) >= PAID_DETAIL_MARK_EDGE)) {
+      markEdge[y * roi.width + x] = 1;
+    }
+  }
+  const along = new Uint8Array(mark.length);
+  const reach = PAID_DETAIL_MARK_CONTOUR_PX;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (!markEdge[y * roi.width + x]) continue;
+    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < roi.width && ny < roi.height && admittedAlpha[ny * roi.width + nx]) along[ny * roi.width + nx] = 1;
+    }
+  }
+  return along;
+}
+
+/**
+ * Evaluate recovered dark detail at its original location; added edges elsewhere cannot compensate. Pixels of the
+ * removed object (see removedObjectPixels) never count: residue there is what the removal was meant to change.
+ */
 export function evaluatePaidDetailRetentionVeto(input: Readonly<{
   before: Raster; local: Raster; paid: Raster; roi: PixelRect; admittedAlpha: Uint8Array;
 }>) {
   const { before, local, paid, roi, admittedAlpha } = input;
-  let recoveredPixels = 0, localRecoveredEnergy = 0, paidRetainedEnergy = 0;
+  const removedObject = removedObjectPixels(before, roi, admittedAlpha);
+  let recoveredPixels = 0, localRecoveredEnergy = 0, paidRetainedEnergy = 0, residuePixels = 0;
+  const candidates = new Map<number, readonly [number, number]>();
   const luma = (raster: Raster, x: number, y: number) => {
     const i = (y * raster.width + x) * 4;
     return 0.299 * raster.data[i]! + 0.587 * raster.data[i + 1]! + 0.114 * raster.data[i + 2]!;
@@ -377,6 +500,16 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
     const sum = (left ? luma(local, gx - 1, gy) : 0) + (right ? luma(local, gx + 1, gy) : 0)
       + (up ? luma(local, gx, gy - 1) : 0) + (down ? luma(local, gx, gy + 1) : 0);
     if (sum / count <= center) continue;
+    // Recovered detail is a dark ridge (a stroke, a seam line): lighter on both opposite sides. A step that is darker on
+    // one side only is the edge of a flat fill against its surround (a zone wider than the fill puts it inside the zone).
+    const lighter = (dx: number, dy: number) => luma(local, gx + dx, gy + dy) > center;
+    if (!((left && right && lighter(-1, 0) && lighter(1, 0)) || (up && down && lighter(0, -1) && lighter(0, 1)))) continue;
+    const edgeAt = (raster: Raster, cx: number, cy: number) => {
+      if (cx < 1 || cy < 1 || cx >= raster.width - 1 || cy >= raster.height - 1) return 0;
+      const c = luma(raster, cx, cy);
+      return Math.hypot(Math.max(0, luma(raster, cx - 1, cy) - c, luma(raster, cx + 1, cy) - c),
+        Math.max(0, luma(raster, cx, cy - 1) - c, luma(raster, cx, cy + 1) - c));
+    };
     const edge = (raster: Raster) => {
       const c = luma(raster, gx, gy);
       return Math.hypot(Math.max(0, left ? luma(raster, gx - 1, gy) - c : 0, right ? luma(raster, gx + 1, gy) - c : 0),
@@ -384,13 +517,77 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
     };
     const old = edge(before), recovered = edge(local) - old;
     if (recovered < 12) continue;
-    recoveredPixels++;
-    localRecoveredEnergy += recovered;
-    paidRetainedEnergy += Math.min(recovered, Math.max(0, edge(paid) - old));
+    if (removedObject?.[i]) { residuePixels++; continue; }
+    // A generated patch redraws a recovered line within a pixel of where the local draft put it; count it as kept there.
+    let paidEdge = edge(paid);
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) paidEdge = Math.max(paidEdge, edgeAt(paid, gx + dx, gy + dy));
+    candidates.set(i, [recovered, Math.min(recovered, Math.max(0, paidEdge - old))]);
+  }
+  // Recovered structure is a connected stroke; isolated ridge pixels are fill grain or noise, not detail to keep.
+  const visited = new Set<number>();
+  for (const start of candidates.keys()) {
+    if (visited.has(start)) continue;
+    const component = [start];
+    visited.add(start);
+    for (let head = 0; head < component.length; head++) {
+      const at = component[head]!, cx = at % roi.width, cy = (at - cx) / roi.width;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy, next = ny * roi.width + nx;
+        if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || visited.has(next) || !candidates.has(next)) continue;
+        visited.add(next);
+        component.push(next);
+      }
+    }
+    if (component.length < PAID_DETAIL_MIN_STROKE_PX) continue;
+    // A stroke runs one way: its extent along one axis is at least twice the other (a clump of noise is not).
+    let minX = roi.width, maxX = -1, minY = roi.height, maxY = -1;
+    for (const at of component) {
+      const cx = at % roi.width, cy = (at - cx) / roi.width;
+      minX = Math.min(minX, cx); maxX = Math.max(maxX, cx); minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
+    }
+    const spanX = maxX - minX + 1, spanY = maxY - minY + 1;
+    if (Math.max(spanX, spanY) < 2 * Math.min(spanX, spanY)) continue;
+    for (const at of component) {
+      const [recovered, kept] = candidates.get(at)!;
+      recoveredPixels++;
+      localRecoveredEnergy += recovered;
+      paidRetainedEnergy += kept;
+    }
   }
   const removedFraction = localRecoveredEnergy > 0 ? 1 - paidRetainedEnergy / localRecoveredEnergy : 0;
-  return { recoveredPixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction,
-    vetoed: recoveredPixels >= 12 && localRecoveredEnergy >= 240 && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
+  const ridgePixels = candidates.size;
+  return { recoveredPixels, ridgePixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction, residuePixels,
+    vetoed: recoveredPixels >= 12 && localRecoveredEnergy >= 240 && recoveredPixels >= PAID_DETAIL_MIN_STROKE_SHARE * ridgePixels
+      && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
+}
+
+/** Halo of a removal's second paid draft: twice the first draft's (REMOVAL_ZONE_HALO_PX = 16). */
+const SECOND_DRAFT_HALO_PX = 32;
+/** Showdown outcomes that are a soft measured preference for the local draft, not a failed integrity check of the paid one. */
+const REVIEWER_DECIDED_SHOWDOWN_REASONS: ReadonlySet<string> = new Set(['no-measurable-improvement', 'seam-regressed']);
+
+/**
+ * Whether a paid draft that lost the measured showdown still goes to the reviewer instead of being dropped: only a
+ * call made for a reviewer's finding (the review already failed the local draft), and only on a soft outcome. Live
+ * (lane nb3remove, 2026-12-08): a cable removal's clean paid patch lost twice in three runs to a local draft of black
+ * ghost outlines on `seam-regressed` and `no-measurable-improvement`. Hard outcomes (failed checks, a retained mark,
+ * a corrupted landmark, hallucination, a no-op) and witness-route calls keep the measured result.
+ */
+export function reviewerDecidesPaidShowdown(route: RegionalRepairTraceEvent['route'] | undefined, reason: string): boolean {
+  return route === 'review-finding' && REVIEWER_DECIDED_SHOWDOWN_REASONS.has(reason);
+}
+
+/**
+ * Whether every named removal layer of the local program is filled by an inpainting source (LaMa or a same-photo
+ * donor). Such a draft holds no pixel recovered from under the removed object, so the paid detail-retention veto has
+ * nothing to protect in it; any other source (a mark unmix, a ring fill, an op) keeps the veto.
+ */
+export function localDraftIsInpaintOnly(program: LayerProgram, layerIds: readonly string[]): boolean {
+  const layers = [...program.pre, ...program.post];
+  return layerIds.length > 0 && layerIds.every(id => {
+    const layer = layers.find(item => item.id === id);
+    return layer?.kind === 'patch' && 'inpaint' in layer.source;
+  });
 }
 
 /** Use the retained raw patch and actual write alpha, matching Keep rather than blending a preview twice. */
@@ -589,11 +786,16 @@ export interface LayerProgramFlowInput {
   readonly rankCrops?: RankCropsFn;
   readonly nextRepair?: NextRepairFn;
   readonly repairFindingFeasibility?: boolean;
-  /** Stateless worker turn dispatch for Plan, Point, Repair, and Diff. */
+  /**
+   * Stateless worker turn dispatch for Plan, Point, Repair, and Diff. A repair turn whose target layer wrote a patch on
+   * the draft's grid also gets `evidence.matteAlpha`: that layer's matte (draft grid, 255 inside), so the finding strip
+   * outlines the true matte; absent otherwise.
+   */
   readonly propose: (
     context: GeneralImageLayerProgramContext,
     draftRaster: Raster | null,
     signal: AbortSignal,
+    evidence?: Readonly<{ matteAlpha?: Uint8Array }>,
   ) => Promise<GeneralImageProposal | null>;
   /** Optional progressive preview callback fenced by steerEpoch. */
   readonly onPartialPreview?: LayerProgramPartialListener;
@@ -601,6 +803,21 @@ export interface LayerProgramFlowInput {
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
   readonly onPaidRescueTrace?: (event: PaidRescueTraceEvent) => void;
+  /** Each admission or refusal of a matte-registered regional paid repair. */
+  readonly onRegionalRepairTrace?: (event: RegionalRepairTraceEvent) => void;
+  /**
+   * The person's follow-up words asking to repair the existing removal (for example "Preserve surrounding texture").
+   * Set by the task only when one regional image call is available and allowed; it routes that one call onto the
+   * existing removal layer's matte instead of a program diff.
+   */
+  readonly regionalRepairInstruction?: string | null;
+  /**
+   * Session-held `${sourceSha256}\0${layerId}` keys of removal layers that already used their one paid call
+   * (rescue, surgery or regional repair). A losing paid patch is not cached, so a re-run must not buy it again.
+   */
+  readonly spentPaidRemovals?: Set<string>;
+  /** Fringe growth the grounding pass applied to removal mattes (receipt data only). */
+  readonly onFringeGrowth?: (growth: NonNullable<Awaited<ReturnType<typeof groundLayerProgramQueries>>['fringeGrowth']>) => void;
   readonly onJournal?: (stage: 'experiment', text: string, event?: GeneralImageActivityEvent) => void;
   readonly onRepairStarted?: () => void;
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
@@ -610,8 +827,110 @@ export interface LayerProgramFlowInput {
   readonly onDeferredLocalVariant?: (winner: LayerProgramExecutionResult, replay: ReplayLayerProgramLocalVariant) => void;
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
+  /**
+   * Whether the host admits one more paid image call in this turn after one has already gone. Absent or false keeps a
+   * removal to its single paid call. True lets a removal whose paid draft was refused on device, or lost to the local
+   * draft, send one second draft on a wider zone. The call still takes its own hold and every other gate.
+   */
+  readonly maySendAnotherPaidCall?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
+}
+
+/** Synthetic part id under which a removal target's measured cast shadow joins its matte (never serialized). */
+const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
+/** What a person reads when a repair pass's review could not finish and the last reviewed draft is kept. */
+const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
+
+/**
+ * Puts a target's shadow beside each positive `{ part }` leaf that has one: a bare part, the members of a union,
+ * and the left side of a `minus`. Negated, intersected, ringed and subtracted branches are left as they are.
+ */
+function unionAttachedShadowLeaves(expr: MatteExpr, has: (part: string) => boolean): MatteExpr {
+  if ('part' in expr) return has(expr.part) ? { union: [expr, { part: `${ATTACHED_SHADOW_PART}${expr.part}` }] } : expr;
+  if ('union' in expr) {
+    const members = expr.union.map(child => unionAttachedShadowLeaves(child, has));
+    return members.every((child, index) => child === expr.union[index]) ? expr : { union: members };
+  }
+  if ('minus' in expr) {
+    const kept = unionAttachedShadowLeaves(expr.minus[0], has);
+    return kept === expr.minus[0] ? expr : { minus: [kept, expr.minus[1]] };
+  }
+  return expr;
+}
+
+/**
+ * A local removal layer's (`inpaint`, or a removal `fill`) matte takes in the cast shadow the scene measured
+ * attached to its target, when that shadow is confident (`measureAttachedShadowConfidence`). The program keeps its
+ * grounded `where`; only the resolved matte (`resolve`) and the target's exact write fence (`atlas`, through
+ * `getExactMatteWriteScope`) grow, on the working grid and projected onto the native grid alike. The layer's
+ * `protect`, subtracted branches, permissions and protected parts still apply. Paid layers are left alone (the paid
+ * removal zone already carries the shadow), so is every other source (mark ops measure their own strokes), every
+ * `post` layer (it may sit on a reframed grid) and any `where` shared with another layer or used as a protect.
+ * Returns null when no layer takes a shadow, so callers keep their resolver and atlas unchanged.
+ */
+export function attachedShadowUnion(
+  program: LayerProgram,
+  shadowOf: (part: string) => Uint8Array | null,
+  workingSize: Size,
+): Readonly<{ resolve: (resolve: ResolveMatteFn) => ResolveMatteFn; atlas: (atlas: PartAtlas) => PartAtlas }> | null {
+  const count = workingSize.width * workingSize.height;
+  const shadows = new Map<string, Uint8Array>();
+  const has = (part: string) => {
+    if (shadows.has(part)) return true;
+    const mask = shadowOf(part);
+    if (!mask || mask.length !== count) return false;
+    shadows.set(part, mask);
+    return true;
+  };
+  const targets = new Map<MatteExpr, MatteExpr>();
+  const shared = new Set<MatteExpr>();
+  for (const layer of [...program.pre, ...program.post]) {
+    const local = program.pre.includes(layer) && layer.kind === 'patch'
+      && ('inpaint' in layer.source || ('fill' in layer.source && classifyCompetitionKind(layer.source) === 'removal'));
+    const where = local ? unionAttachedShadowLeaves(layer.where, has) : layer.where;
+    if (targets.has(layer.where) || shared.has(layer.where)) {
+      targets.delete(layer.where);
+      shared.add(layer.where);
+    } else if (where !== layer.where) targets.set(layer.where, where);
+    else shared.add(layer.where);
+    if (layer.protect) { targets.delete(layer.protect); shared.add(layer.protect); }
+  }
+  if (!targets.size) return null;
+  const sameGrid = (atlas: PartAtlas) => atlas.workingSize.width === workingSize.width && atlas.workingSize.height === workingSize.height;
+  const withShadowParts = (atlas: PartAtlas): PartAtlas => ({
+    ...atlas,
+    getMask(ref, grid, roi) {
+      const mask = 'part' in ref && ref.part.startsWith(ATTACHED_SHADOW_PART)
+        ? shadows.get(ref.part.slice(ATTACHED_SHADOW_PART.length)) : undefined;
+      if (!mask) return atlas.getMask(ref, grid, roi);
+      const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+      return projectWriteScope(mask, workingSize, size, roi ?? { x: 0, y: 0, ...size });
+    },
+    isReliable: ref => ('part' in ref && ref.part.startsWith(ATTACHED_SHADOW_PART)) || atlas.isReliable(ref),
+  });
+  return {
+    resolve: resolve => (where, protect, atlas, grid, confirmation) => {
+      const rewritten = targets.get(where);
+      return rewritten && sameGrid(atlas)
+        ? resolve(rewritten, protect, withShadowParts(atlas), grid, confirmation)
+        : resolve(where, protect, atlas, grid, confirmation);
+    },
+    atlas: atlas => {
+      if (!sameGrid(atlas)) return atlas;
+      const shadowParts = withShadowParts(atlas);
+      const plain: PartAtlas = { ...shadowParts, getExactMatteWriteScope: undefined };
+      return {
+        ...shadowParts,
+        getExactMatteWriteScope: (where, exclude) => {
+          const rewritten = exclude ? undefined : targets.get(where);
+          return rewritten ? exactMatteScope(rewritten, plain) : atlas.getExactMatteWriteScope?.(where, exclude)
+            // Without its own hook the atlas falls back to the plain exact scope, as exactMatteScope does.
+            ?? exactMatteScope(where, plain, exclude);
+        },
+      };
+    },
+  };
 }
 
 /**
@@ -804,7 +1123,11 @@ function resolveVerificationMattes(
     }
     const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
     if (paidScope) {
-      const allowed = paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask])('working', paidScope.roi);
+      // A paid removal zone is checked as the runner writes it: the zone, minus every independent exclusion.
+      const scope = layer.kind === 'patch' && paidRemovalZone(layer.source)
+        ? paidZoneWriteScope(layer, atlas, [writePermissionMask, userPermissionMask])
+        : paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask]);
+      const allowed = scope('working', paidScope.roi);
       rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(paidScope.alpha, allowed), band: new Uint8Array(paidScope.alpha.length) };
     }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
@@ -971,6 +1294,408 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+/** Share of the written alpha (pixels > 0) of a patch that falls inside the normalized `box`. */
+export function writtenAlphaCoverage(roi: PixelRect, alpha: Uint8Array, size: Readonly<{ width: number; height: number }>, box: import('@/lib/automation/generalImage/layerProgramTypes').NormRect): number | null {
+  const left = box.left * size.width / 10_000, right = box.right * size.width / 10_000;
+  const top = box.top * size.height / 10_000, bottom = box.bottom * size.height / 10_000;
+  let written = 0, covered = 0;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    if (!alpha[y * roi.width + x]) continue;
+    written++;
+    const gx = x + roi.x + 0.5, gy = y + roi.y + 0.5;
+    if (gx >= left && gx <= right && gy >= top && gy <= bottom) covered++;
+  }
+  return written ? covered / written : null;
+}
+
+/** Std of 3x3 high-pass luminance over the interior pixels of `roi` where `include(alpha)` holds. */
+export function removalHighPassStd(raster: Raster, roi: PixelRect, alpha: Uint8Array, include = (value: number) => value > 0): number {
+  const lum = (x: number, y: number) => {
+    const at = (Math.min(raster.height - 1, Math.max(0, y)) * raster.width + Math.min(raster.width - 1, Math.max(0, x))) * 4;
+    return 0.299 * raster.data[at]! + 0.587 * raster.data[at + 1]! + 0.114 * raster.data[at + 2]!;
+  };
+  let n = 0, sum = 0, sq = 0;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    // Interior pixels only: a 3x3 window that crosses the matte edge measures the seam, not the surface.
+    let interior = true;
+    for (let dy = -1; dy <= 1 && interior; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || !include(alpha[ny * roi.width + nx]!)) { interior = false; break; }
+    }
+    if (!interior) continue;
+    const gx = x + roi.x, gy = y + roi.y;
+    let mean = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mean += lum(gx + dx, gy + dy);
+    const value = lum(gx, gy) - mean / 9;
+    n++; sum += value; sq += value * value;
+  }
+  return n ? Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) : 0;
+}
+
+// ── Post-paid local refinement ────────────────────────────────────────────────
+/**
+ * Largest reviewed defect box, as a share of the frame, that the one $0 post-paid touch-up may answer. Live C1
+ * leftovers are 80-160 px smudges inside a 1K paid crop (about 1-3% of the frame) and critic boxes run about twice the
+ * defect per side, so 6% admits them while a box over a quarter of the frame on each side (a whole-object finding) is
+ * left to the paid draft as it was.
+ */
+export const POST_PAID_REFINE_MAX_FRAME_FRACTION = 0.06;
+/** The defect box must also cover less than this share of the paid patch's written zone: beyond it, it is the target. */
+export const POST_PAID_REFINE_MAX_ZONE_FRACTION = 0.4;
+
+export interface PostPaidRefinement {
+  readonly doubt: Doubt;
+  readonly paidLayerId: string;
+  /** The paid patch's written zone (its retained alpha, protect and permission already removed) on the working grid. */
+  readonly zone: Readonly<{ roi: PixelRect; alpha: Uint8Array }>;
+  readonly box: PixelRect;
+}
+
+/**
+ * The single reviewed finding a paid draft may still take one $0 local `over` touch-up for, or null. It must be the
+ * verdict's only gating doubt: a reviewed surface or seam defect (`about: 'what'`) with a box, on the paid
+ * layer's lineage, inside the paid patch's written zone, and small (POST_PAID_REFINE_MAX_*). Measured doubts, reframes
+ * and protected detail never qualify.
+ */
+export function postPaidRefinementFinding(
+  verdict: Verdict, program: LayerProgram, draft: LayerProgramExecutionResult, size: Readonly<{ width: number; height: number }>,
+): PostPaidRefinement | null {
+  if (verdict.state === 'clean' || program.reframe || draft.reframeFrame) return null;
+  const gating = verdict.doubts.filter(doubt => doubt.gating);
+  const doubt = gating.length === 1 ? gating[0]! : null;
+  if (!doubt || doubt.from !== 'review' || doubt.about !== 'what' || !doubt.box
+    || (doubt.primitive !== 'surface' && doubt.primitive !== 'seam')) return null;
+  if (verdict.doubts.some(other => other.primitive === 'protected-detail')) return null;
+  const lineage = repairLayerLineage(program, doubt.layerId);
+  const paid = program.pre.find(layer => lineage.has(layer.id) && layer.kind === 'patch' && 'generative' in layer.source);
+  const patch = paid && draft.retainedPatches.find(item => item.layerId === paid.id && item.section === 'pre');
+  if (!paid || !patch || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return null;
+  const { box } = doubt;
+  const frameShare = ((box.right - box.left) * (box.bottom - box.top)) / (NORM_RECT_GRID * NORM_RECT_GRID);
+  if (!(frameShare > 0) || frameShare > POST_PAID_REFINE_MAX_FRAME_FRACTION) return null;
+  const zoneShare = writtenAlphaCoverage(patch.roi, patch.alpha, patch.sourceSize, box);
+  if (zoneShare === null || zoneShare <= 0 || zoneShare >= POST_PAID_REFINE_MAX_ZONE_FRACTION) return null;
+  return Object.freeze({ doubt, paidLayerId: paid.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
+    box: normalizedBoxToPixelBox(box, size) });
+}
+
+/** Working-grid mask (full frame) of `box ∩ paid zone`: the only pixels the post-paid touch-up may write. */
+export function postPaidRefinementFence(refinement: Pick<PostPaidRefinement, 'zone' | 'box'>, size: Readonly<{ width: number; height: number }>): Uint8Array {
+  const fence = new Uint8Array(size.width * size.height);
+  const { zone: { roi, alpha }, box } = refinement;
+  for (let y = Math.max(roi.y, box.y); y < Math.min(roi.y + roi.height, box.y + box.height, size.height); y++) {
+    for (let x = Math.max(roi.x, box.x); x < Math.min(roi.x + roi.width, box.x + box.width, size.width); x++) {
+      if (alpha[(y - roi.y) * roi.width + x - roi.x]! > 0) fence[y * size.width + x] = 255;
+    }
+  }
+  return fence;
+}
+
+/** True when a retained patch's write alpha is zero everywhere outside `fence` (same working grid, no native ROI). */
+export function retainedPatchWithinFence(patch: RetainedProgramPatchLayer, fence: Uint8Array, size: Readonly<{ width: number; height: number }>): boolean {
+  // A native-ROI replay ignores the native write limit, so it cannot be fenced: never within.
+  if (patch.nativeRoi || patch.sourceSize.width !== size.width || patch.sourceSize.height !== size.height) return false;
+  const { roi, alpha } = patch;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    const x = roi.x + i % roi.width, y = roi.y + Math.floor(i / roi.width);
+    if (x < 0 || y < 0 || x >= size.width || y >= size.height || !fence[y * size.width + x]) return false;
+  }
+  return true;
+}
+
+/** The patch with its native write limit intersected with `fence` projected to the native grid. */
+export function fenceRetainedPatchNative(patch: RetainedProgramPatchLayer, fence: Uint8Array, size: Readonly<{ width: number; height: number }>): RetainedProgramPatchLayer {
+  const prior = patch.nativeWriteLimit;
+  return Object.freeze({ ...patch, nativeWriteLimit: (roi: PixelRect, raster: Raster) => {
+    const allowed = projectWriteScope(fence, size, { width: raster.width, height: raster.height }, roi);
+    const limit = prior?.(roi, raster);
+    if (limit) for (let i = 0; i < allowed.length; i++) allowed[i] = Math.min(allowed[i]!, limit[i] ?? 0);
+    return allowed;
+  } });
+}
+
+/** True when every pixel the refinement changed lies inside `box` and the paid zone's written alpha. */
+export function postPaidRefinementContained(prior: Raster, candidate: Raster, refinement: Pick<PostPaidRefinement, 'zone' | 'box'>): boolean {
+  if (prior.width !== candidate.width || prior.height !== candidate.height) return false;
+  const { zone: { roi, alpha }, box } = refinement;
+  for (let y = 0; y < prior.height; y++) for (let x = 0; x < prior.width; x++) {
+    const at = (y * prior.width + x) * 4;
+    if (prior.data[at] === candidate.data[at] && prior.data[at + 1] === candidate.data[at + 1]
+      && prior.data[at + 2] === candidate.data[at + 2] && prior.data[at + 3] === candidate.data[at + 3]) continue;
+    const zx = x - roi.x, zy = y - roi.y;
+    const inZone = zx >= 0 && zy >= 0 && zx < roi.width && zy < roi.height && alpha[zy * roi.width + zx]! > 0;
+    if (!inZone || x < box.x || y < box.y || x >= box.x + box.width || y >= box.y + box.height) return false;
+  }
+  return true;
+}
+
+/**
+ * True when the candidate's removal area is clearly flatter than the draft it would replace, and the photo's own
+ * surround (the unwritten pixels of the patch crop) is textured. On a flat surround a flat fill is the right answer,
+ * and texture left in the prior draft is residue, not surface.
+ */
+export function repairFlattensRemoval(prior: Raster, candidate: Raster, roi: PixelRect, alpha: Uint8Array, source: Raster): boolean {
+  const surround = surroundTextureStd(source, roi, alpha);
+  if (surround === null) return false;
+  const before = Math.min(removalHighPassStd(prior, roi, alpha), surround);
+  return before >= REMOVAL_TEXTURE_MIN_STD && removalHighPassStd(candidate, roi, alpha) < before * REMOVAL_FLATTEN_RATIO;
+}
+const REMOVAL_TEXTURE_MIN_STD = 1.5;
+const REMOVAL_FLATTEN_RATIO = 0.5;
+const SURROUND_MIN_SAMPLES = 256;
+const SURROUND_BLOCK_PX = 8;
+
+/**
+ * Median of block-wise high-pass std over the photo around the matte (unwritten pixels within a ring outside it),
+ * so one hard edge in a flat wall does not read as texture. The ring widens until it holds SURROUND_MIN_SAMPLES
+ * interior pixels; null when it never does.
+ */
+export function surroundTextureStd(source: Raster, roi: PixelRect, alpha: Uint8Array): number | null {
+  const inMatte = (gx: number, gy: number) => {
+    const x = gx - roi.x, y = gy - roi.y;
+    return x >= 0 && y >= 0 && x < roi.width && y < roi.height && alpha[y * roi.width + x]! > 0;
+  };
+  const lum = (gx: number, gy: number) => {
+    const at = (gy * source.width + gx) * 4;
+    return 0.299 * source.data[at]! + 0.587 * source.data[at + 1]! + 0.114 * source.data[at + 2]!;
+  };
+  for (const ring of [12, 24, 48]) {
+    const x0 = Math.max(1, roi.x - ring), y0 = Math.max(1, roi.y - ring);
+    const x1 = Math.min(source.width - 1, roi.x + roi.width + ring), y1 = Math.min(source.height - 1, roi.y + roi.height + ring);
+    const blocks = new Map<number, { n: number; sum: number; sq: number }>();
+    let samples = 0;
+    for (let gy = y0; gy < y1; gy++) for (let gx = x0; gx < x1; gx++) {
+      let clear = true;
+      for (let dy = -1; dy <= 1 && clear; dy++) for (let dx = -1; dx <= 1; dx++) if (inMatte(gx + dx, gy + dy)) { clear = false; break; }
+      if (!clear) continue;
+      let mean = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mean += lum(gx + dx, gy + dy);
+      const value = lum(gx, gy) - mean / 9;
+      const key = Math.floor(gy / SURROUND_BLOCK_PX) * 100_000 + Math.floor(gx / SURROUND_BLOCK_PX);
+      const block = blocks.get(key) ?? { n: 0, sum: 0, sq: 0 };
+      block.n++; block.sum += value; block.sq += value * value;
+      blocks.set(key, block);
+      samples++;
+    }
+    if (samples < SURROUND_MIN_SAMPLES) continue;
+    const stds = [...blocks.values()].filter(block => block.n >= 16)
+      .map(block => Math.sqrt(Math.max(0, block.sq / block.n - (block.sum / block.n) ** 2))).sort((a, b) => a - b);
+    if (!stds.length) continue;
+    return stds[Math.floor(stds.length / 2)]!;
+  }
+  return null;
+}
+
+/**
+ * Whether a model turn that could not repair a finding may hand it to the one regional paid call. Only a reviewed
+ * synthesis defect qualifies (or a perimeter seam labeled `about: 'where'` on a removal layer once a free matte or
+ * model rung was tried), and only after a real free attempt: either an earlier free rung on this finding, or this
+ * single-finding turn itself. A grouped assessment does not count as one.
+ */
+export function regionalAfterFreeTurnAllowed(
+  doubt: Doubt,
+  turn: Readonly<{ freeAttemptMade: boolean; assessTogether: boolean; freeMatteOrModelTried?: boolean }>,
+): boolean {
+  if (doubt.from !== 'review' || !doubt.repairable
+    || doubt.primitive === 'protected-detail' || doubt.primitive === 'composition') return false;
+  if (doubt.about === 'where') {
+    if (doubt.primitive !== 'seam') return false;
+    return turn.freeMatteOrModelTried === true || !turn.assessTogether;
+  }
+  if (doubt.about !== 'what') return false;
+  return turn.freeAttemptMade || !turn.assessTogether;
+}
+
+/**
+ * A reviewer finding that the removed object is still visible: any location or content finding except protected
+ * detail, composition or intent. Callers apply it to removal layers only (the dispatch gates check the layer).
+ */
+export function isRemovalResidueFinding(doubt: Doubt): boolean {
+  return doubt.from === 'review' && doubt.about !== 'intent'
+    && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition' && doubt.primitive !== 'intent';
+}
+
+/**
+ * Whether a finding whose free rungs are spent, with nothing else open, may take its layer's one regional call before
+ * the flow stops: the same findings regionalAfterFreeTurnAllowed admits, once a free rung was really tried and no
+ * paid rung was.
+ */
+export function exhaustedFindingTakesRegionalCall(doubt: Doubt, tried: ReadonlySet<string>): boolean {
+  const rungs = [...tried];
+  if (!rungs.some(rung => !isPaidRepairRung(rung)) || rungs.some(isPaidRepairRung)) return false;
+  return regionalAfterFreeTurnAllowed(doubt, { freeAttemptMade: true, assessTogether: true,
+    freeMatteOrModelTried: rungs.some(rung => rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer' || rung === 'model:repair-findings') });
+}
+
+function isPaidRepairRung(rung: string): boolean {
+  return rung === 'model:generative-source' || rung === 'source:generative';
+}
+
+/** One flat clause for the paid `remove` template's detail slot (paidPatchPrompt keeps only its first clause). */
+function regionalRepairDetail(instruction: string): string {
+  return instruction.replace(/[.!?;\s]+/gu, ' ').trim().slice(0, 320);
+}
+
+/**
+ * The nouns a removal layer's target was grounded from: every included part of `where` (union members, the kept
+ * side of `minus`, each `intersect` operand), never an excluded, ringed or picked part. Null when none was a text find.
+ */
+export function removalTargetNoun(program: Pick<LayerProgram, 'queries'>, layer: Pick<Layer, 'where'>): string | null {
+  const ids: PartId[] = [];
+  const visit = (expr: MatteExpr): void => {
+    if ('part' in expr) ids.push(expr.part);
+    else if ('union' in expr) expr.union.forEach(visit);
+    else if ('intersect' in expr) expr.intersect.forEach(visit);
+    else if ('minus' in expr) visit(expr.minus[0]);
+  };
+  visit(layer.where);
+  const nouns = [...new Set(ids.flatMap(id => {
+    const query = program.queries.find(entry => entry.id === id)?.query;
+    return query?.kind === 'find' && query.noun.trim() ? [query.noun.trim()] : [];
+  }))];
+  return nouns.length ? nouns.join(' and ') : null;
+}
+
+/**
+ * The one regional paid call's brief for a reviewer finding, from structured fields only (paidRemovalBrief): the grounded
+ * target noun, else the target part's label, plus the reliable neighbours the crop shows. A finding describes what is
+ * wrong ("the cable and both plugs remain clearly visible as ghosts"); an image model given that sentence can redraw the
+ * parts it names (live 2026-12-07: both plugs redrawn inside a matte that held them), and its wording changed every run.
+ * The finding is used only when the target has neither a noun nor a label.
+ */
+function regionalRemovalInstruction(
+  program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, scene: LayerProgramWireScene, roi: PixelRect, working: Size, note: string,
+): string {
+  const fields = paidRemovalBriefFields({ where: layer.where, parts: scene.parts, roi, working });
+  const noun = removalTargetNoun(program, layer);
+  if (!noun && fields.target === PAID_REMOVAL_FALLBACK_TARGET) return `surrounding surface texture with no trace of ${note}`;
+  return paidRemovalBrief(noun ? { ...fields, target: noun, keep: fields.keep.filter(label => label !== noun.toLowerCase()) } : fields);
+}
+
+/** One removal-witness read of a draft and the footprint it was read on (the grounded core, null when none, and the matte). */
+interface RemovalWitnessRead {
+  readonly defects: RemovalDraftDefectWitness;
+  readonly core: Uint8Array | null;
+  readonly matte: ResolvedMatte;
+}
+
+/** One memoized witness read: what measureRemovalDraftDefects read besides the draft, and what it returned. */
+interface RemovalWitnessMemoEntry {
+  readonly before: Raster;
+  readonly roi: PixelRect;
+  readonly alpha: Uint8Array;
+  readonly core: Uint8Array | null;
+  readonly advisory: boolean;
+  readonly witness: RemovalDraftDefectWitness;
+}
+
+const sameMask = (a: Uint8Array | null, b: Uint8Array | null) => a === b
+  || (a !== null && b !== null && a.length === b.length && a.every((value, index) => value === b[index]));
+
+/**
+ * The removal witness reads of one flow run, by draft raster object. measureRemovalDraftDefects reads the draft and
+ * `before` rasters, the matte roi and alpha (not its band), the core and the advisory flag; a read repeats when the
+ * draft and `before` are the same objects, the roi has the same values, the alpha and core hold the same bytes and the
+ * flag is the same, and then the earlier read itself is returned. Rasters are never mutated once drawn, so a draft whose
+ * pixels changed (a steer, a repair, a touch-up) is a new object and is measured again. Held in a WeakMap made per run.
+ */
+function createRemovalWitnessMemo() {
+  const reads = new WeakMap<Raster, RemovalWitnessMemoEntry[]>();
+  const find = (input: RemovalDraftDefectInput, advisory: boolean) => reads.get(input.draft)?.find(entry =>
+    entry.advisory === advisory && entry.before === input.before
+    && entry.roi.x === input.matte.roi.x && entry.roi.y === input.matte.roi.y
+    && entry.roi.width === input.matte.roi.width && entry.roi.height === input.matte.roi.height
+    && sameMask(entry.alpha, input.matte.alpha) && sameMask(entry.core, input.core ?? null))?.witness;
+  return {
+    measure(input: RemovalDraftDefectInput, options?: RemovalDraftDefectOptions): RemovalDraftDefectWitness {
+      const advisory = options?.advisory === true;
+      const earlier = find(input, advisory);
+      if (earlier) return earlier;
+      const witness = measureRemovalDraftDefects(input, ...(options ? [options] as const : []));
+      const { x, y, width, height } = input.matte.roi;
+      // Copies: a caller that later edits its mask in place must not make a stale read match the edited one.
+      const entry = { before: input.before, roi: { x, y, width, height }, alpha: input.matte.alpha.slice(),
+        core: input.core?.slice() ?? null, advisory, witness };
+      const entries = reads.get(input.draft);
+      if (entries) entries.push(entry);
+      else reads.set(input.draft, [entry]);
+      return witness;
+    },
+    /** A read already taken on exactly this input, with or without the advisory reads; never measures. */
+    peek: (input: RemovalDraftDefectInput): RemovalDraftDefectWitness | undefined => find(input, false) ?? find(input, true),
+  };
+}
+
+export const removalWitnessMemoForTest = { create: createRemovalWitnessMemo };
+
+/** Which route takes a removal layer's pass-1 draft, read once per draft. */
+type Pass1WitnessRoute = 'none' | 'witness' | 'clean-plate' | 'review' | 'sham' | 'runner';
+const PASS1_WITNESS_ROUTE_REASON: Readonly<Record<Pass1WitnessRoute, string>> = {
+  none: 'The local draft shows no removal defect.',
+  witness: 'The flagged draft takes the one regional call now.',
+  'clean-plate': 'The clean-plate pass weighs this layer.',
+  review: 'A flagged draft goes to review; the finding route takes the paid call.',
+  sham: 'The local draft left its matte unedited; it goes to review.',
+  runner: 'A checked local alternative shows no removal defect; it goes to review.',
+};
+/** The measured unmix sources: the clean-plate fallback leaves a draft they produced to the mark-rescue policy. */
+const isMarkUnmixSource = (source: Source): boolean => 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
+const BRIEF_NEIGHBOUR_KINDS = new Set(['product', 'hardware', 'label', 'logo', 'product-subpart']);
+
+function collectMatteParts(expr: MatteExpr | undefined, out: Array<PartRef>): void {
+  if (!expr) return;
+  if ('part' in expr || 'pick' in expr) out.push(expr);
+  else if ('union' in expr) expr.union.forEach(item => collectMatteParts(item, out));
+  else if ('intersect' in expr) expr.intersect.forEach(item => collectMatteParts(item, out));
+  else if ('minus' in expr) collectMatteParts(expr.minus[0], out);
+  else if ('ring' in expr) collectMatteParts(expr.ring, out);
+  else if ('holesOf' in expr) collectMatteParts(expr.holesOf, out);
+}
+
+/**
+ * The paid `remove` detail for a witness escalation: one positive clause naming the grounded target noun and the
+ * neighbours it must leave alone (the layer's protected parts, then reliable product parts touching the target), never
+ * a reviewer's prose about what went wrong.
+ */
+export function regionalRemovalBrief(program: LayerProgram, layerId: string, scene: LayerProgramWireScene): string {
+  const layer = [...program.pre, ...program.post].find(item => item.id === layerId);
+  const clean = (text: string, max = 60) => text.replace(/["“”.!?;:]+/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, max);
+  const partOf = (ref: PartRef) =>
+    scene.parts.find(part => ('part' in ref ? part.id === ref.part : part.pick === ref.pick));
+  const nounOf = (ref: PartRef): string | null => {
+    const query = 'part' in ref ? program.queries.find(item => item.id === ref.part)?.query : undefined;
+    if (query?.kind === 'find') return clean(query.noun) || null;
+    if (query?.kind === 'mark-stroke') return 'mark';
+    const label = partOf(ref)?.label;
+    return label ? clean(label) || null : null;
+  };
+  const targets: Array<PartRef> = [];
+  collectMatteParts(layer?.where, targets);
+  const targetNouns = [...new Set(targets.map(nounOf).filter((noun): noun is string => noun !== null))].slice(0, 2);
+  // The same grounded noun the review-finding route names (every included text find); part labels only without one.
+  const named = layer ? removalTargetNoun(program, layer) : null;
+  const target = named ? `the ${clean(named, 120).replace(/^(?:the|a|an)\s+/iu, '')}`
+    : targetNouns.length ? targetNouns.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(' and ')
+      : 'the removed object';
+  const protectedRefs: Array<PartRef> = [];
+  collectMatteParts(layer?.protect, protectedRefs);
+  const targetParts = targets.map(partOf).filter(part => part !== undefined);
+  const touches = (box: NormRect) => targetParts.some(({ box: t }) => {
+    const mx = (t.right - t.left) * 0.25, my = (t.bottom - t.top) * 0.25;
+    return box.left < t.right + mx && box.right > t.left - mx && box.top < t.bottom + my && box.bottom > t.top - my;
+  });
+  const targetIds = new Set(targetParts.map(part => part.id));
+  const neighbours = [...new Set([
+    ...protectedRefs.map(nounOf),
+    ...scene.parts.filter(part => part.reliable && BRIEF_NEIGHBOUR_KINDS.has(part.kind) && !targetIds.has(part.id) && touches(part.box))
+      .map(part => clean(part.label) || null),
+  ].filter((noun): noun is string => noun !== null && !targetNouns.includes(noun)))].slice(0, 3);
+  const keep = neighbours.length
+    ? `, keeping ${neighbours.map(noun => `the ${noun.replace(/^(?:the|a|an)\s+/iu, '')}`).join(', ')} unchanged` : '';
+  return `the surrounding surface continuing where ${target} was${keep}`;
+}
+
 function admitsInitialGenerativeSource(goal: string): boolean {
   const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
   // An explicit request to use the image model carries authority beyond its availability.
@@ -1078,7 +1803,34 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const locatesTargetByNearbyContent = /\b(?:behind|beside|in front of|next to|around|under|above|near)\s+(?:the|a|an)\b/iu.test(goal);
   const requireGenerativeProtection = removesContent && (namesSomethingToKeep || locatesTargetByNearbyContent);
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
+  // Refused paid dispatch gates this task with the layer each was for, for the repair turn's failure brief
+  // (failureBrief.ts reads admitted and gate only; the layer id scopes the gate to the turn's layers).
+  const refusedPaidGates: Readonly<{ layerId: string; event: FailureBriefTraceEvent }>[] = [];
+  const traceRegionalRepair = (event: RegionalRepairTraceEvent) => {
+    if (!event.admitted && event.gate !== null) {
+      refusedPaidGates.push(Object.freeze({ layerId: event.layerId, event: Object.freeze({ admitted: false, gate: event.gate }) }));
+    }
+    input.onRegionalRepairTrace?.(event);
+  };
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
+  // A confident cast shadow measured attached to a removal target joins its local removal matte (see
+  // `withAttachedShadowUnion`). Confidence is measured once per shadow mask the scene hands back.
+  const confidentShadowMasks = new WeakMap<Uint8Array, boolean>();
+  const confidentShadowOf = (part: string): Uint8Array | null => {
+    const shadow = input.sceneModel?.getAttachedShadow?.(part);
+    if (!shadow) return null;
+    let confident = confidentShadowMasks.get(shadow);
+    if (confident === undefined) {
+      const core = atlas.isReliable({ part }) ? atlas.getMask({ part }, 'working') : null;
+      confident = Boolean(core && measureAttachedShadowConfidence({ source: workingSource, core, shadow }).confident);
+      confidentShadowMasks.set(shadow, confident);
+    }
+    return confident ? shadow : null;
+  };
+  // The post-paid touch-up pass keeps its own fenced matte: no shadow joins it.
+  const shadowUnionFor = (active: LayerProgram) => postPaid ? null : attachedShadowUnion(active, confidentShadowOf, atlas.workingSize);
+  const shadowResolve = (active: LayerProgram, resolve: ResolveMatteFn): ResolveMatteFn => shadowUnionFor(active)?.resolve(resolve) ?? resolve;
+  const shadowAtlas = (active: LayerProgram, base: PartAtlas): PartAtlas => shadowUnionFor(active)?.atlas(base) ?? base;
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
   const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
     && admitsInitialGenerativeSource(input.steerDirection ?? goal);
@@ -1307,7 +2059,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const steeredLayerIds = new Set<string>();
   const recolorGoal = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
     : input.retainedRecolorGoals?.get(id) ?? input.goal;
-  if (program && input.steerDirection) {
+  // A removal-repair follow-up keeps the program and sends one regional call on its removal matte after the replay.
+  let regionalFollowupLayerId = input.regionalRepairInstruction && program && input.steerDirection
+    ? [...program.pre, ...program.post].filter(layer => layer.kind === 'patch'
+      && classifyCompetitionKind(layer.source) === 'removal' && !isFrameExtensionMatte(layer.where)).at(-1)?.id ?? null
+    : null;
+  if (regionalFollowupLayerId) {
+    onProgram?.(program!);
+  } else if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
     const mentionsPerspectiveGeometry = input.scene.perspective
       && /\b(?:perspective|keyston\w*|verticals?|straighten\w*|crop\w*)\b/iu.test(input.steerDirection);
@@ -1434,6 +2193,25 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       repairSteps,
     });
   };
+  /** The repair pass's review could not finish: deliver the last reviewed draft, with the repair closed as unreviewed. */
+  const retainUnreviewedRepair = (): LayerProgramFlowOutcome | null => {
+    if (program && repairAttemptId) {
+      program = Object.freeze({ ...program, attempts: Object.freeze(program.attempts.map(attempt => {
+        if (attempt.attemptId !== repairAttemptId) return attempt;
+        const { replacementLayerIds: _unreviewedLayers, ...kept } = attempt;
+        return Object.freeze({ ...kept, outcome: 'superseded' as const, reason: REVIEW_UNFINISHED_NOTE });
+      })) });
+    }
+    const retained = retainDraft(REVIEW_UNFINISHED_NOTE);
+    if (!retained || retained.status !== 'cannot-meet') return retained;
+    if (retained.program) onProgram?.(retained.program);
+    if (retained.execution) {
+      onVerdict?.(retained.verdict, retained.execution);
+      input.onBestReviewedDraft?.(retained.execution, true);
+    }
+    return Object.freeze({ ...retained,
+      partialDraftNote: retained.partialDraftNote ? `${REVIEW_UNFINISHED_NOTE} ${retained.partialDraftNote}` : REVIEW_UNFINISHED_NOTE });
+  };
   let askedGrounding = false;
   let groundingRepairUsed = false;
   let protectGroundingRetry: Readonly<{
@@ -1476,7 +2254,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     JSON.stringify([draft.outputDigest, draft.reframeFrame, draft.traces.map(trace => trace.layerHash), active.pre, active.reframe, active.post, active.queries]);
   const nativeSize = atlas.nativeSize;
   let nativeReviewSource: Promise<Raster | null> | undefined;
-  const rendersIdenticallyAtKeepSize = async (before: LayerProgramExecutionResult, after: LayerProgramExecutionResult) => {
+  const collectPaidRemovalZones = (active: LayerProgram): ReadonlyMap<string, PaidRemovalZone> => {
+    const zones = new Map<string, PaidRemovalZone>();
+    for (const layer of [...active.pre, ...active.post]) {
+      if (layer.kind !== 'patch') continue;
+      const zone = paidRemovalZone(layer.source);
+      if (zone) zones.set(layer.id, zone);
+    }
+    return zones;
+  };
+  const rendersIdenticallyAtKeepSize = async (
+    before: LayerProgramExecutionResult,
+    after: LayerProgramExecutionResult,
+    beforeProgram: LayerProgram,
+    afterProgram: LayerProgram,
+  ) => {
     const firstSize = before.reframeFrame?.requestedSize ?? nativeSize;
     const secondSize = after.reframeFrame?.requestedSize ?? nativeSize;
     if (firstSize.width !== secondSize.width || firstSize.height !== secondSize.height) return false;
@@ -1487,13 +2279,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? Promise.resolve(nativeSource ?? workingSource) : input.readNativeSource?.().catch(() => null);
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
-    const render = (draft: LayerProgramExecutionResult) => {
-      const operation = buildLayerProgramOperationRaster(draft);
+    const render = (draft: LayerProgramExecutionResult, draftProgram: LayerProgram) => {
+      const paidZones = collectPaidRemovalZones(draftProgram);
+      const operation = buildLayerProgramOperationRaster(draft, 0, nativeSize, paidZones.size > 0 ? paidZones : undefined);
       return renderNativeLayerProgramPublication(source, operation.programSteps ?? [], signal, undefined, operation.productInterior);
     };
     try {
-      const oldRaster = (await render(before)).after;
-      const newRaster = (await render(after)).after;
+      const oldRaster = (await render(before, beforeProgram)).after;
+      const newRaster = (await render(after, afterProgram)).after;
       return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height
         && oldRaster.data.every((value, index) => value === newRaster.data[index]);
     } catch {
@@ -1532,6 +2325,34 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return nextNamedDoubt(open) ?? open.find(doubt => doubt.gating) ?? open[0] ?? null;
   };
   let lastRepairTargetDoubt: Doubt | null = null;
+  // The one $0 local touch-up a paid draft may take (postPaidRefinementFinding); set while its draft is judged. The
+  // touch-up pass is one loop pass: every exit of it except acceptance delivers `outcome`, the reviewed paid draft.
+  let postPaid = null as {
+    readonly refinement: PostPaidRefinement;
+    readonly outcome: Extract<LayerProgramFlowOutcome, { status: 'completed' }>;
+    readonly attempt: Attempt;
+    readonly touchLayerId: string | null;
+    started: boolean;
+  } | null;
+  let postPaidRefineSpent = false;
+  const postPaidFallback = (): LayerProgramFlowOutcome => {
+    const { outcome, attempt } = postPaid!;
+    postPaid = null;
+    // A halt (abort or steer) wins over the paid draft: nothing is published for a run that is no longer live.
+    const halted = checkLive(program);
+    if (halted) return halted;
+    const recorded = program?.attempts.find(item => item.attemptId === attempt.attemptId);
+    const { replacementLayerIds: _dropped, ...kept } = recorded ?? attempt;
+    const superseded: Attempt = Object.freeze({ ...kept, outcome: 'superseded' as const,
+      reason: (recorded?.outcome === 'superseded' && recorded.reason ? recorded.reason
+        : 'The touch-up was not confirmed; the paid draft stands.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) });
+    const paidProgram: LayerProgram = Object.freeze({ ...outcome.program,
+      attempts: Object.freeze([...outcome.program.attempts.filter(item => item.attemptId !== attempt.attemptId), superseded]) });
+    onProgram?.(paidProgram);
+    onVerdict?.(outcome.verdict, outcome.execution);
+    input.onBestReviewedDraft?.(outcome.execution, true);
+    return Object.freeze({ ...outcome, program: paidProgram, modelCalls, reviewCalls, repairSteps });
+  };
   let evaluatingRepair = false;
   let evaluatingNamedRepair = false;
   let surgery: SurgicalLayerResult | null = null;
@@ -1556,6 +2377,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly localProgram: LayerProgram;
     readonly localExecution: LayerProgramExecutionResult;
     readonly source: PaidSource;
+    readonly regionalRoute?: RegionalRepairTraceEvent['route'];
+    /**
+     * The pass-1 witness read of the local draft, kept only when it flagged the draft. The comparison judges this read
+     * and reads the paid draft on its core and matte: the next pass re-grounds the paid program, and the re-grounded
+     * core (no removal fringe for a generative source) can read the same local draft clean (w14/w15 backpack).
+     */
+    readonly pass1Read?: RemovalWitnessRead;
+    /** What the regional call was asked, kept so a second draft can ask again. */
+    readonly instruction?: string | Readonly<{ note: string }>;
   }
   const withRetainedLocalLayers = (evidence: RemovalEvidence, repaired: LayerProgram, local: LayerProgram): { program: LayerProgram; localId: string } | null => {
     const memberIds = new Set(evidence.memberLayerIds ?? [evidence.layer.id]);
@@ -1572,7 +2402,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let pendingPaidRepair: PendingPaidRepair | null = null;
   let resumedLocalExecution: LayerProgramExecutionResult | undefined;
   let feasibilityHeld = false;
-  const spentRemovalLayers = new Set<string>();
+  const sessionSpentRemovals = input.spentPaidRemovals ?? new Set<string>();
+  const spentRemovalLayers = {
+    has: (layerId: string) => sessionSpentRemovals.has(`${sourceSha256}\u0000${layerId}`),
+    add: (layerId: string) => { sessionSpentRemovals.add(`${sourceSha256}\u0000${layerId}`); },
+  };
   let usedUnionPaidRescue = false;
   const removalPrecedesAssetLayer = (active: LayerProgram, section: 'pre' | 'post', layerId: string): boolean => {
     const sectionLayers = section === 'pre' ? active.pre : active.post;
@@ -1593,10 +2427,111 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     return { width: base.width, height: base.height, data };
   };
+  const buildPaidRemovalZoneForLayer = (
+    active: LayerProgram,
+    layer: Extract<Layer, { kind: 'patch' }>,
+    roi: PixelRect,
+    core: Uint8Array,
+    admitted: Uint8Array,
+    haloPx?: number,
+  ): PaidRemovalZone | null => {
+    const { width, height } = atlas.workingSize;
+    const count = width * height;
+    const fullCore = new Uint8Array(count);
+    const fullShadow = new Uint8Array(count);
+    for (let ry = 0; ry < roi.height; ry += 1) {
+      const dstRow = (roi.y + ry) * width + roi.x;
+      const srcRow = ry * roi.width;
+      for (let rx = 0; rx < roi.width; rx += 1) {
+        if (core[srcRow + rx]) fullCore[dstRow + rx] = 255;
+        if (admitted[srcRow + rx]) fullShadow[dstRow + rx] = 255;
+      }
+    }
+    // The cast shadow the scene measured attached to this target goes with it (working grid only; it already stays
+    // inside the target's write scope and off protected parts). Plaques, people and permissions below still apply.
+    const attached = 'part' in layer.where ? input.sceneModel?.getAttachedShadow?.(layer.where.part) : null;
+    if (attached?.length === count) for (let i = 0; i < count; i += 1) if (attached[i]) fullShadow[i] = 255;
+    const fullRect: PixelRect = { x: 0, y: 0, width, height };
+    const edgeProtected = reliableEdgeProtectedMask(layer.where, atlas, fullRect);
+    if (!edgeProtected) return null;
+    const plaques = new Uint8Array(count);
+    let hasPlaques = false;
+    const markPlaque = (mask: Uint8Array | null | undefined) => {
+      if (!mask || mask.length !== count) return;
+      for (let i = 0; i < count; i += 1) {
+        if (mask[i]) {
+          plaques[i] = 255;
+          hasPlaques = true;
+        }
+      }
+    };
+    markPlaque(edgeProtected);
+    // Other layers' targets are theirs to edit: the halo and relight band of this paid call never write over them.
+    for (const other of [...active.pre, ...active.post]) {
+      if (other.id === layer.id || other.kind !== 'patch') continue;
+      const otherMark = resolveGroundedMark(other.where, atlas, 'working', fullRect);
+      if (!otherMark) continue;
+      for (let i = 0; i < count; i += 1) if (otherMark[i] && !fullCore[i]) { plaques[i] = 255; hasPlaques = true; }
+    }
+    if (layer.protect) {
+      const protectedMatte = baseResolveMatte(layer.protect, undefined, atlas, 'working');
+      if (!protectedMatte.reliable) return null;
+      markPlaque(resolvedMatteWriteAlpha(protectedMatte, atlas.workingSize, fullRect));
+    }
+    for (const perm of [input.writePermissionMask, userPermissionMask]) {
+      if (!perm) continue;
+      const allowed = projectWriteScope(perm.alpha, perm.size, atlas.workingSize, fullRect);
+      for (let i = 0; i < count; i += 1) {
+        if (!allowed[i]) {
+          plaques[i] = 255;
+          hasPlaques = true;
+        }
+      }
+    }
+    // Protect solid product parts outside the mark with 2 native px of rim erosion so an antialiased
+    // product rim stays repairable; never pass a product mask that contains the mark itself.
+    let solidProduct = null as Uint8Array | null;
+    for (const part of atlas.listPartMeta?.() ?? []) {
+      if (part.kind !== 'product' || !atlas.isReliable({ part: part.id })) continue;
+      const mask = atlas.getMask({ part: part.id }, 'working');
+      if (!mask || mask.length !== count) continue;
+      let overlapsCore = false;
+      for (let i = 0; i < count; i += 1) {
+        if (mask[i] && fullCore[i]) { overlapsCore = true; break; }
+      }
+      if (overlapsCore) continue;
+      if (!solidProduct) solidProduct = new Uint8Array(count);
+      for (let i = 0; i < count; i += 1) if (mask[i]) solidProduct[i] = 255;
+    }
+    const people = resolveEffectivePersonMask(active, scene, atlas, personMask, input.resolvePersonMask);
+    const nativeScale = Math.max(
+      1,
+      atlas.nativeSize.width / Math.max(1, width),
+      atlas.nativeSize.height / Math.max(1, height),
+    );
+    return buildRemovalZone({
+      width,
+      height,
+      core: fullCore,
+      castShadow: fullShadow,
+      solidProduct,
+      nativeScale,
+      plaques: hasPlaques ? plaques : null,
+      people,
+      relightPer1024Px: PAID_REMOVAL_RELIGHT_PER_1024_PX,
+      ...(haloPx === undefined ? {} : { haloPx }),
+    });
+  };
+  /** This run's removal witness reads: a repeat read of the same draft on the same footprint returns the earlier one. */
+  const witnessMemo = createRemovalWitnessMemo();
+  const measureWitness = witnessMemo.measure;
+  const areaCappedRemovalLayers = new Set<string>();
+  /** Layers the clean-plate admission vetoed (unresolved clipping, protected clipping): no witness fallback takes them. */
+  const cleanPlateVetoedLayers = new Set<string>();
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
-    if (spentRemovalLayers.has(layer.id)) return null;
+    if (spentRemovalLayers.has(layer.id) || areaCappedRemovalLayers.has(layer.id)) return null;
     if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) return null;
     const localUnmix = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
     if (!localUnmix && !attemptedRemovalUnmix.has(layer.id)) return null;
@@ -1627,14 +2562,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       core,
       donorRefused,
       nativeSize: atlas.nativeSize,
-    }).trigger;
+    }).trigger || shouldEscalateRemoval(measureWitness({
+      before: workingSource,
+      draft,
+      matte: triggerMatte,
+      core,
+    })).escalate;
     if (!needsPaid(fullIncumbent)) return null;
     // A visual rank can prefer a worse removal. A checked local alternative is evidence
     // that the task already has a local solution, even when it did not win the rank.
+    let incumbentDefects: ReturnType<typeof measureRemovalDraftDefects> | undefined;
     if (localRemovalRunners.get(layer.id)?.some(raster => {
       const data = sliceDestinationRoi(raster, roi);
-      return !data.every((byte, index) => byte === incumbentCrop.data[index])
-        && !needsPaid(raster);
+      if (data.every((byte, index) => byte === incumbentCrop.data[index]) || needsPaid(raster)) return false;
+      // A runner whose fill is a blotch the incumbent does not have is not a local solution.
+      incumbentDefects ??= measureWitness({ before: workingSource, draft: fullIncumbent, matte: triggerMatte, core });
+      return !interiorBlotchDominates(
+        measureWitness({ before: workingSource, draft: raster, matte: triggerMatte, core }), incumbentDefects);
     })) return null;
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
@@ -1644,9 +2588,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const admission = resolvePaidMarkAdmission({ program: local, layer, atlas, roi, core, alpha,
       before: workingSource, permissions: [input.writePermissionMask, userPermissionMask],
       people: input.resolvePersonMask?.() ?? personMask, ...(surgicalScope ? { surgicalScope } : {}) });
-    if (!admission) return null;
+    if (!admission) {
+      cleanPlateVetoedLayers.add(layer.id);
+      return null;
+    }
     if (admission.protectedClippedPixels > 0 && (execution.reframeFrame || layer.blend
-      || [...local.pre, ...local.post].some(item => item.id !== layer.id))) return null;
+      || [...local.pre, ...local.post].some(item => item.id !== layer.id))) {
+      cleanPlateVetoedLayers.add(layer.id);
+      return null;
+    }
     const { admittedAlpha, canOverride } = admission;
     // The occluder can hide a landmark the write fence excludes. Its geometry can
     // explain the hold, while only the separately admitted region can be dispatched.
@@ -1654,7 +2604,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       feasibilityHeld = true;
       return null;
     }
-    if (!canOverride) return null;
+    if (!canOverride) {
+      cleanPlateVetoedLayers.add(layer.id);
+      return null;
+    }
     const landmarks: PixelRect[] = [];
     for (const part of scene.parts) {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) continue;
@@ -1672,13 +2625,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (usedUnionPaidRescue) return null;
     // Combining removal patches cannot reorder another edit or a frame transform.
     if (local.reframe || local[section === 'pre' ? 'post' : 'pre'].length) return null;
-    const excluded = new Set(spentRemovalLayers);
-    if (surgery) excluded.add(surgery.layerId);
     const layers = local[section];
+    const excluded = new Set(layers.map(layer => layer.id).filter(id => spentRemovalLayers.has(id)));
+    if (surgery) excluded.add(surgery.layerId);
     const evidence = buildUnionRemovalTriggerData({ layers, execution, workingSource, atlas, section,
       attemptedRemovalUnmix, excluded, resolveMatte: baseResolveMatte,
       donorRefused: layers.some(layer => collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor')) });
-    if (!evidence?.decision.trigger) return null;
+    if (!evidence || (!evidence.decision.trigger && !shouldEscalateRemoval(measureWitness({
+      before: workingSource, draft: evidence.incumbent, matte: evidence.matte, core: evidence.core,
+    })).escalate)) return null;
     // A checked alternative remains evidence of a local solution even if visual ranking lost it.
     for (const id of evidence.memberLayerIds) {
       const member = layers.find(layer => layer.id === id)!;
@@ -1694,8 +2649,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         const matte = layerSourceVerificationMatte(member.kind === 'patch' ? member.source : evidence.layer.source,
           { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
-        if (!evaluateRemovalFloorTrigger({ before: workingSource, incumbent: original, matte, core,
-          donorRefused: collectRefusedRungs(local, true, id).includes('source:inpaint:donor'), nativeSize: atlas.nativeSize }).trigger) return null;
+        const runnerNeedsPaid = evaluateRemovalFloorTrigger({ before: workingSource, incumbent: original, matte, core,
+          donorRefused: collectRefusedRungs(local, true, id).includes('source:inpaint:donor'), nativeSize: atlas.nativeSize }).trigger
+          || shouldEscalateRemoval(measureWitness({ before: workingSource, draft: original, matte, core })).escalate;
+        if (!runnerNeedsPaid) return null;
       }
     }
     if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
@@ -1704,10 +2661,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       permissions: [input.writePermissionMask, userPermissionMask], people: input.resolvePersonMask?.() ?? personMask });
     if (!admission) {
       input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(PAID_JOURNAL.unresolvedClipping), 'refused');
+      for (const id of evidence.memberLayerIds) cleanPlateVetoedLayers.add(id);
       return null;
     }
     if (exceedsUnionProductAreaCap(atlas, evidence.roi, admission.admittedAlpha)) {
       input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(PAID_JOURNAL.areaCap), 'refused');
+      // The cap is a product-scale judgment: no member takes a single paid call around it in the same pass.
+      for (const id of evidence.memberLayerIds) areaCappedRemovalLayers.add(id);
       return null;
     }
     if (!admission.canOverride) {
@@ -1718,7 +2678,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       feasibilityHeld = true;
       return null;
     }
-    if (!admission.canOverride) return null;
+    if (!admission.canOverride) {
+      for (const id of evidence.memberLayerIds) cleanPlateVetoedLayers.add(id);
+      return null;
+    }
     const landmarks = scene.parts.flatMap(part => {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
       const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
@@ -1728,8 +2691,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return { ...evidence, landmarks, protectedClippedPixels: admission.protectedClippedPixels,
       matte: { ...evidence.matte, alpha: admission.admittedAlpha } };
   };
-  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>, rank: CandidateRankerFn) => {
+  /**
+   * One paid surgical repair of a detected local defect. Acceptance is deterministic: the returned pixels must pass
+   * validatePaidSurgicalRepair (only pixels that move toward the source witness, strictly better witness error, no
+   * hallucinated landmarks) including its hardware-inventory audit, so the call is never made without that evidence.
+   * No ranker is asked: one paid image call is the whole cost of the repair.
+   */
+  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>) => {
     const paid = local.paid!;
+    if (!paid.evidence.source || !paid.evidence.authorizedWriteMask) return null;
     if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
     // Send the post-local-removal checkpoint so the paid provider sees the cleaned surround instead of painted mark strokes,
     // while keeping workingSource as the frozen witness reference.
@@ -1743,7 +2713,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (people.length !== workingSource.width * workingSource.height) return false;
       return projectWriteScope(people, workingSource, workingSource, crop.roi).every((value, i) => !value || !alpha[i]);
     };
-    if (!peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
+    if (postPaid || !peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
       || !isLive() || input.hasImageServiceCapacity?.() === false || !paidCache.claimSurgicalAttempt(sourceSha256, layer.id)) return null;
 
     const defectKind = paid.evidence.finding.kind;
@@ -1764,16 +2734,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     try {
       const candidate = await runSource(source, crop, alpha.slice(), new Uint8Array(alpha.length),
         { raster: checkpointRaster, atlas, grid: 'working', frame: null, where: layer.where }, signal);
-      if (!isLive() || !peopleStillExcluded()) return { execution: null, calls: 0 };
+      if (!isLive() || !peopleStillExcluded()) return { execution: null };
       const checked = await stageSurgicalServiceResult(local, dispatch, candidate, landmarks);
-      if (!checked || checked === local.execution || !isLive()) return { execution: null, calls: 0 };
-      const comparison = await surgicalCandidateWins(workingSource, local.execution.raster, checked.raster,
-        surgicalScopeAt({ roi: crop.roi, alpha }, workingSource),
-        layer.id, goal, rank, signal, true);
-      return { execution: comparison.accepted && isLive() && peopleStillExcluded() ? checked : null, calls: comparison.calls };
+      if (!checked || checked === local.execution || !isLive() || !peopleStillExcluded()) return { execution: null };
+      return { execution: checked };
     } catch {
       // A declined or malformed optional patch leaves the already keepable local draft in place.
-      return { execution: null, calls: 0 };
+      return { execution: null };
     } finally {
       if (admittedPaidSource === source) admittedPaidSource = null;
       paidCache.discard(source);
@@ -1785,6 +2752,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     paidCache.discard(pending.source);
     pendingPaidRepair = null;
     admittedPaidSource = null;
+    evaluatingRepair = false;
     resumedLocalExecution = pending.localExecution;
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
@@ -1792,7 +2760,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return { ...retained, outcome: 'superseded' as const,
         reason: reason.slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) };
     });
-    return Object.freeze({ ...pending.localProgram, attempts: Object.freeze(attempts) });
+    const restored = Object.freeze({ ...pending.localProgram, attempts: Object.freeze(attempts) });
+    closeGroupedCannotPaid(repairAttemptId, restored);
+    return restored;
   };
   const rollBackRepair = (current: LayerProgram, reason: string, sourceFailed = true): LayerProgram => {
     const attempts = current.attempts.map(attempt => {
@@ -1810,6 +2780,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     evaluatingNamedRepair = false;
     workingVerdict = bestVerdict;
     const restored = Object.freeze({ ...bestProgram, attempts: Object.freeze(attempts) });
+    closeGroupedCannotPaid(repairAttemptId, restored);
     onProgram?.(restored);
     if (bestVerdict && bestExecution) {
       onVerdict?.(bestVerdict, bestExecution);
@@ -1818,15 +2789,385 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return restored;
   };
   let repairAttemptId: string | null = null;
+  /**
+   * The paid call a grouped repair turn sent its primary finding to after answering `cannot` on it. That call is the
+   * finding's last rung: when it does not stand, the finding closes as cannot instead of reopening a planner turn.
+   */
+  let groupedCannotPaid = null as Readonly<{ doubt: Doubt; attemptId: string }> | null;
+  const closeGroupedCannotPaid = (supersededAttemptId: string | null, active: LayerProgram) => {
+    if (!groupedCannotPaid || groupedCannotPaid.attemptId !== supersededAttemptId) return;
+    findings.declareCannot(groupedCannotPaid.doubt, active);
+    groupedCannotPaid = null;
+  };
+  // ── Regional paid repair (critic finding, planner repair, follow-up) ──
+  // One matte-registered `remove` call per removal layer, dispatched through guardSource and the
+  // pendingPaidRepair comparison. Bytes outside the registered matte stay those of the input.
+  type RegionalRepairGate = NonNullable<RegionalRepairTraceEvent['gate']>;
+  const regionalRepairRefusal = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null,
+  ): readonly [RegionalRepairGate, string] | null => {
+    if (!imageServicesAllowed) return ['consent', 'The image service is not allowed for this task.'];
+    // A paid draft taking its one local touch-up is final: no further paid call in this run.
+    if (postPaid) return ['spent', 'The paid draft is final; only its one local touch-up may run.'];
+    if (scene.generativeEditAvailable !== true) return ['service', 'The paired runtime does not offer the image service.'];
+    if (input.hasImageServiceCapacity?.() === false) return ['capacity', 'A regional image call does not fit the remaining allowance.'];
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    if (layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) {
+      return ['removal-layer', 'Only an on-device removal layer can use a regional repair.'];
+    }
+    if (spentRemovalLayers.has(layerId) && secondDraftLayer !== layerId) return ['spent', 'This removal already used its regional image call.'];
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!draft || !patch?.workingSource || draft.reframeFrame || active.reframe
+      || removalPrecedesAssetLayer(active, patch.section, layerId)) {
+      return ['matte', 'The layer has no retained write footprint on the original photo.'];
+    }
+    // The service is bound to the original task photo; an earlier pixel edit under the matte needs its own input.
+    if (!sliceDestinationRoi(workingSource, patch.roi).every((byte, index) => byte === patch.workingSource!.data[index])) {
+      return ['matte', 'The layer depends on an earlier pixel edit.'];
+    }
+    if (input.rankLayerCandidates && (!sharePreviews || input.hasPaidComparisonCapacity?.() === false)) {
+      return ['comparison', 'There is no capacity to compare a paid patch with the local result.'];
+    }
+    return null;
+  };
+  /** The layer whose second paid draft is being dispatched now; it passes the spent check once. */
+  let secondDraftLayer = null as string | null;
+  /** Layers that have had their second draft: there is no third. */
+  const secondDraftSent = new Set<string>();
+  const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
+    active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
+  /**
+   * The raster the removal witness reads for one removal layer: the removal alone. A later adjust layer of the same
+   * section that wrote inside the layer's roi (which holds the witness window), such as an exposure lift after "remove
+   * the sticker", would otherwise make the ring, seam, halo and cast-shadow reads compare adjusted pixels with
+   * unadjusted ones. Each pixel such a layer wrote takes the removal's own output back: its retained patch where it
+   * wrote, the source it was rendered over elsewhere. Every other pixel is the draft's. A later patch layer (a sibling
+   * removal) is read as before. With no later adjustment in the roi (or no retained crops to rebuild from) this
+   * returns `raster` itself. The same program, draft, patch and raster return the raster built the first time, so the
+   * witness memo sees one draft object for one removal-alone read.
+   */
+  const isolatedWitnessRasters = new WeakMap<Raster, Array<Readonly<{
+    active: LayerProgram; draft: LayerProgramExecutionResult; patch: RetainedProgramPatchLayer; isolated: Raster;
+  }>>>();
+  const removalWitnessRaster = (
+    active: LayerProgram, draft: LayerProgramExecutionResult, patch: RetainedProgramPatchLayer, raster: Raster,
+  ): Raster => {
+    const entries = isolatedWitnessRasters.get(raster);
+    const earlier = entries?.find(entry => entry.active === active && entry.draft === draft && entry.patch === patch);
+    if (earlier) return earlier.isolated;
+    const isolated = isolateRemovalWitnessRaster(active, draft, patch, raster);
+    if (isolated === raster) return raster;
+    const entry = Object.freeze({ active, draft, patch, isolated });
+    if (entries) entries.push(entry);
+    else isolatedWitnessRasters.set(raster, [entry]);
+    return isolated;
+  };
+  const isolateRemovalWitnessRaster = (
+    active: LayerProgram, draft: LayerProgramExecutionResult, patch: RetainedProgramPatchLayer, raster: Raster,
+  ): Raster => {
+    const layers = patch.section === 'pre' ? active.pre : active.post;
+    const index = layers.findIndex(item => item.id === patch.layerId);
+    if (index < 0 || index === layers.length - 1) return raster;
+    const { roi, alpha, workingSource: under, patch: own } = patch;
+    const pixels = roi.width * roi.height;
+    if (!under || own.width !== roi.width || own.height !== roi.height || alpha.length !== pixels
+      || roi.x < 0 || roi.y < 0 || roi.x + roi.width > raster.width || roi.y + roi.height > raster.height) return raster;
+    // A synthetic patch appended after the program (a surgical or fallback touch-up) wrote over the adjusted pixels;
+    // its repair is not in the removal's retained patch, so a draft that carries one in the roi is read as before.
+    const planned = new Set([...active.pre, ...active.post].map(item => item.id));
+    if (draft.retainedPatches.some(item => !planned.has(item.layerId) && item.roi.x < roi.x + roi.width && roi.x < item.roi.x + item.roi.width
+      && item.roi.y < roi.y + roi.height && roi.y < item.roi.y + item.roi.height)) return raster;
+    const later = new Set(layers.slice(index + 1).map(item => item.id));
+    let written = null as Uint8Array | null;
+    for (const adjustment of draft.retainedAdjustments) {
+      if (adjustment.section !== patch.section || !later.has(adjustment.layerId)) continue;
+      const { mask, maskSize } = adjustment;
+      if (maskSize.width !== raster.width || maskSize.height !== raster.height || mask.length !== raster.width * raster.height) {
+        (written ??= new Uint8Array(pixels)).fill(1);
+        continue;
+      }
+      for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+        if (mask[(roi.y + y) * raster.width + roi.x + x]) (written ??= new Uint8Array(pixels))[y * roi.width + x] = 1;
+      }
+    }
+    if (!written) return raster;
+    const data = sliceDestinationRoi(raster, roi);
+    for (let i = 0; i < pixels; i += 1) {
+      if (!written[i]) continue;
+      const at = i * 4;
+      data.set((alpha[i] ? own : under).data.subarray(at, at + 4), at);
+    }
+    return pasteRoiIntoFull(raster, { width: roi.width, height: roi.height, data }, roi);
+  };
+  /**
+   * The draft-defect measures on a removal layer's retained patch, or null when there is no patch to measure. `other`
+   * measures another raster (a paid draft) under the same layer matte, so the two drafts are read on one footprint.
+   */
+  const removalDraftDefects = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined, other?: Raster,
+    options?: RemovalDraftDefectOptions,
+  ) => removalDraftRead(active, layerId, draft, other, options)?.defects ?? null;
+  /**
+   * removalDraftDefects with the footprint it was read on: the grounded core (null when the atlas has none) and the
+   * verification matte. The core comes from the atlas as grounded now; a later pass re-grounds the program, and a
+   * re-grounded paid program (a generative source) can register another core for the same part.
+   */
+  const removalDraftRead = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined, other?: Raster,
+    options?: RemovalDraftDefectOptions,
+  ): RemovalWitnessRead | null => {
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!draft || !patch || layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal') return null;
+    const raster = other ?? removalWitnessRaster(active, draft, patch, patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster);
+    if (raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
+    const grounded = resolveGroundedMark(layer.where, atlas, 'working', patch.roi);
+    const core = grounded?.some(Boolean) ? grounded : null;
+    const matte = layerSourceVerificationMatte(layer.source, { roi: patch.roi, alpha: patch.alpha, band: patch.band, reliable: true });
+    return { core, matte, defects: measureWitness({ before: workingSource, draft: raster, matte, ...(core ? { core } : {}) },
+      ...(options ? [options] as const : [])) };
+  };
+  /** Another raster (a paid draft) read on the footprint of an earlier read: the same core and matte. */
+  const removalDraftDefectsUnder = (read: RemovalWitnessRead, raster: Raster, options?: RemovalDraftDefectOptions) =>
+    raster.width !== workingSource.width || raster.height !== workingSource.height ? null
+      : measureWitness({ before: workingSource, draft: raster, matte: read.matte, ...(read.core ? { core: read.core } : {}) },
+        ...(options ? [options] as const : []));
+  /**
+   * Paid removals that won their paid comparison, by layer id: the paid Source that replaced the local removal and the
+   * witness footprint (core and matte) the comparison read both drafts on. For the verification dossier only: a
+   * generative Source is no removal to removalDraftDefects, so without this a paid removal draft reaches the critic
+   * with no witness line, hotspot crop or difference view. It triggers and decides no paid call.
+   */
+  const paidRemovalComparisonReads = new Map<string, Readonly<{ source: Source; read: () => RemovalWitnessRead | null }>>();
+  /**
+   * The advisory dossier witness on a paid removal layer: the draft read on its comparison footprint. Null unless the
+   * layer still carries the exact paid Source that won the comparison and kept a retained patch.
+   */
+  const paidRemovalDossierWitness = (active: LayerProgram, layer: Layer, draft: LayerProgramExecutionResult) => {
+    const entry = paidRemovalComparisonReads.get(layer.id);
+    if (!entry || layer.kind !== 'patch' || layer.source !== entry.source) return null;
+    const patch = draft.retainedPatches.find(item => item.layerId === layer.id);
+    const read = patch ? entry.read() : null;
+    if (!patch || !read) return null;
+    return removalDraftDefectsUnder(read, removalWitnessRaster(active, draft, patch,
+      patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster), { advisory: true });
+  };
+  /** A witness read as receipt numbers: core and matte extent on the 0..10000 working grid, kinds and scores. */
+  const witnessReadNumbers = (draft: 'local' | 'paid', read: RemovalWitnessRead, defects: RemovalDraftDefectWitness): RegionalRepairWitnessRead => {
+    const extent = (alpha: Uint8Array): RegionalRepairMaskExtent => {
+      const { roi } = read.matte;
+      let pixels = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+      if (alpha.length === roi.width * roi.height) {
+        for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+          if (alpha[y * roi.width + x]! < 128) continue;
+          pixels += 1;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+      }
+      const { width, height } = workingSource;
+      const box = pixels ? Object.freeze({ left: Math.round((roi.x + x0) * 10000 / width), top: Math.round((roi.y + y0) * 10000 / height),
+        right: Math.round((roi.x + x1 + 1) * 10000 / width), bottom: Math.round((roi.y + y1 + 1) * 10000 / height) }) : null;
+      return Object.freeze({ box, pixels });
+    };
+    return Object.freeze({ draft, core: read.core ? extent(read.core) : null, matte: extent(read.matte.alpha),
+      kinds: Object.freeze([...defects.kinds]), scores: Object.freeze({ ...defects.scores }) });
+  };
+  /**
+   * The target layer's matte for a repair turn's finding strip: its retained patch alpha (>= 128) on the full draft grid,
+   * 255 inside. Null when the layer kept no patch or the patch is not on the draft's grid (a reframed draft).
+   */
+  const repairTargetMatte = (draft: LayerProgramExecutionResult | null, layerId: string, raster: Raster): Uint8Array | null => {
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!patch || raster.width !== workingSource.width || raster.height !== workingSource.height) return null;
+    const { roi, alpha } = patch;
+    if (alpha.length !== roi.width * roi.height || roi.x < 0 || roi.y < 0
+      || roi.x + roi.width > raster.width || roi.y + roi.height > raster.height) return null;
+    const out = new Uint8Array(raster.width * raster.height);
+    let inside = 0;
+    for (let y = 0; y < roi.height; y += 1) for (let x = 0; x < roi.width; x += 1) {
+      if (alpha[y * roi.width + x]! < 128) continue;
+      out[(roi.y + y) * raster.width + roi.x + x] = 255;
+      inside += 1;
+    }
+    return inside ? out : null;
+  };
+  /** The draft-defect witness on a removal layer's retained patch, or null when there is no patch to measure. */
+  const removalDraftWitness = (
+    active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult | null | undefined,
+  ): Readonly<{ escalate: boolean; reason: string }> | null => {
+    const defects = removalDraftDefects(active, layerId, draft);
+    return defects ? shouldEscalateRemoval(defects) : null;
+  };
+  /**
+   * Whether the draft changed at least 16 pixels inside the layer matte. A draft that left the matte as it was is a
+   * sham: the witness reads the untouched object as a defect, but there is no local attempt for a paid call to beat.
+   */
+  const removalDraftEditedMatte = (active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult): boolean => {
+    const patch = draft.retainedPatches.find(item => item.layerId === layerId);
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId);
+    if (!patch || layer?.kind !== 'patch') return false;
+    const raster = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    if (raster.width !== workingSource.width || raster.height !== workingSource.height) return false;
+    const { roi, alpha } = patch;
+    let edited = 0;
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      if (alpha[y * roi.width + x]! < 128) continue;
+      const at = ((y + roi.y) * raster.width + x + roi.x) * 4;
+      if (raster.data[at] !== workingSource.data[at] || raster.data[at + 1] !== workingSource.data[at + 1]
+        || raster.data[at + 2] !== workingSource.data[at + 2]) {
+        if (++edited >= 16) return true;
+      }
+    }
+    return false;
+  };
+  /** Whether a checked local alternative for the layer, different from the draft, measures clean under the witness. */
+  const localRunnerPassesWitness = (active: LayerProgram, layerId: string, draft: LayerProgramExecutionResult): boolean => {
+    const patch = draft.retainedPatches.find(item => item.layerId === layerId);
+    if (!patch) return false;
+    const incumbent = patch.section === 'pre' ? draft.preReframeRaster ?? draft.raster : draft.raster;
+    let incumbentDefects: ReturnType<typeof removalDraftDefects> | undefined;
+    return (localRemovalRunners.get(layerId) ?? []).some(raster => {
+      if (raster.width !== incumbent.width || raster.height !== incumbent.height) return false;
+      const data = sliceDestinationRoi(raster, patch.roi), current = sliceDestinationRoi(incumbent, patch.roi);
+      if (data.every((byte, index) => byte === current[index])) return false;
+      const defects = removalDraftDefects(active, layerId, draft, raster);
+      if (defects === null || shouldEscalateRemoval(defects).escalate) return false;
+      // A runner whose fill is a blotch the flagged draft does not have is not a local solution (w14 sneaker: LaMa's
+      // dark smear read clean and held the witness call back).
+      incumbentDefects ??= removalDraftDefects(active, layerId, draft);
+      return !(incumbentDefects && interiorBlotchDominates(defects, incumbentDefects));
+    });
+  };
+  /**
+   * Whether the clean-plate pass (removalEvidence) can act on the layer's draft: a local unmix source or an unmix
+   * attempt, a retained patch on the original photo, and a grounded mark core under it. Competition proposes
+   * 'remove-mark' on every removal layer, so an attempt alone does not count: a SAM find has no mark core, and the
+   * clean-plate pass returns null for it.
+   */
+  const cleanPlateCanWeigh = (layer: Layer, draft: LayerProgramExecutionResult): boolean => {
+    if (layer.kind !== 'patch' || areaCappedRemovalLayers.has(layer.id)) return false;
+    const localUnmix = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
+    if (!localUnmix && !attemptedRemovalUnmix.has(layer.id)) return false;
+    const patch = draft.retainedPatches.find(item => item.layerId === layer.id);
+    if (!patch?.workingSource || (patch.section === 'post' && draft.reframeFrame)) return false;
+    return resolveGroundedMark(layer.where, atlas, 'working', patch.roi)?.some(Boolean) === true;
+  };
+  const describeWitness = (witness: Readonly<{ escalate: boolean; reason: string }> | null) =>
+    witness === null ? 'not measured' : witness.escalate ? `escalate: ${witness.reason}` : 'clean';
+  /** The pass-1 read a paid call carries to its comparison: only one that flagged the local draft. */
+  const carriedPass1Read = (read: RemovalWitnessRead | null | undefined): { pass1Read?: RemovalWitnessRead } =>
+    read && shouldEscalateRemoval(read.defects).escalate ? { pass1Read: read } : {};
+  /**
+   * `instruction` `{ note }`: a reviewer finding, briefed by regionalRemovalInstruction instead of its sentence.
+   * `pass1Read`: the pass-1 witness read of `draft` for the layer; carried to the comparison only when it flagged the draft.
+   */
+  const dispatchRegionalRepair = async (
+    route: RegionalRepairTraceEvent['route'], active: LayerProgram, layerId: string, instruction: string | Readonly<{ note: string }>,
+    draft: LayerProgramExecutionResult | null, pass1Read?: RemovalWitnessRead | null,
+  ): Promise<boolean> => {
+    const trace = (gate: RegionalRepairGate | null, reason: string) => {
+      traceRegionalRepair(Object.freeze({ route, layerId, admitted: gate === null, gate, reason }));
+      return gate === null;
+    };
+    const refusal = regionalRepairRefusal(active, layerId, draft);
+    if (refusal) return trace(...refusal);
+    const layer = [...active.pre, ...active.post].find(item => item.id === layerId) as Extract<Layer, { kind: 'patch' }>;
+    const patch = draft!.retainedPatches.find(item => item.layerId === layerId)!;
+    const { roi, band, section } = patch;
+    let admitted = limitWriteAlpha(patch.alpha, paidMarkWriteScope(active, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi));
+    const people = input.resolvePersonMask?.() ?? personMask;
+    if (people) {
+      if (people.length !== atlas.workingSize.width * atlas.workingSize.height) return trace('people', 'The people mask does not match the photo.');
+      const excluded = projectWriteScope(people, atlas.workingSize, atlas.workingSize, roi);
+      // A mark that overlaps a person cannot be repaired around them: the clean-plate pass refuses it too.
+      const markCore = resolveGroundedMark(layer.where, atlas, 'working', roi);
+      if (markCore?.some((value, index) => value && excluded[index])) return trace('people', 'The mark overlaps a person.');
+      admitted = admitted.map((value, index) => excluded[index] ? 0 : value);
+    }
+    if (!admitted.some(Boolean)) return trace('matte', 'No permitted pixels remain in the layer matte.');
+    if (!(await input.checkPaidPatchPeople?.())) return trace('people', 'People in the photo were not checked.');
+    if (!isLive() || !program) return trace('live', 'The task changed before the call.');
+    const grounded = resolveGroundedMark(layer.where, atlas, 'working', roi);
+    const core = grounded?.some(Boolean) ? limitWriteAlpha(grounded, admitted) : admitted;
+    if (input.allowPaidRemoval?.({ layerId, roi, core, alpha: admitted, canOverride: false }) === false) {
+      return trace('feasibility', 'The surface needs a clean source photo.');
+    }
+    const brief = typeof instruction === 'string' ? instruction
+      : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize, instruction.note);
+    const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
+    const attempt: Attempt = Object.freeze({
+      attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
+    });
+    const repaired = spliceLayerProgramRepair(program, layerId, [{ ...layer, source, detail: 'none' }], [], null, attempt);
+    if (!parseLayerProgram(repaired)) return trace('program', 'The regional repair could not be built.');
+    const secondDraft = secondDraftLayer === layerId;
+    // A second draft asks for a wider zone: a refused or losing first draft most often left a ring or a shadow at its edge.
+    const removalZone = buildPaidRemovalZoneForLayer(active, layer, roi, core, admitted, secondDraft ? SECOND_DRAFT_HALO_PX : undefined);
+    const effectiveRoi = removalZone ? removalZone.roi : roi;
+    const effectiveAlpha = removalZone ? removalZone.zone : admitted;
+    const effectiveCore = removalZone ? removalZone.core : core;
+    const effectiveBand = removalZone
+      ? computeRing(removalZone.zone, removalZone.roi.width, removalZone.roi.height, DEFAULT_MATTE_BAND_PX)
+      : band;
+    const landmarks = scene.parts.flatMap(part => {
+      if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
+      const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
+      return box.x > effectiveRoi.x && box.y > effectiveRoi.y
+        && box.x + box.width < effectiveRoi.x + effectiveRoi.width
+        && box.y + box.height < effectiveRoi.y + effectiveRoi.height ? [box] : [];
+    });
+    if (removalZone) registerPaidRemovalZone(source, removalZone);
+    else registerPaidMarkSource(source, { roi, alpha: admitted });
+    admittedPaidSource = source;
+    spentRemovalLayers.add(layerId);
+    pendingPaidRepair = { layer, section, roi: effectiveRoi, before: workingSource, core: effectiveCore, landmarks,
+      incumbent: section === 'pre' ? draft!.preReframeRaster ?? draft!.raster : draft!.raster,
+      matte: { roi: effectiveRoi, alpha: effectiveAlpha, band: effectiveBand, reliable: true },
+      localProgram: program, localExecution: draft!, source, regionalRoute: route, instruction, ...carriedPass1Read(pass1Read) };
+    repairAttemptId = attempt.attemptId;
+    program = repaired;
+    repairSteps++;
+    input.onRepairStarted?.();
+    return trace(null, 'One regional image call inside the removal matte.');
+  };
+  /**
+   * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
+   * another paid call. `failed` is the pending repair as it stood before `restored` put the local program back. Returns
+   * true when the second draft is now pending; the caller then runs it like the first.
+   */
+  const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
+    const layerId = failed.layer.id;
+    if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
+      || secondDraftSent.has(layerId) || input.maySendAnotherPaidCall?.() !== true) return false;
+    secondDraftSent.add(layerId);
+    secondDraftLayer = layerId;
+    try {
+      program = restored;
+      if (!await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
+    } finally {
+      secondDraftLayer = null;
+    }
+    resumedLocalExecution = undefined;
+    evaluatingRepair = wasEvaluating;
+    return true;
+  };
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
+  /** The photo's texture around a layer's retained patch (working grid only); null when there is none to measure. */
+  const layerSurroundTexture = (draft: LayerProgramExecutionResult | null) => (layerId: string): number | null => {
+    const patch = draft?.retainedPatches.find(item => item.layerId === layerId);
+    if (!patch || (patch.section === 'post' && draft!.reframeFrame) || patch.sourceSize.width !== workingSource.width
+      || patch.sourceSize.height !== workingSource.height) return null;
+    return surroundTextureStd(workingSource, patch.roi, patch.alpha);
+  };
   const enrichVerdictWithFixes = (raw: Verdict, currentProgram: LayerProgram): Verdict =>
     raw.state === 'look' || raw.doubts.length > 0
       ? attachConcreteFixesToVerdict(raw, doubt =>
           describeConcreteFixForDoubt(currentProgram, doubt, {
             imageServicesAllowed,
             competitionAlternatives: competitionAlternativesByLayer,
+            surroundTexture: layerSurroundTexture(bestExecution),
           }))
       : raw;
   const omitRefusedLayer = (current: LayerProgram, doubt: Doubt): LayerProgram | null => {
@@ -1846,10 +3187,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
   // ── 3. Ground, render, and review ──────────────────────────────────────────
   // Actionable visual findings can guide repair even when calibration leaves delivery advisory.
+  let loopOutcome: LayerProgramFlowOutcome;
+  try {
+    loopOutcome = await runLoop();
+  } catch (error) {
+    if (!postPaid || signal.aborted) throw error;
+    // A failure inside the touch-up pass (a critic or worker error) leaves the reviewed paid draft.
+    return postPaidFallback();
+  }
+  // Any exit of the touch-up pass other than acceptance (which clears postPaid) delivers the paid draft; a halt stays.
+  return postPaid && loopOutcome.status !== 'aborted' && loopOutcome.status !== 'stale' ? postPaidFallback() : loopOutcome;
+
+  async function runLoop(): Promise<LayerProgramFlowOutcome> {
   for (;;) {
+    if (postPaid) {
+      // A second pass means the touch-up was rolled back or left its pass by another route (a missing grounding, a
+      // forced doubt): the paid draft is delivered as it was reviewed, and no further rung runs.
+      if (postPaid.started) return postPaidFallback();
+      postPaid.started = true;
+    }
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
-    const normalized = normalizeLayerProgramUpscale(program);
+    const normalized = normalizeLayerProgramUpscale(program!);
     if (normalized !== program) {
       program = normalized;
       onProgram?.(program);
@@ -1858,6 +3217,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     let execution: LayerProgramExecutionResult | null = null;
     let verdict: Verdict;
     let repairDoubt: Doubt | null;
+    /** The forced finding when its free rungs are exhausted and no other open finding follows it. */
+    let exhaustedForcedDoubt = null as Doubt | null;
 
     if (pendingForcedDoubt !== null) {
       // Person explicitly chose to repair an advisory `'look'` doubt: enter the monotonic repair ladder once.
@@ -1865,6 +3226,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       pendingForcedDoubt = null;
       verdict = workingVerdict ?? Object.freeze({ state: 'look' as const, doubts: Object.freeze([pending]) });
       repairDoubt = namedRepairFor(pending) || !findings.exhausted(pending, program) ? pending : nextDoubt(verdict, program);
+      if (repairDoubt === null) exhaustedForcedDoubt = pending;
     } else {
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
@@ -1913,6 +3275,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         program = matteGrounding.program;
         onProgram?.(program);
       }
+      if (queryGrounding.fringeGrowth?.length) input.onFringeGrowth?.(queryGrounding.fringeGrowth);
       const grounding = {
         skippedLayerIds: [...queryGrounding.skippedLayerIds, ...matteGrounding.skippedLayerIds],
         doubts: Object.freeze([...queryGrounding.doubts, ...matteGrounding.doubts]),
@@ -2124,7 +3487,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             mode: 'repair',
             scene,
             ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-            refusedRungs: collectRefusedRungs(program, false, targetLayerId),
+            // Only a matte-registered regional source is offered, and a draft must exist to supply the matte.
+            refusedRungs: collectRefusedRungs(program, regionalRepairOffered(program, [targetLayerId], bestExecution), targetLayerId),
             currentProgram: program,
             repair: Object.freeze({
               targetLayerId,
@@ -2182,8 +3546,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           });
         }
       }
+      // Unconfirmed SAM-find targets that are all removal layers do not block the witness route (as for review findings).
+      const witnessTargetExempt = (active: LayerProgram) => allUnconfirmedLayerIds.every(id => {
+        const layer = [...active.pre, ...active.post].find(item => item.id === id);
+        return layer?.kind === 'patch' && classifyCompetitionKind(layer.source) === 'removal';
+      });
+      const regionalTargetExempt = pendingPaidRepair?.regionalRoute !== undefined && (
+        pendingPaidRepair.regionalRoute === 'followup'
+        || (pendingPaidRepair.regionalRoute === 'witness' && witnessTargetExempt(pendingPaidRepair.localProgram))
+        || (bestVerdict !== null && allUnconfirmedLayerIds.every(id =>
+          paidEligibleConfirmedLayerIds.has(id) || bestReviewedGrounding.has(id)))
+      );
       if (pendingPaidRepair && (grounding.doubts.length || questions.length || queryGrounding.skipReframe
-        || hasPaidBlockingUnconfirmedLayers)) {
+        || (hasPaidBlockingUnconfirmedLayers && !regionalTargetExempt))) {
         program = restorePaidIncumbent(program, 'The paid patch no longer has a confirmed target.');
         continue;
       }
@@ -2343,7 +3718,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 prioritizeMeasuredRemoval: prefersLocalRemoval,
               });
               if (proposals.length >= 2) {
-                const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, stage.grid);
+                const rawMatte = shadowResolve(activeProgram, resolveMatte)(layer.where, layer.protect, sectionAtlas, stage.grid);
+                // Scopes, targets and native windows read the atlas execution reads, so a candidate is fenced (and
+                // cached) with the attached shadow its matte took in; without a shadow union this is `sectionAtlas`.
+                const scopeAtlas = shadowAtlas(activeProgram, sectionAtlas);
                 const matteMatchesBase =
                   rawMatte.roi.x + rawMatte.roi.width <= runningBase.width
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
@@ -2374,7 +3752,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     : limit;
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
-                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask);
+                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, scopeAtlas, writePermissionMask);
                     if (!scope) return applyStructuralConstraint(productLimit, effectiveMatte.roi, effectiveMatte.alpha);
                     let limit = limits.get(softEdges);
                     if (!limit) {
@@ -2386,10 +3764,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   };
                   const localRemovalScope = (source: typeof layer.source) => {
                     const candidate = { ...layer, source };
-                    const target = localRemovalTarget(activeProgram, candidate, sectionAtlas, input.goal);
+                    const target = localRemovalTarget(activeProgram, candidate, scopeAtlas, input.goal);
                     if (!target) return undefined;
                     const permitted = clampMatteToUserMask(rawMatte, runningBase, sectionPermissionMask);
-                    const scope = layerWriteScope(activeProgram, candidate, rawMatte, sectionAtlas, writePermissionMask, target);
+                    const scope = layerWriteScope(activeProgram, candidate, rawMatte, scopeAtlas, writePermissionMask, target);
                     const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
                     const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
                     const base = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;
@@ -2428,12 +3806,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     ...(idx === 0 && section === 'pre' && !product && !grounding && (nativeSource || readNativeRoi) ? {
                       renderNative: async (proposal, matte, competitionSource, limit) => {
                         const candidate = { ...layer, source: proposal.source, detail: proposal.detail };
-                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, sectionAtlas, resolveMatte,
+                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, scopeAtlas, shadowResolve(activeProgram, resolveMatte),
                           writePermissionMask, sectionPermissionMask, input.goal);
                         if (!resolved) return null;
                         const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
                         if (!native || !isLive()) return null;
-                        return renderNativeLayerRoi(candidate, native, base, matte, sectionAtlas, competitionSource, limit, signal, structuralConstraint);
+                        return renderNativeLayerRoi(candidate, native, base, matte, scopeAtlas, competitionSource, limit, signal, structuralConstraint);
                       },
                     } satisfies Pick<Parameters<typeof runLayerCompetition>[0], 'renderNative'> : {}),
                     signal,
@@ -2551,7 +3929,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   program: section === 'pre'
                     ? Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) })
                     : Object.freeze({ ...activeProgram, pre: Object.freeze([]), reframe: null, post: Object.freeze([...prefixLayers]) }),
-                  atlas: sectionAtlas,
+                  atlas: shadowAtlas(activeProgram, sectionAtlas),
                   cache,
                   target: 'preview',
                   goal: input.goal,
@@ -2559,7 +3937,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   recolorTargets,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   ...(!activeProgram.reframe && !grounding ? { nativeSource, readNativeRoi } : {}),
-                  resolveMatte,
+                  resolveMatte: shadowResolve(activeProgram, resolveMatte),
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
                   runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey' | 'workerDonorAvailable'>>(
                     (source, crop, alpha, band, prefixStage, renderSignal) =>
@@ -2603,7 +3981,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               const preReframeExec = await executeLayerProgram({
                 bevelRimExclusion: getBevelRimExclusion(),
                 program: Object.freeze({ ...activeProgram, post: Object.freeze([]) }),
-                atlas,
+                atlas: shadowAtlas(activeProgram, atlas),
                 cache,
                 target: 'preview',
                 goal: input.goal,
@@ -2611,7 +3989,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 recolorTargets,
                 workingSource,
                 nativeSource,
-                resolveMatte,
+                resolveMatte: shadowResolve(activeProgram, resolveMatte),
                 runSource,
                 readToneReference: input.readToneReference,
                 retainedReframe: input.retainedReframe,
@@ -2656,7 +4034,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           execution = await executeLayerProgram({
             bevelRimExclusion: getBevelRimExclusion(),
             program: activeProgram,
-            atlas,
+            atlas: shadowAtlas(activeProgram, atlas),
             // An unreviewed paid render must not seed the session layer cache.
             cache: pendingPaidRepair ? createLayerRenderCache() : cache,
             target: 'preview',
@@ -2666,7 +4044,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             workingSource,
             nativeSource,
             readNativeRoi,
-            resolveMatte,
+            resolveMatte: shadowResolve(activeProgram, resolveMatte),
             runSource,
             readToneReference: input.readToneReference,
             requireGenerativeProtection,
@@ -2685,7 +4063,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const refusedHalted = checkLive(program);
         if (refusedHalted) return refusedHalted;
         if (pendingPaidRepair) {
+          const failed: PendingPaidRepair = pendingPaidRepair, wasEvaluating = evaluatingRepair;
           program = restorePaidIncumbent(program, error.message);
+          if (await sendSecondPaidDraft(failed, program, wasEvaluating)) onProgram?.(program);
           continue;
         }
         if (replayingRecipe) {
@@ -2790,7 +4170,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const retained = resumedLocalExecution;
         resumedLocalExecution = undefined;
         surgery = null;
-        if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+        // The touch-up pass renders against the paid draft as reviewed, which ran no surgery: none here either.
+        if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
           surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
             [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
             () => input.resolvePersonMask?.() ?? personMask);
@@ -2817,7 +4198,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           workingSource,
           scene,
           atlas,
-          resolveMatte: baseResolveMatte,
+          resolveMatte: shadowResolve(activeProgram, baseResolveMatte),
           userPermissionMask,
           writePermissionMask: input.writePermissionMask,
           personMask,
@@ -2827,6 +4208,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         let { measured, mattes, postMattes } = measure(execution);
         let replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         let candidateWasPaid = pendingPaidRepair !== null;
+        let paidWonComparison = false;
         if (pendingPaidRepair) {
           const evidence: PendingPaidRepair = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
@@ -2842,23 +4224,114 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const retainedPaid = execution.retainedPatches.find(patch => patch.layerId === evidence.layer.id);
           const composite = keepLocal && retainedPaid
             ? compositePaidPatchOverLocal(evidence.localExecution.raster, retainedPaid.patch, roi, retainedPaid.alpha) : paid;
+          // When the local draft still shows the removed object's outline and the paid draft does not, the local's
+          // "recovered" edges are that outline: the detail-retention veto does not apply to them.
+          // The grounded core first, then the removal matte; if neither measures the local draft, the witness decides.
+          const beforeCrop = { width: roi.width, height: roi.height, data: sliceDestinationRoi(workingSource, roi) };
+          const contourOf = (raster: Raster) => {
+            const after = { width: roi.width, height: roi.height, data: sliceDestinationRoi(raster, roi) };
+            for (const mask of [evidence.core, evidence.matte.alpha]) {
+              if (mask.length !== roi.width * roi.height) continue;
+              const value = measureRetainedMarkContour(beforeCrop, after, mask, true);
+              if (value !== null) return value;
+            }
+            return null;
+          };
+          const localContour = contourOf(evidence.incumbent), paidContour = contourOf(composite);
+          // Both drafts are judged on one witness read. A pass-1 read that flagged the local draft is that read, and the
+          // paid draft is read on its core and matte: this pass re-grounded the paid program, whose generative source
+          // takes no removal fringe, so the atlas core can differ from the one the local draft was flagged on (w14/w15
+          // backpack: tonal ring 26% at pass 1, clean here). Otherwise both are read now, as before.
+          const { pass1Read } = evidence;
+          let localRead = undefined as RemovalWitnessRead | null | undefined;
+          let paidDefects = undefined as RemovalDraftDefectWitness | null | undefined;
+          const readLocal = () => localRead !== undefined ? localRead
+            : localRead = pass1Read ?? removalDraftRead(evidence.localProgram, evidence.layer.id, evidence.localExecution);
+          const readPaid = () => {
+            if (paidDefects !== undefined) return paidDefects;
+            const local = readLocal();
+            // The paid draft is read as the local one was: the removal alone, without a later adjustment's writes.
+            const alone = retainedPaid && execution ? removalWitnessRaster(activeProgram, execution, retainedPaid, composite) : composite;
+            return paidDefects = pass1Read ? removalDraftDefectsUnder(pass1Read, alone)
+              : local ? removalDraftDefects(evidence.localProgram, evidence.layer.id, evidence.localExecution, alone) : null;
+          };
+          const localWitness = localContour === null
+            ? (() => { const local = readLocal(); return local ? shouldEscalateRemoval(local.defects) : null; })() : null;
+          // The contour measure reads only a same-sign step: a fill darker than the surround over a light object draws
+          // the object's silhouette with the step inverted and measures 0. The witness reads that silhouette as a seam or
+          // halo along the matte edge; when the paid draft, measured on the same matte, shows neither, the local
+          // draft is the one still showing the object.
+          const silhouetteKept = localContour !== null && localContour <= MARK_CONTOUR_LIMIT && (() => {
+            const local = readLocal()?.defects;
+            const traced = local?.kinds.filter(kind => kind === 'halo'
+              || (kind === 'seam' && local.scores.seamStep >= SILHOUETTE_MIN_SEAM_STEP)) ?? [];
+            if (!traced.length) return false;
+            const paid = readPaid();
+            return paid != null && !traced.some(kind => paid.kinds.includes(kind));
+          })();
+          // The witness that flagged the local draft, read on the paid draft under the same layer matte: when it flags the
+          // local draft and calls the paid draft clean, the paid draft fixed what the call was for (live 15 sneaker: tonal
+          // ring 33% kept on a quality tie, contour 0.016 vs 0).
+          const localWitnessDefects = (() => {
+            const local = readLocal()?.defects;
+            if (!local || !shouldEscalateRemoval(local).escalate) return undefined;
+            const paid = readPaid();
+            return paid != null && !shouldEscalateRemoval(paid).escalate ? local.kinds : undefined;
+          })();
+          const localKeepsObject = localContour !== null ? localContour > MARK_CONTOUR_LIMIT || silhouetteKept : localWitness?.escalate === true;
+          const localShowsObject = localKeepsObject && (paidContour === null || paidContour <= MARK_CONTOUR_LIMIT);
           const detail = evaluatePaidDetailRetentionVeto({ before: workingSource, local: evidence.incumbent,
             paid: composite, roi, admittedAlpha: evidence.matte.alpha });
+          // The veto keeps structure the local draft recovered from under the mark (an unmix that brings back a glyph or
+          // seam). An inpainted fill recovers nothing: what it draws under an opaque object is its own invention, and
+          // its streaks are not detail a generated patch must keep (live: glasses on paper and a cup on marble lost a
+          // clean paid patch to a smeared or flat local fill, 3 of 5 comparisons).
+          const vetoed = detail.vetoed && !localShowsObject
+            && !localDraftIsInpaintOnly(evidence.localProgram, evidence.memberLayerIds ?? [evidence.layer.id]);
+          // A witness read this run already took on exactly the showdown's own before, matte (roi and alpha) and core
+          // goes with it, so paidPatchWins does not measure it again; any other read (another matte or core) stays out.
+          const showdownRead = (draft: Raster) => witnessMemo.peek({ before: evidence.before, draft, matte: evidence.matte, core: evidence.core });
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
-          const comparison = measured.fastFailed || escapedScope || detail.vetoed
-            ? { winner: 'local' as const, rankCalls: 0 }
+          const comparison = measured.fastFailed || escapedScope || vetoed
+            ? { winner: 'local' as const, rankCalls: 0,
+              reason: measured.fastFailed ? 'measured checks failed' : escapedScope ? 'escaped surgical scope' : 'detail-retention veto' }
             : await paidPatchWins({ ...evidence, paid: composite, layerId: evidence.layer.id,
-              taskKind: 'clean-plate',
+              taskKind: 'clean-plate', localShowsObject, ...(localWitnessDefects ? { localWitnessDefects } : {}),
+              ...(() => {
+                const local = showdownRead(evidence.incumbent), paid = showdownRead(composite);
+                return { ...(local ? { localWitness: local } : {}), ...(paid ? { paidWitness: paid } : {}) };
+              })(),
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
+          if (evidence.regionalRoute) {
+            input.onRegionalRepairTrace?.(Object.freeze({ route: evidence.regionalRoute, layerId: evidence.layer.id,
+              admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
+              ...(localWitness ? { witness: describeWitness(localWitness) } : {}),
+              witnessRead: pass1Read ? 'pass-1' as const : 'comparison' as const,
+              ...(() => {
+                const local = readLocal(), paid = local ? readPaid() : null;
+                return local ? { reads: Object.freeze([witnessReadNumbers('local', local, local.defects),
+                  ...(paid ? [witnessReadNumbers('paid', local, paid)] : [])]) } : {};
+              })(),
+              reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}${silhouetteKept ? ' (silhouette kept)' : ''}, paid ${paidContour ?? 'n/a'}; `
+                + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}.` }));
+          }
           const halted = checkLive(program);
           if (halted) return halted;
-          if (comparison.winner === 'local') {
-            const reason = detail.vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
+          // The reviewer already failed the local draft and its free repair did not help. A soft measured preference
+          // for that draft does not end the matter: the paid draft goes to the same reviewer, unpinned, and is rolled
+          // back like any repair unless the review ranks it better.
+          const reviewerDecides = comparison.winner === 'local' && !vetoed && !measured.fastFailed && !escapedScope
+            && evaluatingRepair && bestExecution !== null
+            && reviewerDecidesPaidShowdown(evidence.regionalRoute, comparison.reason);
+          if (comparison.winner === 'local' && !reviewerDecides) {
+            const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : 'The paid patch did not improve the checked removal.';
-            if (detail.vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
+            if (vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
+            const wasEvaluating = evaluatingRepair;
             program = restorePaidIncumbent(program, reason);
+            if (await sendSecondPaidDraft(evidence, program, wasEvaluating)) onProgram?.(program);
             continue;
           }
           if (keepLocal) {
@@ -2888,8 +4361,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const afterComposite = checkLive(program);
           if (afterComposite) return afterComposite;
           paidCache.accept(evidence.source);
+          // The footprint this comparison read both drafts on, for the dossier's read of the paid draft (lazy: only a
+          // review of this paid layer reads it, and readLocal keeps the comparison's own read when it made one).
+          paidRemovalComparisonReads.set(evidence.layer.id, Object.freeze({ source: evidence.source, read: readLocal }));
           if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
+          paidWonComparison = !reviewerDecides;
           onProgram?.(program);
         }
         if (surgicalModelCheck && evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
@@ -2969,6 +4446,32 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         let deltaReview: DeltaReviewRequest | undefined;
         let untouchedFindings: readonly TrackedFinding[] = [];
+        if (postPaid && evaluatingRepair && bestExecution) {
+          // Before any review: the touch-up writes only inside the defect box and the paid zone, and keeps its texture.
+          const { refinement } = postPaid;
+          const inBox = refinement.zone.alpha.map((value, i) => {
+            const x = refinement.zone.roi.x + i % refinement.zone.roi.width, y = refinement.zone.roi.y + Math.floor(i / refinement.zone.roi.width);
+            const { box } = refinement;
+            return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height ? value : 0;
+          });
+          const touchPatches = execution.retainedPatches.filter(patch => !bestExecution!.retainedPatches.some(prior => prior.layerId === patch.layerId));
+          const fence = postPaidRefinementFence(refinement, workingSource);
+          const reason = measured.fastFailed ? 'The touch-up failed the measured checks.'
+            : !postPaidRefinementContained(bestExecution.raster, execution.raster, refinement)
+              || touchPatches.some(patch => !retainedPatchWithinFence(patch, fence, workingSource))
+              ? 'The touch-up wrote outside the paid patch\'s defect area.'
+              : execution.raster === bestExecution.raster || execution.outputDigest === bestExecution.outputDigest
+                ? 'The touch-up did not change the draft.'
+                : repairFlattensRemoval(bestExecution.raster, execution.raster, refinement.zone.roi, inBox, workingSource)
+                  ? 'The touch-up painted a flatter fill than the paid draft.' : null;
+          if (reason) {
+            program = rollBackRepair(program, reason);
+            continue;
+          }
+          // Keep replays the touch-up at native size from its retained patch: fence that write to the same region.
+          execution = { ...execution, retainedPatches: execution.retainedPatches.map(patch => touchPatches.includes(patch)
+            ? fenceRetainedPatchNative(patch, fence, workingSource) : patch) };
+        }
         if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
           const target = lastRepairTargetDoubt;
           const layer = [...bestProgram.pre, ...bestProgram.post].find(item => item.id === target.layerId);
@@ -2983,8 +4486,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             || JSON.stringify(execution.reframeFrame?.transform) === JSON.stringify(bestExecution.reframeFrame?.transform))) {
             const prior = patch.section === 'pre' ? bestExecution.preReframeRaster ?? bestExecution.raster : bestExecution.raster;
             const candidate = patch.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
-            if (measureMarkRemovalRegression(patch.workingSource, prior, candidate, patch.roi, patch.markWrites ?? patch.alpha)?.regressed) {
+            // A paid patch already had to beat the local draft in the paid comparison: its departures from the prior
+            // draft are the measured win, not a regression (live w15-mug rolled a paid winner back here).
+            if (!candidateWasPaid
+              && measureMarkRemovalRegression(patch.workingSource, prior, candidate, patch.roi, patch.markWrites ?? patch.alpha)?.regressed) {
               program = rollBackRepair(program, COPY.markRemovalRepairRegressed);
+              pendingForcedDoubt = target;
+              continue;
+            }
+            // A repair must not trade the removal's texture for a flat patch.
+            // A paid patch already had to beat the local draft in the paid comparison.
+            if (!candidateWasPaid && repairFlattensRemoval(prior, candidate, patch.roi, patch.alpha, workingSource)) {
+              program = rollBackRepair(program, 'The repair painted a flatter fill than the draft it replaced.');
               pendingForcedDoubt = target;
               continue;
             }
@@ -3027,7 +4540,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ?? (!execution.reframeFrame ? mattes.find(item => item.layerId === target.layerId)?.matte : undefined);
           const targetBox = target.box ?? (matte && matte.roi.width > 0 && matte.roi.height > 0
             ? pixelRectToNormRect(matte.roi, raster.width, raster.height) : null);
-          if (execution.outputDigest === bestExecution.outputDigest && await rendersIdenticallyAtKeepSize(bestExecution, execution)) {
+          if (execution.outputDigest === bestExecution.outputDigest && await rendersIdenticallyAtKeepSize(bestExecution, execution, bestProgram, activeProgram)) {
             program = rollBackRepair(program, 'The repair leaves the same pixels at full size.', false);
             pendingForcedDoubt = target;
             continue;
@@ -3128,10 +4641,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             try {
               variant = await executeLayerProgram({
                 bevelRimExclusion: getBevelRimExclusion(),
-                program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
+                program: variantProgram, atlas: shadowAtlas(variantProgram, atlas), cache: variantCache, target: 'preview', cacheOnly: true,
                 cacheOnlyRecolorLayerId: cached ? undefined : layerId,
                 replaySuffixAfter: replaySuffix ? layerId : undefined,
-                goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte: shadowResolve(variantProgram, resolveMatte), runSource, userPermissionMask,
                 writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
                 signal, isSteerEpochCurrent: () => current(),
               });
@@ -3144,7 +4657,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || JSON.stringify(variant.reframeFrame?.transform) !== JSON.stringify(winnerExecution.reframeFrame?.transform))) return null;
             const checks = measureLayerProgramExecution({
               program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
-              resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
+              resolveMatte: shadowResolve(variantProgram, baseResolveMatte), userPermissionMask, writePermissionMask: input.writePermissionMask,
               personMask, resolvePersonMask: input.resolvePersonMask,
             }).measured;
             const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
@@ -3169,6 +4682,44 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
         };
 
+        const pass1BlockingReason = () => [resumedLocal && 'resumed local draft', measured.fastFailed && 'measured checks failed',
+          activeOpenMemoryCandidate && 'saved-method candidate', questions.length && 'grounding question',
+          grounding.doubts.length && 'grounding doubt', hasPaidBlockingUnconfirmedLayers && !witnessTargetExempt(activeProgram) && 'unconfirmed target']
+          .filter(Boolean).join(', ');
+        /** The pass-1 witness reading and route for an unspent removal layer on the current draft; null for any other layer. */
+        const pass1WitnessRoute = (layer: Layer, blocking: string) => {
+          const draft = execution;
+          if (!draft || layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || spentRemovalLayers.has(layer.id)) return null;
+          const read = removalDraftRead(activeProgram, layer.id, draft);
+          const witness = read ? shouldEscalateRemoval(read.defects) : null;
+          const coveredByPass1 = prefersLocalRemoval && scene.generativeEditAvailable === true && cleanPlateCanWeigh(layer, draft);
+          // The route the layer takes when the clean-plate pass leaves it (that pass may skip or decline the layer).
+          const uncovered: Pass1WitnessRoute = blocking || witness?.escalate !== true ? 'none'
+            : surgery?.layerId === layer.id ? 'review'
+              : !removalDraftEditedMatte(activeProgram, layer.id, draft) ? 'sham'
+                : localRunnerPassesWitness(activeProgram, layer.id, draft) ? 'runner' : 'witness';
+          const route: Pass1WitnessRoute = uncovered !== 'none' && coveredByPass1 ? 'clean-plate' : uncovered;
+          return { witness, route, uncovered, read };
+        };
+        // A removal layer whose finalists all fail the witness (the draft is flagged and no checked local runner-up passes)
+        // takes the one regional call whichever finalist wins, so ranking them would only spend model turns first. Only
+        // when that call is open now (every dispatch gate passes); otherwise the ranking still picks the local result.
+        if (!candidateWasPaid && !evaluatingRepair && !measured.fastFailed && pendingRankings.length) {
+          const blocking = pass1BlockingReason();
+          for (let index = pendingRankings.length - 1; !blocking && index >= 0; index -= 1) {
+            const { layer } = pendingRankings[index]!;
+            const read = pass1WitnessRoute(layer, blocking);
+            // A layer the clean-plate pass is expected to leave (the fallback below then takes the same call) is doomed too,
+            // unless the winning draft is the measured unmix: the fallback skips that, so ranking may still swap it out.
+            const activeLayer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layer.id);
+            const callFollows = read?.route === 'witness'
+              || (read?.route === 'clean-plate' && read.uncovered === 'witness' && activeLayer?.kind === 'patch'
+                && !isMarkUnmixSource(activeLayer.source));
+            if (callFollows && regionalRepairRefusal(activeProgram, layer.id, execution) === null) {
+              pendingRankings.splice(index, 1);
+            }
+          }
+        }
         const hasPendingRanking = pendingRankings.length > 0 && Boolean(input.rankLayerCandidates);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; deferred pairwise ranking and review
@@ -3205,7 +4756,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 const prefixExec = await executeLayerProgram({
                   bevelRimExclusion: getBevelRimExclusion(),
                   program: prefixProgram,
-                  atlas,
+                  atlas: shadowAtlas(activeProgram, atlas),
                   cache,
                   target: 'preview',
                   goal: input.goal,
@@ -3214,7 +4765,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   workingSource,
                   nativeSource,
                   readNativeRoi,
-                  resolveMatte,
+                  resolveMatte: shadowResolve(activeProgram, resolveMatte),
                   runSource,
                   readToneReference: input.readToneReference,
                   requireGenerativeProtection,
@@ -3294,7 +4845,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               const rankedExecution = await executeLayerProgram({
                 bevelRimExclusion: getBevelRimExclusion(),
                 program: activeProgram,
-                atlas,
+                atlas: shadowAtlas(activeProgram, atlas),
                 cache,
                 target: 'preview',
                 goal: input.goal,
@@ -3303,7 +4854,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 workingSource,
                 nativeSource,
                 readNativeRoi,
-                resolveMatte,
+                resolveMatte: shadowResolve(activeProgram, resolveMatte),
                 runSource,
                 readToneReference: input.readToneReference,
                 requireGenerativeProtection,
@@ -3320,7 +4871,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               }
               execution = rankedExecution;
               surgery = null;
-              if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+              if (!replayingRecipe && !pendingPaidRepair && !postPaid && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
                 surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
                   [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
                   () => input.resolvePersonMask?.() ?? personMask);
@@ -3387,20 +4938,71 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             reframe: activeProgram.reframe !== null, layers: [...traceLayers('pre'), ...traceLayers('post')] });
         }
 
+        if (regionalFollowupLayerId && !candidateWasPaid && !measured.fastFailed) {
+          const layerId = regionalFollowupLayerId;
+          regionalFollowupLayerId = null;
+          const dispatched = await dispatchRegionalRepair('followup', activeProgram, layerId, input.regionalRepairInstruction!, execution);
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (dispatched) {
+            onProgram?.(program);
+            continue;
+          }
+        }
+        // Pass-1 witness route: a removal draft the deterministic witness flags takes the one regional call now, before
+        // any critic review or repair turn. The clean-plate pass below keeps the layers it weighs. A draft the witness
+        // calls clean, a draft that left its matte unedited, or a layer with a checked local runner-up the witness
+        // calls clean stays local; every dispatch gate (consent, service, capacity, spent, people, feasibility) applies.
+        const pass1Blocking = pass1BlockingReason();
+        const pass1Witness = new Map<string, Readonly<{
+          witness: ReturnType<typeof removalDraftWitness>; route: Pass1WitnessRoute; uncovered: Pass1WitnessRoute;
+          read: RemovalWitnessRead | null;
+        }>>();
+        if (!candidateWasPaid && !evaluatingRepair) {
+          for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+            const read = pass1WitnessRoute(layer, pass1Blocking);
+            if (read) pass1Witness.set(layer.id, read);
+          }
+        }
+        // Witness trace: right after a local removal draft, record the witness verdict for each removal layer and which
+        // route takes a flagged draft (the witness route, the clean-plate pass, or review), or why none can run yet.
+        if (input.onRegionalRepairTrace) {
+          for (const [layerId, { witness, route, read }] of pass1Witness) {
+            input.onRegionalRepairTrace(Object.freeze({ route: 'witness' as const, layerId, admitted: false, gate: null,
+              stage: 'pass-1' as const, witness: describeWitness(witness),
+              ...(read ? { reads: Object.freeze([witnessReadNumbers('local', read, read.defects)]) } : {}),
+              reason: pass1Blocking ? `Paid rescue cannot run yet: ${pass1Blocking}.`
+                : !witness?.escalate ? 'The local draft shows no removal defect.'
+                  : PASS1_WITNESS_ROUTE_REASON[route] }));
+          }
+        }
+        let witnessDispatched = false;
+        for (const [layerId, { route, read }] of pass1Witness) {
+          if (route !== 'witness') continue;
+          witnessDispatched = await dispatchRegionalRepair('witness', activeProgram, layerId,
+            regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (witnessDispatched) break;
+        }
+        if (witnessDispatched) {
+          onProgram?.(program);
+          continue;
+        }
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
           && !questions.length && !grounding.doubts.length
           && !hasPaidBlockingUnconfirmedLayers
           && input.hasImageServiceCapacity?.() !== false) {
-          const surgicalLayer = sharePreviews && input.rankLayerCandidates && input.hasPaidComparisonCapacity?.() !== false
+          // No ranker is needed: the paid surgical repair is accepted on its source witness (runPaidSurgery).
+          const surgicalLayer = sharePreviews && input.hasPaidComparisonCapacity?.() !== false
             ? surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId)
             : undefined;
-          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch' && input.rankLayerCandidates) {
-            const result = await runPaidSurgery(surgery, surgicalLayer, input.rankLayerCandidates);
+          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch') {
+            const result = await runPaidSurgery(surgery, surgicalLayer);
             const halted = checkLive(program);
             if (halted) return halted;
             if (result) {
-              reviewCalls += result.calls;
               repairSteps++;
               const checked = result.execution && measure(result.execution);
               const accepted = checked && !checked.measured.fastFailed;
@@ -3483,11 +5085,44 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             if (!parseLayerProgram(repaired)) continue;
             if ((evidence.memberLayerIds || evidence.protectedClippedPixels) && !withRetainedLocalLayers(evidence, repaired, program)) continue;
-            registerPaidMarkSource(source, { roi: evidence.roi, alpha: evidence.matte.alpha });
+            const removalZone = evidence.surgicalScope
+              ? null
+              : buildPaidRemovalZoneForLayer(activeProgram, evidence.layer, evidence.roi, evidence.core, evidence.matte.alpha);
+            if (removalZone) registerPaidRemovalZone(source, removalZone);
+            else registerPaidMarkSource(source, { roi: evidence.roi, alpha: evidence.matte.alpha });
+            const effectiveRoi = removalZone ? removalZone.roi : evidence.roi;
+            const effectiveCore = removalZone ? removalZone.core : evidence.core;
+            const effectiveMatte = removalZone
+              ? {
+                  ...evidence.matte,
+                  roi: removalZone.roi,
+                  alpha: removalZone.zone,
+                  band: computeRing(removalZone.zone, removalZone.roi.width, removalZone.roi.height, DEFAULT_MATTE_BAND_PX),
+                }
+              : evidence.matte;
+            const effectiveLandmarks = removalZone
+              ? scene.parts.flatMap(part => {
+                  if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
+                  const box = normalizedBoxToPixelBox(part.box, atlas.workingSize);
+                  return box.x > effectiveRoi.x && box.y > effectiveRoi.y
+                    && box.x + box.width < effectiveRoi.x + effectiveRoi.width
+                    && box.y + box.height < effectiveRoi.y + effectiveRoi.height ? [box] : [];
+                })
+              : evidence.landmarks;
             admittedPaidSource = source;
             for (const id of evidence.memberLayerIds ?? [layer.id]) spentRemovalLayers.add(id);
             if (evidence.memberLayerIds) usedUnionPaidRescue = true;
-            pendingPaidRepair = { ...evidence, localProgram: program, localExecution: execution, source };
+            pendingPaidRepair = {
+              ...evidence,
+              roi: effectiveRoi,
+              core: effectiveCore,
+              matte: effectiveMatte,
+              landmarks: effectiveLandmarks,
+              localProgram: program,
+              localExecution: execution,
+              source,
+              ...carriedPass1Read(pass1Witness.get(evidence.layer.id)?.read),
+            };
             repairAttemptId = attempt.attemptId;
             program = repaired;
             repairSteps++;
@@ -3499,6 +5134,31 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         } else if (onPaidRescueTrace && reachedCapacity) {
           onPaidRescueTrace({ kind: 'comparison', pass: paidRescuePass, capacityAvailable: false,
             canCompareCleanPlate: false, removalEvidence: false, unionEvidence: false, admitted: false });
+        }
+        // Coverage is what the clean-plate pass did, not what it could do. An inpainted draft (LaMa, donor) left to it only
+        // because competition tried an unmix, which the pass skipped (an unconfirmed target, no comparison capacity) or
+        // declined on its trigger, takes the witness call now, before any review, as a SAM find with no mark core does.
+        // A draft that is the measured unmix stays with the mark-rescue policy, and a layer the clean-plate admission
+        // vetoed (clipping, area cap) stays local. Pass-1 guards (review surgery, sham, runner) hold; every dispatch gate
+        // (consent, service, capacity, spent, people, feasibility) applies again.
+        let cleanPlateFallback = false;
+        if (!candidateWasPaid && !pendingPaidRepair) {
+          for (const [layerId, { route, uncovered, read }] of pass1Witness) {
+            if (route !== 'clean-plate' || uncovered !== 'witness'
+              || areaCappedRemovalLayers.has(layerId) || cleanPlateVetoedLayers.has(layerId)) continue;
+            const layer = [...activeProgram.pre, ...activeProgram.post].find(item => item.id === layerId);
+            if (!layer || layer.kind !== 'patch'
+              || isMarkUnmixSource(layer.source)) continue;
+            cleanPlateFallback = await dispatchRegionalRepair('witness', activeProgram, layerId,
+              regionalRemovalBrief(activeProgram, layerId, scene), execution, read);
+            const halted = checkLive(program);
+            if (halted) return halted;
+            if (cleanPlateFallback) break;
+          }
+        }
+        if (cleanPlateFallback) {
+          onProgram?.(program);
+          continue;
         }
 
         let reviewedThisPass: ReadonlyMap<string, ReviewedGrounding> = new Map();
@@ -3542,6 +5202,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           // Reuse visual findings for the same rendered pixels. Measured checks above still run on the new program.
           if (reviewVerdict === null) {
             onPhase?.('reviewing', COPY.reviewingStatus);
+            // Verification dossier: the removal witness (with its advisory local reads) and the product-protection record
+            // on this draft, as review measurement lines and crop seeds. Evidence only: it adds no doubt and decides no
+            // call. Empty when nothing is flagged, and then the measurements and crops are main's.
+            const dossierWitnesses: DossierRemovalWitness[] = [];
+            // A paid removal (a generative Source that won its comparison) is read on the footprint of that comparison, and
+            // joins only when that read flags it or names a hotspot, so a clean paid draft's review stays main's.
+            for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+              const witness = removalDraftDefects(activeProgram, layer.id, execution, undefined, { advisory: true,
+                missedSiblingProtection: matte => missedSiblingProtectedFrame(atlas, layer.protect, matte) });
+              const paidWitness = witness ? null : paidRemovalDossierWitness(activeProgram, layer, execution);
+              if (witness) dossierWitnesses.push({ layerId: layer.id, witness });
+              else if (paidWitness && (paidWitness.defect || (paidWitness.localHotspots?.length ?? 0) > 0)) {
+                dossierWitnesses.push({ layerId: layer.id, witness: paidWitness });
+              }
+            }
+            const dossier = buildVerificationDossier({ width: workingSource.width, height: workingSource.height,
+              witnesses: dossierWitnesses, productFacts: measured.productFacts });
+            const removalLayerIds = new Set(dossierWitnesses.map(item => item.layerId));
+            // The default ranker takes the dossier's hotspots (working grid only) and, for a removal layer, adds the 4x
+            // amplified difference view to its top crop. An injected ranker, or neither input, ranks as before.
+            const rankReviewCrops = (before: Raster, after: Raster, layerMattes: typeof mattes, k: number) => {
+              const layerIds = new Set(layerMattes.map(item => item.layerId));
+              const hotspots: RankCropsHotspot[] = after.width === workingSource.width && after.height === workingSource.height
+                ? dossier.hotspots.filter(spot => layerIds.has(spot.layerId)) : [];
+              const amplifiedDifference = layerMattes.some(item => removalLayerIds.has(item.layerId));
+              return input.rankCrops || (!hotspots.length && !amplifiedDifference)
+                ? rankCropsFn(before, after, layerMattes, k)
+                : rankCropsWithOptions(before, after, layerMattes, k,
+                  { ...(hotspots.length ? { hotspots } : {}), ...(amplifiedDifference ? { amplifiedDifference } : {}) });
+            };
             const preRaster = execution.preReframeRaster ?? execution.raster;
             const postRaster = execution.postReframeRaster;
             const needsReframeCrops = execution.reframeFrame !== null
@@ -3552,16 +5242,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const preBudget = postRaster && postMattes.length > 0
               ? (mattes.length > 0 ? Math.max(1, 2 - Math.min(1, reserveReframeSlots)) : 0)
               : Math.max(0, 4 - reserveReframeSlots);
-            const preCrops = preBudget > 0 && (!execution.reframeFrame || mattes.length > 0)
-              ? rankCropsFn(workingSource, preRaster, mattes, preBudget)
+            // A delta review sends no crops, so it ranks none (the dossier lines above still go with it).
+            const preCrops = !deltaReview && preBudget > 0 && (!execution.reframeFrame || mattes.length > 0)
+              ? rankReviewCrops(workingSource, preRaster, mattes, preBudget)
               : [];
             const postBudget = Math.max(0, 4 - preCrops.length - reserveReframeSlots);
-            const postCrops = postRaster && postMattes.length > 0 && postBudget > 0
-              ? rankCropsFn(postRaster, execution.raster, postMattes, postBudget)
+            const postCrops = !deltaReview && postRaster && postMattes.length > 0 && postBudget > 0
+              ? rankReviewCrops(postRaster, execution.raster, postMattes, postBudget)
                   .map(crop => Object.freeze({ ...crop, id: `post-${crop.id}` }))
               : [];
             const remainingSlots = Math.max(0, 4 - preCrops.length - postCrops.length);
-            const reframeCrops = needsReframeCrops && remainingSlots > 0
+            const reframeCrops = !deltaReview && needsReframeCrops && remainingSlots > 0
               ? rankCropsFn(workingSource, execution.raster, [], remainingSlots)
                   .map(crop => Object.freeze({ ...crop, id: `reframe-${crop.id}`, layerId: REFRAME_LAYER_ID }))
               : [];
@@ -3580,8 +5271,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 ...(outputSizeMatch === null ? [] : [`Requested output size ${outputSizeMatch ? 'matched' : 'unmatched'}.`]),
                 ...(margins?.observedMargins ? [`Subject margins in the review raster (left, top, right, bottom): ${Object.values(margins.observedMargins).join(', ')} px.`] : []),
                 ...(tiltDegrees === null ? [] : [`Residual vertical tilt: ${tiltDegrees.toFixed(2)} degrees.`]),
-                ...effectEntries.map(([layerId, effect]) => `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`),
+                ...effectEntries.map(([layerId, effect]) => layerEffectMeasurementLine(layerId, effect)),
                 ...(surgery?.markResidue ? [`[${surgery.layerId}] Measured leftover mark ink: ${surgery.markResidue.before} px before a local touch-up, ${surgery.markResidue.after} px after.`] : []),
+                ...dossier.lines,
               ];
               reviewVerdict = await review(
                 Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(activeProgram.reframe === null ? { aligned: true as const } : {}), measurements }),
@@ -3682,10 +5374,24 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           reviewedDrafts.set(reviewKey(execution, activeProgram), { verdict: visualVerdict, tracked: verdict.doubts });
         }
         workingVerdict = verdict;
-        const comparison = bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
+        // A paid patch that won the measured paid comparison stands: the critic's notes on it are advice (ADR 0107), and
+        // a longer list of them must not restore a draft the measurement ranked below it (one that still shows the
+        // removed object). Failed measured checks, or a protected-detail finding the prior draft did not have, still
+        // roll it back.
+        const paidStands = paidWonComparison && !measured.fastFailed && !verdict.doubts.some(doubt =>
+          doubt.primitive === 'protected-detail' && !bestVerdict?.doubts.some(old => old.findingId === doubt.findingId));
+        const comparison = paidStands ? -1 : bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
           resolvedTargetFinding: evaluatingRepair ? lastRepairTargetDoubt?.findingId : undefined,
         }) : -1;
-        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt
+        // A repair the critic could not review (a malformed, truncated, timed-out or failed reply) is unreviewed, not
+        // worse: keep the last reviewed draft, close the repair as unreviewed without blaming its source, and ask for
+        // nothing more on its account. Measured failures and a complete review that ranks it worse still roll it back.
+        if (evaluatingRepair && bestExecution && bestVerdict && !bestVerdict.reviewIncomplete && lastRepairTargetDoubt
+          && !paidStands && verdict.reviewIncomplete && !measured.fastFailed && !verdict.worsenedFindingIds?.length) {
+          const unreviewed = retainUnreviewedRepair();
+          if (unreviewed) return unreviewed;
+        }
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt && !paidStands
           && (measured.fastFailed || comparison >= 0 || verdict.worsenedFindingIds?.length)) {
           input.onRepairRolledBack?.(execution);
           program = rollBackRepair(program, 'The repair did not improve the reviewed draft.', comparison !== 0);
@@ -3705,10 +5411,46 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         onVerdict?.(verdict, execution);
         if (bestExecution === execution) input.onBestReviewedDraft?.(execution, false);
 
-        if (candidateWasPaid) {
+        if (candidateWasPaid || postPaid) {
           const ext = verdictToExternalOutcome(verdict);
-          return Object.freeze({ status: 'completed' as const, program: activeProgram, execution, verdict,
+          const completed: Extract<LayerProgramFlowOutcome, { status: 'completed' }> = Object.freeze({ status: 'completed' as const, program: activeProgram, execution, verdict,
             externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps });
+          // The touch-up's draft passed its checks and the review: it is the one refinement this paid draft gets.
+          if (postPaid) {
+            postPaid = null;
+            return completed;
+          }
+          // A paid draft with one small leftover defect inside its own zone may take ONE $0 local `over` touch-up.
+          // No second paid call: the layer's regional call is spent and the ladder is asked with image services off.
+          const refinement = !postPaidRefineSpent && !input.nextRepair && bestExecution === execution
+            && !measured.fastFailed ? postPaidRefinementFinding(verdict, activeProgram, execution, workingSource) : null;
+          const step = refinement ? nextRepairWithContext(activeProgram, refinement.doubt, {
+            imageServicesAllowed: false,
+            unavailableSources,
+            failedSourcesByLayer: findings.failedSources,
+            activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === refinement.doubt.layerId),
+            triedForFinding: findings.tried(refinement.doubt),
+          }) : null;
+          const touchUpSource = step?.kind === 'host-step' && step.action === 'touch-up-over' && 'source' in step.patch
+            ? step.patch.source : undefined;
+          const local = touchUpSource !== undefined && 'inpaint' in touchUpSource
+            && (touchUpSource.inpaint === 'donor' || touchUpSource.inpaint === 'lama');
+          if (!refinement || step?.kind !== 'host-step' || !local || hostStepSourceUnavailableReason(step, scene)) return completed;
+          postPaidRefineSpent = true;
+          const attemptId = nextAttemptId();
+          const repaired = applyHostRepairStep(activeProgram, step, refinement.doubt, attemptId);
+          if (repaired === activeProgram || !parseLayerProgram(repaired)) return completed;
+          input.onRepairStarted?.();
+          findings.recordRung(refinement.doubt, step.rung);
+          lastRepairTargetDoubt = refinement.doubt;
+          const attempt = repaired.attempts.at(-1)!;
+          postPaid = { refinement, outcome: completed, attempt, touchLayerId: attempt.replacementLayerIds?.[0] ?? null, started: false };
+          program = repaired;
+          evaluatingRepair = true;
+          repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
+          repairSteps += 1;
+          onProgram?.(program);
+          continue;
         }
         repairDoubt = nextDoubt(verdict, activeProgram);
         if (verdict.state === 'look' && repairDoubt === null && bestExecution !== execution) {
@@ -3752,6 +5494,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     if (repairDoubt === null) {
+      // A grouped turn's named repair that was rolled back leaves its finding exhausted, and the other findings it
+      // answered `cannot` are closed: the loop ended here with the reviewed defect still in the draft and the layer's
+      // one regional call unspent (live: 5 of 18 removals stopped this way; a single-finding turn reaches the call
+      // through regionalAfterFreeTurn). The rolled-back repair was this finding's free attempt, so it may take the
+      // call now; every dispatch gate (consent, allowance, one call per layer, people, matte) still applies.
+      if (exhaustedForcedDoubt && bestExecution
+        && exhaustedFindingTakesRegionalCall(exhaustedForcedDoubt, findings.tried(exhaustedForcedDoubt))
+        && await dispatchRegionalRepair('review-finding', program, exhaustedForcedDoubt.layerId, { note: exhaustedForcedDoubt.note }, bestExecution)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        lastRepairTargetDoubt = exhaustedForcedDoubt;
+        evaluatingRepair = true;
+        onProgram?.(program);
+        continue;
+      }
       const reason = verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.';
       const retained = retainDraft(reason);
       if (retained) return retained;
@@ -3839,14 +5596,22 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? nextRepairFn(program, repairDoubt)
       : nextRepairWithContext(program, repairDoubt, {
           competitionAlternatives: competitionAlternativesByLayer,
-          imageServicesAllowed: false,
+          // The ladder may offer the paid step only when one regional call on this removal layer can be dispatched.
+          imageServicesAllowed: regionalRepairOffered(program, [repairDoubt.layerId], execution ?? bestExecution),
+          removalCoverage: (layerId, box) => {
+            const patch = (execution ?? bestExecution)?.retainedPatches.find(item => item.layerId === layerId);
+            return patch ? writtenAlphaCoverage(patch.roi, patch.alpha, patch.sourceSize, box) : null;
+          },
+          surroundTexture: layerSurroundTexture(execution ?? bestExecution),
           unavailableSources,
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
           triedForFinding: findings.tried(repairDoubt),
           markCollar: measureCollarForTarget,
         });
-    const proposedStep = rawStep.kind === 'model-prompt' && scopedFallbackScopes.has(repairDoubt.layerId)
+    // A failed scoped fallback closes unscoped model redos. The paid regional step stays open: it is bound to the
+    // layer's registered matte, pixel-locked, and kept only if it beats the local draft.
+    const proposedStep = rawStep.kind === 'model-prompt' && rawStep.mode !== 'generative-source' && scopedFallbackScopes.has(repairDoubt.layerId)
       ? (targetedFallback && fallbackScope
           ? { ...rawStep, doubt: { ...repairDoubt, box: fallbackScope.box } }
           : { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.unresolvedRemovalDefect })
@@ -3950,7 +5715,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               workingSource,
               scene,
               atlas,
-              resolveMatte: baseResolveMatte,
+              resolveMatte: shadowResolve(program, baseResolveMatte),
               userPermissionMask,
               writePermissionMask: input.writePermissionMask,
               personMask,
@@ -4020,6 +5785,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // `model-prompt` step:
     if (step.mode === 'generative-source') {
       findings.recordRung(repairDoubt, step.rung);
+      const draftProgram = program;
+      const draft = execution ?? bestExecution;
+      const refusal = regionalRepairRefusal(draftProgram, step.layerId, draft);
+      if (!refusal && await dispatchRegionalRepair('review-finding', draftProgram, step.layerId, { note: step.doubt.note }, draft)) {
+        const dispatchHalted = checkLive(program);
+        if (dispatchHalted) return dispatchHalted;
+        evaluatingRepair = bestExecution !== null;
+        onProgram?.(program);
+        continue;
+      }
+      const dispatchHalted = checkLive(program);
+      if (dispatchHalted) return dispatchHalted;
       // Consent/budget guard: record refusal monotonically so generative-source is never proposed again.
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
@@ -4027,9 +5804,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         rung: step.rung,
         sourceKind: 'source:generative',
         outcome: 'refused',
-        reason: 'Paid image service is unavailable or outside consent/allowance.',
+        reason: refusal?.[1] ?? 'Paid image service is unavailable or outside consent/allowance.',
         costMicros: 0,
       });
+      if (refusal) traceRegionalRepair(Object.freeze({ route: 'review-finding' as const, layerId: step.layerId, admitted: false, gate: refusal[0], reason: refusal[1] }));
       onProgram?.(program);
       continue;
     }
@@ -4056,16 +5834,40 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? openDoubts(verdict, currentProgram).flatMap(doubt => {
           const target = layerProgramFindingTarget(currentProgram, doubt.layerId);
           if (!doubt.findingId || namedRepairFor(doubt) || !target) return [];
+          // A minor or non-actionable finding is not shown to the grouped repair model (protected detail always is);
+          // the finding under repair stays, and a gating one still gets its own turn.
+          const nit = doubt.severity === 'minor' || doubt.actionable === false;
+          if (nit && doubt.primitive !== 'protected-detail' && doubt.findingId !== repairDoubt.findingId) return [];
           return [{ findingId: doubt.findingId, ...describeFinding(doubt, target) }];
         })
       : [];
     const assessTogether = openFindings.length > 1 && openFindings.length <= GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRepairFindings
       && openFindings.some(finding => finding.findingId === repairDoubt.findingId && finding.targetLayerId === step.layerId);
+    // A generative reply is admitted only where it can become one matte-registered regional call (see below).
+    const repairDraft = execution ?? bestExecution;
+    // Paid comes after the free rungs: this finding must already have had one free attempt that left it reported.
+    const freeAttemptMade = [...findings.tried(repairDoubt)].some(rung => rung !== step.rung && !isPaidRepairRung(rung));
+    const regionalOffered = !assessTogether && freeAttemptMade
+      && regionalRepairOffered(currentProgram, [step.layerId], repairDraft);
+    // What already failed on the layers this turn repairs (a grouped turn: its group); empty (and omitted) until an
+    // attempt or paid gate there maps to a code. Paid gates count only when the turn offers a generative source.
+    // In scope: a repaired layer, a layer it sits over (its lineage), or a layer sitting over it; never a sibling.
+    const briefLineages = (assessTogether ? openFindings.map(finding => finding.targetLayerId) : [step.layerId])
+      .map(id => repairLayerLineage(currentProgram, id));
+    const inBriefScope = (layerId: string) => {
+      const own = repairLayerLineage(currentProgram, layerId);
+      const self = own.values().next().value;
+      return briefLineages.some(lineage => (self !== undefined && lineage.has(self)) || own.has(lineage.values().next().value!));
+    };
+    const failureBrief = buildRepairFailureBrief(
+      currentProgram.attempts.filter(attempt => inBriefScope(attempt.layerId)),
+      regionalOffered ? refusedPaidGates.filter(gate => inBriefScope(gate.layerId)).map(gate => gate.event) : [],
+      openDoubts(verdict, currentProgram).filter(doubt => inBriefScope(doubt.layerId)));
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(currentProgram, false,
+      refusedRungs: collectRefusedRungs(currentProgram, regionalOffered,
         assessTogether ? undefined : step.layerId),
       currentProgram,
       repair: Object.freeze({
@@ -4075,6 +5877,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ...(input.repairFindingFeasibility !== false && repairDoubt.findingId ? { openFindingId: repairDoubt.findingId } : {}),
         frozenLayerIds: partition.frozenLayerIds,
         replayLayerIds: partition.replayLayerIds,
+        ...(failureBrief.length ? { failureBrief } : {}),
       }),
     });
 
@@ -4096,7 +5899,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     } else {
       modelCalls += 1;
       try {
-        repairReply = await propose(repairCtx, execution?.raster ?? bestExecution?.raster ?? null, signal);
+        const repairDraftRaster = execution?.raster ?? bestExecution?.raster ?? null;
+        const matteAlpha = repairDraftRaster ? repairTargetMatte(execution ?? bestExecution, step.layerId, repairDraftRaster) : null;
+        repairReply = await propose(repairCtx, repairDraftRaster, signal, ...(matteAlpha ? [{ matteAlpha }] as const : []));
       } catch (error) {
         const halted = checkLive(program);
         if (halted) return halted;
@@ -4109,7 +5914,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           outcome: 'refused', reason: (reason.trim() || 'Repair request failed.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars), costMicros: 0,
         });
         onProgram?.(program);
-        if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal') {
+        // A reply the editor could not use (an invalid plan, unparseable JSON, a truncated answer) is a reply, not an
+        // outage: a grouped turn falls back to the single-finding turn, as the plan turn does for the same reasons.
+        if (error instanceof GeneralImageModelTurnError && (error.reason === 'invalid-proposal'
+          || error.reason === 'invalid-json' || error.reason === 'output-incomplete')) {
           if (assessTogether) resumeSingleFinding();
           else pendingForcedDoubt = repairDoubt;
           continue;
@@ -4124,7 +5932,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
     let admissionRejection: string | undefined;
-    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, false, rejection => { admissionRejection ??= rejection; })) {
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, regionalOffered, rejection => { admissionRejection ??= rejection; })) {
       const reason = (admissionRejection ?? 'Repair turn did not return an admitted layer replacement.')
         .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars);
       program = recordLayerProgramAttempt(program, {
@@ -4154,13 +5962,51 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       continue;
     }
 
+    const freeMatteOrModelTried = [...findings.tried(repairDoubt)]
+      .some(rung => rung !== step.rung && (rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer'));
+    // The model turn was this finding's free rung. When it can do no more for a reviewed defect on a removal layer,
+    // the finding stays open and goes to the one regional paid call (all guards in regionalRepairRefusal).
+    // A residue finding on a removal layer, or a witness that sees the removed object's defects in the draft, goes to
+    // the one regional call once this turn has been spent; every dispatch gate still applies.
+    const regionalAfterFreeTurn = async (layerId: string): Promise<boolean> => {
+      if (!program) return false;
+      const witness = removalDraftWitness(program, layerId, repairDraft);
+      const residue = isRemovalResidueFinding(repairDoubt);
+      const allowed = regionalAfterFreeTurnAllowed(repairDoubt, { freeAttemptMade, assessTogether, freeMatteOrModelTried })
+        || residue || witness?.escalate === true;
+      if (!allowed) {
+        input.onRegionalRepairTrace?.(Object.freeze({ route: 'review-finding' as const, layerId, admitted: false, gate: null,
+          stage: 'finding' as const, witness: describeWitness(witness),
+          reason: `Finding (${repairDoubt.about}/${repairDoubt.primitive}, ${repairDoubt.from}) does not route to the paid call; `
+            + `free attempt ${freeAttemptMade ? 'made' : 'not made'}, ${assessTogether ? 'grouped' : 'single'} turn.` }));
+        return false;
+      }
+      const dispatched = await dispatchRegionalRepair('review-finding', program, layerId, { note: repairDoubt.note }, repairDraft);
+      if (dispatched) {
+        evaluatingRepair = bestExecution !== null;
+        onProgram?.(program);
+      }
+      return dispatched;
+    };
     if (parsedRepair.kind === 'layer-program-repair-findings') {
       const byId = new Map(parsedRepair.decisions.map(decision => [decision.findingId, decision]));
+      const primaryFinding = openFindings.find(finding => finding.findingId === repairDoubt.findingId);
+      // The grouped turn is recorded for the primary finding; a paid call then needs an earlier free rung of its own.
+      if (primaryFinding) findings.recordRung(repairDoubt, assessmentRung);
+      const primaryToPaid = primaryFinding !== undefined && byId.get(primaryFinding.findingId)?.decision === 'cannot'
+        && await regionalAfterFreeTurn(primaryFinding.targetLayerId);
+      if (primaryToPaid) {
+        if (repairAttemptId) groupedCannotPaid = Object.freeze({ doubt: repairDoubt, attemptId: repairAttemptId });
+        const halted = checkLive(program);
+        if (halted) return halted;
+      }
       const accountedFor = new Set(triedOperations);
       let stopReason = parsedRepair.summary;
       for (const finding of openFindings) {
         const decision = byId.get(finding.findingId)!;
         const doubt = verdict.doubts.find(item => item.findingId === finding.findingId)!;
+        // The primary finding is with the paid call; the other findings keep their decisions.
+        if (primaryToPaid && finding.findingId === repairDoubt.findingId) continue;
         if (decision.decision === 'cannot') {
           findings.declareCannot(doubt, program);
           if (finding.findingId === repairDoubt.findingId) stopReason = decision.reason;
@@ -4177,8 +6023,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           namedRepairs.set(finding.findingId, { reply: repair, target: targetVersion(program, finding.targetLayerId) });
         }
       }
+      // The paid call renders next; the other findings' named repairs follow from the next review.
+      if (primaryToPaid) continue;
       pendingForcedDoubt = nextNamedDoubt(openDoubts(verdict, program));
       if (pendingForcedDoubt) continue;
+      // Nothing free is left for the primary finding: before stopping, it may still take the one regional call.
+      if (primaryFinding && byId.get(primaryFinding.findingId)?.decision !== 'cannot'
+        && await regionalAfterFreeTurn(primaryFinding.targetLayerId)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        continue;
+      }
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung, sourceKind: 'model:repair-layer',
         outcome: 'cannot-meet', reason: stopReason, costMicros: 0,
@@ -4202,6 +6057,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         outcome: 'cannot-meet', reason: parsedRepair.reason, costMicros: 0,
       });
       onProgram?.(program);
+      if (await regionalAfterFreeTurn(step.layerId)) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        continue;
+      }
       if (repairDoubt.findingId && !input.nextRepair) {
         findings.exhaust(repairDoubt);
         findings.declareCannot(repairDoubt, program);
@@ -4226,6 +6086,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     if (parsedRepair.kind === 'layer-program-repair') {
+      const generativeReplacement = parsedRepair.replacementLayers.find(layer => layer.kind === 'patch' && 'generative' in layer.source);
+      if (generativeReplacement?.kind === 'patch' && 'generative' in generativeReplacement.source) {
+        // The planner's own generative layer is never dispatched: its matte and frame are unchecked. The host sends
+        // its prompt as one regional call on the target removal layer's registered matte, or refuses it.
+        const dispatched = await dispatchRegionalRepair('planner-repair', program, parsedRepair.targetLayerId,
+          generativeReplacement.source.generative.prompt, repairDraft);
+        const dispatchHalted = checkLive(program);
+        if (dispatchHalted) return dispatchHalted;
+        if (dispatched) {
+          evaluatingRepair = bestExecution !== null;
+          onProgram?.(program);
+          continue;
+        }
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung, sourceKind: 'source:generative',
+          outcome: 'refused', reason: 'The generative repair could not be limited to the removal matte.', costMicros: 0,
+        });
+        onProgram?.(program);
+        if (named) pendingForcedDoubt = repairDoubt;
+        continue;
+      }
       const sourceKind = parsedRepair.replacementLayers[0]
         ? describeLayerSourceKind(parsedRepair.replacementLayers[0])
         : parsedRepair.reframe
@@ -4268,6 +6149,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       onProgram?.(program);
     }
   }
+  }
 }
 
 /** Computes mean absolute RGB error per channel between two same-size rasters. */
@@ -4286,6 +6168,7 @@ export function createSceneModelQueryResolver(sceneModel: SceneModel, nativeMark
         kind: 'resolved' as const,
         id: entry.id,
         reliable: first ? !first.unreliable : true,
+        ...fringeGrowthOf(first),
         ...(result.unconfirmed ? { unconfirmed: true as const } : {}),
         box: first
           ? Object.freeze({

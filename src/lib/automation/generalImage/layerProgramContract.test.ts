@@ -94,10 +94,6 @@ describe('layerProgramContract', () => {
     const exceptions = [
       ['crop width 0 with height > 0', plan({ ...crop, height: 500 })],
       ['NormRect left ≥ right', plan({ ...crop, box: { ...box, left: box.right } })],
-      ['corner-inset with a box', plan(null, [{
-        id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
-        source: { asset: 'logo', fit: 'corner-inset', box }, detail: 'none', blend: null,
-      }])],
       ['all-zero expansion', plan({ ...expansion, expand: { left: 0, top: 0, right: 0, bottom: 0 } })],
       ['non-ID named subject in the shared matte schema', plan({ ...frame, subject: { part: '' } })],
     ] as const;
@@ -105,6 +101,62 @@ describe('layerProgramContract', () => {
       expect(validate({ proposal }), name).toBe(true);
       expect(parseGeneralImageLayerProgramReply(proposal), name).toBeNull();
     }
+    // corner-inset is its own source variant without finish or box, so the schema now refuses what the parser refuses.
+    const cornerInset = plan(null, [{
+      id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
+      source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none',
+    }]);
+    expect(validate({ proposal: cornerInset })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(cornerInset)).toBeNull();
+  });
+
+  it('admits and parses a plan reply that uses every shared part ref, rect and colour, and refuses an out-of-range leaf', () => {
+    const rect = { left: 1000, top: 1200, right: 4000, bottom: 5000 };
+    const reply = (fill: unknown, near: unknown, pick: number) => ({
+      kind: 'layer-program-plan', intent: [{ id: 'i1', say: 'Remove the sticker and crop.', layerId: 'fix' }],
+      queries: [{ id: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one', within: { pick }, near } }],
+      pre: [{
+        id: 'fix', kind: 'patch', where: { union: [{ part: 'sticker' }, { pick }] }, protect: { ring: { pick: 2 }, px: 4 }, over: null,
+        source: { fill }, detail: 'none',
+      }],
+      reframe: { kind: 'crop', box: rect, width: 0, height: 0, native: false, margin: 0, padding: [255, 255, 255] },
+      post: [], summary: 'Remove the sticker and crop.',
+    });
+    for (const compact of [true, false]) {
+      const schema = generalImageLayerProgramSchema(planContext, false, compact);
+      expect(Object.keys(schema.$defs as object)).toEqual(['matte', 'layer', 'ref', 'rect', 'rgb']);
+      const validate = new Ajv().compile(schema);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 1) }), JSON.stringify(validate.errors?.[0])).toBe(true);
+      expect(validate({ proposal: reply([256, 239, 236], rect, 1) }), `${compact} rgb`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], { ...rect, right: 10_001 }, 1) }), `${compact} rect`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 0) }), `${compact} pick`).toBe(false);
+    }
+    expect(parseGeneralImageLayerProgramReply(reply([240, 239, 236], rect, 1))).toMatchObject({
+      queries: [{ id: 'sticker', query: { kind: 'find', within: { pick: 1 }, near: rect } }],
+      pre: [{ id: 'fix', where: { union: [{ part: 'sticker' }, { pick: 1 }] }, protect: { ring: { pick: 2 }, px: 4 }, source: { fill: [240, 239, 236] } }],
+      reframe: { kind: 'crop', box: rect, padding: [255, 255, 255] },
+    });
+  });
+
+  it('admits an optional print or decal finish on a logo source and still admits one without it', () => {
+    const context = { ...planContext, scene: { ...baseScene, logoReference: true } };
+    const validate = new Ajv().compile(generalImageLayerProgramSchema(context, false));
+    const plan = (source: Record<string, unknown>) => ({
+      kind: 'layer-program-plan', intent: [{ id: 'badge', say: 'Add the badge.', layerId: 'logo' }],
+      queries: [], post: [], reframe: null, summary: 'Add the badge.',
+      pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', source }],
+    });
+    for (const finish of ['decal', 'print', null]) {
+      const proposal = plan({ asset: 'logo', fit: 'mark', finish, box: null });
+      expect(validate({ proposal }), String(finish)).toBe(true);
+    }
+    // Strict structured outputs make every property required and nullable, so finish must be sent (as null) too; the parser still reads absent as null.
+    expect(validate({ proposal: plan({ asset: 'logo', fit: 'mark', box: null }) })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(plan({ asset: 'logo', fit: 'mark', box: null }))).not.toBeNull();
+    expect(validate({ proposal: plan({ asset: 'logo', fit: 'mark', finish: 'gloss', box: null }) })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(plan({ asset: 'logo', fit: 'mark', finish: 'decal', box: null }))).toMatchObject({
+      pre: [{ source: { asset: 'logo', fit: 'mark', finish: 'decal' } }],
+    });
   });
 
   it('offers the studio shadow to the planner on a plain backdrop and enforces its parameter bounds', () => {
@@ -123,6 +175,30 @@ describe('layerProgramContract', () => {
     const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false, true));
     expect(schema).toContain('"studio-shadow"');
     expect(schema.length).toBeLessThan(55 * 1024);
+  });
+
+  it('offers JPEG artefact repair as a whole-photo pre clean-up and refuses it after a reframe', () => {
+    const repair = { id: 'jpeg', kind: 'patch', where: { part: 'whole-photo' }, detail: 'none',
+      source: { op: 'repair-compression', params: {} } };
+    const crop = { kind: 'crop', box: { left: 2650, top: 2200, right: 4200, bottom: 6500 },
+      width: 1200, height: 1500, margin: 0.1, padding: 'refuse' };
+    const parts = [...baseScene.parts, { ...baseScene.parts[1]!, id: 'whole-photo', pick: 4 }];
+    const context = { ...planContext, scene: { ...baseScene, parts } };
+    const cropContext = { ...planContext, scene: { ...baseScene, parts, subject: null, upscale: false } };
+    const plan = (pre: readonly unknown[], post: readonly unknown[], reframe: unknown) => parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', queries: [], reframe, pre, post, summary: 'Clean up compression artefacts.',
+      intent: [{ id: 'clean', layerId: 'jpeg', say: 'Remove the JPEG blocking.' },
+        ...(reframe ? [{ id: 'crop', layerId: 'reframe', say: 'Crop the photo.' }] : [])],
+    });
+    const before = plan([repair], [], null);
+    expect(before).toMatchObject({ pre: [{ source: { op: 'repair-compression', params: {} } }] });
+    expect(generalImageLayerProgramReplyAllowed(before!, context, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(plan([repair], [], crop)!, cropContext, false)).toBe(true);
+    const reasons: string[] = [];
+    expect(generalImageLayerProgramReplyAllowed(plan([], [repair], crop)!, cropContext, false,
+      reason => reasons.push(reason))).toBe(false);
+    expect(reasons).toEqual([expect.stringMatching(/repair-compression.*source grid.*\bpre\b/)]);
+    expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false, true))).toContain('"repair-compression"');
   });
 
   it('checks the effective frame and shadow order of a diff', () => {
@@ -152,11 +228,12 @@ describe('layerProgramContract', () => {
   });
 
   it('checks a replacement shadow against the retained frame in single and grouped repairs', () => {
-    const tone: Layer = { id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } };
+    // The target is a background layer, so the replacement shadow stays in the family its repair turn offers.
+    const tone: Layer = { ...studioShadow, id: 'tone', source: { op: 'studio-shadow', params: { light: 'front-left', strength: 0.3 } } };
     const currentProgram: LayerProgram = {
       programId: 'studio', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
       pre: [], reframe: studioFrame, post: [tone],
-      intent: [{ id: 'tone', layerId: tone.id, say: 'Brighten the product.' }],
+      intent: [{ id: 'tone', layerId: tone.id, say: 'Ground the product.' }],
     };
     const doubt: Doubt = { layerId: tone.id, primitive: 'surface', about: 'what', box: null,
       from: 'review', gating: false, note: 'The product needs grounding.' };
@@ -693,7 +770,9 @@ describe('layerProgramContract', () => {
     // Strict adjust schema keeps numeric bounds so out-of-range values cannot bypass generation and fail parsing.
     const strictPlanJson = JSON.stringify(generalImageLayerProgramSchema({ ...planContext, scene: fullStrictScene }, true));
     expect(strictPlanJson).toContain('"exposure":{"type":["number","null"],"minimum":-8,"maximum":8}');
-    expect(strictPlanJson).toContain('"levels":{"type":["integer","null"],"minimum":1,"maximum":64}');
+    expect(strictPlanJson).toContain('"midtone":{"type":["number","null"],"minimum":0.25,"maximum":4}');
+    // The artistic ops left the schema (posterize carried an integer levels parameter).
+    expect(strictPlanJson).not.toContain('"posterize"');
     const compact = JSON.stringify(generalImageLayerProgramSchema(planContext, true, true));
     expect(compact).toContain('"additionalProperties":{"anyOf"');
 
@@ -1079,10 +1158,12 @@ describe('layerProgramContract', () => {
     expect(parseGeneralImageLayerProgramContext(badUnknown)).toBeNull();
   });
 
-  it('exposes the five implemented blend operators on the patch wire schema and counts blend changes in repair no-op checks', () => {
+  it('offers no blend operator on the patch wire schema and counts blend changes in repair no-op checks', () => {
+    // tl10-offertrim: blend left the offered schema (undescribed, it switched off the guided patch); saved programs and
+    // replies that carry it still parse, run and are admitted.
     const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false));
-    for (const op of ['matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
-      expect(schema).toContain(`"${op}"`);
+    for (const op of ['blend', 'matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
+      expect(schema).not.toContain(`"${op}"`);
     }
     expect(schema).not.toContain('shadowSpec');
     expect(Buffer.byteLength(schema)).toBeLessThan(60 * 1024);

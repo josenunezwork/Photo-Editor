@@ -1,7 +1,8 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
+import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -27,6 +28,8 @@ import {
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
+import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
@@ -79,6 +82,12 @@ export interface GeneralImageDraftComparisonControl {
   readonly onSelect: (mode: 'local' | 'enhanced') => void;
 }
 
+export interface GeneralImageCheckedAlternative {
+  readonly label: string;
+  readonly note: string;
+  readonly onShow: () => void;
+}
+
 export interface GeneralImageCanvasResultProps {
   readonly options?: ReactNode;
   readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
@@ -90,6 +99,10 @@ export interface GeneralImageCanvasResultProps {
   readonly sourceCapture?: GeneralImageCapture | null;
   /** The action bar's own Keep label, or null when its conditions do not allow keeping. */
   readonly keepLabel: string | null;
+  /** False while the draft's check or a repair round is running, or the check flagged it: Keep stays, without the accent. */
+  readonly keepPrimary?: boolean;
+  /** Another draft that passed its check, offered as the accent action when the one in view has not. */
+  readonly checkedAlternative?: GeneralImageCheckedAlternative | null;
   readonly keepDescriptionId?: string;
   readonly busy: boolean;
   /** True while Keep is applying full-size pixels to the document; shows progress on the photo if it exceeds 300 ms. */
@@ -106,6 +119,8 @@ export interface GeneralImageCanvasResultProps {
   readonly settledSpendLabel?: string | null;
   /** Post-verifier outside-pixel guarantee; true ONLY when `generalImageResultScopeSentence` returned `kind === 'locked'`. */
   readonly outsidePreservedVerified?: boolean;
+  /** The verified scope line behind the badge; defaults to the marked-area sentence. */
+  readonly outsidePreservedTitle?: string;
   /** Source pixels enabling the on-demand 1:1 native Before/After loupe. */
   readonly loupeSource?: GeneralImagePixels | null;
   readonly loupeLocalPixels?: GeneralImagePixels | null;
@@ -226,6 +241,11 @@ export function GeneralImageCanvasProgress({
   const changedMask = useMemo(() => generalImagePartialMask(sourceCapture?.asset ?? null, !suppressWaitTreatment ? partialPreview?.pixels ?? null : null, sourceCapture?.selectionMask ?? editableMask), [sourceCapture, suppressWaitTreatment, partialPreview, editableMask]);
   const changedMaskUrl = useResultUrl(changedMask);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
+  // The light takes its tones from the captured photo: sampled once per capture, never per frame.
+  const waiting = !suppressWaitTreatment && photoStep !== null;
+  const energyTones = useMemo(() => waiting ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [waiting, sourceCapture]);
+  useEffect(() => publishEnergyPhotoTone(energyTones?.a || null), [energyTones]);
+  const shapeOutline = useMemo(() => waiting && editableMask ? askEnergyOutlineUrl(editableMask, decodeGeneralImagePixels(editableMask)) : null, [waiting, editableMask]);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   const presented = host !== null && openDocument !== null && openDocument.id === documentId;
   useDraftPresence(presented);
@@ -286,21 +306,13 @@ export function GeneralImageCanvasProgress({
         ...(changedMaskUrl ? { maskImage: `url(${changedMaskUrl})`, WebkitMaskImage: `url(${changedMaskUrl})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' } : {}),
       }}>
         <img alt={COPY.partialAlt} src={partialUrl} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ opacity: partialOpacity, transition: reducedMotion ? 'none' : 'opacity 300ms cubic-bezier(0.2, 0, 0, 1)' }} />
-        {showWait && !reducedMotion && changedMaskUrl ? <div aria-hidden="true" data-general-image-photo-sheen="changed" className="engine-photo-sheen absolute inset-0 overflow-hidden"><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
       </div>
     </div> : null}
-    {showWait && !partialDrawn && !reducedMotion ? <div className="absolute overflow-hidden" style={photoFrame}>
-      <div aria-hidden="true" data-general-image-photo-sheen={maskValid || areaPreview.areaEdit ? 'masked' : 'full'} className={areaPreview.areaEdit && areaPreview.frameStyle ? 'engine-photo-sheen absolute overflow-hidden' : 'engine-photo-sheen absolute inset-0 overflow-hidden'} style={{
-        ...(areaPreview.areaEdit && areaPreview.frameStyle ? areaPreview.frameStyle : {}),
-        ...(maskValid ? {
-          maskImage: `url(${maskUrl})`,
-          WebkitMaskImage: `url(${maskUrl})`,
-          maskSize: '100% 100%',
-          WebkitMaskSize: '100% 100%',
-        } : {}),
-      }}>
-        <div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" />
-      </div>
+    {/* One moving thing on the photo: light outside the frame Ask is working in. No colour is laid over the photo. */}
+    {showWait ? <div data-general-image-photo-energy={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} className="absolute" style={photoFrame}>
+      {/* A marked shape gets the light on its own outline; without one the light takes the area's frame or the photo's edge. */}
+      <EnergyEdge view={askEnergyForPhotoStep(photoStep)} tints={energyTones} on={(maskValid && shapeOutline) || (areaPreview.areaEdit && areaPreview.frameStyle) ? 'area' : 'photo'}
+        outline={maskValid ? shapeOutline : null} style={areaPreview.areaEdit && areaPreview.frameStyle ? { inset: 'auto', ...areaPreview.frameStyle } : undefined} />
     </div> : null}
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
@@ -321,7 +333,7 @@ export function GeneralImageCanvasProgress({
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
-      <span aria-hidden="true" data-general-image-photo-pill-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
+      <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.photoStep[photoStep]}</span>
       {timingLabel ? <span className="numeric text-secondary">{timingLabel}</span> : null}
     </div> : null}
@@ -693,7 +705,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -721,6 +733,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
+  const keepTones = useMemo(() => showKeepProgress ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [showKeepProgress, sourceCapture]);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
   const [failed, setFailed] = useState<ResultPicture | null>(null);
   const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
@@ -803,6 +816,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const canPrepare = host !== null && matches(requested);
   const presented = host !== null && shown !== null;
   const swapPending = (canPrepare || presented) && shown !== requested;
+  // One accent at a time: a checked alternative takes it, and an unsettled or flagged draft never holds it.
+  const keepAccent = keepPrimary && !criticWarning && !checkedAlternative;
   const decodeFailure = useRef(onDraftDecodeFailed);
   decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
@@ -844,17 +859,27 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     || (areaEdit !== null
       ? areaEdit.requestWidth < areaEdit.cropRect.width || areaEdit.requestHeight < areaEdit.cropRect.height
       : pixels.width < openDocument.width || pixels.height < openDocument.height);
+  const reveal = askEnergyReveal(areaFrame, frame);
   const activeReveal = before || comparing || swapPending || (shown && revealedId.current !== null && revealedId.current !== shown.candidateId) ? 'settled' : revealState;
   const placement = generalImageResultPlacement(frame, bounds, { width: bounds.barWidth, height: bounds.barHeight });
   const activeSplit = comparing && controlsOnPhoto && !swapPending ? split : 0;
   // Both image elements retain their URLs until the incoming one decodes; only then is the old element removed.
   const pictures = shown ? (swapPending && canPrepare && failed !== requested ? [shown, requested] : [shown])
     : canPrepare && failed !== requested ? [requested] : [];
+  // What to check, most pressing first: why Keep is held, the engine's own warning, the checked draft, the review's
+  // advice, then the draft-resolution label. Only the first two are shown (the panel's budget).
+  const checks: { key: string; node: ReactNode }[] = [];
+  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
+  if (criticWarning) checks.push({ key: 'critic', node: <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> });
+  if (checkedAlternative) checks.push({ key: 'alternative', node: <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> });
+  if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
+  if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
-    <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] engine-result-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : frame} onAnimationEnd={() => setRevealState('settled')}>
+    <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
         before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
-      {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaFrame ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaFrame ?? undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
+      {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
+      {showKeepProgress ? <EnergyEdge view={askEnergyForKeep(true, keepProgress)} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} /> : null}
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
         role="img"
@@ -877,13 +902,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
-      <span aria-hidden="true" data-general-image-keep-progress-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
+      <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
     {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" data-general-image-result-grow={placement.grow}
       style={placement.grow === 'down' ? { left: placement.left, top: placement.top } : { left: placement.left, bottom: Math.max(0, bounds.height - placement.top - bounds.barHeight) }}
-      className={`pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl ${placement.grow === 'down' ? 'flex-col' : 'flex-col-reverse'}`}>
+      className={`pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl flex-col`}>
       {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
         <div
           data-general-image-draft-meta="true"
@@ -936,7 +961,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           {outsidePreservedVerified ? (
             <span
               data-general-image-zero-outside-badge="true"
-              title={PIXEL_LOCK_COPY.zeroOutsideSentence}
+              title={outsidePreservedTitle}
               className="whitespace-nowrap rounded-full border border-ask bg-ask-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-primary"
             >
               {COPY.zeroOutsideBadge}
@@ -944,7 +969,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           ) : null}
         </div>
       ) : null}
-      <div ref={barRowRef} className="flex items-center gap-1">
+      {/* Read in order: at most two things to check, then the actions. The button row keeps the anchored edge of the bar
+          (generalImageResultPlacement), so a check coming or going cannot move it: pinned by its top the checks hang
+          under the row, pinned by its lower edge they sit over it. */}
+      {checks.length > 0 ? <div data-general-image-result-part="check" className="order-2 grid gap-1">
+        {checks.slice(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT).map(line => <div key={line.key} data-general-image-check-line="true" className="contents">{line.node}</div>)}
+      </div> : null}
+      <div ref={barRowRef} data-general-image-result-part="actions" className={`flex items-center gap-1 ${placement.grow === 'down' ? 'order-1' : 'order-3'}`}>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
@@ -960,22 +991,20 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
         /> : null}
-        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+        {options}
+        {/* The row reads from the ways out to the primary action, which is last. */}
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+          title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
+        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
+        {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
           onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
           onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
           onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
           title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
-        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-          title={askKeyTitle(COPY.discard, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>
-        {options}
+        {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
-      {criticWarning ? <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> : null}
-      {viewport.zoom >= 1 && isDownscaledDraft ? <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> : null}
-      {advice ? <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> : null}
-      {keepBlockedReason ? <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> : null}
-      {choosingReason ? <div onKeyDown={event => {
+      {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {
         event.stopPropagation();
         if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         event.preventDefault();

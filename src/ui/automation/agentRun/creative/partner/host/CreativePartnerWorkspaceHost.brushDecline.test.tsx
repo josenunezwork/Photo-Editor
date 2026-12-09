@@ -198,6 +198,7 @@ it.each(['kept', 'offered', 'none'] as const)('keeps the brushed area and waits 
 
   fireEvent.click(send);
   await waitFor(() => expect(effects.capture).toHaveBeenCalledOnce());
-  expect(effects.capture.mock.calls[0]?.[1]).toMatchObject({ selection: 'editable', areaEdit: true });
-  expect(effects.capture.mock.calls[0]?.[1]?.areaMask).toBe(brushedMask);
+  // A stroke beside "remove this" points at the object: the engine gets the whole photo, not the stroke as its edit area.
+  expect(effects.capture.mock.calls[0]?.[1]).toMatchObject({ selection: 'ignore', areaEdit: false, areaMask: null });
+  expect(resolveActiveAskArea(useEditorStore.getState().document).featheredMask).toBe(brushedMask);
 });
