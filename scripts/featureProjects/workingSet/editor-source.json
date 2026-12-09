@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ad3b55218f99d586ecd81c4b57e3e0b4ded5dd37",
-  "editorRevision": "ad3b55218f99d586ecd81c4b57e3e0b4ded5dd37",
+  "qualifiedBase": "c134ce0c244ac2a85d9ee53ea9b8da98076abeea",
+  "editorRevision": "c134ce0c244ac2a85d9ee53ea9b8da98076abeea",
   "files": [
     {
       "path": "index.html",
@@ -8661,8 +8661,8 @@
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
-      "sha256": "9a1caf62486c5f95140f93315c5a4679f66b3f627a821d1564024a312bdfe5b9",
-      "bytes": 5756
+      "sha256": "9959dddee8ca2183c210acc6cb7ec0cb4d0854f075cd1caa0b5125e7fe6f1263",
+      "bytes": 5965
     },
     {
       "path": "src/lib/image/fullResolution.ts",
@@ -8683,6 +8683,11 @@
       "path": "src/lib/image/imageOpenCopy.ts",
       "sha256": "2da98b2a29b22dddb710b342a6fb4e96d6291fb274a8c847d5a3e398ff610b7a",
       "bytes": 385
+    },
+    {
+      "path": "src/lib/image/jpegXmpOrientation.ts",
+      "sha256": "62118d5920c47d8ccaec63c85f68e337b55ac490bbc76fb2ea300d9e0512b074",
+      "bytes": 7973
     },
     {
       "path": "src/lib/image/nclxColorProfile.ts",
@@ -8941,18 +8946,18 @@
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
-      "sha256": "ad9a8763786ef45994dcff2aff9beab158042df74bae5040cb877a6f5c98eb60",
-      "bytes": 26816
+      "sha256": "a316ae62872cd5c8e81d95c98fab35725b5b0e2449598e811506e686724b0e81",
+      "bytes": 27739
     },
     {
       "path": "src/lib/library/bulkIngestDuplicates.ts",
-      "sha256": "9d2aae252ccd23facb20e46800fa06ca9a20df712e97618f9bfab1ee6b693af1",
-      "bytes": 15335
+      "sha256": "5fc0decee0cdfa491ff6b922348ff148e59730bcd85a59e89513d1acbe1be97e",
+      "bytes": 18608
     },
     {
       "path": "src/lib/library/bulkIngestRead.ts",
-      "sha256": "6481bfcaaea71ceb98601c7647f163633d7d304877ca9af8ed040d8cbaa01d2f",
-      "bytes": 18252
+      "sha256": "4d5debfd1dab158b4f6a926644666cf2d06d955d8c4b65a3d3bc9ddcec956d99",
+      "bytes": 18488
     },
     {
       "path": "src/lib/library/bulkIngestSummary.ts",
@@ -17171,8 +17176,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/convertBatchExportFile.ts",
-      "sha256": "5176c54c9d4eb4f3b5ef7974ffbfc2513f0a6a22f00c3ec189f39b4d4bd7fc60",
-      "bytes": 7169
+      "sha256": "d36fa8ded076dca3c0998edaacc5eed5126b662c619b54ef7df2a4020499012b",
+      "bytes": 7403
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/storedZip.ts",
