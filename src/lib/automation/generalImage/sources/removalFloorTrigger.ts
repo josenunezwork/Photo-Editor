@@ -1735,6 +1735,12 @@ export const removalDraftDefectsForTest = {
 
 /** Absolute (a*, b*) seam bar that escalates a witness-clean draft; compared on the rounded score. */
 export const WITNESS_ABSOLUTE_CHROMA_SEAM = 2.91;
+/**
+ * The same step must also clear the surround's own chroma floor by this ratio: on colour grain a perfect fill reads a
+ * step near the floor (~0.93x), so an absolute bar alone would escalate every grained surface and no paid draft could
+ * read as fixed there.
+ */
+export const WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO = 1.3;
 /** The escalation reason name for that bar; it leads the reason string, so it reaches the trace and receipt. */
 export const ABSOLUTE_CHROMA_SEAM_REASON = 'chroma-seam-absolute' as const;
 export type RemovalEscalationOnlyReason = typeof ABSOLUTE_CHROMA_SEAM_REASON;
@@ -1748,12 +1754,13 @@ export function shouldEscalateRemoval(
 ): Readonly<{ escalate: boolean; reason: string }> {
   const s = draftSignals.scores;
   if (!draftSignals.defect) {
-    // A draft the witness calls clean but whose (a*, b*) seam is past an absolute bar still escalates: the relative
-    // chroma bar misses coloured seams on busy surrounds (q5-escalrecall: fresh 93->98/107, v3 159->178/273 unfixable
-    // caught, false escalation unchanged on both banks).
-    if (s.chromaSeamStep >= WITNESS_ABSOLUTE_CHROMA_SEAM) {
-      return Object.freeze({ escalate: true,
-        reason: `${ABSOLUTE_CHROMA_SEAM_REASON} ${s.chromaSeamStep} >= ${WITNESS_ABSOLUTE_CHROMA_SEAM}` });
+    // A draft the witness calls clean but whose (a*, b*) seam is past an absolute bar, and past 1.3x the surround's own
+    // chroma floor, still escalates: the relative bar (1.8x floor + 3) misses moderate coloured seams (q5-escalwire:
+    // fresh 93->98/107, v3 159->173/273 unfixable caught, false escalation unchanged on both banks).
+    if (s.chromaSeamStep >= WITNESS_ABSOLUTE_CHROMA_SEAM
+      && s.chromaSeamStep >= WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO * s.chromaSeamFloor) {
+      return Object.freeze({ escalate: true, reason: `${ABSOLUTE_CHROMA_SEAM_REASON} ${s.chromaSeamStep} >= `
+        + `${WITNESS_ABSOLUTE_CHROMA_SEAM} (floor ${s.chromaSeamFloor} x ${WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO})` });
     }
     return Object.freeze({ escalate: false, reason: 'clean-local-draft' });
   }
