@@ -12,7 +12,8 @@ import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteS
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 
-import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
@@ -21,7 +22,7 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
-import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
+import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
@@ -96,8 +97,9 @@ import {
 import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
-  EXPERIENCE_MODE_OPTIONS,
+  EXPERIENCE_MODE_PARITY_NOTE,
   experienceModeOption,
+  experienceModeToggleMeta,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubPaletteCommandAvailability, isHubMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
@@ -134,7 +136,7 @@ import {
 } from '@/ui/dialogs/colorRangeDialogStore';
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
-import { ConfirmDialog, Dropdown, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
@@ -509,43 +511,90 @@ const MenuBarMenu = memo(function MenuBarMenu({ admit, items, label, triggerRef 
  * document or colour change re-renders none of their tooltips.
  */
 const MenuBarLaunchers = memo(function MenuBarLaunchers({
-  commandCount, experienceMode, launch, paletteLauncherRef,
+  commandCount, compactPaletteLauncherRef, experienceMode, hasDocument, launch, widePaletteLauncherRef,
 }: {
   commandCount: number;
+  compactPaletteLauncherRef: RefObject<HTMLButtonElement>;
   experienceMode: ExperienceMode;
-  launch: { changeExperienceMode: (mode: ExperienceMode) => void; openCommandPalette: () => void };
-  paletteLauncherRef: RefObject<HTMLButtonElement>;
+  hasDocument: boolean;
+  launch: { changeExperienceMode: (mode: ExperienceMode) => void; copyEditorHandoffPack: () => void; openCommandPalette: () => void };
+  widePaletteLauncherRef: RefObject<HTMLButtonElement>;
 }) {
   const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
-  const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({ label: option.label, value: option.value }));
+  const experienceToggle = experienceModeToggleMeta(experienceMode);
+  const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
   return (
     <>
-    <Tooltip content={experienceModeOption(experienceMode === 'pro' ? 'essentials' : 'pro').description} side="bottom">
-      <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
-        <ToggleGroup
-          items={workspaceItems}
-          label="Workspace"
-          onValueChange={(value) => {
-            if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
-          }}
-          value={experienceMode}
-        />
-      </div>
+    <Tooltip
+      content={(
+        <span className="block max-w-[230px]">
+          <span className="block font-medium">{experienceToggle.label}</span>
+          <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
+          {/* D9-4 — a fresh install lands in Essentials and this toggle is
+              the only in-editor route to Pro, but it stated the action
+              without ever saying what the other workspace adds. The
+              sentence is Preferences' own, so the two cannot disagree. */}
+          <span className="mt-1 block leading-4 text-muted">{experienceToggle.nextDescription}</span>
+          <span className="mt-1 block leading-4 text-muted">{EXPERIENCE_MODE_PARITY_NOTE}</span>
+        </span>
+      )}
+      side="bottom"
+    >
+      <button
+        aria-label={experienceToggle.ariaLabel}
+        className={clsx(
+          'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+          'border-border bg-input text-secondary',
+        )}
+        data-experience-mode={experienceMode}
+        onClick={() => launch.changeExperienceMode(experienceToggle.nextMode)}
+        type="button"
+      >
+        {experienceMode === 'essentials' ? (
+          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : (
+          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+        )}
+        <span className="hidden min-[1120px]:inline">{experienceToggle.currentLabel}</span>
+      </button>
+    </Tooltip>
+    {experienceMode === 'pro' ? (
+      <Tooltip content={handoffLauncher.tooltip} side="bottom">
+        <button
+          aria-label={handoffLauncher.ariaLabel}
+          className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={launch.copyEditorHandoffPack}
+          type="button"
+        >
+          <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
+    ) : null}
+    <Tooltip content={paletteLauncher.tooltip} side="bottom">
+      <button
+        aria-label={paletteLauncher.ariaLabel}
+        className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:hidden"
+        onClick={launch.openCommandPalette}
+        ref={compactPaletteLauncherRef}
+        type="button"
+      >
+        <Search aria-hidden="true" className="h-3.5 w-3.5" />
+        <span className="sr-only">{paletteLauncher.compactLabel}</span>
+      </button>
     </Tooltip>
     <Tooltip content={paletteLauncher.tooltip} side="bottom">
       <button
         aria-label={paletteLauncher.ariaLabel}
-        className="focus-ring mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:min-w-[188px] lg:justify-between"
+        className="focus-ring mr-2 hidden h-7 min-w-[188px] items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:flex"
         onClick={launch.openCommandPalette}
-        ref={paletteLauncherRef}
+        ref={widePaletteLauncherRef}
         type="button"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden truncate lg:inline">{paletteLauncher.label}</span>
-          <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
+          <span className="truncate">{paletteLauncher.label}</span>
         </span>
-        <kbd className="numeric hidden shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted lg:inline">
+        <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted">
           {paletteLauncher.shortcut}
         </kbd>
       </button>
@@ -841,7 +890,8 @@ export function MenuBar() {
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
-  const commandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
+  const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
+  const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
@@ -932,10 +982,11 @@ export function MenuBar() {
   }, []);
 
   const focusCommandPaletteLauncher = useCallback(() => {
-    const launcher = commandPaletteLauncherRef.current;
+    const launchers = [wideCommandPaletteLauncherRef.current, compactCommandPaletteLauncherRef.current];
+    const visibleLauncher = launchers.find((launcher) => launcher && launcher.getClientRects().length > 0);
     const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
 
-    (launcher && launcher.getClientRects().length > 0 ? launcher : canvasWorkspace ?? launcher)?.focus();
+    (visibleLauncher ?? canvasWorkspace ?? launchers.find((launcher) => launcher !== null))?.focus();
   }, []);
 
   const hasDocument = document !== null;
@@ -4081,6 +4132,7 @@ export function MenuBar() {
 
   const launcherHandlers = useStableHandlers({
     changeExperienceMode,
+    copyEditorHandoffPack,
     openCommandPalette: () => setCommandPaletteOpen(true),
   });
 
@@ -4308,9 +4360,11 @@ export function MenuBar() {
           {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
           <MenuBarLaunchers
             commandCount={hubScopedPaletteCommands.length}
+            compactPaletteLauncherRef={compactCommandPaletteLauncherRef}
             experienceMode={experienceMode}
+            hasDocument={hasDocument}
             launch={launcherHandlers}
-            paletteLauncherRef={commandPaletteLauncherRef}
+            widePaletteLauncherRef={wideCommandPaletteLauncherRef}
           />
         </div>
       </header>

@@ -46,7 +46,7 @@ export function toolbarColorAriaLabel(target: ToolbarColorTarget, color: string)
 
 export function toolbarColorTooltip(target: ToolbarColorTarget, color: string): string {
   const hex = formatHexForDisplay(color);
-  return hex ? TARGET_LABELS[target] + ' color ' + hex : TARGET_LABELS[target] + ' color';
+  return hex ? TARGET_LABELS[target] + ' ' + hex + ' - click to edit' : TARGET_LABELS[target] + ' color - click to edit';
 }
 
 export function toolbarColorTargetAriaLabel(target: ToolbarColorTarget, color: string): string {
@@ -142,7 +142,7 @@ export function toolbarSwapColorsTooltip(foregroundColor: string, backgroundColo
   const foregroundHex = formatHexForDisplay(foregroundColor) ?? 'invalid';
   const backgroundHex = formatHexForDisplay(backgroundColor) ?? 'invalid';
 
-  return 'Swap colors (' + shortcut + '). Foreground ' + foregroundHex + ', background ' + backgroundHex;
+  return 'Swap colors (' + shortcut + '): FG ' + foregroundHex + ' / BG ' + backgroundHex;
 }
 
 export function toolbarResetColorsTooltip(shortcut: string, foregroundColor: string, backgroundColor: string): string {
