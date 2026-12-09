@@ -1239,7 +1239,9 @@ describe('detector-scoped image service fallback', () => {
       doubt: { ...doubt, box: null }, atlas: nativeAtlas, permission: [{ alpha: nativeMask, size: nativeSize }],
       runSource: () => { throw new Error('Should not run without a box.'); }, signal,
     });
-    expect(noBox.outcome).toBe('rejected');
+    // An unboxed finding has nothing to scope to: 'not-applicable' lets the flow run the plain, reviewed host step
+    // instead of recording a failed source and closing the layer's planner repair turn ('rejected' did both).
+    expect(noBox).toEqual({ outcome: 'not-applicable' });
 
     const harmful = await repairRemovalFallbackDraft({
       program, execution, layerId: 'mark', attemptId: 'att-1', fallbackSource: { inpaint: 'donor' },
