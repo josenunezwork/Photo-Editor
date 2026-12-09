@@ -22,20 +22,28 @@ const EXCLUDED_PREFIX = 'tests/fixtures/photos';
 const HELD_OUT = /held-?out|hold-?out/iu;
 
 /** Extensions tried after the specifier as written, in TypeScript's bundler-resolution order. */
-const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'] as const;
-/** A `.js`-family specifier may name its TypeScript source (`./foo.js` resolving to `foo.ts`). */
+const SOURCE_EXTENSIONS = [
+  '.ts', '.tsx', '.d.ts', '.mts', '.d.mts', '.cts', '.d.cts', '.js', '.jsx', '.mjs', '.cjs', '.json',
+] as const;
+/** A `.js`-family specifier may name its TypeScript source or declaration (`./foo.js` resolving to `foo.ts`). */
 const JS_TO_TS: Readonly<Record<string, readonly string[]>> = {
-  '.js': ['.ts', '.tsx'],
-  '.jsx': ['.tsx'],
-  '.mjs': ['.mts'],
-  '.cjs': ['.cts'],
+  '.js': ['.ts', '.tsx', '.d.ts'],
+  '.jsx': ['.tsx', '.d.ts'],
+  '.mjs': ['.mts', '.d.mts'],
+  '.cjs': ['.cts', '.d.cts'],
 };
 
 /**
- * Static imports, re-exports, side-effect imports, dynamic `import()`, `require()` and the Vitest
- * module-mock calls. Group 2 is the specifier.
+ * The words that introduce a module specifier: `from` (imports and re-exports), `import` (side-effect
+ * and dynamic), `require(...)` and the Vitest module-mock calls, which may carry type arguments.
+ * Matched against masked source, so a word inside a comment or a string never counts.
  */
-const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\b(?:require|vi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock))\s*\(\s*)(['"])([^'"\n]+)\1/gu;
+const SPECIFIER_KEYWORD = /(?<![\w$.])(?:from|import|require|vi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock))(?![\w$])/gu;
+/** Characters after which a `/` starts a regular expression rather than a division. */
+const REGEX_AFTER = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));
+const REGEX_AFTER_WORD = /\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/u;
+/** Stands in for string, template and regular-expression content in masked source. */
+const FILL = '\u0001';
 
 export interface CaseViolation {
   file: string;
@@ -45,26 +53,196 @@ export interface CaseViolation {
   actual: string;
 }
 
-/** Whether a repository-relative path may be read or listed by this check. */
+/** Whether a repository-relative path may be read or listed by this check, in any case and spelling. */
 export function isRefusedPath(relPath: string): boolean {
-  const normal = relPath.split(sep).join('/');
+  const normal = relPath.split(sep).join('/').replace(/\\/gu, '/').replace(/^(?:\.\/)+/u, '').toLowerCase();
   return normal === EXCLUDED_PREFIX || normal.startsWith(`${EXCLUDED_PREFIX}/`) || HELD_OUT.test(normal);
 }
 
-/** The repository-relative base path a specifier names, or null for a bare package specifier. */
-export function specifierBase(root: string, file: string, specifier: string): string | null {
-  const bare = specifier.replace(/[?#].*$/u, '');
-  if (bare.startsWith('./') || bare.startsWith('../') || bare === '.' || bare === '..') {
-    return relative(root, resolve(root, dirname(file), bare));
+/**
+ * The source with comments blanked and string, template and regular-expression contents replaced by
+ * filler, at the same length and with every newline kept, so an offset into it is an offset into the
+ * source. Quotes stay, so a specifier is found in the masked text and read from the source. A string
+ * or regular expression never runs past its line: a misread (JSX text with an apostrophe) costs a line.
+ */
+export function maskSource(source: string): string {
+  const out: string[] = [];
+  const blank = (text: string, fill: string) => text.replace(/[^\n]/gu, fill);
+  const templateDepth: number[] = [];
+  let braces = 0;
+  let i = 0;
+  let code = 0;
+  const flush = (to: number) => {
+    if (to > code) out.push(source.slice(code, to));
+  };
+  const skipTemplate = (from: number): number => {
+    // Scans template text from `from`; returns the index after the closing backtick or at a `${`.
+    let j = from;
+    while (j < source.length) {
+      const c = source[j];
+      if (c === '\\') j += 2;
+      else if (c === '`') return j + 1;
+      else if (c === '$' && source[j + 1] === '{') return j;
+      else j += 1;
+    }
+    return j;
+  };
+  const template = (from: number) => {
+    const end = skipTemplate(from);
+    const closed = source[end - 1] === '`' && end > from;
+    out.push(blank(source.slice(from, closed ? end - 1 : end), FILL));
+    if (closed) out.push('`');
+    else if (end < source.length) {
+      out.push('${');
+      templateDepth.push(braces);
+      braces += 1;
+      i = end + 2;
+      code = i;
+      return;
+    }
+    i = end;
+    code = i;
+  };
+  // The last dozen non-space characters already emitted, read back from the tail pieces only.
+  const tail = (): string => {
+    let text = '';
+    for (let k = out.length - 1; k >= 0 && text.trim().length < 12; k -= 1) text = out[k]!.slice(-40) + text;
+    return text.trimEnd();
+  };
+  while (i < source.length) {
+    const c = source[i]!;
+    const next = source[i + 1];
+    if (c === '/' && next === '/') {
+      flush(i);
+      const end = source.indexOf('\n', i);
+      const stop = end < 0 ? source.length : end;
+      out.push(blank(source.slice(i, stop), ' '));
+      i = stop;
+      code = i;
+    } else if (c === '/' && next === '*') {
+      flush(i);
+      const end = source.indexOf('*/', i + 2);
+      const stop = end < 0 ? source.length : end + 2;
+      out.push(blank(source.slice(i, stop), ' '));
+      i = stop;
+      code = i;
+    } else if (c === '\'' || c === '"') {
+      flush(i);
+      let j = i + 1;
+      while (j < source.length && source[j] !== c && source[j] !== '\n') j += source[j] === '\\' ? 2 : 1;
+      const closed = source[j] === c;
+      out.push(c, blank(source.slice(i + 1, Math.min(j, source.length)), FILL));
+      if (closed) out.push(c);
+      i = closed ? j + 1 : j;
+      code = i;
+    } else if (c === '`') {
+      flush(i);
+      out.push('`');
+      template(i + 1);
+    } else if (c === '/') {
+      flush(i);
+      const before = tail();
+      const prev = before.slice(-1);
+      if (prev === '' || REGEX_AFTER.has(prev) || REGEX_AFTER_WORD.test(before.slice(-12))) {
+        let j = i + 1;
+        let inClass = false;
+        while (j < source.length && source[j] !== '\n') {
+          const r = source[j];
+          if (r === '\\') j += 2;
+          else if (r === '[') { inClass = true; j += 1; }
+          else if (r === ']') { inClass = false; j += 1; }
+          else if (r === '/' && !inClass) break;
+          else j += 1;
+        }
+        const closed = source[j] === '/';
+        out.push('/', blank(source.slice(i + 1, Math.min(j, source.length)), FILL));
+        if (closed) out.push('/');
+        i = closed ? j + 1 : j;
+      } else {
+        out.push('/');
+        i += 1;
+      }
+      code = i;
+    } else if (c === '{') {
+      braces += 1;
+      i += 1;
+    } else if (c === '}') {
+      braces -= 1;
+      if (templateDepth.length > 0 && braces === templateDepth[templateDepth.length - 1]) {
+        templateDepth.pop();
+        flush(i);
+        out.push('}');
+        template(i + 1);
+      } else i += 1;
+    } else i += 1;
   }
-  if (bare.startsWith('@/')) return relative(root, resolve(root, 'src', bare.slice(2)));
-  if (bare.startsWith('/src/')) return relative(root, resolve(root, bare.slice(1)));
+  flush(source.length);
+  return out.join('');
+}
+
+/** Every module specifier in a source file, with its offset, ignoring comments and string contents. */
+export function importSpecifiers(source: string): Array<{ index: number; specifier: string }> {
+  const masked = maskSource(source);
+  const found: Array<{ index: number; specifier: string }> = [];
+  const skipSpace = (from: number) => {
+    let j = from;
+    while (j < masked.length && /\s/u.test(masked[j]!)) j += 1;
+    return j;
+  };
+  for (const match of masked.matchAll(SPECIFIER_KEYWORD)) {
+    const word = match[0];
+    let j = skipSpace(match.index + word.length);
+    if (word !== 'from' && word !== 'import') {
+      if (masked[j] === '<') {
+        // Type arguments: skip to the matching `>`; an arrow's `=>` is not a closing bracket.
+        let depth = 0;
+        for (; j < masked.length; j += 1) {
+          if (masked[j] === '<') depth += 1;
+          else if (masked[j] === '>' && masked[j - 1] !== '=') depth -= 1;
+          if (depth === 0) break;
+        }
+        j = skipSpace(j + 1);
+      }
+      if (masked[j] !== '(') continue;
+      j = skipSpace(j + 1);
+    } else if (word === 'import' && masked[j] === '(') {
+      j = skipSpace(j + 1);
+    }
+    const quote = masked[j];
+    if (quote !== '\'' && quote !== '"') continue;
+    const close = masked.indexOf(quote, j + 1);
+    if (close < 0) continue;
+    const specifier = source.slice(j + 1, close);
+    if (specifier.includes('\n')) continue;
+    found.push({ index: match.index, specifier });
+  }
+  return found;
+}
+
+/**
+ * The repository-relative base path a specifier names, or null for a bare package specifier.
+ * `directory` is set when the specifier can only name a folder (a trailing `/`, `.` or `..`), which
+ * `path.resolve` would otherwise hide.
+ */
+export function specifierBase(root: string, file: string, specifier: string): { base: string; directory: boolean } | null {
+  const bare = specifier.replace(/[?#].*$/u, '');
+  const directory = bare.endsWith('/') || /(?:^|\/)\.\.?$/u.test(bare);
+  if (bare.startsWith('./') || bare.startsWith('../') || bare === '.' || bare === '..') {
+    return { base: relative(root, resolve(root, dirname(file), bare)), directory };
+  }
+  if (bare.startsWith('@/')) return { base: relative(root, resolve(root, 'src', bare.slice(2))), directory };
+  if (bare.startsWith('/src/')) return { base: relative(root, resolve(root, bare.slice(1))), directory };
   return null;
 }
 
 /** The candidate files a base path may resolve to, in resolution order. */
-export function resolutionCandidates(base: string): string[] {
-  const candidates = [base];
+export function resolutionCandidates(base: string, directory = false): string[] {
+  const candidates: string[] = [];
+  if (directory) {
+    for (const ext of SOURCE_EXTENSIONS) candidates.push(join(base, `index${ext}`));
+    return candidates;
+  }
+  candidates.push(base);
   for (const [js, tsList] of Object.entries(JS_TO_TS)) {
     if (base.endsWith(js)) for (const ts of tsList) candidates.push(base.slice(0, -js.length) + ts);
   }
@@ -148,22 +326,21 @@ export function findImportCaseViolations(
   for (const file of files) {
     if (isRefusedPath(file)) continue;
     const source = readSource(file);
-    for (const match of source.matchAll(IMPORT_SPECIFIER)) {
-      const specifier = match[2]!;
-      const base = specifierBase(root, file, specifier);
-      if (base === null) continue;
+    for (const { index, specifier } of importSpecifiers(source)) {
+      const named = specifierBase(root, file, specifier);
+      if (named === null) continue;
       checked += 1;
+      // The first candidate that exists in any case is what macOS loads. If it exists only ignoring
+      // case, Linux either fails or loads a different module further down the order.
       let folded = null as string | null;
-      for (const candidate of resolutionCandidates(base)) {
+      for (const candidate of resolutionCandidates(named.base, named.directory)) {
         const found = disk.lookup(candidate);
-        if (found.kind === 'exact') {
-          folded = null;
-          break;
-        }
-        if (found.kind === 'folded' && folded === null) folded = found.actual;
+        if (found.kind === 'absent') continue;
+        if (found.kind === 'folded') folded = found.actual;
+        break;
       }
       if (folded === null) continue;
-      const line = source.slice(0, match.index).split('\n').length;
+      const line = source.slice(0, index).split('\n').length;
       violations.push({ file: file.split(sep).join('/'), line, specifier, actual: folded });
     }
   }
@@ -174,7 +351,7 @@ export function findImportCaseViolations(
 export function readScannedFiles(root = ROOT): string[] {
   const out = execFileSync(
     'git',
-    ['ls-files', '-z', '--', ...SCANNED_ROOTS, `:(exclude)${EXCLUDED_PREFIX}`],
+    ['ls-files', '-z', '--', ...SCANNED_ROOTS, `:(exclude,icase)${EXCLUDED_PREFIX}`],
     { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] },
   );
   return out.split('\0').filter(file => SCANNED_EXTENSIONS.test(file) && !isRefusedPath(file));

@@ -105,3 +105,60 @@ describe('import-case check', () => {
     expect(files.filter(isRefusedPath)).toEqual([]);
   });
 });
+
+describe('review round 1', () => {
+  it('checks typed vi.importActual<T>() / vi.importMock<T>() and specifiers after an inline comment', () => {
+    write('src/lib/ScatteredSpecks.ts');
+    write('src/app.test.ts', [
+      "const a = await vi.importActual<typeof Specks>('./lib/scatteredSpecks');",
+      "const b = await vi.importActual<typeof import('./lib/ScatteredSpecks')>('./lib/scatteredSpecks');",
+      "const c = await vi.importMock<{ f: () => void }>('./lib/scatteredSpecks');",
+      "const d = await import(/* @vite-ignore */ './lib/scatteredSpecks');",
+      "vi.mock(/* hoisted */ './lib/scatteredSpecks', () => ({}));",
+    ].join('\n'));
+    const { violations } = scan('src/app.test.ts');
+    expect(violations.map(v => v.line)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('follows the resolution order: a trailing slash names a directory, and the first case-folded hit decides', () => {
+    write('src/lib/brushes.ts');
+    write('src/lib/Order.ts');
+    write('src/lib/order/index.ts');
+    write('src/app.ts', "import './lib/Brushes/';\nimport './lib/brushes/';\nimport './lib/order';\n");
+    // macOS resolves `./lib/order` to Order.ts and Linux to order/index.ts: different modules.
+    expect(scan('src/app.ts').violations.map(v => [v.line, v.actual])).toEqual([
+      [2, 'src/lib/Brushes/index.ts'],
+      [3, 'src/lib/Order.ts'],
+    ]);
+  });
+
+  it('refuses photo-fixture paths in any case and with a leading ./', () => {
+    expect(isRefusedPath('tests/fixtures/Photos/Case.ts')).toBe(true);
+    expect(isRefusedPath('./tests/fixtures/photos/Case.ts')).toBe(true);
+    expect(isRefusedPath('TESTS/Fixtures/PHOTOS')).toBe(true);
+    write('tests/fixtures/photos/Case.ts', "import '../../../src/lib/colormath';\n");
+    expect(scan('tests/fixtures/Photos/Case.ts')).toEqual({ violations: [], checked: 0 });
+  });
+
+  it('ignores specifiers inside comments and string literals', () => {
+    write('src/app.ts', [
+      "// renamed from './lib/colorMath'",
+      "// import './lib/colorMath'",
+      "/* export * from './lib/colorMath' */",
+      'const example = "import x from \'./lib/colorMath\'";',
+      'const tpl = `import y from "./lib/colorMath"`;',
+      "const re = /['\"]/u; import './lib/colorMath';",
+    ].join('\n'));
+    expect(scan('src/app.ts').violations.map(v => v.line)).toEqual([6]);
+  });
+
+  it('resolves .js, .mjs and .cjs specifiers to declaration files', () => {
+    write('src/lib/Types.d.ts');
+    write('src/lib/Mod.d.mts');
+    write('src/lib/Com.d.cts');
+    write('src/app.ts', "import type { X } from './lib/types.js';\nimport './lib/mod.mjs';\nimport './lib/com.cjs';\n");
+    expect(scan('src/app.ts').violations.map(v => v.actual)).toEqual([
+      'src/lib/Types.d.ts', 'src/lib/Mod.d.mts', 'src/lib/Com.d.cts',
+    ]);
+  });
+});
