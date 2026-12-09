@@ -119,11 +119,16 @@ export function generalImagePaidHoldSummary(count: number, perImageMicros: numbe
   return `${countNoun(images, 'image')} · up to ${hold} held`;
 }
 
-export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number; upTo?: true }>): string | null {
+export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number; tries?: number }>): string | null {
   if (description.images <= 0 || description.heldMicros <= 0) return null;
   const hold = generalImageMoney(description.heldMicros);
-  // A turn that may make more than one paid call states its maximum; a single image reads exactly as before.
-  return `${description.upTo ? 'up to ' : ''}${countNoun(description.images, 'image')} · up to ${hold} held`;
+  const image = countNoun(description.images, 'image');
+  // A single image with no second try reads exactly as before.
+  if (description.tries === undefined) return `${image} · up to ${hold} held`;
+  // A turn that may ask the service again still makes one image; the hold is the most all its tries take together.
+  return description.tries > 1
+    ? `${image} · up to ${String(description.tries)} tries · up to ${hold} held in total`
+    : `${image} · 1 try · up to ${hold} held`;
 }
 
 export function generalImageServiceHoldCopy(

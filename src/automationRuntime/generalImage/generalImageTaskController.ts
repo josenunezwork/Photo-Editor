@@ -71,7 +71,7 @@ import {
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { readImageRouteBlocker, regionalImageCallCeilingMicros } from './imageRouteAvailability';
+import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
 import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
@@ -316,15 +316,19 @@ export function createGeneralImageTaskController(
     spend.state.assignmentAllowance - spend.state.assignmentReserved,
     input?.assignmentTotalAllowanceMicros === undefined || !worker.spendLedger ? Infinity
       : Math.min(spend.state.spendSnapshot?.remainingMicros ?? 0, spend.state.spendSnapshot?.remainingImageMicros ?? Infinity));
-  /** Plans the turn just started against the largest hold its first call may reserve; see `planTurn`. */
-  const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom());
+  /**
+   * Plans the turn just started; see `planTurn`. A regional first call is held to the regional amount the paid
+   * control beside a marked area shows (`regionalImageDisclosedHoldMicros`, the same function the panel reads).
+   */
+  const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
+    status?.imageService ? regionalImageDisclosedHoldMicros(status.imageService) : null);
   /**
    * The check a route passes before a paid call: the service is available and covered, and, inside a turn, a call
    * of this kind fits a slot the person was shown (`mayDispatchPaidCallThisTurn`). The ledger asks again, with the
    * exact hold, when it reserves.
    */
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
-    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn(spend.turnSlots(),
+    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn(spend.turnSlots(regional),
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {

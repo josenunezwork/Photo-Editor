@@ -249,6 +249,9 @@ describe('image-service allowance and hold policy', () => {
   it('uses the $0.15 regional hold and $0.50 quick-Ask cap for marked areas while keeping whole-photo confirmation at $1.50', async () => {
     expect(regionalImageHoldMicros(geminiService)).toBe(REGIONAL_CROP_1K_HOLD_MICROS);
     expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-2k-v4' })).toBe(200_000);
+    // An automatic-size recipient steps a long crop up to 2K and reserves $0.20, so that is what its control shows.
+    expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4' })).toBe(200_000);
+    expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1' })).toBe(200_000);
     window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
     act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
     const doc = createBlankDocument(4, 4, 'Photo');

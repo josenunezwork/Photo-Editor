@@ -536,7 +536,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       .toBe('3 images · up to $4.50 held');
   });
 
-  it('words a turn with extra call slots as a maximum held at the sum of its slots; one image exactly as before', () => {
+  it('words a turn with extra call slots as one image, its tries and their total hold; one image exactly as before', () => {
     const summary = (extra: readonly ('regional' | 'whole-photo')[] | undefined, remainingAllowanceMicros: number, perImageMicros = 1_500_000) => pendingPaidActionSummary({
       entry: 'send-card', allowImageServices: true, perImageMicros, remainingAllowanceMicros, maxCallHoldMicros: 1_500_000,
       view: { ...makeQuestionView(), ...(extra === undefined ? {} : { paidStartExtraSlots: extra }) },
@@ -546,23 +546,25 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     expect(summary(undefined, 2_000_000)).toBe(generalImagePaidHoldSummary(1, 1_500_000));
     expect(summary([], 2_000_000)).toBe('1 image · up to $1.50 held');
     // A regional retry beside a whole-photo first call, inside the default $2.00 allowance.
-    expect(summary(['regional'], 2_000_000)).toBe('up to 2 images · up to $1.70 held');
-    expect(summary(['regional', 'regional'], 2_000_000)).toBe('up to 3 images · up to $1.90 held');
-    expect(summary(['regional'], 2_000_000, 150_000)).toBe('up to 2 images · up to $0.35 held');
-    // The hold shown never exceeds what is left: the turn is shown, and planned, without the slot.
-    expect(summary(['regional'], 1_699_999)).toBe('1 image · up to $1.50 held');
-    expect(summary(['regional', 'regional'], 1_899_999)).toBe('up to 2 images · up to $1.70 held');
+    expect(summary(['regional'], 2_000_000)).toBe('1 image · up to 2 tries · up to $1.70 held in total');
+    expect(summary(['regional', 'regional'], 2_000_000)).toBe('1 image · up to 3 tries · up to $1.90 held in total');
+    expect(summary(['regional'], 2_000_000, 200_000)).toBe('1 image · up to 2 tries · up to $0.40 held in total');
+    // The hold shown never exceeds what is left: the turn is shown, and planned, without the slot, and the line
+    // says one try rather than silently reading like a turn that never had a second.
+    expect(summary(['regional'], 1_699_999)).toBe('1 image · 1 try · up to $1.50 held');
+    expect(summary(['regional', 'regional'], 1_899_999)).toBe('1 image · up to 2 tries · up to $1.70 held in total');
+    for (const remaining of [0, 1_500_000, 1_699_999, 1_700_000, 10_000_000]) expect(summary(['regional'], remaining)).toMatch(/^1 image · (?:1 try|up to 2 tries) · /u);
     expect(formatSendCardPaidHoldDisclosure(summary(undefined, 2_000_000), 2_000_000, null))
       .toBe('1 image · up to $1.50 reserved, you pay only what is used · $2.00 left');
     expect(formatSendCardPaidHoldDisclosure(summary(['regional'], 2_000_000), 2_000_000, null))
-      .toBe('up to 2 images · up to $1.70 reserved, you pay only what is used · $2.00 left');
+      .toBe('1 image · up to 2 tries · up to $1.70 reserved in total, you pay only what is used · $2.00 left');
     // Inside the turn: the first call is spent, one regional slot is still free.
     const during = (remainingImages: number, remainingExtraHolds?: readonly number[]) => pendingPaidActionSummary({
       entry: 'answer', allowImageServices: true, perImageMicros: 1_500_000,
       view: { ...makeQuestionView(), pendingPaidTurn: { remainingImages, pausedProposalImages: null, ...(remainingExtraHolds ? { remainingExtraHolds } : {}) } },
     });
-    expect(during(2, [200_000])).toBe('up to 2 images · up to $1.70 held');
-    expect(during(1, [200_000])).toBe('1 image · up to $0.20 held');
+    expect(during(2, [200_000])).toBe('1 image · up to 2 tries · up to $1.70 held in total');
+    expect(during(1, [200_000])).toBe('1 image · 1 try · up to $0.20 held');
     expect(during(1)).toBe('1 image · up to $1.50 held');
   });
 

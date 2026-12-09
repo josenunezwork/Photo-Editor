@@ -68,6 +68,8 @@ export function createGeneralImageSpendLedger(
     /** The current turn's free slots (paidTurnCalls.ts); `turnPaidImageCallLimit` counts every planned slot. */
     turnFirstFree: true,
     turnFreeExtraHolds: [] as number[],
+    /** The hold a paid control shows for a regional first call (`planTurn`); null until the turn is planned. */
+    turnFirstRegionalHoldMicros: null as number | null,
   };
   let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
   let turnPlanned = false;
@@ -549,8 +551,8 @@ export function createGeneralImageSpendLedger(
     const reserved = request.maxCostMicros;
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
-    // even if a route did not ask first. After the first call, a call must fit an extra slot's hold.
-    const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(), reserved) : null;
+    // even if a route did not ask first. A regional first call must fit the hold shown for it; a later call an extra slot's hold.
+    const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(request.cropOnly === true), reserved) : null;
     if (freeSlot === null) {
       throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
     }
@@ -1012,6 +1014,7 @@ export function createGeneralImageSpendLedger(
     state.turnPaidImageCallLimit = 1;
     state.turnFirstFree = true;
     state.turnFreeExtraHolds = [];
+    state.turnFirstRegionalHoldMicros = null;
   }
 
   /**
@@ -1019,21 +1022,28 @@ export function createGeneralImageSpendLedger(
    * hold. The first plan fixes the turn; a later one can only drop slots, and nothing changes once a call is
    * reserved: what a person was shown never grows because an earlier call settled below its hold.
    */
-  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number) {
+  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, regionalFirstHoldMicros: number | null = maxCallHoldMicros) {
     if (state.turnPaidImageCalls > 0 || maxCallHoldMicros === null) return;
+    // A regional first call is held to what a control beside a marked area shows for it; a later plan can only lower that.
+    const firstHold = Math.min(regionalFirstHoldMicros ?? maxCallHoldMicros, maxCallHoldMicros);
+    state.turnFirstRegionalHoldMicros = turnPlanned && state.turnFirstRegionalHoldMicros !== null ? Math.min(state.turnFirstRegionalHoldMicros, firstHold) : firstHold;
     const holds = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
     state.turnFreeExtraHolds = turnPlanned ? holds.slice(0, state.turnFreeExtraHolds.length) : [...holds];
     turnPlanned = true;
     state.turnPaidImageCallLimit = 1 + state.turnFreeExtraHolds.length;
   }
 
-  function turnSlots() {
-    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds };
+  /**
+   * The turn's free slots for a call of this kind. A regional (crop-only) first call is held to the regional amount
+   * shown for it; a whole-photo first call is bounded by the service's own per-call hold, which is what it reserves.
+   */
+  function turnSlots(regional = false) {
+    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: regional ? state.turnFirstRegionalHoldMicros : null };
   }
 
   /**
    * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
-   * in a one-call turn. In a turn shown as "up to N images" the retry must instead fit a slot still free, so the
+   * in a one-call turn. In a turn shown as "up to N tries" the retry must instead fit a slot still free, so the
    * turn never sends more calls than were shown. Returns whether the place was given back.
    */
   function releaseTurnPaidCallSlot(): boolean {

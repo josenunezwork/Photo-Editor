@@ -30,6 +30,16 @@ export function regionalImageCallCeilingMicros(service: ImageServiceDescriptor):
   return Math.min(service.maxCostMicrosPerCall, regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS);
 }
 
+/**
+ * The most one regional image call to this recipient may reserve, and so what a paid control shows for it: the 2K
+ * reservation when the recipient is fixed at 2K or may step a large crop up to it, the 1K reservation otherwise.
+ */
+export function regionalImageDisclosedHoldMicros(service: ImageServiceDescriptor): number {
+  const mayReserve2K = service.provider === 'gemini'
+    && (isGemini2KRevision(service.executionRevision) || isGeminiAutoSizeRevision(service.executionRevision));
+  return Math.min(service.maxCostMicrosPerCall, mayReserve2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS);
+}
+
 export interface ImageRouteAvailabilityInput {
   /** The paired worker's admitted image service, or null when it advertises none. */
   readonly imageService: ImageServiceDescriptor | null;

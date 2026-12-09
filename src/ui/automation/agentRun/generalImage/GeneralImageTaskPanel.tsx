@@ -11,6 +11,7 @@ import { generalImageConnection } from './generalImageConnection';
 import { expectedEngineDurationLabel, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { regionalImageDisclosedHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
@@ -168,13 +169,12 @@ export const QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS = 500_000;
 export const REGIONAL_CROP_1K_HOLD_MICROS = 150_000;
 export const REGIONAL_CROP_2K_HOLD_MICROS = 200_000;
 
-/** Lowered per-image hold for regional crop-only sends; whole-photo sends always retain `service.maxCostMicrosPerCall`. */
+/**
+ * Lowered per-image hold for regional crop-only sends: the most such a call may reserve, which is the 2K amount on a
+ * recipient that may step a large crop up. Whole-photo sends always retain `service.maxCostMicrosPerCall`.
+ */
 export function regionalImageHoldMicros(service: GeneralImageWorkerStatus['imageService']): number {
-  if (!service) return 0;
-  const regionalCap = service.provider === 'gemini' && /-2k-/u.test(service.executionRevision)
-    ? REGIONAL_CROP_2K_HOLD_MICROS
-    : REGIONAL_CROP_1K_HOLD_MICROS;
-  return Math.min(service.maxCostMicrosPerCall, regionalCap);
+  return service ? regionalImageDisclosedHoldMicros(service) : 0;
 }
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
