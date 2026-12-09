@@ -176,6 +176,12 @@ import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from '
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
+import {
+  isVerificationDossierLine,
+  VERIFICATION_DOSSIER_HEADER,
+  VERIFICATION_DOSSIER_MAX_CHARS,
+  verificationDossierLineLayerId,
+} from '@/lib/automation/generalImage/verificationDossier';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Task ports and scene preparation — Capture the source, ground its parts, and retrieve a remembered program.
@@ -444,6 +450,23 @@ function completeDeltaResolutions(
 /** Context kept compact: the original is a hint for judging the repair, not the object under review. */
 const DELTA_ORIGINAL_OVERVIEW_EDGE = 512;
 
+/**
+ * The verification-dossier lines of a reviewed draft's measurements that a delta review sends: the header and the
+ * dossier's own layer lines (removal witness, witness hotspot, product protection) for the given layers, in their
+ * order, within VERIFICATION_DOSSIER_MAX_CHARS. Empty when no such line is measured, so the delta turn is unchanged.
+ */
+export function deltaReviewDossierLines(measurements: readonly string[] | undefined, layerIds: ReadonlySet<string>): readonly string[] {
+  const lines = [VERIFICATION_DOSSIER_HEADER];
+  let used = VERIFICATION_DOSSIER_HEADER.length;
+  for (const line of measurements ?? []) {
+    const layerId = verificationDossierLineLayerId(line);
+    if (layerId === null || !layerIds.has(layerId) || used + 1 + line.length > VERIFICATION_DOSSIER_MAX_CHARS) continue;
+    lines.push(line);
+    used += 1 + line.length;
+  }
+  return lines.length > 1 ? lines : [];
+}
+
 export async function runDeltaReview({ overview, delta, paired, layerKinds, proposeReview }: Readonly<{
   overview: ReviewOverview;
   delta: DeltaReviewRequest;
@@ -486,6 +509,10 @@ export async function runDeltaReview({ overview, delta, paired, layerKinds, prop
       findingId, layerId, primitive, about, box, note,
     }));
     const allowedLayerIds = [...new Set([...Object.keys(layerKinds), ...openFindings.map(finding => finding.layerId)])];
+    // The draft's dossier evidence for the repaired layer and the layers of the findings it asks about (a grouped repair:
+    // each layer with an affected finding), so the critic judging the repair sees the witness the full review would.
+    const dossierLines = deltaReviewDossierLines(overview.measurements,
+      new Set([delta.targeted.layerId, ...delta.affected.map(finding => finding.layerId)]));
     const batchSize = GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - contextPreviews.length;
     const resolutions = new Map<string, FindingResolution>();
     const regressions = new Map<string, ReviewModelFinding>();
@@ -505,6 +532,7 @@ export async function runDeltaReview({ overview, delta, paired, layerKinds, prop
           `Crop coordinates on the full draft’s 0..10000 grid: ${batch.map(detail => `${detail.id} ${JSON.stringify(detail.box)}`).join(', ')}.`,
           'Return one resolution per findingId. Use resolved only when the original defect is visibly gone, persists when it remains or the crop does not show it, and worsened when it became worse.',
           'List only distinct new defects caused by this repair with tight non-null boxes in the full draft grid. A seam can straddle the changed region. Do not list old findings or passes. Use only allowedLayerIds.',
+          ...dossierLines,
         ].join(' ');
         const reply = await proposeReview(
           { instructions, allowedLayerIds, deltaReview: { openFindings: requestedFindings, changedBox } },
@@ -606,8 +634,6 @@ const REPAIR_FINDING_NOTE_CHARS = 400;
 const REPAIR_FINDING_OUTLINE = [255, 0, 255, 255] as const;
 /** Characters of the critic's own note always kept; past this, witness lines win and the critic note is shortened. */
 const REPAIR_FINDING_MIN_DOUBT_CHARS = 60;
-/** A verification-dossier removal-witness or witness-hotspot line (verificationDossier.ts), tried first in a repair note. */
-const REPAIR_FINDING_DOSSIER_LINE = /^\[[^\]]+\] (?:Removal witness |Witness hotspot )/u;
 
 /**
  * Evidence for a repair turn whose finding has a box: one BEFORE | AFTER | 4x DIFF strip of the padded box on the draft
@@ -688,15 +714,15 @@ export function buildRepairFindingEvidence(input: Readonly<{
 /**
  * `critic note + strip line + witness lines` within REPAIR_FINDING_NOTE_CHARS. Witness lines are chosen while they fit
  * beside the strip line and the first REPAIR_FINDING_MIN_DOUBT_CHARS of the critic note (for a note that short, exactly
- * the lines that fit beside the whole note): the dossier's removal-witness and hotspot lines first, then the rest, each
+ * the lines that fit beside the whole note): the dossier's lines (removal witness, hotspot, product protection) first, then the rest, each
  * in order, and a line that does not fit is skipped, not an end. The chosen lines keep their given order. A critic note
  * too long for what remains is cut at a word boundary and ends in "...". The strip line and the chosen witness lines
  * are never cut.
  */
 export function repairFindingNote(doubtNote: string, stripLine: string, witness: readonly string[]): string {
   const budget = REPAIR_FINDING_NOTE_CHARS - 1 - Math.min(doubtNote.length, REPAIR_FINDING_MIN_DOUBT_CHARS);
-  const dossier = witness.map((_, index) => index).filter(index => REPAIR_FINDING_DOSSIER_LINE.test(witness[index]!));
-  const others = witness.map((_, index) => index).filter(index => !REPAIR_FINDING_DOSSIER_LINE.test(witness[index]!));
+  const dossier = witness.map((_, index) => index).filter(index => isVerificationDossierLine(witness[index]!));
+  const others = witness.map((_, index) => index).filter(index => !isVerificationDossierLine(witness[index]!));
   const chosen = new Set<number>();
   let used = stripLine.length;
   for (const index of [...dossier, ...others]) {

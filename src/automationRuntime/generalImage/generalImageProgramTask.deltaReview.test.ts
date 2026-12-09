@@ -54,3 +54,45 @@ describe('delta repair review', () => {
     expect(verdict).toMatchObject({ reviewIncomplete: true });
   });
 });
+
+describe('delta repair review: verification dossier', () => {
+  const header = 'Verification dossier (device evidence, not a verdict: confirm each item at 1:1 before reporting it; an advisory hotspot alone is not a defect):';
+  const witnessLine = '[patch] Removal witness flagged (contour-ghost); seam/halo: seam step 4.3 vs surround 1.5, halo 12%.';
+  const hotspotLine = '[patch] Witness hotspot contour-segment at 8000,6600,8600,7000 (score 0.8 vs 0.45).';
+  const productLine = '[patch] Product hardware: The buckle moved 3 px. at 1000,1000,2000,2000';
+  const otherLayerLine = '[sticker] Removal witness flagged (seam); seam/halo: seam step 5 vs surround 1.';
+  const effectLine = '[patch] 1019/1024 matte pixels changed at the measured threshold, mean delta 141.27/255.';
+  const outsideLine = 'Outside the edit matte: 0 changed pixels (max channel delta 0/255).';
+  const resolved = [{ findingId: 'f1', status: 'resolved' as const }, { findingId: 'f2', status: 'resolved' as const }];
+  const instructionsFor = async (measurements?: readonly string[]) => {
+    const propose = reviewer(resolved);
+    await runDeltaReview({ overview: { ...overview, ...(measurements ? { measurements } : {}) }, delta, paired: true, layerKinds: {}, proposeReview: propose });
+    return (propose.mock.calls[0] as unknown as [{ instructions: string }])[0].instructions;
+  };
+
+  it('sends the dossier lines for the repaired layer with the delta instructions', async () => {
+    const plain = await instructionsFor();
+    const sent = await instructionsFor([outsideLine, effectLine, header, witnessLine, hotspotLine, productLine]);
+    console.log(`[delta-dossier] +${sent.length - plain.length} chars: ${sent.slice(plain.length)}`);
+    expect(sent.startsWith(plain)).toBe(true);
+    expect(sent).toContain(header);
+    expect(sent).toContain(witnessLine);
+    expect(sent).toContain(hotspotLine);
+    expect(sent).toContain(productLine);
+    expect(sent).not.toContain(effectLine);
+    expect(sent).not.toContain(outsideLine);
+    expect(sent.length - plain.length).toBeLessThanOrEqual(1 + 750);
+  });
+
+  it('is byte-identical to a review without measurements when only effect lines are measured', async () => {
+    expect(await instructionsFor([outsideLine, effectLine])).toBe(await instructionsFor());
+  });
+
+  it('does not send a dossier line for a layer outside the delta', async () => {
+    const plain = await instructionsFor();
+    expect(await instructionsFor([effectLine, header, otherLayerLine])).toBe(plain);
+    const sent = await instructionsFor([header, otherLayerLine, witnessLine]);
+    expect(sent).toContain(witnessLine);
+    expect(sent).not.toContain(otherLayerLine);
+  });
+});

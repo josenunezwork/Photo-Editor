@@ -9,7 +9,7 @@ import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { buildVerificationDossier } from '@/lib/automation/generalImage/verificationDossier';
 import type { RemovalDraftDefectScores } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
-import { buildRepairFindingEvidence, REPAIR_FINDING_PANEL_EDGE, REPAIR_FINDING_STRIP_ID } from './generalImageProgramTask';
+import { buildRepairFindingEvidence, REPAIR_FINDING_PANEL_EDGE, REPAIR_FINDING_STRIP_ID, repairFindingNote } from './generalImageProgramTask';
 import { layerEffectMeasurementLine } from './layerProgramFlow';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -211,4 +211,18 @@ it('keeps the dossier witness or hotspot in the 400-char note when a long witnes
   expect(note).toContain(hotspotLine);
   // The critic note's floor still holds.
   expect(note.startsWith('A pale rim remains along the lower edge of the removed badge')).toBe(true);
+});
+
+it('ranks a product-protection dossier line ahead of the effect line when only one fits beside a long critic note', () => {
+  const critic = 'The strap buckle looks softer than in the original and a faint pale halo hugs the removed tag along its lower edge, '
+    + 'with a little grey smear spreading into the leather grain next to the stitching.';
+  const strip = `Strip ${REPAIR_FINDING_STRIP_ID}: BEFORE | AFTER | 4x DIFF of draft px x140 y140 72x72 at 1:1; magenta on BEFORE outlines pixels this draft changed.`;
+  const effect = layerEffectMeasurementLine('remove', { mattePixels: 1024, changedPixels: 1019, changedFraction: 0.995, meanDelta: 141.27, unchangedBox: null });
+  const product = '[remove] Product hardware: The buckle edge moved 3 px against the source. at 6250,6250,7500,7500';
+  const note = repairFindingNote(critic, strip, [effect, product]);
+  console.info(`product note: ${note.length} ${note}`);
+  expect(note.length).toBeLessThanOrEqual(400);
+  expect(note).toContain(product);
+  expect(note).not.toContain(effect);
+  expect(note.startsWith('The strap buckle looks softer')).toBe(true);
 });
