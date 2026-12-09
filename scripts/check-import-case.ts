@@ -73,10 +73,12 @@ export function resolutionCandidates(base: string): string[] {
   return candidates;
 }
 
+export type DiskLookup = { kind: 'exact' } | { kind: 'folded'; actual: string } | { kind: 'absent' };
+
 export class DiskCase {
   private readonly listings = new Map<string, ReadonlySet<string> | null>();
   private readonly folded = new Map<string, ReadonlyMap<string, string>>();
-  private readonly lookups = new Map<string, ReturnType<DiskCase['resolveFile']>>();
+  private readonly lookups = new Map<string, DiskLookup>();
   constructor(private readonly root: string) {}
 
   /** Exact entry names of a repository-relative directory, or null when it is absent or refused. */
@@ -100,7 +102,7 @@ export class DiskCase {
    * How a repository-relative file exists on disk: `exact` when every segment matches, `folded` with
    * the on-disk spelling when it exists only ignoring case, `absent` otherwise (a directory, or refused).
    */
-  lookup(relPath: string): ReturnType<DiskCase['resolveFile']> {
+  lookup(relPath: string): DiskLookup {
     let found = this.lookups.get(relPath);
     if (found === undefined) {
       found = this.resolveFile(relPath);
@@ -109,7 +111,7 @@ export class DiskCase {
     return found;
   }
 
-  private resolveFile(relPath: string): { kind: 'exact' } | { kind: 'folded'; actual: string } | { kind: 'absent' } {
+  private resolveFile(relPath: string): DiskLookup {
     if (relPath === '' || relPath.startsWith('..') || isRefusedPath(relPath)) return { kind: 'absent' };
     const segments = relPath.split(sep);
     const actual: string[] = [];
