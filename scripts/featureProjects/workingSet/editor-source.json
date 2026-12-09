@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dd5c88a42f432d62d2e553a4bd544780e990de2f",
-  "editorRevision": "dd5c88a42f432d62d2e553a4bd544780e990de2f",
+  "qualifiedBase": "d87f6d249f6c85fbdd2d1b082a075a7f3916d159",
+  "editorRevision": "d87f6d249f6c85fbdd2d1b082a075a7f3916d159",
   "files": [
     {
       "path": "index.html",
@@ -5856,7 +5856,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "bcc3158a7876df3a913ca48df6886a4d98ee3a287ca51ced0fa609e298396fd8",
+      "sha256": "fd9310cdb8d6b07fa8d6a2cac56e4428e236a88ca04090945c34459ce3ae4a32",
       "bytes": 14643
     },
     {
@@ -5901,8 +5901,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "fd555db0146579ecbecdb2e4fe79f01ce6d2ea1902ed6680c56c43146589d471",
-      "bytes": 34252
+      "sha256": "fea6c5401e0b315fad1ff524f190652564d7b20fc7f2ef04395c05fe48349787",
+      "bytes": 37680
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
@@ -9951,8 +9951,8 @@
     },
     {
       "path": "src/lib/segmentation/localObjectSubject.ts",
-      "sha256": "c625b6d8985ac4f8ac07f6bd904383edd382f4596175db02305efc01507d4c36",
-      "bytes": 4820
+      "sha256": "afbe986857c419da011890d2a9f1784c988d30160860ff84a9609856d6478193",
+      "bytes": 5087
     },
     {
       "path": "src/lib/segmentation/localSamIdentity.ts",
