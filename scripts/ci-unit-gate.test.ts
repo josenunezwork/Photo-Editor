@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   buildChildArgs,
@@ -15,7 +15,6 @@ import {
   parseGateArgv,
   heldResourcesLine,
   REPORT_PATH,
-  REPORT_WRITTEN,
   runChild,
   stalledExitCode,
   stripAnsi,
@@ -358,72 +357,146 @@ function alive(pid: number): boolean {
   }
 }
 
-async function waitUntilGone(pid: number): Promise<boolean> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (!alive(pid)) return true;
-    await new Promise((resolveWait) => setTimeout(resolveWait, 100));
-  }
-  return !alive(pid);
-}
+const strays: number[] = [];
+afterEach(() => {
+  // A red run must not leave its synthetic children behind.
+  for (const pid of strays.splice(0)) if (alive(pid)) process.kill(pid, 'SIGKILL');
+});
 
-/** Runs a synthetic node child through the gate's runner, collecting what it printed. */
-async function runNode(script: string, graceMs: number) {
+/** A green report as vitest's json reporter writes it. */
+const GREEN_REPORT = JSON.stringify({ ...report({ files: 2 }), success: true });
+
+/**
+ * Runs a synthetic node child through the gate's runner. The child gets the
+ * report path as `process.argv[1]`; every pid it prints on a `pid:` line is
+ * recorded so the test can check (and clean up) what is left.
+ */
+async function runNode(script: string, options: { graceMs: number; killAfterTermMs?: number }) {
+  const directory = mkdtempSync(join(tmpdir(), 'ci-unit-gate-'));
+  const reportPath = join(directory, 'vitest-report.json');
   let output = '';
   const started = Date.now();
-  const result = await runChild(process.execPath, ['-e', script], {
-    cwd: tmpdir(),
-    shell: false,
-    graceMs,
-    onChunk: (chunk) => {
-      output += chunk;
-    },
-  });
-  return { result, output, elapsedMs: Date.now() - started };
+  try {
+    const result = await runChild(process.execPath, ['-e', script, reportPath], {
+      cwd: directory,
+      shell: false,
+      reportPath,
+      reportPollMs: 50,
+      graceMs: options.graceMs,
+      killAfterTermMs: options.killAfterTermMs ?? 500,
+      onChunk: (chunk) => {
+        output += chunk;
+      },
+    });
+    const pids = [...output.matchAll(/^pid:(\d+)$/gmu)].map((match) => Number(match[1]));
+    strays.push(...pids);
+    return { result, output, pids, elapsedMs: Date.now() - started };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
+const WRITE_REPORT = `require('node:fs').writeFileSync(process.argv[1], ${JSON.stringify(GREEN_REPORT)});`;
+const TRAP_TERM = "process.on('SIGTERM', () => {});";
+const HOLD = 'setInterval(() => {}, 1000);';
+
 describe('the child runner', () => {
-  it('does not hang when vitest reports and then keeps a handle open', async () => {
-    // Run 48358445437: summary and JSON report printed, then no exit for 96 minutes.
-    const { result, output, elapsedMs } = await runNode(
-      `console.log(process.pid); console.log(${JSON.stringify(`${REPORT_WRITTEN} /tmp/report.json`)}); setInterval(() => {}, 1000);`,
-      300,
+  it('does not hang when vitest writes its report and then keeps a handle open', async () => {
+    // Run 48358445437: summary and JSON report written, then no exit for 96 minutes.
+    const { result, output, pids, elapsedMs } = await runNode(
+      `console.log('pid:' + process.pid); ${WRITE_REPORT} ${HOLD}`,
+      { graceMs: 300 },
     );
 
     expect(result).toEqual({ exitCode: null, stalledAfterReport: true, stdioHeldAfterExit: false });
     expect(elapsedMs).toBeLessThan(5_000);
     expect(output).toContain('stopping its process group');
-    expect(await waitUntilGone(Number(output.split('\n')[0]))).toBe(true);
+    expect(pids.filter(alive)).toEqual([]);
   });
 
-  it('keeps the real exit code when the child exits but a grandchild holds its output', async () => {
-    const { result, output } = await runNode(
-      "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });"
-      + ' console.log(c.pid); setTimeout(() => process.exit(3), 100);',
-      300,
+  it('has already killed a SIGTERM-trapping stalled child when it returns, so the gate may exit at once', async () => {
+    // Review round 1: the SIGKILL was an unref'd timer that the gate's process.exit dropped.
+    const { result, pids } = await runNode(
+      `${TRAP_TERM} console.log('pid:' + process.pid); ${WRITE_REPORT} ${HOLD}`,
+      { graceMs: 300, killAfterTermMs: 300 },
+    );
+
+    expect(result.stalledAfterReport).toBe(true);
+    expect(pids).toHaveLength(1);
+    expect(pids.filter(alive)).toEqual([]);
+  });
+
+  it('keeps the real exit code and kills a SIGTERM-trapping grandchild that holds the output', async () => {
+    const { result, pids } = await runNode(
+      "const c = require('node:child_process').spawn(process.execPath, ['-e', "
+      + JSON.stringify(`${TRAP_TERM} ${HOLD}`)
+      + "], { stdio: 'inherit' }); console.log('pid:' + c.pid); setTimeout(() => process.exit(3), 200);",
+      { graceMs: 300, killAfterTermMs: 300 },
     );
 
     expect(result).toEqual({ exitCode: 3, stalledAfterReport: false, stdioHeldAfterExit: true });
-    expect(await waitUntilGone(Number(output.split('\n')[0]))).toBe(true);
+    expect(pids).toHaveLength(1);
+    expect(pids.filter(alive)).toEqual([]);
+  });
+
+  it('leaves a healthy child alone when its output merely mentions a JSON report', async () => {
+    // Review round 1: the watchdog armed on that text anywhere in either stream.
+    const { result } = await runNode(
+      "console.log('JSON report written to /tmp/other.json'); setTimeout(() => process.exit(0), 900);",
+      { graceMs: 200 },
+    );
+
+    expect(result).toEqual({ exitCode: 0, stalledAfterReport: false, stdioHeldAfterExit: false });
+  });
+
+  it('arms on the report file whatever the streams interleave', async () => {
+    // Review round 1: a stderr chunk between two halves of the marker line kept the watchdog from arming.
+    const { result } = await runNode(
+      "process.stdout.write('JSON report '); process.stderr.write('noise\\n');"
+      + ` process.stdout.write('written to elsewhere\\n'); ${WRITE_REPORT} ${HOLD}`,
+      { graceMs: 300 },
+    );
+
+    expect(result.stalledAfterReport).toBe(true);
+  });
+
+  it('does not arm on a report file left from before the child started', async () => {
+    const { result } = await runNode(
+      "const fs = require('node:fs'); fs.writeFileSync(process.argv[1], '{}');"
+      + ' fs.utimesSync(process.argv[1], new Date(0), new Date(0)); setTimeout(() => process.exit(4), 900);',
+      { graceMs: 200 },
+    );
+
+    expect(result).toEqual({ exitCode: 4, stalledAfterReport: false, stdioHeldAfterExit: false });
   });
 
   it('returns an ordinary exit unchanged and waits for a slow child that has not reported', async () => {
-    const { result } = await runNode('setTimeout(() => process.exit(2), 600);', 100);
+    const { result } = await runNode('setTimeout(() => process.exit(2), 600);', { graceMs: 100 });
 
     expect(result).toEqual({ exitCode: 2, stalledAfterReport: false, stdioHeldAfterExit: false });
   });
 });
 
 describe('a stopped child', () => {
-  it('stands in green only for a green report with no unhandled error and no coverage step', () => {
-    expect(stalledExitCode(report({ files: 3 }), 'Test Files  3 passed (3)', false)).toBe(0);
+  const green = { ...report({ files: 3 }), success: true };
+
+  it('stands in green only for a report vitest itself marked successful, in a run with no coverage step', () => {
+    expect(stalledExitCode(green, false)).toBe(0);
   });
 
-  it('derives a red code for a stalled red run', () => {
-    expect(stalledExitCode(report({ files: 3, failedFiles: 1, failedTests: 1 }), '', false)).toBe(1);
-    expect(stalledExitCode(null, '', false)).toBe(1);
-    expect(stalledExitCode(report({ files: 3 }), 'Vitest caught 1 unhandled error during the test run.', false)).toBe(1);
+  it('reads the report, not the log, so a test title about unhandled errors cannot turn a green run red', () => {
+    // Review round 1: an unanchored log regex matched this file's own test titles.
+    expect(stalledExitCode(green, false)).toBe(0);
+    expect(stalledExitCode.length).toBe(2);
+  });
+
+  it('stays red when the report cannot decide', () => {
+    expect(stalledExitCode({ ...report({ files: 3, failedFiles: 1, failedTests: 1 }), success: false }, false)).toBe(1);
+    expect(stalledExitCode({ ...report({ files: 3, failedTests: 1 }), success: true }, false)).toBe(1);
+    expect(stalledExitCode(report({ files: 3 }), false)).toBe(1);
+    expect(stalledExitCode(null, false)).toBe(1);
     // A coverage run reports coverage after the JSON report: stopped there, its thresholds were never checked.
-    expect(stalledExitCode(report({ files: 3 }), '', true)).toBe(1);
+    expect(stalledExitCode(green, true)).toBe(1);
   });
 
   it('names the gate process handles left at exit, ignoring its terminals', () => {

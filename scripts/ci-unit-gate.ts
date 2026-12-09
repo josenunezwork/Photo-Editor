@@ -36,7 +36,7 @@
  * logs under `scripts/fixtures/ci-unit-gate/`.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,6 +69,7 @@ export interface VitestJsonReport {
   readonly numFailedTestSuites?: number;
   readonly numPendingTestSuites?: number;
   readonly numFailedTests?: number;
+  readonly success?: boolean;
   readonly testResults?: readonly { readonly status?: string; readonly name?: string }[];
 }
 
@@ -241,22 +242,23 @@ function readReport(path: string): VitestJsonReport | null {
   }
 }
 
-/** vitest's json reporter prints this as its last word; nothing the gate decides on comes later in a no-coverage run. */
-export const REPORT_WRITTEN = 'JSON report written to';
 /**
- * How long the gate waits for vitest to exit after it reported, and for the
- * child's stdio to close after it exited. vitest's own `teardownTimeout` is
- * 10 s; a coverage run still writes its coverage reports after the JSON
- * report, so it gets far longer before it counts as stalled.
+ * How long the gate waits for vitest to exit after its report file appeared,
+ * and for the child's stdio to close after it exited. vitest's own
+ * `teardownTimeout` is 10 s; a coverage run still writes its coverage reports
+ * after the JSON report, so it gets far longer before it counts as stalled.
  */
 export const EXIT_GRACE_MS = 60_000;
 export const COVERAGE_EXIT_GRACE_MS = 15 * 60_000;
-const KILL_AFTER_TERM_MS = 5_000;
+/** How long a stopped process group gets between SIGTERM and SIGKILL. */
+export const KILL_AFTER_TERM_MS = 5_000;
+const REPORT_POLL_MS = 1_000;
+const GROUP_POLL_MS = 50;
 
 /** How the child ended. `exitCode` is null only when the gate had to stop a stalled child. */
 export interface ChildRunResult {
   readonly exitCode: number | null;
-  /** vitest printed its report, then did not exit within the grace: the gate stopped its process group. */
+  /** vitest wrote its report file, then did not exit within the grace: the gate stopped its process group. */
   readonly stalledAfterReport: boolean;
   /** The child exited but something it started still held its stdout or stderr open. */
   readonly stdioHeldAfterExit: boolean;
@@ -265,15 +267,39 @@ export interface ChildRunResult {
 export interface RunChildOptions {
   readonly cwd: string;
   readonly onChunk: (chunk: string) => void;
+  /**
+   * The report file the child was told to write (`--outputFile.json`). The
+   * stall watchdog arms only once this file is newer than the child's start
+   * and parses as JSON; without it the watchdog never arms.
+   */
+  readonly reportPath?: string;
   readonly graceMs?: number;
+  readonly killAfterTermMs?: number;
+  readonly reportPollMs?: number;
   readonly shell?: boolean;
+}
+
+const sleep = async (ms: number): Promise<void> => {
+  await new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+};
+
+/** True once the file at `path` was written at or after `since` and parses as JSON. */
+export function reportFileWritten(path: string, since: number): boolean {
+  try {
+    if (statSync(path).mtimeMs < since) return false;
+    JSON.parse(readFileSync(path, 'utf8'));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Runs the child in its own process group and resolves once it has an answer,
  * even when vitest's process (or a grandchild holding its pipes) never exits:
  * CI run 48358445437 printed a green summary and its JSON report, then held
- * the runner for 96 minutes until a manual cancel.
+ * the runner for 96 minutes until a manual cancel. A stopped group is gone
+ * (SIGTERM, then SIGKILL) before this resolves, so the caller may exit at once.
  */
 export async function runChild(
   command: string,
@@ -281,7 +307,9 @@ export async function runChild(
   options: RunChildOptions,
 ): Promise<ChildRunResult> {
   const graceMs = options.graceMs ?? EXIT_GRACE_MS;
+  const killAfterTermMs = options.killAfterTermMs ?? KILL_AFTER_TERM_MS;
   const posix = process.platform !== 'win32';
+  const startedAt = Date.now();
   return await new Promise<ChildRunResult>((resolveRun) => {
     const child = spawn(command, [...args], {
       cwd: options.cwd,
@@ -290,26 +318,41 @@ export async function runChild(
     });
     const timers: NodeJS.Timeout[] = [];
     let settled = false;
+    let stopping = false;
     let exitCode = null as number | null;
-    let tail = '' as string | null;
-    const signalGroup = (signal: NodeJS.Signals): void => {
+    const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
       try {
         if (posix && child.pid !== undefined) process.kill(-child.pid, signal);
-        else child.kill(signal);
+        else if (signal !== 0) child.kill(signal);
+        else return child.exitCode === null && child.signalCode === null;
+        return true;
       } catch {
-        // The group is already gone.
+        return false;
       }
     };
-    const forward = (signal: NodeJS.Signals): void => {
-      signalGroup(signal);
-      process.exit(signal === 'SIGINT' ? 130 : 143);
+    const waitForGroupGone = async (ms: number): Promise<boolean> => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        if (!signalGroup(0)) return true;
+        await sleep(GROUP_POLL_MS);
+      }
+      return !signalGroup(0);
     };
-    process.once('SIGINT', forward);
-    process.once('SIGTERM', forward);
-    const settle = (result: ChildRunResult): void => {
+    /** SIGTERM the group, wait for it to go, then SIGKILL whatever is left and wait again. */
+    const stopGroup = async (): Promise<void> => {
+      signalGroup('SIGTERM');
+      if (await waitForGroupGone(killAfterTermMs)) return;
+      signalGroup('SIGKILL');
+      await waitForGroupGone(killAfterTermMs);
+    };
+    const clearTimers = (): void => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.length = 0;
+    };
+    const finish = (result: ChildRunResult): void => {
       if (settled) return;
       settled = true;
-      for (const timer of timers) clearTimeout(timer);
+      clearTimers();
       process.off('SIGINT', forward);
       process.off('SIGTERM', forward);
       child.stdout.destroy();
@@ -317,66 +360,81 @@ export async function runChild(
       child.unref();
       resolveRun(result);
     };
-    const stopGroup = (): void => {
-      signalGroup('SIGTERM');
-      const kill = setTimeout(() => signalGroup('SIGKILL'), KILL_AFTER_TERM_MS);
-      kill.unref();
+    const stopThenFinish = (notice: string, result: ChildRunResult): void => {
+      if (settled || stopping) return;
+      stopping = true;
+      clearTimers();
+      options.onChunk(notice);
+      void stopGroup().then(() => finish(result));
     };
-    const read = (chunk: string): void => {
-      options.onChunk(chunk);
-      if (tail === null) return;
-      const seen = tail + chunk;
-      if (!seen.includes(REPORT_WRITTEN)) {
-        tail = seen.slice(-REPORT_WRITTEN.length);
-        return;
-      }
-      tail = null;
+    function forward(signal: NodeJS.Signals): void {
+      stopping = true;
+      clearTimers();
+      void stopGroup().then(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+    }
+    process.once('SIGINT', forward);
+    process.once('SIGTERM', forward);
+
+    const armStallTimer = (): void => {
       timers.push(setTimeout(() => {
         if (exitCode !== null) return;
-        options.onChunk(
+        stopThenFinish(
           `ci-unit-gate: vitest wrote its report but its process had not exited ${graceMs / 1000} s later; `
           + 'stopping its process group and deciding from the report.\n',
+          { exitCode: null, stalledAfterReport: true, stdioHeldAfterExit: false },
         );
-        stopGroup();
-        settle({ exitCode: null, stalledAfterReport: true, stdioHeldAfterExit: false });
       }, graceMs));
     };
+    const reportPath = options.reportPath;
+    if (reportPath !== undefined) {
+      const pollMs = options.reportPollMs ?? REPORT_POLL_MS;
+      const poll = (): void => {
+        if (settled || stopping || exitCode !== null) return;
+        if (reportFileWritten(reportPath, startedAt)) armStallTimer();
+        else timers.push(setTimeout(poll, pollMs));
+      };
+      timers.push(setTimeout(poll, pollMs));
+    }
+
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
-    child.stdout.on('data', read);
-    child.stderr.on('data', read);
+    child.stdout.on('data', options.onChunk);
+    child.stderr.on('data', options.onChunk);
     child.on('error', (error) => {
       options.onChunk(`ci-unit-gate could not start vitest: ${error.message}\n`);
-      settle({ exitCode: 1, stalledAfterReport: false, stdioHeldAfterExit: false });
+      finish({ exitCode: 1, stalledAfterReport: false, stdioHeldAfterExit: false });
     });
     child.on('exit', (code) => {
-      if (settled) return;
+      if (settled || stopping) return;
       exitCode = code ?? 1;
+      clearTimers();
       timers.push(setTimeout(() => {
-        options.onChunk(
+        stopThenFinish(
           `ci-unit-gate: vitest exited ${exitCode} but a process it started still held its output `
           + `${graceMs / 1000} s later; stopping that process group.\n`,
+          { exitCode, stalledAfterReport: false, stdioHeldAfterExit: true },
         );
-        stopGroup();
-        settle({ exitCode, stalledAfterReport: false, stdioHeldAfterExit: true });
       }, graceMs));
     });
     child.on('close', (code) => {
-      settle({ exitCode: exitCode ?? code ?? 1, stalledAfterReport: false, stdioHeldAfterExit: false });
+      if (stopping) return;
+      finish({ exitCode: exitCode ?? code ?? 1, stalledAfterReport: false, stdioHeldAfterExit: false });
     });
   });
 }
 
 /**
- * The exit code the gate stands in for a child it had to stop. Green only when
- * the run could not have been red: no coverage step left unfinished, a fully
- * green report, and no unhandled error printed. Every other fence still runs
- * in `classifyUnitRun` afterwards.
+ * The exit code the gate stands in for a child it had to stop, read from the
+ * report alone: green only when vitest's own `success` is true and every
+ * count is clean. A coverage run reports coverage after the JSON report, so a
+ * stopped coverage run never checked its thresholds and stays red. vitest's
+ * JSON report does not record unhandled errors, so that fence is what the
+ * report cannot decide; every other fence still runs in `classifyUnitRun`.
  */
-export function stalledExitCode(report: VitestJsonReport | null, output: string, coverage: boolean): number {
+export function stalledExitCode(report: VitestJsonReport | null, coverage: boolean): number {
   if (coverage) return 1;
+  if (report?.success !== true) return 1;
   if (reportRefusal(report) !== null) return 1;
-  if (/unhandled (?:error|rejection)/iu.test(stripAnsi(output))) return 1;
   return 0;
 }
 
@@ -405,6 +463,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   let output = '';
   const run = await runChild('npx', args, {
     cwd: ROOT,
+    reportPath,
     graceMs: coverage ? COVERAGE_EXIT_GRACE_MS : EXIT_GRACE_MS,
     onChunk: (chunk) => {
       output += chunk;
@@ -414,7 +473,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   writeFileSync(logPath, output);
 
   const report = readReport(reportPath);
-  const exitCode = run.exitCode ?? stalledExitCode(report, output, coverage);
+  const exitCode = run.exitCode ?? stalledExitCode(report, coverage);
   if (run.stalledAfterReport || run.stdioHeldAfterExit) {
     process.stdout.write(
       `::warning::Unit gate: vitest ${run.stalledAfterReport ? 'did not exit after reporting' : 'left a process holding its output'}; `
