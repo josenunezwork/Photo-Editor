@@ -49,3 +49,18 @@ it('counts the visible draft and publication states independently', () => {
   });
   expect(askSetProgress({ tiles, preparing: false, keepingAll: false, keepProgress: null })).toBe(COPY.outcomeCounts(counts));
 });
+
+it('counts a skipped error photo once, as skipped, and an unskipped one as unavailable', () => {
+  const [ready, error] = view(['ready', 'error'], false).tiles;
+  if (!ready || !error) throw new Error('Expected tiles');
+  const skippedView = { tiles: [ready, { ...error, skipped: true }], preparing: false, keepingAll: false, keepProgress: null };
+  const skipped = countAskSetOutcomes(skippedView.tiles);
+  expect(skipped.unavailable).toBe(0);
+  expect(skipped.skipped).toBe(1);
+  const line = askSetProgress(skippedView);
+  expect(line).toContain('1 skipped');
+  expect(line).not.toContain('unavailable');
+  const open = countAskSetOutcomes([ready, error]);
+  expect(open.unavailable).toBe(1);
+  expect(open.skipped).toBe(0);
+});
