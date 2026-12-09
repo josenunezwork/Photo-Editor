@@ -1,4 +1,4 @@
-# Draft ADR g-nearmissui: the near-miss second call is on in the product screens
+# ADR 0251 — Draft ADR g-nearmissui: the near-miss second call is on in the product screens
 
 Status: draft (lane g-nearmissui, 2026-12-09). Amends draft ADR w7-nearmiss / g-nearmiss, which left the screens off.
 
