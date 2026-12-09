@@ -56,7 +56,7 @@ describe('streamed PNG row decoding', () => {
     const large: number[] = [];
     // Count every whole-image-sized typed array the decoder asks for; row buffers stay below the bar.
     class CountingUint8Array extends RealUint8Array {
-      constructor(...args: ConstructorParameters<typeof Uint8Array>) {
+      constructor(...args: unknown[]) {
         super(...(args as [number]));
         if (typeof args[0] === 'number' && args[0] >= 32 * 1024) large.push(args[0]);
       }

@@ -55,6 +55,8 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
 
   const fingerprint = original.fingerprint;
   const lastModified = original.lastModified;
+  // Null is a fingerprint the open could not take (the file was gone); undefined is a malformed one.
+  const parsedFingerprint = fingerprint === null ? null : parseFingerprint(fingerprint);
 
   if (lastModified !== null && !isValidTimestampValue(lastModified)) {
     return undefined;
@@ -66,12 +68,7 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
     || typeof original.type !== 'string'
     || original.type.length === 0
     || !isNonNegativeSafeInteger(original.byteSize)
-    || (fingerprint !== null && (
-      !isRecord(fingerprint)
-      || !isFingerprintAlgorithm(fingerprint.algorithm)
-      || typeof fingerprint.value !== 'string'
-      || !validFingerprintValue(fingerprint.algorithm, fingerprint.value)
-    ))
+    || parsedFingerprint === undefined
     || capabilities.pixelStorage !== 'embedded'
     || capabilities.originalFileBytes !== 'not-retained'
     || capabilities.linkedFile !== 'not-linked'
@@ -88,10 +85,7 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
       type: original.type,
       byteSize: original.byteSize,
       lastModified,
-      fingerprint: fingerprint === null ? null : {
-        algorithm: fingerprint.algorithm,
-        value: fingerprint.value,
-      },
+      fingerprint: parsedFingerprint,
     },
     capabilities: {
       pixelStorage: 'embedded',
@@ -147,6 +141,11 @@ function sourceMediaType(file: File): string {
 }
 
 type SourceFingerprint = RasterSourceProvenance['original']['fingerprint'];
+
+function parseFingerprint(value: unknown): NonNullable<SourceFingerprint> | undefined {
+  if (!isRecord(value) || !isFingerprintAlgorithm(value.algorithm) || typeof value.value !== 'string') return undefined;
+  return validFingerprintValue(value.algorithm, value.value) ? { algorithm: value.algorithm, value: value.value } : undefined;
+}
 
 /**
  * Fingerprints the file's bytes, synchronously up to the `digest` call, which copies the bytes when it is

@@ -32,7 +32,7 @@ describe('raster source provenance', () => {
       },
     });
 
-    const fingerprint = provenance.original.fingerprint;
+    const fingerprint = provenance.original.fingerprint!;
     expect(fingerprint.value).toMatch(fingerprint.algorithm === 'sha-256' ? /^[a-f0-9]{64}$/ : /^[a-f0-9]{8}$/);
     expect(await createRasterSourceProvenance(file, 'place')).toEqual(provenance);
   });
@@ -64,7 +64,7 @@ describe('raster source provenance', () => {
     expect(content.byteLength).toBe(0);
 
     expect((await pending).original.fingerprint).toEqual(intact.original.fingerprint);
-    expect(intact.original.fingerprint.algorithm).toBe('fnv1a-32');
+    expect(intact.original.fingerprint?.algorithm).toBe('fnv1a-32');
     vi.restoreAllMocks();
   });
 

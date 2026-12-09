@@ -91,7 +91,7 @@ describe('file reads while opening a photo', () => {
     expect(reads).toHaveLength(1);
     // Handed over, not copied: this thread's buffer is detached.
     expect(reads[0]!.byteLength).toBe(0);
-    expect(opened.sourceProvenance.original.fingerprint.algorithm).toBe('sha-256');
+    expect(opened.sourceProvenance.original.fingerprint?.algorithm).toBe('sha-256');
     expect(Array.from(opened.pixels!.data)).toEqual(Array.from((await decodePngPixels(png)).data));
   });
 
@@ -127,7 +127,15 @@ describe('file reads while opening a photo', () => {
     const { file, png } = photo(6, 5);
     const read = file.arrayBuffer.bind(file);
     vi.spyOn(file, 'arrayBuffer').mockImplementationOnce(read).mockRejectedValue(new Error('file moved'));
-    vi.spyOn(crypto.subtle, 'digest').mockRejectedValue(new Error('blocked'));
+    // The digest fails only once the open has handed the buffer to the worker, so the fallback sees it detached.
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((_algorithm, data) => new Promise((_resolve, reject) => {
+      const buffer = data as ArrayBuffer;
+      const waitForHandOver = (): void => {
+        if (buffer.byteLength === 0) reject(new Error('blocked'));
+        else setTimeout(waitForHandOver, 0);
+      };
+      waitForHandOver();
+    }));
 
     const opened = await openImageFile(file, { probe: { file, width: 6, height: 5, source: { width: 6, height: 5 } } });
 
