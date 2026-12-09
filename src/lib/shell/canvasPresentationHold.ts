@@ -19,6 +19,7 @@ export const CANVAS_PRESENTATION_HOLD_LIMIT_MS = 30_000;
 
 let holds = 0;
 const listeners = new Set<() => void>();
+const afterHold = new Set<() => void>();
 
 function notify(): void {
   for (const listener of [...listeners]) listener();
@@ -33,6 +34,11 @@ export function holdCanvasPresentation(): () => void {
     released = true;
     clearTimeout(timer);
     holds -= 1;
+    if (holds === 0) {
+      const deferred = [...afterHold];
+      afterHold.clear();
+      for (const apply of deferred) apply();
+    }
     notify();
   };
   const timer = setTimeout(release, CANVAS_PRESENTATION_HOLD_LIMIT_MS);
@@ -53,4 +59,14 @@ export function subscribeCanvasPresentationHold(listener: () => void): () => voi
 
 export function useCanvasPresentationHeld(): boolean {
   return useSyncExternalStore(subscribeCanvasPresentationHold, canvasPresentationHeld, canvasPresentationHeld);
+}
+
+/**
+ * Runs `apply` now, or once the last hold ends. For canvas resizes: setting a canvas's size clears its pixels, and a
+ * held canvas presents nothing, so a window resize during a Keep left the canvas blank until the Keep settled.
+ * Deferred, the browser keeps compositing the held frame at its old size. The same function queued twice runs once.
+ */
+export function whenCanvasPresentationFree(apply: () => void): void {
+  if (holds > 0) afterHold.add(apply);
+  else apply();
 }

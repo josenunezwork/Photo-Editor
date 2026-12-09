@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CANVAS_PRESENTATION_HOLD_LIMIT_MS, canvasPresentationHeld, holdCanvasPresentation, subscribeCanvasPresentationHold } from './canvasPresentationHold';
+import { CANVAS_PRESENTATION_HOLD_LIMIT_MS, canvasPresentationHeld, holdCanvasPresentation, subscribeCanvasPresentationHold, whenCanvasPresentationFree } from './canvasPresentationHold';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -27,5 +27,30 @@ describe('canvas presentation hold', () => {
     expect(canvasPresentationHeld()).toBe(false);
     release();
     expect(canvasPresentationHeld()).toBe(false);
+  });
+
+  it('defers a canvas resize until the last hold ends, once per function', () => {
+    const resize = vi.fn();
+    whenCanvasPresentationFree(resize);
+    expect(resize).toHaveBeenCalledTimes(1);
+    const first = holdCanvasPresentation();
+    const second = holdCanvasPresentation();
+    whenCanvasPresentationFree(resize);
+    whenCanvasPresentationFree(resize);
+    first();
+    expect(resize).toHaveBeenCalledTimes(1);
+    second();
+    expect(resize).toHaveBeenCalledTimes(2);
+    second();
+    expect(resize).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies a deferred resize when a lost hold times out', () => {
+    vi.useFakeTimers();
+    const resize = vi.fn();
+    holdCanvasPresentation();
+    whenCanvasPresentationFree(resize);
+    vi.advanceTimersByTime(CANVAS_PRESENTATION_HOLD_LIMIT_MS);
+    expect(resize).toHaveBeenCalledTimes(1);
   });
 });
