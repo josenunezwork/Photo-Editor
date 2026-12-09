@@ -698,6 +698,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const timer = window.setTimeout(() => latestFinishDiscard.current?.(), GENERAL_IMAGE_DISCARD_UNDO_MS);
     return () => window.clearTimeout(timer);
   }, [discardPending]);
+  // A request that turns active during the Undo wait would keep working behind the notice: stop it at once.
+  const viewActiveNow = !!state.view && (ACTIVE.has(state.view.phase) || !!state.view.imageVariantsPending || !!state.view.transitionPending);
+  useEffect(() => {
+    if (discardPending && viewActiveNow) latestFinishDiscard.current?.();
+  }, [discardPending, viewActiveNow]);
   useEffect(() => {
     if (discardPending || !refocusAfterUndo.current || !panelElement) return;
     refocusAfterUndo.current = false;
@@ -1233,7 +1238,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const controller = state.controller;
     const view = state.view;
     if (!discardPending && !revisionHandoff && !activeCollectionHandoff && controller && controller === currentController.current
-      && view && selected && !ACTIVE.has(view.phase)) {
+      && view && selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending) {
       discardStop.current = () => stopDiscarded(controller);
       setDiscardPending(true);
       return;

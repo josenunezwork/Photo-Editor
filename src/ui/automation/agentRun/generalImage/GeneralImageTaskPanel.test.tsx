@@ -1575,6 +1575,22 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.controller.stop).toHaveBeenCalledTimes(1);
   });
 
+  it('stops at once when paid variants are still pending behind a settled draft', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id, imageVariantsPending: true });
+    await pairTask(task.controller);
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    expect(task.controller.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at once when the request starts working again during the Undo wait', async () => {
+    const ready = { ...idle, taskId: 'task-1', phase: 'ready' as const, source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController(ready);
+    await pairTask(task.controller);
+    fireEvent.click(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: COPY.discardResult }));
+    act(() => task.setView({ ...ready, phase: 'experimenting' }));
+    expect(task.controller.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('says when a queued direction applies and labels the first draft made with it, not one made after a withdrawal', async () => {
     const second = { ...candidate, id: 'candidate-2', summary: 'Second draft' };
     const third = { ...candidate, id: 'candidate-3', summary: 'Third draft' };
