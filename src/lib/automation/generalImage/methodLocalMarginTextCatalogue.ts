@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { expect } from 'vitest';
@@ -25,7 +25,7 @@ import type { GeneralImageMethodReplacementMark } from './methodRecipeTypes';
  */
 export const SMB_ROOT = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
+  devPhotosPath('smb'),
 ].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 // Give the full-size corpus its own budget. A landing on a loaded machine scales it (GATE_TEST_TIMEOUT_SCALE),

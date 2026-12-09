@@ -1,5 +1,5 @@
 /** Exercise the checked-out host repair ladder on deterministic post-draft inputs. */
-import { homedir } from 'node:os';
+import { devPhotosPath } from '@/test/devPhotos';
 import * as jpeg from 'jpeg-js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -439,7 +439,7 @@ export function createLiveSpendLedger(
 }
 
 // ── 4. Surgical Context and Dispatch ───────────────────────────────────────────
-export const DEFAULT_DEVELOPMENT_PHOTO_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos`;
+export const DEFAULT_DEVELOPMENT_PHOTO_ROOT = devPhotosPath();
 const CONTEXT_FRAME_TARGET_EDGE = 1000;
 const PYTHON_SRGB_CROP_SCRIPT = [
   'import hashlib, io, sys',
