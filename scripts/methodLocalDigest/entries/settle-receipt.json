@@ -1,14 +1,23 @@
 {
-  "base": "bd78bde80e79796a83dac2aa517200879e870b03166a5988e999f6c41d4048fc",
-  "accepted": "2e147736e132f9a7d780a8f13001445bd4327f5921bdf1e3640ce347042add50",
+  "base": "2e147736e132f9a7d780a8f13001445bd4327f5921bdf1e3640ce347042add50",
+  "accepted": "611addc3082f0bdee63d183a4dc9ff3a423e5497b6460585e806e8365aa5ab28",
   "declarations": [
     {
-      "lane": "p-modeldl",
+      "lane": "k-catheic",
       "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/catalogue/methodRun.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an optional onProgress to loadSalientObjectModelBytes and onDownloadProgress to the runtime for first-use download progress. Without a listener the body is still read with arrayBuffer(); with one it is streamed and concatenated to the same bytes, and the unchanged length and SHA-256 check still decides acceptance. Cache lookup, inference, parity check and outputs are untouched, so no saved Look can produce different output or holds."
+      "reason": "Adds a HEIC branch only. decodeSource returns the new 'heic-requires-decoder' reason only for bytes that sniff as HEIF/HEIC (ftyp brands), which before returned 'unsupported-format' and were never decoded; JPEG, PNG and WebP bytes take the same code path as before. methodRun's name filter adds .heic/.heif, which were 'unsupported-input-format' holds, so no Look's proof can include them. DecodedSource.format gains 'heic'; no consumer branches on format for pixels. Catalogue and decode tests, including methodLocalCatalog, pass with no other output change."
+    },
+    {
+      "lane": "revert-54f5cd674",
+      "files": [
+        "src/lib/marketplace/plainBackgroundCutout.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "Automatic revert of 54f5cd674 (Merge branch cx/mtc-beige) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 11,
+  "epoch": 12,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -354,7 +354,7 @@
     },
     {
       "file": "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts",
-      "row": "4c2419a6d05030821b3f0f64629f308e6ead76a1ff3b1af089932b72a3dd50b9",
+      "row": "94eb5a36d2b29937c31ac30ef360d097cd953479ce28fd03b4eafd52f38440d9",
       "accepted": "94eb5a36d2b29937c31ac30ef360d097cd953479ce28fd03b4eafd52f38440d9"
     },
     {
@@ -584,8 +584,8 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "c88d46a3c175d8ca996dad0f7ed7891c5fa8f88da0fe3c129e32f5bb5656edae",
-      "accepted": "c88d46a3c175d8ca996dad0f7ed7891c5fa8f88da0fe3c129e32f5bb5656edae"
+      "row": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7",
+      "accepted": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7"
     },
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",
