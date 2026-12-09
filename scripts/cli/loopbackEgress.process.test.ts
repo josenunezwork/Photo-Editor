@@ -34,6 +34,18 @@ describe('loopbackOnlyProxy', () => {
     expect(() => loopbackOnlyProxy('http://127.0.0.1/', 6000)).toThrow(/127\.0\.0\.1/u);
     expect(() => loopbackOnlyProxy('http://127.0.0.1:5173/', 5173)).toThrow(/sink port/u);
   });
+
+  it('accepts localhost and [::1] only when asked, and bypasses exactly that host and port', () => {
+    const any = { anyLoopbackHost: true } as const;
+    expect(loopbackOnlyProxy('http://localhost:5173/', 6000, any)).toEqual({ server: 'http://127.0.0.1:6000', bypass: '<-loopback>, localhost:5173' });
+    expect(loopbackOnlyProxy('http://[::1]:5173/', 6000, any)).toEqual({ server: 'http://127.0.0.1:6000', bypass: '<-loopback>, [::1]:5173' });
+    expect(loopbackOnlyProxy('http://127.0.0.1:5173/', 6000, any)).toEqual({ server: 'http://127.0.0.1:6000', bypass: '<-loopback>, 127.0.0.1:5173' });
+    expect(() => loopbackOnlyProxy('http://[::1]:5173/', 6000)).toThrow(/127\.0\.0\.1/u);
+    for (const origin of ['http://example.com:5173/', 'https://localhost:5173/', 'http://localhost/', 'http://0.0.0.0:5173/', 'http://127.0.0.2:5173/']) {
+      expect(() => loopbackOnlyProxy(origin, 6000, any)).toThrow(/Refusing/u);
+    }
+    expect(() => loopbackOnlyProxy('http://localhost:5173/', 5173, any)).toThrow(/sink port/u);
+  });
 });
 
 describe('headless Chromium behind the egress sink', () => {
