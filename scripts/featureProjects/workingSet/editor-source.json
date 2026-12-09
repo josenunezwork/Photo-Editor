@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8c42d6f55b265e589a4848d5aff84edea8559940",
-  "editorRevision": "8c42d6f55b265e589a4848d5aff84edea8559940",
+  "qualifiedBase": "51621a4e9858285ed41bd8bada2e1378d59a874c",
+  "editorRevision": "51621a4e9858285ed41bd8bada2e1378d59a874c",
   "files": [
     {
       "path": "index.html",
@@ -16961,8 +16961,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDocumentSelectionToolbar.tsx",
-      "sha256": "9469c738b320d68e0910b79ad3b0c8676350d00d1bc9934d8a7e13cf2581c276",
-      "bytes": 13239
+      "sha256": "3a3f51937af07188bb70d9e6b07301fdd3cd8c356b3e429f4bd4dd9758953e1f",
+      "bytes": 13287
     },
     {
       "path": "src/ui/projects/ProjectDuplicateDialog.tsx",
@@ -17041,8 +17041,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoRename.tsx",
-      "sha256": "86be5e219307c929ac190d958088dc3ddf31d7fc05226952feed0196e07f61c0",
-      "bytes": 5154
+      "sha256": "a3d764b3a3fdeed660f6c2a6fa7f15e9d80e3d1b35eb46bd3e35b58330642bad",
+      "bytes": 5194
     },
     {
       "path": "src/ui/projects/ProjectQuickLook.tsx",
@@ -17181,8 +17181,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueCheckCopy.ts",
-      "sha256": "ae0b0b491ce7758dd2086e7cf56e036580ddab75b9968f7f506589bffa9d0a60",
-      "bytes": 1672
+      "sha256": "ce78f827de73d87e3af1d6f9232bdd76f1080386010de92879395747f1a9fc99",
+      "bytes": 1676
     },
     {
       "path": "src/ui/projects/catalogue-check-lazy/catalogueFindings.ts",
@@ -18201,8 +18201,8 @@
     },
     {
       "path": "src/ui/projects/projectGridCopy.ts",
-      "sha256": "f7104d1c1185f23d6c7aef37921c493bee78d8f0854c39877c5cd124a8ffa2a3",
-      "bytes": 2286
+      "sha256": "6bd589a72552facca445d2f4d21dc4c5acb627822ee0ee68f40b986401dfe32c",
+      "bytes": 2320
     },
     {
       "path": "src/ui/projects/projectGridScrollState.ts",
