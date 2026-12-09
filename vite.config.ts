@@ -145,6 +145,15 @@ const cspBuildMode: CspBuildMode = hostedBuild ? 'hosted' : agenticBuild ? 'agen
 // post-build rewriting on that same directory instead of silently inspecting
 // or modifying the default dist output.
 const buildOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist';
+
+/** GIMPSHOP_TERSER_WORKERS (integer 1-16) sets Terser's worker count; anything else keeps 2. Output bytes do not depend on it. */
+export function terserWorkerCount(value: string | undefined): number {
+  const trimmed = value?.trim() ?? '';
+  if (!/^\d{1,2}$/u.test(trimmed)) return 2;
+  const parsed = Number(trimmed);
+  return parsed >= 1 && parsed <= 16 ? parsed : 2;
+}
+
 const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
  * This production artifact replaces any historical offline worker. It owns no
  * fetches: activation clears GIMPshop caches, unregisters, and reloads clients
@@ -1845,7 +1854,7 @@ export default defineConfig(({ command }) => {
     // Safe Terser compression recovers space for the reachable Autopilot flow
     // without moving optional code into install or increasing byte budgets.
     minify: 'terser',
-    terserOptions: { compress: { passes: 2 }, maxWorkers: 2 },
+    terserOptions: { compress: { passes: 2 }, maxWorkers: terserWorkerCount(process.env.GIMPSHOP_TERSER_WORKERS) },
     outDir: buildOutDir,
     // The production evaluation smoke imports each emitted application chunk before warming its peers.
     manifest: true,
