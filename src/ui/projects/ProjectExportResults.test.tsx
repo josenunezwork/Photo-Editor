@@ -9,6 +9,7 @@ import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
@@ -241,4 +242,18 @@ it('names incomplete photos on the first page even when they come after 200 succ
   expect(first?.textContent).toContain(unreadable.target.title);
   expect(first?.textContent).toContain(unreadable.reason);
   expect(screen.getByText(SELECTION_COPY.deliverySummary(200, 0, 1))).toBeTruthy();
+});
+
+it.each([[1, PROJECT_GRID_COPY.renameMenuOne], [3, PROJECT_GRID_COPY.renameMenu]])('labels the rename action for %i selected photos', async (total, label) => {
+  const user = userEvent.setup();
+  render(<ProjectDocumentSelectionToolbar
+    busy={false} canExport enabled hidden={0} inspecting={false} inspectionId="inspect"
+    inspectionTriggerRef={createRef<HTMLButtonElement>()} isCurrentView={() => true}
+    onAddToProject={vi.fn()} onAskSet={vi.fn()} onClear={vi.fn()} onCreateProject={vi.fn()} onCull={vi.fn()}
+    onExport={vi.fn()} onFlag={vi.fn()} onInspect={vi.fn()} onOpenSelected={vi.fn()}
+    onRating={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} onReveal={vi.fn()}
+    onSelectShown={vi.fn()} shown={5} total={total} triggerRef={createRef<HTMLButtonElement>()} />);
+  await user.click(screen.getByRole('button', { name: SELECTION_COPY.moreLabel }));
+  expect(await screen.findByRole('menuitem', { name: label })).toBeTruthy();
+  expect(label).toBe(total === 1 ? 'Rename Photo…' : 'Rename Photos…');
 });

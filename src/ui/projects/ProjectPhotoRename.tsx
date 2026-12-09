@@ -71,7 +71,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
 }) {
   const [pattern, setPattern] = useState(targets.length === 1 ? targets[0].title : 'Photo {n}');
   const changes = photoNameChanges(targets, pattern);
-  return <Dialog open title={COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
+  return <Dialog open title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
     <form onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
       <label className="mt-3 block text-[12px] text-primary">{targets.length === 1 ? COPY.name : COPY.pattern}
         <input autoFocus className="focus-ring mt-1 h-9 w-full rounded border border-border bg-input px-2" maxLength={256}

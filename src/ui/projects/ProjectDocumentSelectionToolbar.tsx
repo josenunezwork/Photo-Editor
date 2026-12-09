@@ -125,7 +125,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {COPY.cull}
               </DropdownMenu.Item>
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onRename())}>
-                {PROJECT_GRID_COPY.renameMenu}
+                {total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
               <DropdownMenu.Sub>
