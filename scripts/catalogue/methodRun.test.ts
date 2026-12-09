@@ -1323,8 +1323,9 @@ it('holds a photo whose corner mark differs from an imported set and writes no p
   const receipt = await runMethodFiles({ method: fixture.method, input: fixture.folders.other, out, jobs: 1,
     execute: executeMethodWork, brandMarks: fixture.marks });
   expect(receipt).toMatchObject({ count: 1, written: 0, needsCheck: 1, providerRequests: 0, providerSpend: 0 });
-  // The set does not explain the other badge, so it stays a separate object next to the product and the photo is held.
-  expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['more-than-one-product'], outputs: [], originalUnchanged: true });
+  // The other badge is set aside as a corner mark before the product count (cx/batchlogo), but the imported set does
+  // not explain it and the corner is not empty, so the replace Look refuses it as an unverified logo and holds the photo.
+  expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['logo-uncertain'], outputs: [], originalUnchanged: true });
   expect((await readdir(out, { recursive: true })).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
   expect(await readFile(join(fixture.folders.other, 'mailbox.png'))).toEqual(fixture.otherBytes);
 }, 90_000);
