@@ -73,7 +73,7 @@ function dilate(region: Uint8Array, width: number, height: number, radius: numbe
 function movedRegion(size: { width: number; height: number }, steps: readonly GeneralImageRetainedLayerStep[]) {
   const { width, height } = size;
   const raster = { width, height, data: new Uint8Array(width * height * 4) };
-  let region = new Uint8Array(width * height);
+  const region = new Uint8Array(width * height);
   let movedSteps = 0;
   for (const step of steps) {
     if (step.kind !== 'adjust') throw new Error(`movedRegion cannot reason about a ${step.kind} step`);
