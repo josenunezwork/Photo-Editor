@@ -26,12 +26,15 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
-import { createGeneralImageTaskController as createTaskControllerUnderTest } from './generalImageTaskController';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 
-// These fixtures mark an area and plan a whole-photo call, which holds more than the marked-area line shows: the
-// person's yes to the whole-photo re-ask is part of every Start here.
-const createGeneralImageTaskController: typeof createTaskControllerUnderTest = (...args) => withSimulatedWholePhotoHoldYes(createTaskControllerUnderTest(...args));
+/**
+ * For a test whose marked-area plan sends the whole photo: the controller, with the person's yes to the whole-photo
+ * stop given after Start. Tests that never reach that stop use `createGeneralImageTaskController` itself.
+ */
+const createControllerWithWholePhotoYes: typeof createGeneralImageTaskController = (...args) => withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(...args));
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 
 function makeGenerativeLayerProgramReply(prompt: string, summary = prompt) {
@@ -182,7 +185,9 @@ function makeTaskFixture(options: Readonly<{
     })),
   };
   let seq = 0;
-  const controller = createGeneralImageTaskController(worker, canvas, {
+  // Every Start of this fixture marks an area and plans a whole-photo call, so each one passes the whole-photo stop on
+  // the person's yes; "stops at the whole-photo question" below pins what happens without it.
+  const controller = createControllerWithWholePhotoYes(worker, canvas, {
     createTaskId: () => `task-${++seq}`,
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
   });
@@ -201,6 +206,32 @@ function makeTaskFixture(options: Readonly<{
   });
   return { controller, worker, canvas, start };
 }
+
+it('stops at the whole-photo question, with nothing reserved or sent, when the yes is not given', async () => {
+  const f = makeTaskFixture({ criticVerdict: 'accept' });
+  f.controller.dispose();
+  // The same worker and marked-area Start, on a controller nobody answers for.
+  const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+    createTaskId: () => 'task-no-yes',
+    createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+  });
+  try {
+    await controller.start({
+      candidateCount: 1, goal: 'Generate realistic contents behind the locker glass.', assets: [sourceAsset, personMask], areaEdit: true, areaOrigin: 'person',
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-1', sharePreviews: true, maxImageCostMicros: 10_000_000, maxModelCostMicros: 5_000_000,
+    });
+    const view = controller.getSnapshot();
+    expect(view).toMatchObject({ phase: 'needs-input', imageCostMicros: 0, imageHeldMicros: 0 });
+    expect(view.question).toMatchObject({ text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline,
+      options: [PIXEL_LOCK_COPY.wholePhotoHoldOption, PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption] });
+    expect(f.worker.imageEdit).not.toHaveBeenCalled();
+    await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: PIXEL_LOCK_COPY.wholePhotoHoldLeftNote, imageHeldMicros: 0 });
+    expect(f.worker.imageEdit).not.toHaveBeenCalled();
+  } finally {
+    controller.dispose();
+  }
+});
 
 it('caps a legacy three-option input at the single-turn paid image limit', async () => {
   const f = makeTaskFixture({ criticVerdict: 'accept' });
@@ -728,7 +759,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       };
     });
 
-    const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+    const controller = createControllerWithWholePhotoYes(f.worker, f.canvas, {
       createTaskId: () => 'fast-task-1',
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
       spendLedgerPollMs: 25,
@@ -1022,7 +1053,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
 
     let seq = 0;
     const followup = createGeneralImageFollowupController(
-      () => createGeneralImageTaskController(f.worker, f.canvas, {
+      () => createControllerWithWholePhotoYes(f.worker, f.canvas, {
         createTaskId: () => `fu-${++seq}`,
         createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
         spendLedgerPollMs: 25,
@@ -1161,7 +1192,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         };
       });
 
-      const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+      const controller = createControllerWithWholePhotoYes(f.worker, f.canvas, {
         createTaskId: () => 'task-pc',
         createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
         spendLedgerPollMs: 20,
@@ -1301,7 +1332,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           }
         });
 
-        const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+        const controller = createControllerWithWholePhotoYes(f.worker, f.canvas, {
           createTaskId: () => 'task-slow-stop',
           createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
           spendLedgerPollMs: 250,
@@ -1432,7 +1463,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           };
         });
 
-        const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+        const controller = createControllerWithWholePhotoYes(f.worker, f.canvas, {
           createTaskId: () => 'task-slow-clear',
           createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
           spendLedgerPollMs: 250,
@@ -1578,7 +1609,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         })),
       };
       let seq = 0;
-      const controller = createGeneralImageTaskController(worker, canvas, {
+      const controller = createControllerWithWholePhotoYes(worker, canvas, {
         createTaskId: () => `task-reg-${++seq}`,
         createPreview: async (pixels, assetId, role) => ({
           assetId,
@@ -1743,7 +1774,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         })),
       };
       const followup = createGeneralImageFollowupController(
-        () => createGeneralImageTaskController(f.worker, fuCanvas, {
+        () => createControllerWithWholePhotoYes(f.worker, fuCanvas, {
           createTaskId: () => `task-fu-${++fuSeq}`,
           createPreview: async (pixels, assetId, role) => ({
             assetId,
@@ -1880,7 +1911,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       };
     });
 
-    const controller = createGeneralImageTaskController(f.worker, f.canvas, {
+    const controller = createControllerWithWholePhotoYes(f.worker, f.canvas, {
       createTaskId: (() => { let n = 0; return () => `retry-id-${++n}`; })(),
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
     });

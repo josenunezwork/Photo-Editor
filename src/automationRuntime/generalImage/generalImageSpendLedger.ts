@@ -1022,11 +1022,14 @@ export function createGeneralImageSpendLedger(
    * hold. The first plan fixes the turn; a later one can only drop slots, and nothing changes once a call is
    * reserved: what a person was shown never grows because an earlier call settled below its hold.
    */
-  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, firstCallHoldMicros: number | null = maxCallHoldMicros) {
+  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, firstCallHoldMicros: number | null = null) {
     if (state.turnPaidImageCalls > 0 || maxCallHoldMicros === null) return;
-    // The first call is held to what was shown for it; a later plan can only lower that (`agreeFirstCallHold` raises it).
-    const firstHold = Math.min(firstCallHoldMicros ?? maxCallHoldMicros, maxCallHoldMicros);
-    state.turnFirstHoldMicros = turnPlanned && state.turnFirstHoldMicros !== null ? Math.min(state.turnFirstHoldMicros, firstHold) : firstHold;
+    // The first call is held to a smaller amount shown for it (a marked area's line); a later plan can only lower
+    // that, and `agreeFirstCallHold` raises it. Null means the control showed the service's own per-call hold: that
+    // is read again on every run, so a hold the service raised between two runs of a turn stops nothing.
+    const shown = firstCallHoldMicros === null ? null : Math.min(firstCallHoldMicros, maxCallHoldMicros);
+    if (!turnPlanned) state.turnFirstHoldMicros = shown;
+    else if (state.turnFirstHoldMicros !== null && shown !== null) state.turnFirstHoldMicros = Math.min(state.turnFirstHoldMicros, shown);
     const holds = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
     state.turnFreeExtraHolds = turnPlanned ? holds.slice(0, state.turnFreeExtraHolds.length) : [...holds];
     turnPlanned = true;

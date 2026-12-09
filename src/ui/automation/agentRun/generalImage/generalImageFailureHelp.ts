@@ -4,6 +4,7 @@ import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneral
 import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 
@@ -68,6 +69,8 @@ function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: bo
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination)) return view.summary;
   if (view.terminalReason === 'glass-pane-limit') return GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes;
+  // The person chose to leave the photo at the whole-photo stop: say what happened, not that the engine failed.
+  if (view.summary === PIXEL_LOCK_COPY.wholePhotoHoldLeftNote) return view.summary;
   // The planner's own reason is model text and stays in Details; the closed fact that no image service ran
   // explains the most common refusal (new lettering, a logo, a new object) and what the person can do next.
   return view.terminalReason === 'planner-unsupported' && withoutImageService ? RESULT_COPY.unsupportedWithoutImageService : RESULT_COPY.unsupported;

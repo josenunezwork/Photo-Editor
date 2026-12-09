@@ -335,7 +335,9 @@ interface ProgramTaskPorts<RequestToken> {
   readonly userDirections: () => readonly string[];
   readonly approvedReferences: () => readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[];
   readonly live: (run: number) => boolean;
-  readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
+  readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial' | 'unsupported', cause?: GeneralImageModelRefusalCause | null) => void;
+  /** Hands the controller the way to end a turn paused at the whole-photo stop without sending. */
+  readonly setWholePhotoHoldStop: (end: () => Promise<void>) => void;
   readonly imageServiceCapacity: (regional?: boolean) => boolean;
   /** The one decision for a regional image call (consent, service, full per-call ceiling); null when open. */
   readonly imageRouteBlocker?: () => import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker | null;
@@ -2825,6 +2827,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         // A malformed, unparseable or truncated reply is the model's answer, not an outage: say so.
         : error instanceof GeneralImageModelTurnError && MALFORMED_REPLY_REASONS.has(error.reason) ? 'invalid-proposal' : 'provider-unavailable';
       if (error instanceof WholePhotoHoldConsentRequiredError) {
+        // Any draft this task still holds (from this run or an earlier run of the turn) stays keepable at the stop.
+        const draftAtStop = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision).find(candidate => drafts.has(candidate.pixels)) ?? null;
         ports.lifecycle.running = false;
         ports.journal('question', PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
         ports.set({
@@ -2833,8 +2837,17 @@ export function createGeneralImageProgramTask<RequestToken>(
           question: Object.freeze({
             text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline,
             detail: PIXEL_LOCK_COPY.wholePhotoHoldBody,
-            options: Object.freeze([PIXEL_LOCK_COPY.wholePhotoHoldOption]),
+            // The second choice never sends: it keeps a draft the turn already made, or leaves the photo.
+            options: Object.freeze([PIXEL_LOCK_COPY.wholePhotoHoldOption,
+              draftAtStop ? PIXEL_LOCK_COPY.wholePhotoHoldKeepOption : PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption]),
           }),
+        });
+        ports.setWholePhotoHoldStop(async () => {
+          if (!current()) return;
+          if (draftAtStop && await deliverRetainedDraft('needs-input', undefined, null,
+            { candidateId: draftAtStop.id, text: PIXEL_LOCK_COPY.wholePhotoHoldKeptNote })) return;
+          if (!current()) return;
+          ports.fail(runEpoch, 'needs-input', PIXEL_LOCK_COPY.wholePhotoHoldLeftNote, 'unsupported');
         });
         return;
       }

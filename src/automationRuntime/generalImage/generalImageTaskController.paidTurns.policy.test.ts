@@ -10,6 +10,7 @@ import { describePendingPaidAction } from '@/lib/automation/generalImage/paidAct
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
+  GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
   type GeneralImageCanvasPort,
@@ -71,7 +72,7 @@ vi.mock('./imageRouteAvailability', async importOriginal => {
 });
 
 /** `area`: the person marked an area. `removal`: the plan asks for a crop-only removal call instead of a whole-photo one. */
-function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMicros: number, hold = REGIONAL, area = true, revision = 'gemini-image-jpeg-v4', removal = false) {
+function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMicros: number, hold = REGIONAL, area = true, revision = 'gemini-image-jpeg-v4', removal = false, draftFirst = false) {
   let edits = 0;
   const heldAtSend: number[] = [];
   let snapshot = (): { imageHeldMicros?: number } => ({});
@@ -82,7 +83,21 @@ function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMic
       imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: hold, executionRevision: revision } as const,
       generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
     })),
-    propose: vi.fn(async (request: GeneralImageModelRequest) => request.layerProgram?.mode === 'review'
+    propose: vi.fn(async (request: GeneralImageModelRequest) => draftFirst
+      // `draftFirst`: an on-device draft comes first, its review asks for more, and the repair asks for a whole-photo call.
+      ? request.layerProgram?.mode === 'review'
+        ? generalImageTestTurn(request, { kind: 'layer-program-review', summary: 'Too flat.', findings: [{
+          layerId: 'l-1', primitive: 'surface', about: 'what', result: 'fail', box: null, preExisting: false, matchesControl: false, note: 'The contents still look flat.' }] })
+        : request.layerProgram?.mode === 'repair'
+          ? generalImageTestTurn(request, {
+            kind: 'layer-program-repair', targetLayerId: 'l-1', queries: [], reframe: null, summary: 'Use the image model.',
+            replacementLayers: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: PROMPT, refs: [] } }, detail: 'none' }],
+          })
+          : generalImageTestTurn(request, {
+            kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Brighten', intent: [{ id: 'int-1', say: PROMPT, layerId: 'l-1' }],
+            pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1.0 }, opacity: 1 } }],
+          })
+      : request.layerProgram?.mode === 'review'
       ? generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Looks real.' })
       : generalImageTestTurn(request, {
         kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Paid edit',
@@ -292,10 +307,15 @@ describe('more than one paid image call in a turn', () => {
       const paused = f.controller.getSnapshot();
       expect(f.worker.imageEdit).not.toHaveBeenCalled();
       expect(paused).toMatchObject({ phase: 'needs-input', imageCostMicros: 0, imageHeldMicros: 0 });
-      expect(paused.question).toEqual({ text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline, detail: PIXEL_LOCK_COPY.wholePhotoHoldBody, options: [PIXEL_LOCK_COPY.wholePhotoHoldOption] });
+      // Two choices: the yes, and, with no draft made yet, leaving the photo.
+      expect(paused.question).toEqual({ text: PIXEL_LOCK_COPY.wholePhotoHoldHeadline, detail: PIXEL_LOCK_COPY.wholePhotoHoldBody,
+        options: [PIXEL_LOCK_COPY.wholePhotoHoldOption, PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption] });
       expect(paused.error).toBeNull();
       // The re-ask's own control shows the true line: one image at the service's hold.
       expect(f.reasks).toEqual([{ images: 1, heldMicros: WHOLE }]);
+      // A choice the stop did not offer does nothing.
+      await f.controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldKeepOption);
+      expect(f.controller.getSnapshot().question).toEqual(paused.question);
       await f.controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
       expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
       expect(f.reserved()).toBe(WHOLE);
@@ -304,6 +324,65 @@ describe('more than one paid image call in a turn', () => {
       await f.controller.start(f.input);
       expect(f.controller.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
       expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('a Send or Resume the controller refuses is not a yes to the larger hold', async () => {
+    const f = makeFixture(ONE, 2_000_000, WHOLE);
+    const plan = vi.mocked(f.worker.propose).getMockImplementation()!;
+    let release!: () => void;
+    const planning = new Promise<void>(resolve => { release = resolve; });
+    let reached!: () => void;
+    const planReached = new Promise<void>(resolve => { reached = resolve; });
+    vi.mocked(f.worker.propose).mockImplementationOnce(async (request, signal) => { reached(); await planning; return plan(request, signal); });
+    try {
+      const turn = f.start(false);
+      await planReached;
+      // While the planner works: a direction too long to accept, and a Resume with nothing held.
+      expect(f.controller.steer('x'.repeat(GENERAL_IMAGE_LIMITS.maxGoalCharacters + 1))).toBe('refused');
+      await f.controller.resume();
+      release();
+      await turn;
+      expect(f.controller.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+    } finally {
+      release();
+      f.controller.dispose();
+    }
+  });
+
+  it('leaving the photo at the whole-photo stop ends the turn cleanly, sends nothing and agrees to no larger hold', async () => {
+    const f = makeFixture(ONE, 2_000_000, WHOLE);
+    try {
+      await f.start(false);
+      await f.controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption);
+      const ended = f.controller.getSnapshot();
+      expect(ended).toMatchObject({ phase: 'unsupported', question: null, error: null, summary: PIXEL_LOCK_COPY.wholePhotoHoldLeftNote, imageCostMicros: 0, imageHeldMicros: 0 });
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+      // The no is not a yes: the next Start beside the marked area stops again.
+      await f.controller.start(f.input);
+      expect(f.controller.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('a turn that drafted on device and whose repair asks for the whole photo keeps its draft: no stop, nothing sent', async () => {
+    // Automatic repairs never send a paid call, so this turn does not reach the whole-photo stop; its draft is delivered.
+    const f = makeFixture(ONE, 2_000_000, WHOLE, true, 'gemini-image-jpeg-v4', false, true);
+    try {
+      await f.start(false);
+      const ended = f.controller.getSnapshot();
+      expect(vi.mocked(f.worker.propose).mock.calls.map(([request]) => request.layerProgram?.mode)).toContain('repair');
+      expect(ended).toMatchObject({ phase: 'partial', question: null, imageCostMicros: 0, imageHeldMicros: 0 });
+      expect(ended.candidates.length).toBeGreaterThan(0);
+      expect(ended.selectedCandidateId).not.toBeNull();
+      expect(ended.delivery).not.toBeNull();
+      expect(f.reasks).toEqual([]);
+      expect(f.worker.imageEdit).not.toHaveBeenCalled();
     } finally {
       f.controller.dispose();
     }
@@ -447,6 +526,27 @@ describe('the reservation point', () => {
       // Consent given after the first call is out changes nothing: later calls fit an extra slot or are refused.
       l.spend.agreeFirstCallHold(10 * WHOLE);
       await expect(l.dispatch(150_000, true)).rejects.toMatchObject(refused);
+    } finally {
+      l.dispose();
+    }
+  });
+
+  it('a turn shown the service\'s own hold is never stopped by a hold the service raised between two runs', async () => {
+    const l = makeLedger();
+    try {
+      l.spend.startAssignment(10_000_000, false);
+      // No marked area: the control showed the service's hold, so no smaller amount is recorded.
+      l.spend.planTurn(REGIONAL, 2_000_000);
+      expect(l.spend.turnSlots().firstHoldMicros).toBeNull();
+      // The same turn runs again after the service's per-call hold rose.
+      l.spend.planTurn(WHOLE, 2_000_000);
+      expect(l.spend.turnSlots().firstHoldMicros).toBeNull();
+      await l.dispatch(WHOLE);
+      // A turn that was shown a smaller amount keeps it when a later run passes none.
+      l.spend.startTurn(1);
+      l.spend.planTurn(WHOLE, 2_000_000, 150_000);
+      l.spend.planTurn(WHOLE, 2_000_000);
+      expect(l.spend.turnSlots().firstHoldMicros).toBe(150_000);
     } finally {
       l.dispose();
     }

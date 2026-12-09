@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -61,6 +62,10 @@ describe('generalImageFailureHelp', () => {
     expect(generalImageAttentionSentence(view, null)).toBe(summary);
     expect(generalImageFailureHelp(view, { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: false }))
       .toMatchObject({ sentence: summary, action: 'change-request' });
+  });
+  it('says the photo was left alone when the person declined the whole-photo send', () => {
+    const view = makeView({ phase: 'unsupported', summary: PIXEL_LOCK_COPY.wholePhotoHoldLeftNote });
+    expect(generalImageAttentionSentence(view, null)).toBe(PIXEL_LOCK_COPY.wholePhotoHoldLeftNote);
   });
   it('shows the measured glass limit and offers to change the request', () => {
     const view = makeView({ phase: 'unsupported', terminalReason: 'glass-pane-limit' });

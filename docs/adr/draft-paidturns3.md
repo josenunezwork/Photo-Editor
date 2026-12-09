@@ -52,3 +52,20 @@ The second review found four gaps that must close before any extra call slot is 
   With `--marked-area` it behaves as the editor does, records the stop and answers yes.
 - The re-ask is a question with one option, so the Ask surface shows it through its ordinary question path.
 - The shared-allowance refusal waits, as before, while a sibling's open hold could still free enough room.
+
+## Round four (second review of the stop)
+
+- **Two choices at the stop.** Beside "Send the whole photo" the stop offers a choice that sends nothing and agrees
+  to no larger hold: "Keep the marked-area result" when the task still holds a draft (it is delivered with the line
+  "This is what the marked area alone could do. The whole photo was not sent."), otherwise "Leave the photo as it
+  is" (the turn ends with "Nothing was changed. The whole photo was not sent.").
+- **A draft is never lost at the stop.** Automatic repairs do not send a paid call, so a turn that drafted on
+  device and whose repair asks for the whole photo delivers its draft and does not stop; a test pins that. The stop
+  itself offers any draft the task still holds.
+- **Only an accepted Send or Resume counts as a yes** to the service's hold; a refused one changes nothing.
+- **A turn shown the service's own hold records no smaller amount.** The hold is read again on each run, so a hold
+  the service raised between two runs of such a turn stops nothing. A turn shown a marked-area amount keeps it.
+- **Test fixtures give the yes per controller site**, by name (`createControllerWithWholePhotoYes`), only where
+  the test's marked-area plan sends the whole photo.
+- **Leaving the photo is not shown as a failure.** The result line reads "Nothing was changed. The whole photo was
+  not sent." in place of the general "could not make this change" line.

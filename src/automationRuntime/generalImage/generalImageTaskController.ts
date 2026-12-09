@@ -329,6 +329,8 @@ export function createGeneralImageTaskController(
    * lets the first call hold that. A new Start begins again at what Start shows.
    */
   let agreedServiceHold = false;
+  /** Ends a turn paused at the whole-photo stop without the larger hold; set by the run that stopped. */
+  let wholePhotoHoldStop: (() => Promise<void>) | null = null;
   const agreeServiceHold = () => {
     agreedServiceHold = true;
     if (status?.imageService) spend.agreeFirstCallHold(status.imageService.maxCostMicrosPerCall);
@@ -1108,6 +1110,7 @@ export function createGeneralImageTaskController(
     approvedReferences: () => taskApprovedReferences,
     live,
     fail,
+    setWholePhotoHoldStop: end => { wholePhotoHoldStop = end; },
     imageServiceCapacity: regional => imageServiceCapacity(regional),
     imageRouteBlocker: () => imageRouteBlocker(),
     waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
@@ -1272,6 +1275,7 @@ export function createGeneralImageTaskController(
     async start(nextInput) {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null || ACTIVE_PHASES.has(view.phase) || lifecycle.running) return;
       agreedServiceHold = false;
+      wholePhotoHoldStop = null;
       frozenForFollowup = false;
       const admission = validateGeneralImageTaskInput(nextInput);
       if ('error' in admission) {
@@ -1454,15 +1458,29 @@ export function createGeneralImageTaskController(
         stopForDeadline(view.taskId!);
         return;
       }
+      if (view.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline) {
+        // The other choice at the whole-photo stop: keep what the marked area alone gave, or leave the photo. It
+        // agrees to no larger hold and sends nothing.
+        if (answer === PIXEL_LOCK_COPY.wholePhotoHoldKeepOption || answer === PIXEL_LOCK_COPY.wholePhotoHoldLeaveOption) {
+          const endAtStop = wholePhotoHoldStop;
+          if (!endAtStop || !view.question.options.includes(answer)) return;
+          wholePhotoHoldStop = null;
+          journal('plan', answer);
+          await endAtStop();
+          return;
+        }
+        // The yes: the same request runs again, now under the hold the option's paid control showed.
+        if (answer === PIXEL_LOCK_COPY.wholePhotoHoldOption) {
+          wholePhotoHoldStop = null;
+          agreeServiceHold();
+          journal('plan', PIXEL_LOCK_COPY.wholePhotoHoldOption);
+          set({ question: null });
+          await begin();
+          return;
+        }
+      }
       // The answer control shows the service's per-call hold.
       agreeServiceHold();
-      // The whole-photo re-ask of a marked-area turn: the same request runs again, now under the hold just shown.
-      if (view.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline && answer === PIXEL_LOCK_COPY.wholePhotoHoldOption) {
-        journal('plan', PIXEL_LOCK_COPY.wholePhotoHoldOption);
-        set({ question: null });
-        await begin();
-        return;
-      }
       const question = view.groundingQuestion;
       const session = layerProgramSession?.taskId === view.taskId ? layerProgramSession : null;
       const pending = session?.pendingGrounding;
@@ -1663,7 +1681,6 @@ export function createGeneralImageTaskController(
     },
     steer(text) {
       if (stopTeardown || taskRetired()) return 'refused';
-      agreeServiceHold();
       const direction = text.trim();
       if (isLocalUpscaleTask() || (isLocalFrameTask() && !layerProgramSession)) {
         if (disposed || lifecycle.running || lifecycle.keeping || lifecycle.transition || direction.length === 0
@@ -1683,7 +1700,10 @@ export function createGeneralImageTaskController(
       if (!lifecycle.running && view.phase !== 'held') return 'refused';
       if (now() >= deadline) return 'refused';
       const outcome = pendingDirection === null ? 'queued' : 'replaced';
-      return queueDirection(direction) ? outcome : 'refused';
+      if (!queueDirection(direction)) return 'refused';
+      // Send beside a running turn shows the service's per-call hold; only an accepted direction counts as that yes.
+      agreeServiceHold();
+      return outcome;
     },
     withdrawDirection() {
       if (pendingDirection === null) return;
@@ -1698,11 +1718,11 @@ export function createGeneralImageTaskController(
     },
     async resume() {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null) return;
-      agreeServiceHold();
       if (held === null) {
         if (view.holdRequested) set({ holdRequested: false });
         return;
       }
+      agreeServiceHold();
       journal('plan', 'The held task resumed.', undefined, undefined, 'resume');
       releaseHeld();
     },
