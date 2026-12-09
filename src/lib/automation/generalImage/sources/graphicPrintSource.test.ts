@@ -3,7 +3,7 @@ import type { RgbaImage } from '@/lib/marketplace/types';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { assetSourcePlugin } from './assetSource';
 import { alphaBounds } from '@/lib/automation/generalImage/graphicFidelity';
-import { clearGraphicPrintMemo, countOutsideMaskChanges, GRAPHIC_PRINT_MAX_CALLS, graphicPrintNote, printGraphicOverLocal, type GraphicPrintOutcome } from './graphicPrintSource';
+import { clearGraphicPrintMemo, countOutsideMaskChanges, GRAPHIC_PRINT_MAX_CALLS, GRAPHIC_PRINT_OUTGREW_OUTLINE, graphicPrintNote, printGraphicOverLocal, type GraphicPrintOutcome } from './graphicPrintSource';
 import { SourceUnavailableError, type GenerativeSourceRequest, type SourceExecutionContext } from './types';
 
 // A crop that is not a canvas size (an odd-sized window of a larger photo), a transparent two-ink mark drawn here.
@@ -172,6 +172,7 @@ describe('paid graphic print behind the on-device placement', () => {
     const spilled = () => {
       const error = new SourceUnavailableError('source:generative', 'The image service could not complete the request.');
       Object.defineProperty(error, 'replyCharged', { value: true });
+      Object.defineProperty(error, 'replyRefusal', { value: GRAPHIC_PRINT_OUTGREW_OUTLINE });
       return error;
     };
     // First reply refused after the call (larger than its outline), second accepted.
@@ -192,6 +193,29 @@ describe('paid graphic print behind the on-device placement', () => {
     const twice = await run({ reply: () => { throw spilled(); } });
     expect(twice.requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
     expect(twice.notes[0]).toContain('2 paid prints were charged and discarded');
+  });
+
+  it('does not retry, or blame the print, when a charged reply was refused for another reason', async () => {
+    // Declined by the provider, blocked, or changed product details: the same request would meet the same refusal.
+    const charged = (reason?: string) => {
+      const error = new SourceUnavailableError('source:generative', 'The image service could not complete the request.');
+      Object.defineProperty(error, 'replyCharged', { value: true });
+      if (reason) Object.defineProperty(error, 'replyRefusal', { value: reason });
+      return error;
+    };
+    for (const reason of [undefined, 'overlay-structure-changed', 'misaligned-candidate']) {
+      clearGraphicPrintMemo();
+      const { local, result, requests, notes } = await run({ reply: () => { throw charged(reason); } });
+      expect(requests).toHaveLength(1);
+      expect(Buffer.from(result.data).equals(Buffer.from(local.data))).toBe(true);
+      expect(notes).toEqual(['The image model’s print could not be used here, so the on-device placement is shown. One paid reply was charged and discarded.']);
+    }
+    // After a judged rejection, such a refusal is still counted, and only the judged fault is named.
+    clearGraphicPrintMemo();
+    let call = 0;
+    const after = await run({ reply: (request, local) => { if (call++ === 1) throw charged(); return recoloured(request, local); } });
+    expect(after.requests).toHaveLength(2);
+    expect(after.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colours differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
   });
 
   it('never buys a third print: two rejections keep the on-device placement and say so', async () => {

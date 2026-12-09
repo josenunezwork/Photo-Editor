@@ -1610,7 +1610,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
               if (!focus || !softZone || target.mask === null) throw new ImageServiceFailure('invalid', 'sent', 'The graphic print lost its outline.', undefined, undefined, receipt);
               const print = composeGeminiGraphicPrint({ source: target.source, reply: decoded, mask: target.mask, ink: softZone.core, width: target.width, height: target.height });
               if (print.spilled || !print.window) {
-                throw new ImageServiceFailure('invalid', 'sent', 'The print came back larger than its outline.', undefined, undefined, receipt);
+                throw new ImageServiceFailure('invalid', 'sent', 'The print came back larger than its outline.', undefined, 'boundary-spill-rejected', receipt);
               }
               const placed = placeGeminiGraphicWindow(source, width, print.window, focus);
               print.window.fill(0);

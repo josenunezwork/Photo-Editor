@@ -34,10 +34,14 @@ Three read-only audits and a replay of 114 saved replies found four causes:
   got wrong: too large or gaps painted over; colours changed; shapes or letters changed. Same outline, same
   graphic, same hold. No class of rejection is skipped: under the corrected judge, saved replies whose sibling was
   rejected for missing or extra ink were accepted 3 times in 9, which is not "cannot succeed".
-- **A reply the service charged and refused counts as a try.** The spend ledger marks that refusal; the print
-  counts it, asks once more with the "too large" sentence, and the activity line counts it among the prints
-  charged. Before, such a first reply ended the turn without a retry, and such a second reply was left out of
-  the count ("One paid print was charged" beside two charges). Still at most two calls a turn.
+- **A reply the service charged and refused counts as a try.** The spend ledger marks that refusal and passes on
+  the service's reason; the print counts it, and the activity line counts it among the prints charged. Before,
+  such a first reply ended the turn without a retry, and such a second reply was left out of the count ("One paid
+  print was charged" beside two charges). Still at most two calls a turn.
+- **Only an outgrown outline earns the second try.** The service names that refusal (`boundary-spill-rejected`);
+  the print then asks once more with the "too large" sentence. Any other charged refusal (the provider declined,
+  a safety block, changed product details, an unreadable reply) is counted, is not retried, and is not described
+  as a mismatch: the line reads "could not be used here ... One paid reply was charged and discarded."
 - **Judge.** Alignment ignores which side of an edge is lighter, in the gate and in the surface fit. An asset ink
   under a tenth of the graphic is not judged and its pixels stay out of the inks that are. Limits: scale 0.90 to
   1.13 (was 1.10; the surface fit searches to 1.15), stretch 1.12 (was 1.05), end height 12% (was 8%).
@@ -68,6 +72,13 @@ Three read-only audits and a replay of 114 saved replies found four causes:
   open follow-up.
 - The model still fills the outline, so an accepted ring is about 7% larger than the placement and its outer edge
   is the outline's feathered edge.
-- The judge thresholds were chosen on the same replies they are scored on.
+- The judge thresholds were chosen on the same replies they are scored on. The highest right prints sit just
+  under them (stretch 1.108 against 1.12, end height 0.116 against 0.12), so none may rise again without replies
+  that were held out. The tight outline refuses a uniformly oversized print before these limits are read; it does
+  not cover a one-axis stretch of 8 to 12% on a tall mark.
+- An accent ink between 0.5% and 10% of the graphic is not colour-judged. None of the graded graphics has one, so
+  the graded table says nothing about this rule; a dropped accent is caught only as missing ink (over 5%).
+- The colour check still passes some wrong colours on warm surfaces through the surface-tint rule (an orange mark
+  printed red on terracotta is held back by ink and edge checks alone). Unchanged here.
 - A rejected print is still discarded; offering it to the person, and remembering a rejection across a nudge, are
   not done here.

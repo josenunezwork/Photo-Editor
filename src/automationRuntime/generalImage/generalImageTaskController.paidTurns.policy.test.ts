@@ -657,15 +657,23 @@ describe('the reservation point', () => {
       l.spend.planTurn(REGIONAL, 2_000_000);
       // A reply came back, was charged, and the service refused it (a print larger than its outline).
       l.imageEdit.mockImplementationOnce(async request => {
-        throw new GeneralImageImageServiceError('invalid', 'sent', undefined, undefined, { chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros });
+        throw new GeneralImageImageServiceError('invalid', 'sent', undefined, 'boundary-spill-rejected', { chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros });
       });
-      const charged = await l.dispatch(150_000, true).catch((error: unknown) => error) as { sourceKind: string; replyCharged?: true };
+      const charged = await l.dispatch(150_000, true).catch((error: unknown) => error) as { sourceKind: string; replyCharged?: true; replyRefusal?: string };
       expect(charged).toMatchObject(refused);
       expect(charged.replyCharged).toBe(true);
-      expect(Object.keys(charged)).not.toContain('replyCharged');
+      // The service's reason rides along, so the print can tell an outgrown outline from any other refusal.
+      expect(charged.replyRefusal).toBe('boundary-spill-rejected');
+      expect(Object.keys(charged)).toEqual(expect.not.arrayContaining(['replyCharged', 'replyRefusal']));
       expect(l.spend.state.assignmentSettled).toBe(CHARGE);
       // The retry slot is still there for the one further try; after it nothing is, and that refusal was never sent.
-      await l.dispatch(150_000, true);
+      // Another reason is passed on as it is; it is the print, not the ledger, that decides what earns a retry.
+      l.imageEdit.mockImplementationOnce(async request => {
+        throw new GeneralImageImageServiceError('invalid', 'sent', undefined, 'overlay-structure-changed', { chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros });
+      });
+      const other = await l.dispatch(150_000, true).catch((error: unknown) => error) as { replyCharged?: true; replyRefusal?: string };
+      expect(other.replyCharged).toBe(true);
+      expect(other.replyRefusal).toBe('overlay-structure-changed');
       const unsent = await l.dispatch(150_000, true).catch((error: unknown) => error) as { sourceKind: string; replyCharged?: true };
       expect(unsent).toMatchObject(refused);
       expect(unsent.replyCharged).toBeUndefined();

@@ -101,8 +101,7 @@ export function graphicPrintRetryPrompt(prompt: string, kind: GraphicPrintRetryK
 
 /**
  * Which sentence a rejected reply earns. Size comes first: a graphic drawn too large is what the route sees most,
- * and it also reads as a bend on its bound or a stretch. A null verdict is a reply the service refused after the
- * call, which for this route means ink outside the outline.
+ * and it also reads as a bend on its bound or a stretch. A null verdict is a reply at the wrong dimensions.
  */
 export function graphicPrintRetryKind(verdict: Pick<GraphicPrintVerdict, 'reason' | 'fidelity'> | null): GraphicPrintRetryKind {
   if (!verdict || verdict.reason === 'ink-outside-mask' || verdict.reason === 'surface-bend-at-bound' || verdict.reason === 'size-mismatch') return 'size';

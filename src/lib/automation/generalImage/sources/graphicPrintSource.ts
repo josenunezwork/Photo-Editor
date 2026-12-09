@@ -23,6 +23,8 @@ import { graphicPrintRetryKind, graphicPrintRetryPrompt, judgeGraphicPrint, plan
 import type { RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext } from './types';
 
+/** The service's reason for a reply it charged and refused because the print's ink left its outline. */
+export const GRAPHIC_PRINT_OUTGREW_OUTLINE = 'boundary-spill-rejected';
 /** One first call and one retry after a rejection. A third reply is never bought. */
 export const GRAPHIC_PRINT_MAX_CALLS = 2;
 /** The surface the checks read: the ink's box grown by this share of its shorter side (never under 8 px). */
@@ -35,9 +37,9 @@ export type GraphicPrintOutcomeKind =
   | 'not-offered'
   /** Refused before any call: the graphic's ink would vanish on this surface. */
   | 'surface-too-close'
-  /** The paid port made no usable reply (not approved, hold too small, service failure). */
+  /** The paid port made no usable reply (not approved, hold too small, service failure, a reply refused for a reason no retry addresses). */
   | 'unavailable'
-  /** Every reply was judged and rejected. */
+  /** Every reply was judged and rejected, or refused by the service for leaving its outline. */
   | 'rejected'
   | 'accepted';
 
@@ -112,6 +114,7 @@ export function graphicPrintNote(outcome: GraphicPrintOutcome): string | null {
     case 'surface-too-close':
       return 'The graphic’s colour is too close to this surface for the image model to print it faithfully, so nothing was sent and the on-device placement is shown.';
     case 'unavailable':
+      if (outcome.charged > 0) return 'The image model’s print could not be used here, so the on-device placement is shown. One paid reply was charged and discarded.';
       return outcome.calls === 0 || outcome.rejections.some(reason => reason.includes(GRAPHIC_PRINT_NOT_SENT)) ? null
         : 'The image model’s print could not be used here, so the on-device placement is shown. If a reply was received, it was charged and discarded.';
     case 'rejected':
@@ -210,10 +213,12 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
       if (!(error instanceof SourceUnavailableError)) throw error;
       rejections.push(`unavailable: ${error.message}`);
       if (error.replyCharged === true) {
-        // A reply came back, was charged, and the service refused it: for a print, ink outside its outline.
+        // A reply came back, was charged, and the service refused it. Only a print that outgrew its outline is a
+        // fault a second request can address; any other refusal (declined, blocked, unreadable) would meet itself again.
         charged++;
-        faults.push(graphicPrintRetryKind(null));
-        prompt = graphicPrintRetryPrompt(plan.prompt, faults[faults.length - 1]!);
+        if (error.replyRefusal !== GRAPHIC_PRINT_OUTGREW_OUTLINE) break;
+        faults.push('size');
+        prompt = graphicPrintRetryPrompt(plan.prompt, 'size');
         continue;
       }
       // Nothing came back. Before any reply, a second ask would meet the same refusal; after one, it is the retry.
@@ -240,7 +245,8 @@ export async function printGraphicOverLocal(input: GraphicPrintInput): Promise<R
     faults.push(graphicPrintRetryKind(verdict));
     prompt = graphicPrintRetryPrompt(plan.prompt, faults[faults.length - 1]!);
   }
-  const outcome: GraphicPrintOutcome = { kind: charged > 0 ? 'rejected' : 'unavailable', calls, judged, charged, rejections, faults, outsideChanged: 0 };
+  // 'rejected' says a print was looked at and did not match; a charged reply refused for another reason is 'unavailable'.
+  const outcome: GraphicPrintOutcome = { kind: judged > 0 || faults.length > 0 ? 'rejected' : 'unavailable', calls, judged, charged, rejections, faults, outsideChanged: 0 };
   // A refusal before any reply is not remembered: consent or allowance may change before the next run.
   if (charged > 0) remember(outcome, null);
   return done(outcome, local);
