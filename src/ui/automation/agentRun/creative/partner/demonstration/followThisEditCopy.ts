@@ -61,6 +61,8 @@ const ASSIGNMENT_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'provider-unavailable': 'The request’s model provider is unavailable. Your manual edit remains applied.',
   'recovery-required': 'This request needs recovery before it can use another edit. Your manual edit remains applied.',
   'publication-refused': 'This request cannot publish this direction. Your manual edit remains applied.',
+  'invalid-plan': 'This request couldn’t be turned into a checked edit. Your manual edit remains applied.',
+  'internal-failure': 'Something went wrong while preparing this direction. Your manual edit remains applied.',
 });
 /** Origin is explicit because assignment outcomes and local interpretation failures have different recovery paths. */
 export const FOLLOW_THIS_EDIT_FAILURE_COPY = (failure: DemonstrationFailureV1): string => failure.origin === 'assignment'
