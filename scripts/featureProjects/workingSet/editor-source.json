@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9b17daf44324e34db4d5b2a91ffdf04c6a979fde",
-  "editorRevision": "9b17daf44324e34db4d5b2a91ffdf04c6a979fde",
+  "qualifiedBase": "8c42d6f55b265e589a4848d5aff84edea8559940",
+  "editorRevision": "8c42d6f55b265e589a4848d5aff84edea8559940",
   "files": [
     {
       "path": "index.html",
@@ -8126,8 +8126,8 @@
     },
     {
       "path": "src/lib/color/colorRange.ts",
-      "sha256": "dc3799ffbe1c260949383fa53f00a1bc14123c7fba2a0e6667c088b42c6cfb4e",
-      "bytes": 3573
+      "sha256": "0bc8610f22e0578b5e9c1b1170bcdbaa2770e16a4b7286d78744fa25b8a1ff4a",
+      "bytes": 1853
     },
     {
       "path": "src/lib/color/colorSamplers.ts",
@@ -8801,8 +8801,8 @@
     },
     {
       "path": "src/lib/layer/layerMeta.ts",
-      "sha256": "d3b8e358b222e842e1ddce3fe9629411f24688df5cd81c731a8586238a088247",
-      "bytes": 28020
+      "sha256": "d22a39ad697b99c8fe6e7d72f79849a26de60755ba9e075d2b9b7653b43fa822",
+      "bytes": 27342
     },
     {
       "path": "src/lib/layer/layerNames.ts",
@@ -10241,8 +10241,8 @@
     },
     {
       "path": "src/lib/shell/editorHandoff.ts",
-      "sha256": "207e83b392d2a4b0adf2194fd29a879b91935933585c4b9fac3b3bc801d68639",
-      "bytes": 5319
+      "sha256": "694cf3f40ff10e5e5791806cd0ea768bc6fef800ac9418fee30ce954671ffddd",
+      "bytes": 4792
     },
     {
       "path": "src/lib/shell/effectStrength.ts",
@@ -10261,8 +10261,8 @@
     },
     {
       "path": "src/lib/shell/experienceMode.ts",
-      "sha256": "fea406d4ed4db64393e2e71d366b0f1f7fb26d686065c17897b41fd4f9618d15",
-      "bytes": 6286
+      "sha256": "9d0ea31f6ec289560f1345cd1ff1a12333c0f617bec346a4882f604e6b67431e",
+      "bytes": 5048
     },
     {
       "path": "src/lib/shell/exportDepartureGuard.ts",
@@ -10471,8 +10471,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "af6e2b02496e37559800261e59b957da736966bc69aa2a1477d39e0b0041856c",
-      "bytes": 57312
+      "sha256": "227d83a90fd6b991b319312a0f8596a186f989270688ff06aad81d65a22dd342",
+      "bytes": 48697
     },
     {
       "path": "src/lib/shell/toolbarColors.ts",
@@ -14661,8 +14661,8 @@
     },
     {
       "path": "src/ui/dialogs/NewLayerDialog.tsx",
-      "sha256": "3d23fcc0b1975fd3cccdaaedc80b5c1b00fd3ff576edbca61d83e8b65d017902",
-      "bytes": 2235
+      "sha256": "2de4e723caa8e8162924ccbea76c37258a64cf6c3f3e70171dd8f112c17cdc3e",
+      "bytes": 2275
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
@@ -14676,8 +14676,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "e20171e14c2827d06b580c6dc48b2b849e5e00e991f10d694130107b2683cd26",
-      "bytes": 11322
+      "sha256": "c3343b0481732ee0579f6eed495c5689862c337a55b334694a9e2ab87833a721",
+      "bytes": 10357
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -16446,8 +16446,8 @@
     },
     {
       "path": "src/ui/panels/properties/effectWorkspaceCopy.ts",
-      "sha256": "2585f1f87b27eb132ae6f4ea2cf7a86a7ce1a2c5b1718db72fdafe9cf8e092f4",
-      "bytes": 5749
+      "sha256": "64b7f64dbd89cb9102afc055686ad4e14050235d59d7fcdfe9a3013673035710",
+      "bytes": 5654
     },
     {
       "path": "src/ui/panels/properties/gradientRampReviewCopy.ts",
