@@ -133,7 +133,6 @@ export const toolOptionsBarCopy = {
   healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
   healUseFittingSize: (diameter: number) => `Use ${diameter} px`,
 
-  cloneRecipeTooltip: `Clone setup: ${CLONE_SOURCE_ROUTES} to set the source; Fixed repeats from the original point, Aligned follows brush movement.`,
   healModeLabel: 'Healing mode',
   healAutomaticLabel: 'Spot Healing',
   healSampledLabel: 'Healing Brush',

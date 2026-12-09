@@ -1055,10 +1055,10 @@ export interface StatusBarFieldMeta {
 }
 
 const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
-  'color-pipeline': { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
+  'color-pipeline': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 6 },
   cursor: { className: 'hidden shrink-0 min-[1920px]:inline', minWidth: 1920, rank: 14 },
   'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 8 },
-  'document-size': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 7 },
+  'document-size': { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 4 },
   'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 1 },
   geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 13 },
   hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 3 },
@@ -1066,9 +1066,9 @@ const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
   memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 12 },
   paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 10 },
   picker: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 9 },
-  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 6 },
+  selection: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 7 },
   structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 11 },
-  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 4 },
+  target: { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 5 },
 };
 
 export function statusBarFieldIds(): StatusBarFieldId[] {
