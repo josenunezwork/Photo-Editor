@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "03451b4c962b6c0a91f7ffce0fa769158632699d",
-  "editorRevision": "03451b4c962b6c0a91f7ffce0fa769158632699d",
+  "qualifiedBase": "19530b042116ba0574fa0ee4e5c1c687e924814b",
+  "editorRevision": "19530b042116ba0574fa0ee4e5c1c687e924814b",
   "files": [
     {
       "path": "index.html",
@@ -8591,8 +8591,8 @@
     },
     {
       "path": "src/lib/image/decode.worker.ts",
-      "sha256": "404d02311e17b6b372c5934bbbad511624fd2bb7b625a9667c5de416ee7fa72f",
-      "bytes": 663
+      "sha256": "b455b6000dd532c5f3a1392803bd1595b553fcb291c40ddf3556b40783d03443",
+      "bytes": 1148
     },
     {
       "path": "src/lib/image/decodeImageSurface.ts",
@@ -8601,8 +8601,8 @@
     },
     {
       "path": "src/lib/image/decodeWorkerClient.ts",
-      "sha256": "e9af8aa062514d8133ba3e4bbc113385893dd3153cea50d4763594cc9b9a8264",
-      "bytes": 5362
+      "sha256": "e0e1caccf9a34ec29a17dde6490bb5dd30aec4142a5e3ac80cdf97003f271135",
+      "bytes": 8601
     },
     {
       "path": "src/lib/image/density.ts",
@@ -8631,13 +8631,13 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "b403585f2c6d2d888b20e3bc6ab312a496258efb71d6b7d54d0e3e4a80736ef4",
-      "bytes": 13038
+      "sha256": "71cb956f44b10e8e861e887dbf1be8fe2662ee8f56ac65c8ee0c3cba0317a71d",
+      "bytes": 16428
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
-      "sha256": "497b207f7f72898facc0013408b279aa4484c13ba37c8f53347fecdb43c78762",
-      "bytes": 3603
+      "sha256": "9a1caf62486c5f95140f93315c5a4679f66b3f627a821d1564024a312bdfe5b9",
+      "bytes": 5756
     },
     {
       "path": "src/lib/image/fullResolution.ts",
@@ -8666,8 +8666,8 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "d8b79f652cd3d6d04162b5e95229b9df5daa55c12492fe5d6644098a429c73c9",
-      "bytes": 28215
+      "sha256": "2f078ea592f420602fcb08a6f16b1f6eae723bea52f4090c9ef696995078260d",
+      "bytes": 29733
     },
     {
       "path": "src/lib/image/openableImageFile.ts",
@@ -8901,8 +8901,8 @@
     },
     {
       "path": "src/lib/library/bulkIngest.ts",
-      "sha256": "bf0f6e2057f003215c73b0108b4e71ecfb5064439bf26e2401763fe8981910f1",
-      "bytes": 26699
+      "sha256": "758fdb9d04b18d9e87e1a0772d0e5bb1e5dc553f454a2de8c21115eef4c264e5",
+      "bytes": 26757
     },
     {
       "path": "src/lib/library/bulkIngestDuplicates.ts",
