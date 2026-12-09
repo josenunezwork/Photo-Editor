@@ -5,7 +5,7 @@ const W = 480, H = 360;
 type Paint = (x: number, y: number, rgb: [number, number, number]) => void;
 
 /** A blue backdrop with a strong radial vignette, optional flat bars, and whatever `paint` draws over it. */
-function render(paint: Paint, bars = 0): { width: number; height: number; data: Uint8Array } {
+function render(paint: Paint, bars = 0, grain = 0): { width: number; height: number; data: Uint8Array } {
   const height = H + bars * 2, data = new Uint8Array(W * height * 4);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < W; x += 1) {
     const p = (y * W + x) * 4, cy = y - bars;
@@ -13,7 +13,9 @@ function render(paint: Paint, bars = 0): { width: number; height: number; data: 
     if (cy >= 0 && cy < H) {
       const r = Math.hypot((x - W / 2) / (W / 2), (cy - H / 2) / (H / 2));
       const fall = Math.max(0.08, 1 - 0.55 * r * r);
-      rgb = [150 * fall, 175 * fall, 235 * fall];
+      // Optional paper grain: a fixed pseudo-random offset of up to ±3 levels times `grain`.
+      const g = grain * ((((x * 73856093) ^ (cy * 19349663)) >>> 0) % 7 - 3);
+      rgb = [150 * fall + g, 175 * fall + g, 235 * fall + g];
       paint(x, cy, rgb);
     }
     data[p] = Math.round(rgb[0]); data[p + 1] = Math.round(rgb[1]); data[p + 2] = Math.round(rgb[2]); data[p + 3] = 255;
@@ -53,6 +55,34 @@ describe('smoothBackdropCutout', () => {
     const slab: Paint = (x, y, rgb) => { if (x > 240 && x < 345 && y > 247 && y < 265) { rgb[0] *= 0.87; rgb[1] *= 0.83; rgb[2] *= 0.79; } };
     const cut = smoothBackdropCutout(render((x, y, rgb) => { slab(x, y, rgb); product(x, y, rgb); }));
     expect('refusal' in cut && cut.refusal).toBe('ambiguous-shadow');
+  });
+
+  // A slab of shadow under the product's lower right, crisp enough that the outline takes it in, on grained paper.
+  // `fade`: its darkening eases off with distance from the product's edge, as a cast shadow's does.
+  const footSlab = (fade: boolean, texture = 0): Paint => (x, y, rgb) => {
+    if (x <= 240 || x >= 320 || y <= 255 || y >= 263) return;
+    const edge = 240 + 70 * Math.sqrt(Math.max(0, 1 - ((y - 170) / 95) ** 2));
+    const t = fade ? Math.min(1, Math.max(0, (x - edge) / 50)) : 0, k = texture * (((x * 7 + y * 13) % 5) - 2);
+    rgb[0] = rgb[0] * (0.8 + 0.12 * t) + k; rgb[1] = rgb[1] * (0.76 + 0.12 * t) + k; rgb[2] = rgb[2] * (0.72 + 0.12 * t) + k;
+  };
+  const withFoot = (slab: Paint): Paint => (x, y, rgb) => { slab(x, y, rgb); product(x, y, rgb); };
+  const inSlabBeyondProduct = (x: number, y: number) => x > 285 && x < 320 && y > 255 && y < 263 && !inProduct(x, y);
+
+  it('drops a cast shadow slab that fades toward the backdrop away from the foot, keeping the product whole', () => {
+    const cut = smoothBackdropCutout(render(withFoot(footSlab(true)), 0, 1));
+    if ('refusal' in cut) throw new Error(JSON.stringify(cut));
+    expect(iou(cut.alpha, W, inProduct)).toBeGreaterThan(0.97);
+    let slabKept = 0;
+    for (let i = 0; i < cut.alpha.length; i += 1) if (cut.alpha[i]! >= 128 && inSlabBeyondProduct(i % W, Math.floor(i / W))) slabKept += 1;
+    expect(slabKept).toBe(0);
+  });
+
+  it('still refuses the same slab when it does not fade (a plinth of even tone) or is textured like a product part', () => {
+    for (const slab of [footSlab(false), footSlab(true, 3)]) {
+      const cut = smoothBackdropCutout(render(withFoot(slab), 0, 1));
+      expect('refusal' in cut && cut.refusal).toBe('ambiguous-shadow');
+      expect('refusal' in cut && cut.measures?.slabShare).toBeGreaterThan(0);
+    }
   });
 
   it('reads through flat letterbox bars', () => {
