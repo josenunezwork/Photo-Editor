@@ -34,6 +34,7 @@ import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePar
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { glareHonestyV1 } from '@/lib/automation/agent/creativePartner/glareHonesty';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
@@ -826,6 +827,21 @@ export function AskExperience(props: AskExperienceProps) {
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;
+  // A glare request drafts on the device as recovered highlights; the line says the glare itself is still there and the
+  // engine (its glare repair) is one click away. The note is added to this line only, never to the draft's own name.
+  const glareDraftGraph = !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone
+    && view.reply?.kind === 'draft' && latestMessage !== undefined ? view.currentDraft?.graph ?? null : null;
+  const glareHonesty = glareDraftGraph && latestMessage ? glareHonestyV1({ text: latestMessage.text,
+    before: { ...glareDraftGraph, operations: [] }, after: glareDraftGraph, areaMarked: markedMask !== null }) : null;
+  const glareHandoff = glareHonesty?.action.handoff;
+  // Never a dead button: the engine opens when offered, else its connection flow; a marked-area handoff needs the mark.
+  const glareEngineRoute = glareHandoff && (glareHandoff.area === 'whole-photo' || markedMask !== null) ? onOpenEngine ?? onConnectEngine : undefined;
+  const glareEngineAction = glareHandoff && glareEngineRoute ? <button key="glare-engine" type="button" data-ask-glare-engine="true"
+    className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => {
+      if (glareHandoff.area === 'marked-area' && !isAskMarkedArea(resolveActiveAskArea(useEditorStore.getState().document))) return;
+      glareEngineRoute(glareHandoff.words);
+    }}>{glareHonesty!.action.label}</button> : null;
+  const withGlareNote = (line: string | null) => line && glareHonesty ? `${line.replace(/[.]+$/u, '')}. ${glareHonesty.note}` : line;
   const askedReplyLine = setReviewOpen ? setReplyLine : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
@@ -835,7 +851,7 @@ export function AskExperience(props: AskExperienceProps) {
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? null
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
     : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
-    : askReplyLineV1(view)));
+    : withGlareNote(askReplyLineV1(view))));
   const replyLine = areaWords(askedReplyLine);
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
@@ -971,7 +987,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? <>{keptAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptAction}{engineOneLineLink}</>
-      : keptAction ?? panelKeep;
+      : keptAction ?? (glareEngineAction ? <>{panelKeep}{glareEngineAction}</> : panelKeep);
   // The marking request is said once, in the composer's status; the thread does not print the same sentence again.
   const needsAreaPromptShown = needsAreaHint && openDocument !== null && hasOpenPhoto && replyLine !== null && activeAskArea.toolMode !== 'idle' && activeAskArea.pendingRequest?.prompt === replyLine;
   const replyActionWithArea = replyLine !== null && areaRefusalChips ? <>{replyAction}{areaRefusalChips}</> : replyAction;
