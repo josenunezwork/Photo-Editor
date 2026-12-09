@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepGroundingEvidence, liveTaskImageServiceCheck, liveTaskOptions, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
+import { keepGroundingEvidence, liveTaskImageServiceCheck, liveTaskOptions, liveTaskPaidShownBeforeStart, liveTaskSeconds, liveTaskSpend, liveTaskWorkerNamespace, liveTimelineGaps, providerUsage, rebaseLiveTimelineEvent, refusedRequest } from './liveTask';
 
 const base = ['--allow-live', '--image', '/tmp/photo.png', '--goal', 'Ground the product.', '--out', '/tmp/run'];
 
@@ -31,6 +31,19 @@ describe('live task options', () => {
     expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 1_000_000 }, { imageCost: null })).toThrow('--image-cost-micros');
     expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 100_000 }, { imageCost: 250_000 })).toThrow('at least one image request');
     expect(() => liveTaskImageServiceCheck({ maxImageCostMicros: 1_000_000 }, { imageCost: 250_000 })).not.toThrow();
+  });
+
+  it('records the paid line shown before start as the panel would show it, and none where it cannot know it', () => {
+    const run = { maxImageCostMicros: 2_000_000, paidGraphicPrint: true, markedArea: false }, service = { imageCost: 1_500_000 };
+    const plain = { assets: [{ id: 'source', role: 'source' }] };
+    const graphic = { assets: [...plain.assets, { id: 'logo', role: 'reference' }], approvedImageReferences: [{ assetId: 'logo' }] };
+    expect(liveTaskPaidShownBeforeStart(run, service, plain, null)).toEqual({ images: 1, heldMicros: 1_500_000 });
+    expect(liveTaskPaidShownBeforeStart(run, service, graphic, null)).toEqual({ images: 1, heldMicros: 1_700_000, tries: 2 });
+    expect(liveTaskPaidShownBeforeStart({ ...run, paidGraphicPrint: false }, service, graphic, null)).toEqual({ images: 1, heldMicros: 1_500_000 });
+    // Beside a marked area the panel shows the service's regional hold, which this tool does not read.
+    expect(liveTaskPaidShownBeforeStart({ ...run, markedArea: true }, service, graphic, null)).toBeNull();
+    expect(liveTaskPaidShownBeforeStart({ ...run, maxImageCostMicros: 0 }, service, graphic, null)).toBeNull();
+    expect(liveTaskPaidShownBeforeStart(run, { imageCost: null }, graphic, null)).toBeNull();
   });
 
   it('writes what the task reserved against both limits, and each step’s seconds since the task started', () => {

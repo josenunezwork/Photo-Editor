@@ -105,6 +105,25 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   });
 }
 
+/**
+ * What the paid control beside Start shows for this request, by the rule the panel uses, for the receipt: one image,
+ * its tries and the most they hold. Null without an image allowance, and for a marked-area run: there the panel
+ * shows the smaller regional hold of the worker's own service, which this tool does not read, so it records no line
+ * instead of one the panel would not have shown.
+ */
+export function liveTaskPaidShownBeforeStart(
+  options: Pick<LiveTaskOptions, 'maxImageCostMicros' | 'paidGraphicPrint' | 'markedArea'>,
+  planner: Pick<GeneralImageLauncherBackendConfiguration, 'imageCost'>,
+  startInput: Parameters<typeof turnMaySendGraphicPrint>[0],
+  view: GeneralImageTaskView | null,
+) {
+  if (planner.imageCost === null || options.maxImageCostMicros <= 0 || options.markedArea) return null;
+  return describePendingPaidAction({
+    entry: 'start', allowImageServices: true, perImageMicros: planner.imageCost, maxCallHoldMicros: planner.imageCost, view, remainingAllowanceMicros: options.maxImageCostMicros,
+    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput) }),
+  });
+}
+
 /** An image allowance needs an image service to spend it on: the launcher's `--image-cost-micros` per-call ceiling. */
 export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxImageCostMicros'>, planner: Pick<GeneralImageLauncherBackendConfiguration, 'imageCost'>): void {
   if (options.maxImageCostMicros > 0 && planner.imageCost === null) throw new Error('--max-image-cost-micros needs an image service: pass --image-cost-micros (and --image-provider).');
@@ -421,11 +440,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const reference = options.reference ? await referenceAsset(options.reference) : null;
     const startInput: Parameters<typeof controller.start>[0] = { goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])], ...(mask && options.markedArea ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
       ...(reference ? { approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const }] } : {}), binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros };
-    // What the paid control beside Start shows for this request, by the rule the panel uses; kept in the receipt beside what was sent.
-    const paidShownBeforeStart = planner.imageCost !== null && options.maxImageCostMicros > 0 ? describePendingPaidAction({
-      entry: 'start', allowImageServices: true, perImageMicros: planner.imageCost, maxCallHoldMicros: planner.imageCost, view: controller.getSnapshot(), remainingAllowanceMicros: options.maxImageCostMicros,
-      startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput) }),
-    }) : null;
+    const paidShownBeforeStart = liveTaskPaidShownBeforeStart(options, planner, startInput, controller.getSnapshot());
     if (paidShownBeforeStart) console.log(`[live-task] shown before start: ${JSON.stringify(paidShownBeforeStart)}`);
     await controller.start(startInput);
     // A marked-area run whose edit must send the whole photo stops to ask under the larger hold. Here the hold the

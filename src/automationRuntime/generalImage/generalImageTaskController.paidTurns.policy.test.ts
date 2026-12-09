@@ -33,6 +33,7 @@ vi.mock('@/lib/automation/generalImage/sources/generativeSource', async importOr
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/sources/generativeSource')>();
   const { SourceUnavailableError } = await import('@/lib/automation/generalImage/sources/types');
   const execute: typeof actual.generativeSourcePlugin.execute = async (...args) => {
+    printOffered.seen.push(args[4].allowGraphicPrint);
     let draft = await actual.generativeSourcePlugin.execute(...args);
     for (let ask = 1; ask < 4; ask += 1) {
       try {
@@ -47,6 +48,8 @@ vi.mock('@/lib/automation/generalImage/sources/generativeSource', async importOr
   return { ...actual, generativeSourcePlugin: Object.freeze({ ...actual.generativeSourcePlugin, execute }) };
 });
 
+/** Whether each source run of a task was told it may offer a placed graphic to the paid print, as the program task set it. */
+const printOffered = { seen: [] as (true | undefined)[] };
 const WHOLE = 1_500_000;
 const REGIONAL = 200_000;
 const CHARGE = 47_000;
@@ -346,6 +349,31 @@ describe('more than one paid image call in a turn', () => {
       expect(both.worker.imageEdit).toHaveBeenCalledTimes(3);
     } finally {
       both.controller.dispose();
+    }
+  });
+
+  it('offers the print to a task\'s sources unless the controller was created with it switched off', async () => {
+    // The declared retry and the print itself read the same option; a task that declared "up to 2 tries" while its
+    // sources were never offered the print would show a try it cannot make.
+    for (const [options, offered] of [[RETRY, true], [ONE, true], [OFF, undefined]] as const) {
+      printOffered.seen = [];
+      const f = makeFixture(options, 10_000_000);
+      try {
+        await f.start();
+        expect(printOffered.seen.length).toBeGreaterThan(0);
+        expect(new Set(printOffered.seen)).toEqual(new Set([offered]));
+      } finally {
+        f.controller.dispose();
+      }
+    }
+    // Asked for by name it is on, as absent is.
+    printOffered.seen = [];
+    const named = makeFixture({ paidGraphicPrint: true }, 10_000_000);
+    try {
+      await named.start();
+      expect(new Set(printOffered.seen)).toEqual(new Set([true]));
+    } finally {
+      named.controller.dispose();
     }
   });
 
