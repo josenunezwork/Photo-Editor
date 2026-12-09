@@ -60,7 +60,7 @@ export function useGlidingMark(
     // The observer's first report is the size it started with, not a change.
     let seen: string | null = null;
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      const size = `${container.clientWidth}x${container.clientHeight}`;
+      const size = `${container.clientWidth}:${container.clientHeight}`;
       if (seen !== null && seen !== size) place(false);
       seen = size;
     });
