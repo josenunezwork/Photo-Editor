@@ -92,7 +92,7 @@ it('crossing into a direct-manipulation tool still re-renders the menu bar, for 
   expect(counted('menu')).toBeGreaterThan(0);
 });
 
-it('a zoom step with a paint tool does not re-render the options bar; with the Zoom tool it shows the new zoom', () => {
+it('a zoom step with a paint tool does not re-render the options bar; with the Zoom tool the bar does not duplicate the view bar zoom', () => {
   renderEditorChrome();
   renders.clear();
   const zoomTo = (zoom: number) => act(() => { useEditorStore.setState((state) => ({ viewport: { ...state.viewport, zoom } })); });
@@ -102,5 +102,5 @@ it('a zoom step with a paint tool does not re-render the options bar; with the Z
 
   act(() => { useEditorStore.getState().setActiveTool('zoom'); });
   zoomTo(3);
-  expect(screen.getAllByDisplayValue('300').length).toBeGreaterThan(0);
+  expect(screen.queryAllByDisplayValue('300')).toHaveLength(0);
 });
