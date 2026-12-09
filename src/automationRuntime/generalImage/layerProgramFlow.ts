@@ -561,9 +561,9 @@ export function evaluatePaidDetailRetentionVeto(input: Readonly<{
       && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
 }
 
-/** Showdown outcomes that are a soft measured preference for the local draft, not a failed integrity check of the paid one. */
 /** Halo of a removal's second paid draft: twice the first draft's (REMOVAL_ZONE_HALO_PX = 16). */
 const SECOND_DRAFT_HALO_PX = 32;
+/** Showdown outcomes that are a soft measured preference for the local draft, not a failed integrity check of the paid one. */
 const REVIEWER_DECIDED_SHOWDOWN_REASONS: ReadonlySet<string> = new Set(['no-measurable-improvement', 'seam-regressed']);
 
 /**

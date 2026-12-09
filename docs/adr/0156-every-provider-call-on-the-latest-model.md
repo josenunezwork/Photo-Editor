@@ -89,11 +89,11 @@ the text rate, and the quote; only usage with no parseable totals settles at the
 (14 at 1K, 10 at 2K) were confirmed live. Size checks read the execution revision without its `-nb3-vN` model suffix
 (`geminiTransportRevision`), so the automatic-size Nano Banana 3 service still steps large regional crops up to 2K.
 
-Removal default, 2026-12-08 (owner). Regional removals on Nano Banana 3 now go as the tagged hard mask
-([ADR 0119](0119-engine-area-edits-preserve-outside.md), amendment of the same date): the crop at its own size as a PNG
-rather than on a 1K or 2K canvas. The quotes above still bound it: a crop up to one megapixel prices on the 1K row and
-a larger one on the 2K row, and a crop whose bound is above the call's hold goes as the envelope instead. The thought
-token counts above were measured on envelope calls.
+Removal hard mask, 2026-12-08. A hard-mask default for regional removals on Nano Banana 3 was approved and deferred
+the same day ([ADR 0119](0119-engine-area-edits-preserve-outside.md), amendment of that date); the envelope stays the
+default. An opted-in hard-mask call sends the crop at its own size as a PNG rather than on a 1K or 2K canvas. The quotes
+above still bound it: a crop up to one megapixel prices on the 1K row and a larger one on the 2K row, and a crop whose
+bound is above the call's hold goes as the envelope instead.
 
 ## Consequences
 

@@ -16,30 +16,30 @@ Image providers return bounded canvases (for example 1024 to 1536 px for OpenAI 
 4. **Result presentation, Keep, and Undo.** The canvas result view previews the feathered crop in place (downsampled to a bounded screen-stage preview edge per ADR 0106 while Keep applies at full document resolution), states `"Only the marked area changed"`, and supports hold-to-see `Before`. One **Keep** commits one positioned raster layer History command; one **Undo** restores the exact original document.
 5. **Unchanged boundaries.** Nothing changes before Keep; previews and area gestures write zero History; provider consent, spending limits, recipient bindings and token handling are unchanged.
 
-## Amendment 2026-12-08: removals on Nano Banana 3 send the tagged hard mask by default
+## Amendment 2026-12-08: a hard-mask default for removals was approved and deferred the same day
 
-Owner decision, 2026-12-08. A regional removal sent to Nano Banana 3 now uses the model's tagged hard mask unless the
-envelope is forced (`--gemini-regional-mask envelope`, or `regionalMask: 'envelope'`). Other edit kinds (clean plate,
-repair, additions, relighting, outpainting) and other models keep the envelope. `--gemini-regional-mask hard-mask`
-still sends removals, clean plates and repairs with the hard mask.
+The owner approved, on 2026-12-08, sending regional removals on Nano Banana 3 with the model's tagged hard mask by
+default. It was deferred the same day on evidence, and the envelope stays the default. On 6 demo scenes x 3 runs judged
+by eye, the envelope delivered 15 of 18 good results and the hard mask 12 of 18. The hard mask's failure was consistent:
+the model erases every object under the sent mask, so a neighbouring object the mask touches is cut (a brush beside the
+removed dish in 3 of 3 runs, against 0 of 3 on the envelope), and 5 of 6 hard-mask replies on a wood-grain scene were
+refused by the device's added-detail check against 0 of 3 envelope replies. The sticker gain that motivated the default
+came from a device check that misread the sticker's print, since corrected, and holds on the envelope too (3 of 3).
 
-What leaves the device per removal call, compared with the envelope:
+The hard mask stays opt-in. `--gemini-regional-mask auto` sends removals only with it (execution revision suffix
+`-mask-remove-v1` after `-nb3-v1`); `--gemini-regional-mask hard-mask` sends removals, clean plates and repairs
+(`-mask-v1`); the default envelope has neither suffix, so receipts tell the three apart.
 
-- The same planned crop, grown with real surrounding photo to at least 512 px a side when it is smaller. The envelope
-  sent the crop without that growth. A small mark in a large photo therefore sends more surround than before.
-- The crop at its own resolution as a PNG, up to 2048 x 2048 px. The envelope resampled the crop onto a 1K (or 2K)
-  aspect canvas as a JPEG, so a crop over about one megapixel now leaves at higher resolution and without JPEG loss.
-- A black and white mask picture on every call. The envelope sent one only when the target was ambiguous. The mask
-  covers the zone the device may write, the target's attached cast shadow, and a margin of at least 16 px (1/64 of the
-  crop's long side), minus protected parts. It carries no photo content. It is wider than the zone the device writes;
-  the device still composes the reply under its own pixel lock, so nothing outside the write zone changes.
+What an opted-in hard-mask call sends, compared with the envelope:
 
-The whole photo still never leaves on this path; a whole-photo send keeps its separate approval. The crop steps aside
-to the envelope, unchanged, when the photo is under 512 px a side, the grown crop exceeds 2048 x 2048 px or 8:1, any
-pixel in it is not opaque, or its price bound is above the call's hold. Holds, consent, spending limits and the
-per-call ceiling are unchanged. The default service now reports the execution revision suffix `-mask-remove-v1` after
-`-nb3-v1` (a forced hard mask keeps `-mask-v1`, a forced envelope has neither), so receipts tell the three apart.
+- The same planned crop, grown with real surrounding photo to at least 512 px a side when it is smaller.
+- The crop at its own resolution as a PNG, up to 2048 x 2048 px, where the envelope sends a 1K (or 2K) JPEG canvas.
+- A black and white mask picture on every call: the zone the device may write, the target's attached cast shadow and
+  a margin of at least 16 px (1/64 of the crop's long side), minus protected parts. It is wider than the zone the
+  device writes; the device still composes the reply under its own pixel lock.
 
-Evidence: lane nb3mask (8 removal scenes x 2) measured about 6x less change outside the mask and half the guard
-refusals; lane nb3remove measured the same demo sticker accepted 3 of 3 with the hard mask against 4 of 11 on the envelope.
+The crop steps aside to the envelope when the photo is under 512 px a side, the grown crop exceeds 2048 x 2048 px or
+8:1, any pixel in it is not opaque, or its price bound is above the call's hold. Holds, consent, spending limits and
+the per-call ceiling are unchanged. A hard mask that leaves neighbouring objects out is the condition for revisiting
+the default.
 

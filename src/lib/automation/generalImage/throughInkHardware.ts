@@ -615,10 +615,6 @@ function nearestCleanSubstrate(rgb: Float32Array, unknown: Uint8Array, width: nu
 }
 // ── 3. Blind Ink, Opacity, and Substrate Recovery ──────────────────────────────
 
-/**
- * Estimate translucent ink colour and peak opacity blindly from (source, draft, overlayMask)
- * using shadow-invariant deviation from scalar darkening and two-pass Tukey-biweight IRLS.
- */
 /** Excess (8-bit levels) beyond the gamut that sensor noise, JPEG ringing and a specular edge cannot explain. */
 const IMPOSSIBLE_TRANSMISSION_EXCESS = 40;
 const MAX_IMPOSSIBLE_TRANSMISSION_SHARE = 0.05;
@@ -643,6 +639,10 @@ export function impossibleTransmissionShare(
   return total ? impossible / total : 0;
 }
 
+/**
+ * Estimate translucent ink colour and peak opacity blindly from (source, draft, overlayMask)
+ * using shadow-invariant deviation from scalar darkening and two-pass Tukey-biweight IRLS.
+ */
 function estimateBlindInkAndAlpha(
   srcRgb: Float32Array,
   drfRgb: Float32Array,
