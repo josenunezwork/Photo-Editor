@@ -22,7 +22,13 @@ interface EffectDraftSliderProps {
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
 export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value }: EffectDraftSliderProps) {
   const gesture = useRef<{ handle: EffectGesture<number> | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean }>({ handle: null, keys: new Set(), pointer: null, attempted: false, refused: false });
-  useEffect(() => () => { gesture.current.handle = null; gesture.current.keys.clear(); }, []);
+  // Unmounting mid-gesture (F hides the panel while an arrow key is held) cancels only this
+  // slider's own token; a committed or refused gesture already dropped its handle.
+  useEffect(() => () => {
+    const handle = gesture.current.handle;
+    gesture.current.handle = null; gesture.current.keys.clear(); gesture.current.pointer = null;
+    handle?.cancel();
+  }, []);
   const finish = (cancel = false): boolean => {
     const handle = gesture.current.handle;
     gesture.current.handle = null;
@@ -153,7 +159,11 @@ export function EffectNumberInput({ createGesture, exact = false, label, max, mi
     finish();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  useEffect(() => () => { drag.current = null; }, []);
+  useEffect(() => () => {
+    const handle = drag.current?.handle;
+    drag.current = null;
+    handle?.cancel();
+  }, []);
   return <span onBlurCapture={() => finish()} onKeyDownCapture={event => {
     if (!drag.current?.handle || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); }
