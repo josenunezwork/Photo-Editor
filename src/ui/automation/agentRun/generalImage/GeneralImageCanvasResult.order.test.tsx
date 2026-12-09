@@ -57,6 +57,25 @@ describe('the result controls over the photo read what to check, then the action
     expect(key.parentElement).toBe(discard.parentElement);
   });
 
+  it('treats a click on Discard\'s Esc key as a click on Discard, keeping focus on the button', () => {
+    const onDiscard = vi.fn();
+    const row = part(show({ onDiscard }), 'actions')!;
+    const discard = within(row).getByRole('button', { name: COPY.discard });
+    const key = row.querySelector<HTMLElement>('[data-general-image-discard-key="true"]')!;
+    const down = fireEvent.mouseDown(key);
+    expect(down).toBe(false);
+    fireEvent.click(key);
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(discard);
+  });
+
+  it('ignores a click on Discard\'s Esc key while Discard is unavailable', () => {
+    const onDiscard = vi.fn();
+    const row = part(show({ onDiscard, busy: true }), 'actions')!;
+    fireEvent.click(row.querySelector<HTMLElement>('[data-general-image-discard-key="true"]')!);
+    expect(onDiscard).not.toHaveBeenCalled();
+  });
+
   it('says at most two things to check before any button, the reason Keep is held first', () => {
     const bar = show({ keepPrimary: false, keepBlockedReason: 'This draft did not pass its check.', criticWarning: 'The engine is not satisfied.',
       advice: 'Look at the lower edge.', checkedAlternative: { label: 'Show Draft 1', note: 'Draft 1 passed its check.', onShow: vi.fn() } });

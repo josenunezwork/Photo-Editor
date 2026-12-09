@@ -744,6 +744,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const barRowRef = useRef<HTMLDivElement>(null);
   const closeLoupeRef = useRef<(() => boolean) | null>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const discardButtonRef = useRef<HTMLButtonElement>(null);
   const keepHoverRef = useRef(false);
   const keepFocusRef = useRef(false);
   const keepInteractionCallbackRef = useRef(onKeepInteractionChange);
@@ -987,10 +988,13 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   // Discard has no tooltip: an open (or still animating out) Radix tooltip spends the first Escape on closing itself,
   // which is the very key its hint names. The key is shown beside the button instead, and described for a screen reader.
   // The key sits next to the button, not in it, so the button's text stays exactly its label for anything that reads it.
+  // A click on the key is a click on Discard: it keeps focus on the button (inside the result) and never lands on nothing.
   const discardButton = <span className="inline-flex items-center gap-1">
-    <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+    <button ref={discardButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
       aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>
-    <kbd aria-hidden="true" data-general-image-discard-key="true" className="rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted">Esc</kbd></span>;
+    <kbd aria-hidden="true" data-general-image-discard-key="true" className={`rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted ${busy ? '' : 'cursor-pointer'}`}
+      onMouseDown={event => { event.preventDefault(); if (!busy) discardButtonRef.current?.focus(); }}
+      onClick={() => { if (!busy) discardButtonRef.current?.click(); }}>Esc</kbd></span>;
   // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
   const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
   const keepButton = keepLabel ? <button type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
