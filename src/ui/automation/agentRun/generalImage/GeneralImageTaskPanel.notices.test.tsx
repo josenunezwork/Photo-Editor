@@ -8,7 +8,6 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
-  type GeneralImageCandidate,
   type GeneralImageCapture,
   type GeneralImageTaskController,
   type GeneralImageTaskView,
@@ -23,20 +22,6 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 const sourcePixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
 const sourceAsset: GeneralImageAsset = { id: 'source', name: 'lockers.webp', role: 'source', ...sourcePixels };
-const candidatePixels = encodeGeneralImagePixels(2, 2, new Uint8Array([200, 180, 160, 255, 200, 180, 160, 255, 200, 180, 160, 255, 200, 180, 160, 255]))!;
-const sampleCandidate: GeneralImageCandidate = {
-  id: 'candidate-1',
-  pixels: candidatePixels,
-  summary: 'Locker glass draft 1.',
-  measurement: { changedPixels: 4, totalPixels: 4, maxOutsideMaskDelta: 0, meanAbsoluteDelta: 20, opaquePixels: 4 },
-  hardChecks: 'passed',
-  review: 'unreviewed',
-  reviewSummary: 'Stopped before model review.',
-  reviewRevision: 0,
-  requirementIds: ['req-1'],
-  metRequirementIds: [],
-};
-
 const captureFixture: GeneralImageCapture = {
   binding: { documentId: 'doc-1', revision: 1, generation: 1 },
   sourceKey: 'src-1',
