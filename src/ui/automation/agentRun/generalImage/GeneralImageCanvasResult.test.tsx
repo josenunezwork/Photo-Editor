@@ -102,7 +102,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
 
   it('holds Before with pointer or keyboard and never Keeps while Before is held', () => {
     const { props, view } = show();
-    const before = screen.getByRole('button', { name: COPY.before });
+    const before = screen.getByRole('button', { name: COPY.holdBefore });
     const image = screen.getByAltText(COPY.resultAlt);
     const keep = screen.getByRole('button', { name: 'Keep This Result' });
     expect(canvasDraftPresent()).toBe(true);
@@ -152,7 +152,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     const layer = screen.getByRole('region', { name: COPY.region });
     expect(reviewRef.current?.element).toBe(layer);
     const controls = [
-      [COPY.before, COPY.holdBefore, ASK_ARIA_KEYS.before, ASK_ARIA_KEYS.before],
+      [COPY.holdBefore, COPY.holdBefore, ASK_ARIA_KEYS.before, ASK_ARIA_KEYS.before],
       [props.keepLabel!, COPY.keep, ASK_ARIA_KEYS.keep, ASK_ARIA_KEYS.keep],
       [COPY.discard, COPY.discard, ASK_ARIA_KEYS.discard, 'Esc'],
     ] as const;
@@ -161,7 +161,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       expect(button.getAttribute('title')).toBe(askKeyTitle(label, hint));
       expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
     }
-    const before = within(layer).getByRole('button', { name: COPY.before });
+    const before = within(layer).getByRole('button', { name: COPY.holdBefore });
     const hold = reviewRef.current!.holdBefore;
     act(() => hold(true));
     fireEvent.blur(before);
@@ -305,7 +305,7 @@ it('contains comparison keys while leaving editor shortcuts available', () => {
   const { props, view } = show();
   const onKeyDown = vi.fn();
   view.rerender(<div onKeyDown={onKeyDown}><GeneralImageCanvasResult {...props} /></div>);
-  const before = screen.getByRole('button', { name: COPY.before });
+  const before = screen.getByRole('button', { name: COPY.holdBefore });
   fireEvent.keyDown(before, { key: 'z', ctrlKey: true });
   fireEvent.keyDown(before, { key: 'z', metaKey: true });
   expect(onKeyDown).toHaveBeenCalledTimes(2);

@@ -976,7 +976,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         {checks.slice(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT).map(line => <div key={line.key} data-general-image-check-line="true" className="contents">{line.node}</div>)}
       </div> : null}
       <div ref={barRowRef} data-general-image-result-part="actions" className={`flex items-center gap-1 ${placement.grow === 'down' ? 'order-1' : 'order-3'}`}>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-label={COPY.holdBefore} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
-import { GeneralImageProgress as ProgressLine, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
+import { GeneralImageProgress as ProgressLine, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
@@ -242,4 +242,16 @@ it('states that reservations can be exceeded beside the detailed spend',()=>{
  const rendered=render(<GeneralImageSpendLine view={view()} imageAllowanceMicros={1000000}/>);
  expect(rendered.container.textContent).toContain('could exceed the image cap');
  expect(rendered.container.textContent).not.toContain('upper bound');
+});
+
+describe('which Stop the panel shows', () => {
+  const phases: readonly GeneralImageTaskView['phase'][] = ['idle', 'planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'expired', 'stopped', 'held', 'failed', 'publishing', 'published'];
+  it.each(phases)('reports the Progress Stop exactly as it renders for %s', phase => {
+    const current = view({ phase, deadlineAt: 10_000_000 });
+    render(<ProgressLine view={current} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} onStop={vi.fn()} />);
+    const rendered = screen.queryAllByRole('button', { name: RESULT_COPY.stop }).length === 1;
+    expect(generalImageProgressStopShown(current)).toBe(rendered);
+    // The action bar's Stop takes over exactly when work is paused (held) or waiting on the person.
+    expect(rendered).toBe(['planning', 'experimenting', 'reviewing', 'publishing'].includes(phase));
+  });
 });
