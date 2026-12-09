@@ -1,14 +1,14 @@
 {
-  "base": "895bbb7d4d0f902a2f35c88e6e03e04f6034ea1940933ce814b5533eb4f73ef2",
-  "accepted": "72fa27cf37f04bcf866d312ae53891d430dd6bd1f8abb3c3224e7eb17285b807",
+  "base": "72fa27cf37f04bcf866d312ae53891d430dd6bd1f8abb3c3224e7eb17285b807",
+  "accepted": "b115d754c8955b167426b52bac38cd383321bb95e1336550737ab8921e09de54",
   "declarations": [
     {
-      "lane": "perf-ingestcodec",
+      "lane": "revert-692504a55",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Snapshot pixel resources are now hashed, deflated and inflated by the recovery worker, which runs the same recoveryResourceCodec functions; the sync prepare keeps the same body through a shared generator. Stored CAS bytes and decoded pixels are identical: projectDocuments.codecCompat.test.ts compares the worker path with bytes committed from the old sync codec, and the sync prepare with the same bytes."
+      "kind": "identity-change",
+      "reason": "Automatic revert of 692504a55 (Merge branch cx/askhandoff) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []
