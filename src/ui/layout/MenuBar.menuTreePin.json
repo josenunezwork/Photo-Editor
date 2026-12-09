@@ -1656,41 +1656,49 @@
             "children": [
               {
                 "label": "Label: None",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Red",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Orange",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Yellow",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Green",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Blue",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Purple",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Gray",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -4275,41 +4283,49 @@
             "children": [
               {
                 "label": "Label: None",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Red",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Orange",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Yellow",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Green",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Blue",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Purple",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Gray",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }
@@ -6850,41 +6866,49 @@
             "children": [
               {
                 "label": "Label: None",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Red",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Orange",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Yellow",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Green",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Blue",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Purple",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               },
               {
                 "label": "Label: Gray",
+                "checked": false,
                 "disabled": true,
                 "disabledReason": "Select a layer first"
               }

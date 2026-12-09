@@ -2023,7 +2023,8 @@ describe('Ask production workspace host', () => {
     expect(screen.queryByText(ASK_REFUSAL_COPY.unsupported)).toBeNull();
     expect(screen.queryByText(ASK_COPY.staleDraft)).toBeNull();
     const dismiss = screen.getByRole('button', { name: ENGINE_CONNECTION_COPY.dismissAriaLabel });
-    expect(dismiss.getAttribute('title')).toBe(ENGINE_CONNECTION_COPY.dismissAriaLabel);
+    // A Tooltip now, not a native title: the name stays on aria-label.
+    expect(dismiss.getAttribute('title')).toBeNull();
     fireEvent.click(dismiss);
     expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
     expect(screen.getByRole('button', { name: ASK_COPY.connectEngine })).toBeTruthy();
