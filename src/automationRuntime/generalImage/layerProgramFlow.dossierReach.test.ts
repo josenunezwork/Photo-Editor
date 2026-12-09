@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import * as removalFloorTrigger from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import type { ReviewCropPair } from '@/lib/automation/generalImage/criticCoverageKernel';
 import type { CropPair, DeltaReviewRequest, Doubt, Layer, ReviewOverview, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { buildRepairFindingEvidence, runDeltaReview } from './generalImageProgramTask';
@@ -23,6 +24,22 @@ const inGhost = (at: number) => {
   return x >= GHOST.x && y >= GHOST.y && x < GHOST.x + GHOST.width && y < GHOST.y + GHOST.height;
 };
 afterEach(() => { vi.restoreAllMocks(); });
+
+// The reframed-draft test plants one advisory hotspot on the ghost (working grid), as a seam-local read would; every other
+// test reads the real witness.
+const planted = vi.hoisted(() => ({ hotspot: null as null | { x: number; y: number; width: number; height: number } }));
+vi.mock('@/lib/automation/generalImage/sources/removalFloorTrigger', async importOriginal => {
+  const actual = await importOriginal<typeof removalFloorTrigger>();
+  return {
+    ...actual,
+    measureRemovalDraftDefects: (...args: Parameters<typeof actual.measureRemovalDraftDefects>) => {
+      const witness = actual.measureRemovalDraftDefects(...args);
+      if (!planted.hotspot || args[1]?.advisory !== true) return witness;
+      return { ...witness, localHotspots: [...(witness.localHotspots ?? []),
+        { kind: 'seam-local' as const, box: planted.hotspot, score: 0.9, threshold: 0.3, advisory: true }] };
+    },
+  };
+});
 
 type Review = Readonly<{ overview: ReviewOverview; crops: readonly CropPair[]; paid: boolean; delta?: DeltaReviewRequest; instructions?: string }>;
 
@@ -180,4 +197,69 @@ it('the repair review of a ghosted paid draft at the production feasibility sett
   expect(instructions).toContain(lines[0]!);
   expect(instructions).toContain(witness!);
   expect(lines.some(line => line.startsWith('[local-removal] ')), lines.join(' | ')).toBe(false);
+});
+
+/** A local removal that leaves the ghost, followed by a crop of the right part of the frame; the critic sees the crop. */
+async function runReframedRemoval() {
+  const f = createFixture('single');
+  const mask = f.masks.s1!;
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i]) continue;
+    const tone = textured(i);
+    f.source.data.set([tone, tone + 3, tone - 5, 255], i * 4);
+  }
+  const reviews: Review[] = [];
+  const cropPlan = { ...plan, reframe: { kind: 'crop' as const, box: { left: 2500, top: 1500, right: 10_000, bottom: 8500 },
+    width: 72, height: 67, margin: 0.06, padding: 'auto' as const } };
+  planted.hotspot = GHOST;
+  try {
+    const outcome = await runLayerProgramFlow({
+      ...f.flowInput,
+      goal: 'Remove the cable and crop to the right.',
+      scene: { ...f.flowInput.scene, markRemoval: undefined, parts: [{ id: 's1', kind: 'mark', label: 'cable', reliable: true, box: { left: 3300, top: 3000, right: 6700, bottom: 4200 } }] },
+      hasImageServiceCapacity: () => false, imageServicesAllowed: false,
+      propose: async context => context.mode === 'plan' ? cropPlan as never
+        : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain.', deliverBestDraft: true, summary: 'Retain.' },
+      review: async (overview, crops) => { reviews.push({ overview, crops, paid: false }); return { state: 'clean', doubts: [] }; },
+      runSource: (_operation, crop) => {
+        const data = crop.data.slice();
+        for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+          const at = (y + crop.roi.y) * size.width + x + crop.roi.x;
+          if (!mask[at]) continue;
+          const v = textured(at);
+          data.set(inGhost(at) ? [62, 66, 58, 255] : [v, v + 3, v - 5, 255], (y * crop.width + x) * 4);
+        }
+        return { ...crop, data };
+      },
+    });
+    return { outcome, reviews };
+  } finally {
+    planted.hotspot = null;
+  }
+}
+
+it('a flagged removal under a crop reframe names its hotspot box on the grid of the draft the critic is shown', async () => {
+  const { outcome, reviews } = await runReframedRemoval();
+  expect(reviews.length, outcomeSummary(outcome)).toBeGreaterThan(0);
+  const { overview, crops } = reviews[0]!;
+  const after = overview.after;
+  expect([after.width, after.height]).toEqual([72, 67]);
+  const lines = dossierLines(overview);
+  console.log(`[reframed-dossier] ${lines.join(' | ')}`);
+  const spot = lines.map(line => /^\[s1\] Witness hotspot seam-local at (\d+),(\d+),(\d+),(\d+) /u.exec(line)).find(Boolean);
+  expect(spot, lines.join(' | ')).toBeDefined();
+  const [left, top, right, bottom] = spot!.slice(1).map(Number) as [number, number, number, number];
+  const box = { x0: left / 10_000 * after.width, y0: top / 10_000 * after.height, x1: right / 10_000 * after.width, y1: bottom / 10_000 * after.height };
+  // The ghost's dark pixels in the reviewed draft all lie inside the named box (on the working grid they would not).
+  let ghost = 0, outside = 0;
+  for (let y = 0; y < after.height; y++) for (let x = 0; x < after.width; x++) {
+    if (after.data[(y * after.width + x) * 4]! >= 90) continue;
+    ghost += 1;
+    if (x + 0.5 < box.x0 - 1 || x + 0.5 > box.x1 + 1 || y + 0.5 < box.y0 - 1 || y + 0.5 > box.y1 + 1) outside += 1;
+  }
+  console.log(`[reframed-hotspot] box ${left},${top},${right},${bottom} ghost=${ghost} outside=${outside}`);
+  expect(ghost).toBeGreaterThan(0);
+  expect(outside).toBe(0);
+  // The removal crop on a reframed (unpaired) review is not cut to the difference window and carries no difference.
+  expect((crops as readonly ReviewCropPair[]).some(crop => crop.difference || crop.id.endsWith('-diff'))).toBe(false);
 });

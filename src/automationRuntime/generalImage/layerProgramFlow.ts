@@ -45,9 +45,10 @@ import { missedSiblingProtectedFrame } from '@/lib/automation/generalImage/sourc
 import { resolveProgramRecolorTargets } from '@/lib/automation/generalImage/recolorLayer';
 import { rankCrops, rankCropsWithOptions, type RankCropsHotspot } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { buildVerificationDossier, type DossierRemovalWitness } from '@/lib/automation/generalImage/verificationDossier';
+import type { ProductReviewFact } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
-import { warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
+import { projectFramePixelRect, warpRetainedFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
 import { perspectiveProgramScopeAllowed, readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
@@ -1628,6 +1629,43 @@ function createRemovalWitnessMemo() {
 }
 
 export const removalWitnessMemoForTest = { create: createRemovalWitnessMemo };
+
+/**
+ * The verification dossier's lines for a reframed draft. The witness and pre-layer product boxes are read on the working
+ * grid, but the critic's overview is the reframed draft, so each box is projected onto the draft's grid through the
+ * frame. A hotspot the reframe cut away is dropped; a product box that cannot be placed loses its box and keeps its
+ * measurement. Post-layer product boxes are already read on the reframed grid and stay as they are. The crop seeds
+ * (the working-grid dossier's hotspots) are not touched.
+ */
+export function reframedDossierLines(input: Readonly<{
+  frame: NonNullable<LayerProgramExecutionResult['reframeFrame']>;
+  working: Readonly<{ width: number; height: number }>;
+  draft: Readonly<{ width: number; height: number }>;
+  witnesses: readonly DossierRemovalWitness[];
+  productFacts: readonly ProductReviewFact[];
+  postLayerIds: ReadonlySet<string>;
+}>): readonly string[] {
+  const { frame, working, draft } = input;
+  const transform = frame.crop?.transform ?? frame.transform;
+  const project = (box: PixelRect) => projectFramePixelRect(box, transform, working, draft);
+  const witnesses = input.witnesses.map(({ layerId, witness }) => {
+    if (!witness.localHotspots) return { layerId, witness };
+    const localHotspots = witness.localHotspots.flatMap(spot => {
+      const box = project(spot.box);
+      return box ? [Object.freeze({ ...spot, box })] : [];
+    });
+    const { localHotspots: _working, ...rest } = witness;
+    return { layerId, witness: localHotspots.length ? { ...rest, localHotspots } : rest };
+  });
+  const productFacts = input.productFacts.map(fact => {
+    if (!fact.box || input.postLayerIds.has(fact.layerId)) return fact;
+    const x0 = Math.floor(fact.box.left / NORM_RECT_GRID * working.width), y0 = Math.floor(fact.box.top / NORM_RECT_GRID * working.height);
+    const x1 = Math.ceil(fact.box.right / NORM_RECT_GRID * working.width), y1 = Math.ceil(fact.box.bottom / NORM_RECT_GRID * working.height);
+    const box = x1 > x0 && y1 > y0 ? project({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }) : null;
+    return { ...fact, box: box ? pixelRectToNormRect(box, draft.width, draft.height) : null };
+  });
+  return buildVerificationDossier({ width: draft.width, height: draft.height, witnesses, productFacts }).lines;
+}
 
 /** Which route takes a removal layer's pass-1 draft, read once per draft. */
 type Pass1WitnessRoute = 'none' | 'witness' | 'clean-plate' | 'review' | 'sham' | 'runner';
@@ -5219,6 +5257,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             const dossier = buildVerificationDossier({ width: workingSource.width, height: workingSource.height,
               witnesses: dossierWitnesses, productFacts: measured.productFacts });
+            // Lines the critic reads name boxes on the grid it is shown: the reframed draft's when the program reframes.
+            const dossierLines = execution.reframeFrame && dossier.lines.length
+              ? reframedDossierLines({ frame: execution.reframeFrame, working: workingSource, draft: execution.raster,
+                witnesses: dossierWitnesses, productFacts: measured.productFacts,
+                postLayerIds: new Set(activeProgram.post.map(layer => layer.id)) })
+              : dossier.lines;
             const removalLayerIds = new Set(dossierWitnesses.map(item => item.layerId));
             // The default ranker takes the dossier's hotspots (working grid only) and, for a removal layer, adds the 4x
             // amplified difference view to its top crop. An injected ranker, or neither input, ranks as before.
@@ -5226,7 +5270,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               const layerIds = new Set(layerMattes.map(item => item.layerId));
               const hotspots: RankCropsHotspot[] = after.width === workingSource.width && after.height === workingSource.height
                 ? dossier.hotspots.filter(spot => layerIds.has(spot.layerId)) : [];
-              const amplifiedDifference = layerMattes.some(item => removalLayerIds.has(item.layerId));
+              // The task shows the 4x difference panel only on a paired (aligned) review; a reframed program's review is
+              // not paired, so its removal crop keeps its full width instead of being cut to the difference window.
+              const amplifiedDifference = activeProgram.reframe === null && layerMattes.some(item => removalLayerIds.has(item.layerId));
               return input.rankCrops || (!hotspots.length && !amplifiedDifference)
                 ? rankCropsFn(before, after, layerMattes, k)
                 : rankCropsWithOptions(before, after, layerMattes, k,
@@ -5273,7 +5319,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 ...(tiltDegrees === null ? [] : [`Residual vertical tilt: ${tiltDegrees.toFixed(2)} degrees.`]),
                 ...effectEntries.map(([layerId, effect]) => layerEffectMeasurementLine(layerId, effect)),
                 ...(surgery?.markResidue ? [`[${surgery.layerId}] Measured leftover mark ink: ${surgery.markResidue.before} px before a local touch-up, ${surgery.markResidue.after} px after.`] : []),
-                ...dossier.lines,
+                ...dossierLines,
               ];
               reviewVerdict = await review(
                 Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(activeProgram.reframe === null ? { aligned: true as const } : {}), measurements }),
