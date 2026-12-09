@@ -17,7 +17,6 @@
  * Inputs the bank does not record are SIMULATED and named in the report (`SIMULATED_INPUTS`). Measurement only, $0:
  * nothing here calls a provider or edits the flow. Paths are read by exact name; held-out paths are refused.
  */
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -31,15 +30,30 @@ import {
   evaluateRemovalFloorTrigger, interiorBlotchDominates, measureRemovalDraftDefects, shouldEscalateRemoval,
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { loadDraftChoiceDump, type DraftChoiceCase } from './draftChoiceEval';
+import { developmentSplit } from './developmentSplit';
+import { developmentPath } from './removalPhysicsBank';
 import { isEntryModule } from '../lib/isEntryModule';
 
 /** A case is fixable locally when some draft's truth loss is at most this many RGB levels. */
 export const FIXABLE_MAX_LOSS = 5;
-const FORBIDDEN = /hold-?out|held-?out|held[-_]out/i;
+const FORBIDDEN = /hold[-_ ]?out|held[-_ ]?out/i;
 
 export function refuseHeldOut(path: string): string {
   if (FORBIDDEN.test(path)) throw new Error(`Refusing a held-out path: ${path}`);
   return path;
+}
+
+/** Refuses held-out names in the path as written, as resolved, and after following symlinks (`--out` may not exist yet). */
+export async function guardedPath(path: string, mayCreate = false): Promise<string> {
+  refuseHeldOut(path);
+  return developmentPath(path, mayCreate);
+}
+
+/** A label becomes a file name: one plain segment, no held-out name. */
+export function safeLabel(label: string): string {
+  refuseHeldOut(label);
+  if (!/^[\w.-]+$/.test(label) || label === '.' || label === '..') throw new Error(`--label must be one plain file name, got ${label}`);
+  return label;
 }
 
 /** What the bank does not record, and what this meter used in its place. */
@@ -59,6 +73,8 @@ export interface DraftSignals {
   readonly id: string;
   readonly route: string;
   readonly delivered: boolean;
+  /** Passed the hard checks. The flow only keeps hard-check-passing drafts as local runners; absent in old rows = passed. */
+  readonly hardChecks?: boolean;
   /** Pixel-identical to the delivered draft (the flow skips such a runner). */
   readonly sameAsDelivered: boolean;
   readonly loss: number;
@@ -109,7 +125,7 @@ export function flowDecision(row: EscalationRow, clause: TriggerClause | null = 
   const delivered = row.drafts.find(draft => draft.delivered);
   if (!delivered) return 'no-draft';
   if (!flowNeedsPaid(delivered, clause)) return 'clean';
-  const veto = row.drafts.some(draft => !draft.delivered && !draft.sameAsDelivered
+  const veto = row.drafts.some(draft => !draft.delivered && draft.hardChecks !== false && !draft.sameAsDelivered
     && !flowNeedsPaid(draft, clause) && !draft.blotchOverDelivered);
   return veto ? 'runner-veto' : 'escalate';
 }
@@ -172,10 +188,9 @@ export function missBreakdown(rows: readonly EscalationRow[]): Record<string, Re
   return out;
 }
 
-/** Deterministic photo-grouped half: every case of one source photo lands on the same side. */
+/** The repo's one tune/check split (developmentSplit): every case of one source photo lands on the same side. */
 export function splitSide(sourceSha256: string): 'tune' | 'check' {
-  const digest = createHash('sha256').update(`q5-escalrecall:${sourceSha256}`).digest();
-  return digest[0]! % 2 === 0 ? 'tune' : 'check';
+  return developmentSplit(sourceSha256);
 }
 
 export interface ClauseResult {
@@ -243,9 +258,11 @@ export function evaluateClause(rows: readonly EscalationRow[], clause: TriggerCl
 }
 
 export function parseClause(text: string): TriggerClause {
-  const match = /^([\w.]+)(>=|<=)(-?[\d.]+(?:e-?\d+)?)$/.exec(text.replace(/\s+/g, ''));
+  const match = /^([\w.]+)(>=|<=)(-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/.exec(text.replace(/\s+/g, ''));
   if (!match) throw new Error(`--clause is <feature>>=<number> or <feature><=<number>, got ${text}`);
-  return { feature: match[1]!, direction: match[2] as '>=' | '<=', threshold: Number(match[3]) };
+  const threshold = Number(match[3]);
+  if (!Number.isFinite(threshold)) throw new Error(`--clause threshold is not a finite number: ${text}`);
+  return { feature: match[1]!, direction: match[2] as '>=' | '<=', threshold };
 }
 
 const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
@@ -351,6 +368,7 @@ export function measureCase(item: DraftChoiceCase): { row: EscalationRow; mismat
     return {
       id: candidate.id, route: candidate.route,
       delivered: candidate === deliveredView,
+      hardChecks: candidate.hardChecks,
       sameAsDelivered: candidate !== deliveredView && Boolean(deliveredView) && sameBytes(candidate.raster.data, deliveredView!.raster.data),
       loss: truth.loss,
       floor: { trigger: floor.trigger, reasons: [...floor.reasons] },
@@ -360,7 +378,8 @@ export function measureCase(item: DraftChoiceCase): { row: EscalationRow; mismat
       features,
     };
   });
-  const losses = item.truth.candidates.map(candidate => candidate.truth.loss);
+  // A draft that failed the hard checks is never a local solution (the flow does not keep it as a runner).
+  const losses = item.truth.candidates.filter(candidate => candidate.hardChecks).map(candidate => candidate.truth.loss);
   const bestLoss = losses.length ? Math.min(...losses) : Infinity;
   return {
     row: {
@@ -372,7 +391,7 @@ export function measureCase(item: DraftChoiceCase): { row: EscalationRow; mismat
   };
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   const { values } = parseArgs({ args: [...argv], options: {
     bank: { type: 'string' }, out: { type: 'string' }, rows: { type: 'string' }, label: { type: 'string' },
     clause: { type: 'string' },
@@ -380,13 +399,14 @@ async function main(argv: readonly string[]): Promise<number> {
   if (!values.out || (!values.bank && !values.rows)) {
     throw new Error('Usage: paidEscalationRecall.ts --bank <dump dir> | --rows <rows.json>  --out <dir> [--label name]');
   }
-  const out = refuseHeldOut(values.out);
+  const label = safeLabel(values.label ?? (values.bank ? values.bank.split('/').filter(Boolean).pop()! : 'rows'));
+  const out = await guardedPath(values.out, true);
   await mkdir(out, { recursive: true });
+  await guardedPath(out);
   let rows: EscalationRow[];
   let consistency = { checked: 0, mismatched: 0 };
-  const label = values.label ?? (values.bank ? values.bank.split('/').filter(Boolean).pop()! : 'rows');
   if (values.bank) {
-    const { cases } = await loadDraftChoiceDump(refuseHeldOut(values.bank));
+    const { cases } = await loadDraftChoiceDump(await guardedPath(values.bank));
     rows = [];
     for (const item of cases) {
       const measured = measureCase(item);
@@ -396,7 +416,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     await writeFile(join(out, `${label}.rows.json`), JSON.stringify({ consistency, rows }));
   } else {
-    const stored = JSON.parse(await readFile(refuseHeldOut(values.rows!), 'utf8')) as { consistency: typeof consistency; rows: EscalationRow[] };
+    const stored = JSON.parse(await readFile(await guardedPath(values.rows!), 'utf8')) as { consistency: typeof consistency; rows: EscalationRow[] };
     rows = stored.rows;
     consistency = stored.consistency;
   }

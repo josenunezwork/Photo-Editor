@@ -1,12 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { DraftChoiceCase } from './draftChoiceEval';
+import { developmentSplit } from './developmentSplit';
 import {
-  evaluateClause, flowDecision, missBreakdown, parseClause, rate, refuseHeldOut, searchClause, splitSide,
-  triggerTable, type DraftSignals, type EscalationRow,
+  evaluateClause, flowDecision, main, measureCase, missBreakdown, parseClause, rate, refuseHeldOut, safeLabel,
+  searchClause, splitSide, triggerTable, type DraftSignals, type EscalationRow,
 } from './paidEscalationRecall';
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const scratch: string[] = [];
+afterAll(async () => { await Promise.all(scratch.map(dir => rm(dir, { recursive: true, force: true }))); });
 
 function draft(overrides: Partial<DraftSignals> = {}): DraftSignals {
   return {
-    id: 'd', route: 'lama', delivered: false, sameAsDelivered: false, loss: 10,
+    id: 'd', route: 'lama', delivered: false, hardChecks: true, sameAsDelivered: false, loss: 10,
     floor: { trigger: false, reasons: [] }, witness: { escalate: false, kinds: [] }, blotchOverDelivered: false,
     paidPatch: { needs: false, reasons: [], outsideGuard: false }, features: {}, ...overrides,
   };
@@ -19,7 +30,7 @@ function row(id: string, unfixable: boolean, drafts: DraftSignals[], source = id
 /** Find source keys that land on the given side of the photo split. */
 function sourcesOn(side: 'tune' | 'check', count: number): string[] {
   const out: string[] = [];
-  for (let i = 0; out.length < count; i += 1) if (splitSide(`photo-${i}`) === side) out.push(`photo-${i}`);
+  for (let i = 0; out.length < count; i += 1) if (splitSide(sha(`photo-${i}`)) === side) out.push(sha(`photo-${i}`));
   return out;
 }
 
@@ -40,6 +51,12 @@ describe('flowDecision', () => {
   it('reads clean and no-draft', () => {
     expect(flowDecision(row('a', true, [draft({ delivered: true })]))).toBe('clean');
     expect(flowDecision(row('a', true, [draft()]))).toBe('no-draft');
+  });
+
+  it('is not vetoed by a runner that failed the hard checks', () => {
+    const delivered = draft({ delivered: true, floor: { trigger: true, reasons: ['thick-opaque-occlusion'] } });
+    expect(flowDecision(row('a', true, [delivered, draft({ id: 'r', hardChecks: false })]))).toBe('escalate');
+    expect(flowDecision(row('a', true, [delivered, draft({ id: 'r', hardChecks: true })]))).toBe('runner-veto');
   });
 
   it('applies an extra clause to the delivered draft and to runners alike', () => {
@@ -80,10 +97,15 @@ describe('rates', () => {
 });
 
 describe('photo split and clause search', () => {
-  it('keeps every photo on one side and is deterministic', () => {
-    for (let i = 0; i < 50; i += 1) expect(splitSide(`photo-${i}`)).toBe(splitSide(`photo-${i}`));
-    const sides = new Set(Array.from({ length: 50 }, (_, i) => splitSide(`photo-${i}`)));
-    expect(sides).toEqual(new Set(['tune', 'check']));
+  it('is the repo development split, so no check photo is ever tuned on', () => {
+    const hashes = Array.from({ length: 200 }, (_, i) => sha(`photo-${i}`));
+    for (const hash of hashes) expect(splitSide(hash)).toBe(developmentSplit(hash));
+    expect(hashes.filter(hash => developmentSplit(hash) === 'check' && splitSide(hash) === 'tune')).toEqual([]);
+    expect(new Set(hashes.map(splitSide))).toEqual(new Set(['tune', 'check']));
+  });
+
+  it('refuses a source id that is not a sha256', () => {
+    expect(() => splitSide('photo-1')).toThrow(/sha256/);
   });
 
   it('finds the clause that adds recall without adding false escalation, and scores it on the other half', () => {
@@ -119,5 +141,76 @@ describe('inputs', () => {
     expect(refuseHeldOut('/x/dev/choicebank-fresh')).toBe('/x/dev/choicebank-fresh');
     expect(() => parseClause('seam > 3')).toThrow(/--clause/);
     expect(parseClause('floor.score <= 0.5')).toEqual({ feature: 'floor.score', direction: '<=', threshold: 0.5 });
+  });
+});
+
+describe('measureCase hard checks', () => {
+  const SIZE = 64;
+  const roi = { x: 16, y: 16, width: 32, height: 32 };
+  const wall = (): Raster => {
+    const data = new Uint8Array(SIZE * SIZE * 4);
+    for (let i = 0; i < SIZE * SIZE; i += 1) data.set([150, 150, 150, 255], i * 4);
+    return { width: SIZE, height: SIZE, data };
+  };
+  const matte: ResolvedMatte = { roi, alpha: new Uint8Array(32 * 32).fill(255), band: new Uint8Array(32 * 32), reliable: true, edge: 'bounded' };
+  const truth = (loss: number) => ({ ink: loss, shadow: null, loss, outsideChanged: 0 });
+
+  it('does not count a draft that failed the hard checks as a local solution', () => {
+    const item: DraftChoiceCase = {
+      frames: 1,
+      truth: { id: 'c', group: 'badge', sourceSha256: sha('p'), mainChoice: 'ghost', noDraft: truth(60),
+        candidates: [{ id: 'ghost', hardChecks: true, truth: truth(40) }, { id: 'runner', hardChecks: false, truth: truth(0) }] },
+      view: { before: wall(), matte, candidates: [
+        { id: 'ghost', route: 'lama', hardChecks: true, raster: wall() }, { id: 'runner', route: 'lama', hardChecks: false, raster: wall() }] },
+    };
+    const measured = measureCase(item)!;
+    expect(measured.row.unfixable).toBe(true);
+    expect(measured.row.drafts.map(d => d.hardChecks)).toEqual([true, false]);
+  });
+});
+
+describe('held-out guards on every path', () => {
+  async function bank() {
+    const root = await mkdtemp(join(tmpdir(), 'escal-'));
+    scratch.push(root);
+    const held = join(root, 'holdout-real');
+    await mkdir(held);
+    await writeFile(join(held, 'rows.json'), JSON.stringify({ consistency: { checked: 0, mismatched: 0 }, rows: [] }));
+    return { root, held };
+  }
+
+  it('refuses hold_out and hold out spellings', () => {
+    expect(() => refuseHeldOut('/x/hold_out/y')).toThrow(/held-out/);
+    expect(() => refuseHeldOut('/x/hold out/y')).toThrow(/held-out/);
+  });
+
+  it('refuses a label that is a path or names a held-out directory', () => {
+    expect(() => safeLabel('../holdout-real/x')).toThrow();
+    expect(() => safeLabel('a/b')).toThrow(/label/);
+    expect(() => safeLabel('..')).toThrow(/label/);
+    expect(safeLabel('choicebank-v3')).toBe('choicebank-v3');
+  });
+
+  it('refuses --rows and --out reached through a symlink into a held-out directory', async () => {
+    const { root, held } = await bank();
+    await symlink(join(held, 'rows.json'), join(root, 'safe-rows.json'));
+    await symlink(held, join(root, 'safe-out'));
+    await mkdir(join(root, 'ok'));
+    await expect(main(['--rows', join(root, 'safe-rows.json'), '--out', join(root, 'ok')])).rejects.toThrow(/development paths/);
+    await writeFile(join(root, 'plain.json'), await readFile(join(held, 'rows.json')));
+    await expect(main(['--rows', join(root, 'plain.json'), '--out', join(root, 'safe-out')])).rejects.toThrow(/development paths/);
+  });
+});
+
+describe('parseClause thresholds', () => {
+  it('rejects malformed numbers instead of yielding NaN', () => {
+    expect(() => parseClause('witness.seamStep>=1.2.3')).toThrow(/--clause/);
+    expect(() => parseClause('witness.seamStep>=.')).toThrow(/--clause/);
+  });
+
+  it('accepts signed scientific notation', () => {
+    expect(parseClause('f>=1e+3').threshold).toBe(1000);
+    expect(parseClause('f<=1E-3').threshold).toBe(0.001);
+    expect(parseClause('f>=.5').threshold).toBe(0.5);
   });
 });
