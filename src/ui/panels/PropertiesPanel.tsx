@@ -76,6 +76,7 @@ import {
   effectOpacityPercent,
   effectPresetSaveMeta,
   effectPresetSearchEmptyState,
+  effectRowMetaText,
   effectStackToggleMeta,
   emptyEffectQuickStartOptions,
   filterEffectPresets,
@@ -155,7 +156,7 @@ import { ParamControl } from './properties/ParamControl';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
-import { useInspectorDocument, useLiveEffectNode } from './properties/useInspectorDocument';
+import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
@@ -364,7 +365,8 @@ function AddPopover({
 
 export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
-  // Held through a parameter drag; the node editor below reads the live node (LiveNodeEditor).
+  // Held through an effect parameter or opacity drag; the node editor, the opacity control and
+  // the effect row's percentage read the live node themselves.
   const document = useInspectorDocument();
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const disclosureFocus = useEditorStore((state) => {
@@ -1365,7 +1367,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         ) : (
           <div>
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
-            {effectBrowser.rows.map(({ node, index, label, meta }) => (
+            {effectBrowser.rows.map(({ node, index, known, label, meta }) => (
               <EffectRow
                 active={selectedNode?.id === node.id}
                 browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
@@ -1373,7 +1375,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 dropIndicator={effectDrag.destination?.nodeId === node.id ? effectDrag.destination.position : null}
                 index={index}
                 key={node.id}
+                known={known}
                 label={label}
+                layerId={activeLayer?.id ?? ''}
                 meta={meta}
                 node={node}
                 onDragEnd={effectDrag.end}
@@ -3785,13 +3789,24 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
 // ── 7. Effect rows and node editor ───────────────────────────────────────────
 
+/**
+ * The row's category and opacity text. The panel holds the pre-drag document through an
+ * opacity drag, so this is the only part of the row that follows the live percentage.
+ */
+function LiveEffectRowMeta({ known, layerId, meta, node }: { known: boolean; layerId: string; meta: string; node: AdjustmentNode }) {
+  const opacity = useLiveEffectOpacity(layerId, node.id);
+  return <>{known && opacity !== null && opacity !== (node.opacity ?? 1) ? effectRowMetaText({ ...node, opacity }) : meta}</>;
+}
+
 interface EffectRowProps {
   active: boolean;
   browsing: boolean;
   dragging: boolean;
   dropIndicator: EffectDropPosition | null;
   index: number;
+  known: boolean;
   label: string;
+  layerId: string;
   meta: string;
   node: AdjustmentNode;
   onDragEnd: () => void;
@@ -3806,7 +3821,7 @@ interface EffectRowProps {
   total: number;
 }
 
-function EffectRow({ active, browsing, dragging, dropIndicator, index, label, meta, node, onDragEnd, onDragLeave, onDragOver, onDragStart, onDrop, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
+function EffectRow({ active, browsing, dragging, dropIndicator, index, known, label, layerId, meta, node, onDragEnd, onDragLeave, onDragOver, onDragStart, onDrop, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
   const selectLabel = effectWorkspaceActionLabel('select', label);
   const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
   const toggleLabel = effectWorkspaceToggleLabel(label, node.enabled, unavailable);
@@ -3841,7 +3856,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
         <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11" data-effect-select-id={node.id} type="button">
           <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
           <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
-          <span className="block truncate text-[11px] text-secondary">{meta}{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
+          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
         </button>
       </Tooltip>
       <TooltipIconButton
@@ -3878,12 +3893,15 @@ interface EffectOpacityControlsProps {
   createGesture: EffectGestureFactory<number>;
   layerId: string;
   nodeId: string;
-  opacity: number;
   setEffectOpacity: NodeEditorProps['setEffectOpacity'];
 }
 
-/** Memoised: a parameter drag tick leaves the opacity row alone (its props do not change). */
-const EffectOpacityControls = memo(function EffectOpacityControls({ createGesture, layerId, nodeId, opacity, setEffectOpacity }: EffectOpacityControlsProps) {
+/**
+ * Memoised with stable props and reads the live opacity itself: a parameter drag tick leaves
+ * it alone, and an opacity drag tick re-renders only this row, not the node editor.
+ */
+const EffectOpacityControls = memo(function EffectOpacityControls({ createGesture, layerId, nodeId, setEffectOpacity }: EffectOpacityControlsProps) {
+  const opacity = useLiveEffectOpacity(layerId, nodeId) ?? 1;
   const opacityPercent = effectOpacityPercent({ opacity });
   return <>
     <div className="flex items-center justify-between text-[11px] text-muted">
@@ -3968,7 +3986,7 @@ function NodeEditor({
       </div>
       <AdjustmentDisclosure id="secondary">
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
-          opacity={node.opacity ?? 1} setEffectOpacity={setEffectOpacity} />
+          setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
