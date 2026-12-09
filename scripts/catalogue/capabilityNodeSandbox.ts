@@ -710,6 +710,8 @@ interface ActiveChildState {
   readonly ownsTempDir: boolean;
   readonly reader: ParentStdoutFrameReader;
   hadStrayStderr: boolean;
+  /** The first 512 bytes the child wrote to stderr (V8's heap-limit report lands here before it aborts). */
+  readonly stderrHead: () => string;
   onReply: ((headerRaw: string, payload: Buffer) => void) | null;
   onCrash: ((code: CapabilitySandboxErrorCode, debugDetail: string) => void) | null;
 }
@@ -852,6 +854,7 @@ function createNodeCapabilitySandboxSession(
       tempDir,
       ownsTempDir,
       hadStrayStderr: false,
+      stderrHead: () => stderrTail,
       onReply: null,
       onCrash: null,
       reader: createParentStdoutFrameReader({
@@ -1009,6 +1012,14 @@ function createNodeCapabilitySandboxSession(
         };
 
         const timer = setTimeout(() => {
+          // V8 prints its heap-limit report before it aborts, and on Linux the abort can wait on the
+          // core-dump handler past the deadline: a child that already reported running out of memory
+          // ran out of memory, whichever of the two events arrives first.
+          const stderrHead = child.stderrHead().trim();
+          if (classifyCapabilityRuntimeError(stderrHead) === 'capability-out-of-memory') {
+            finishFailure('capability-out-of-memory', `timeout:${timeoutMs}ms stderr:${stderrHead}`);
+            return;
+          }
           finishFailure('capability-deadline-exceeded', `timeout:${timeoutMs}ms`);
         }, timeoutMs);
 
