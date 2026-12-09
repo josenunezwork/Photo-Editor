@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1cd972f98f73390c4d2fb0c86fc71270639e92ff",
-  "editorRevision": "1cd972f98f73390c4d2fb0c86fc71270639e92ff",
+  "qualifiedBase": "a8a4e3dd6e1eb1a6414fbd3ab5eded885630e3bc",
+  "editorRevision": "a8a4e3dd6e1eb1a6414fbd3ab5eded885630e3bc",
   "files": [
     {
       "path": "index.html",
@@ -8956,8 +8956,8 @@
     },
     {
       "path": "src/lib/library/bulkIngestDuplicates.ts",
-      "sha256": "5fc0decee0cdfa491ff6b922348ff148e59730bcd85a59e89513d1acbe1be97e",
-      "bytes": 18608
+      "sha256": "269634481c7b09f43ead5706f654ee3db5e39c67e5ba2d8092fdb22c21e9019f",
+      "bytes": 31607
     },
     {
       "path": "src/lib/library/bulkIngestRead.ts",
@@ -9176,8 +9176,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoOpenLock.ts",
-      "sha256": "c0af725733fea0df2dfb40efc3d66386c24d71c2049bae599c79bc004ce94437",
-      "bytes": 4386
+      "sha256": "524715e4b4b11ee9206619780e17d31217181961ed260e1b8b659c589745ca7a",
+      "bytes": 4720
     },
     {
       "path": "src/lib/library/projectPhotoPrep.worker.ts",
