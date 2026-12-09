@@ -1075,7 +1075,9 @@ export function createGeneralImageSpendLedger(
     const shown = firstCallHoldMicros === null ? null : Math.min(firstCallHoldMicros, maxCallHoldMicros);
     if (!turnPlanned) state.turnFirstHoldMicros = shown;
     else if (state.turnFirstHoldMicros !== null && shown !== null) state.turnFirstHoldMicros = Math.min(state.turnFirstHoldMicros, shown);
-    const planned = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
+    // Extras are planned beside the first call's hold as shown: the regional hold beside a marked area (the Start line
+    // plans the same), else the service's per-call hold. Every call still reserves inside the allowance.
+    const planned = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: state.turnFirstHoldMicros ?? maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
     // The near-miss slot is kept apart: no call but the near-miss one can take it (`dispatchImageEdit`).
     const holds = planned.filter((_, index) => turnDeclaredExtras[index] !== 'near-miss');
     const nearMissIndex = turnDeclaredExtras.indexOf('near-miss');

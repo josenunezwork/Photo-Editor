@@ -1,5 +1,5 @@
 import { GeneralImageImageServiceError } from './errors';
-import { plannedExtraSlotHolds, shownTurnExtraSlots, type PaidTurnSlotKind } from './paidTurnCalls';
+import { declaredExtraPaidSlots, plannedExtraSlotHolds, shownTurnExtraSlots, turnMaySendGraphicPrint, type PaidTurnSlotKind } from './paidTurnCalls';
 import type { GeneralImageImageReceipt, GeneralImageTaskView } from './types';
 
 export function canAutoRetryPaidImageFailure(
@@ -80,6 +80,54 @@ export const GENERAL_IMAGE_PAID_CONTROLLER_METHODS = Object.freeze([
   'send',
 ] as const);
 
+/** The controller switches that decide which extra paid call slots a turn declares (`GeneralImageTaskControllerOptions`). */
+export interface GeneralImagePaidTurnRoutes {
+  readonly paidGraphicPrint?: boolean;
+  /** Absent means 'off'. */
+  readonly nearMissSecondPaid?: 'auto' | 'off';
+}
+
+/**
+ * The options a screen builds a task controller with: the screen routes, and for a pass begun where no paid line was
+ * shown (Ask's composer after a Keep) a one-call Start. The routes stay on, so the controller records every later turn
+ * as the panel's controls word it.
+ */
+export function screenControllerPaidOptions(turn?: Readonly<{ oneCall?: boolean }>): GeneralImagePaidTurnRoutes & Readonly<{ oneCallStart?: boolean }> {
+  return turn?.oneCall ? { ...GENERAL_IMAGE_SCREEN_PAID_ROUTES, oneCallStart: true } : GENERAL_IMAGE_SCREEN_PAID_ROUTES;
+}
+
+/**
+ * The routes the product screens build every task controller with (GeneralImageTaskHost) and word every paid control
+ * with (GeneralImageTaskPanel): one object, so a control is worded from the same switch that plans its turn. The
+ * near-miss second call is on (owner 2026-11-20 "refine near-miss results"; draft ADR g-nearmissui).
+ */
+export const GENERAL_IMAGE_SCREEN_PAID_ROUTES: GeneralImagePaidTurnRoutes = Object.freeze({ nearMissSecondPaid: 'auto' });
+
+/**
+ * The extra call slots a turn declares beside its first call; the controller plans exactly these and the paid
+ * controls show them, so the two cannot differ. `start`: a turn begun by `start` (Start, a retry, and every follow-up
+ * pass, which is a fresh `start`); a continuation of a stopped task (`start` false) never gets the near-miss slot.
+ * `turn` null: the input is not known yet (the controller's first view).
+ */
+export function paidTurnExtraSlots(
+  turn: Parameters<typeof turnMaySendGraphicPrint>[0] | null,
+  routes: GeneralImagePaidTurnRoutes,
+  start: boolean,
+): readonly PaidTurnSlotKind[] {
+  return declaredExtraPaidSlots({
+    graphicPrintRetry: routes.paidGraphicPrint !== false && turn !== null && turnMaySendGraphicPrint(turn),
+    nearMissRefine: start && routes.nearMissSecondPaid === 'auto',
+  });
+}
+
+/**
+ * The slots a follow-up pass declares: a fresh `start` whose input carries no approved references (the follow-up
+ * controller strips them), so never the print retry, and the near-miss slot when the routes have it on.
+ */
+export function followupPassExtraSlots(routes: GeneralImagePaidTurnRoutes | null | undefined): readonly PaidTurnSlotKind[] {
+  return paidTurnExtraSlots(null, routes ?? {}, true);
+}
+
 export interface PendingPaidActionDescription {
   readonly images: number;
   readonly heldMicros: number;
@@ -107,6 +155,19 @@ export interface PendingPaidActionState {
    * its turn may make. Absent: the view's.
    */
   readonly startExtraSlots?: readonly PaidTurnSlotKind[] | null;
+  /**
+   * The routes the controller behind these controls was built with. With the near-miss call on, the controls that can
+   * begin a follow-up pass (follow-up chips, Send or a correction on a finished draft) word that pass's slots
+   * (`followupPassExtraSlots`) instead of one image. Absent: the near-miss call is off and they show one image.
+   */
+  readonly routes?: GeneralImagePaidTurnRoutes | null;
+  /**
+   * The hold a first call beside a marked area is limited to (`regionalImageDisclosedHoldMicros`). The spend ledger
+   * plans a marked-area turn's extra slots beside that first hold, so the controls that begin a turn whose scope they
+   * cannot know (everything but Start and the Send card) plan beside the smaller of it and `perImageMicros`: they never
+   * show fewer tries than the turn plans. Absent: `perImageMicros`.
+   */
+  readonly regionalFirstCallHoldMicros?: number | null;
 }
 
 const ZERO_PENDING_PAID_ACTION: PendingPaidActionDescription = Object.freeze({
@@ -127,10 +188,13 @@ function remainingTurnImages(view: GeneralImageTaskView | null): number {
  * `perImage`. The controller plans the same turn with the largest hold for the first call and its own remainder,
  * so it never plans a slot this does not show.
  */
-function startTurnExtraHolds(declared: readonly PaidTurnSlotKind[], state: PendingPaidActionState, perImage: number): readonly number[] {
+function startTurnExtraHolds(declared: readonly PaidTurnSlotKind[], state: PendingPaidActionState, perImage: number, scopeKnown = true): readonly number[] {
+  const regional = state.regionalFirstCallHoldMicros;
+  const firstPlanned = !scopeKnown && regional !== null && regional !== undefined && Number.isSafeInteger(regional) && regional > 0
+    ? Math.min(perImage, regional) : perImage;
   return plannedExtraSlotHolds({
     declared,
-    firstCallHoldMicros: perImage,
+    firstCallHoldMicros: firstPlanned,
     maxCallHoldMicros: Math.max(perImage, state.maxCallHoldMicros ?? 0),
     headroomMicros: state.remainingAllowanceMicros,
   });
@@ -161,8 +225,16 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   const startTurn = (fromForm = false) => {
     const formSlots = state.startExtraSlots ?? null;
     const declared = formSlots === null ? taskSlots : fromForm ? formSlots : shownTurnExtraSlots(formSlots, taskSlots);
-    extraHolds = startTurnExtraHolds(declared, state, perImage);
+    extraHolds = startTurnExtraHolds(declared, state, perImage, fromForm);
     countsTries = declared.length > 0;
+    return 1 + extraHolds.length;
+  };
+  // A turn that may be a fresh follow-up pass: one image, or that pass's declared slots when the routes plan any.
+  const followupTurn = () => {
+    const declared = followupPassExtraSlots(state.routes);
+    if (declared.length === 0) return 1;
+    extraHolds = startTurnExtraHolds(declared, state, perImage, false);
+    countsTries = true;
     return 1 + extraHolds.length;
   };
   const activeTurn = () => {
@@ -192,16 +264,19 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
       break;
     case 'proceed':
     case 'retry-option':
+      images = 1;
+      break;
     case 'followup-chips':
     case 'canvas-correction':
-      images = 1;
+      images = followupTurn();
       break;
     case 'send':
       // Steering or resuming an active/held turn continues under that turn's remaining paid calls;
-      // revoking an in-flight variant batch or starting a correction/continuation starts a 1-image turn.
+      // revoking an in-flight variant batch or starting a correction/continuation starts a new turn, which on a
+      // finished draft may be a follow-up pass.
       images = view && ACTIVE_OR_HELD_TURN_PHASES.has(view.phase) && !view.imageVariantsPending
         ? activeTurn()
-        : 1;
+        : followupTurn();
       break;
     case 'whole-photo-confirm':
       if (pendingTurn && pendingTurn.pausedProposalImages !== null) {
