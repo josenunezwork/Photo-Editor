@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +13,11 @@ import {
   LOST_ACK_CALL,
   NO_COVERAGE_NOTICE,
   parseGateArgv,
+  heldResourcesLine,
   REPORT_PATH,
+  REPORT_WRITTEN,
+  runChild,
+  stalledExitCode,
   stripAnsi,
   verdictAnnotation,
   type VitestJsonReport,
@@ -340,5 +345,91 @@ describe('the sharded, no-coverage mode', () => {
     expect(isCliInvocation('file:///elsewhere/ci-unit-gate.ts', entry, 'test:ci')).toBe(true);
     expect(isCliInvocation('file:///elsewhere/ci-unit-gate.ts', entry, 'test:coverage:ci')).toBe(true);
     expect(isCliInvocation('file:///elsewhere/ci-unit-gate.ts', entry, 'test')).toBe(false);
+  });
+});
+
+/** True while a process with this pid still exists. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitUntilGone(pid: number): Promise<boolean> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (!alive(pid)) return true;
+    await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+  }
+  return !alive(pid);
+}
+
+/** Runs a synthetic node child through the gate's runner, collecting what it printed. */
+async function runNode(script: string, graceMs: number) {
+  let output = '';
+  const started = Date.now();
+  const result = await runChild(process.execPath, ['-e', script], {
+    cwd: tmpdir(),
+    shell: false,
+    graceMs,
+    onChunk: (chunk) => {
+      output += chunk;
+    },
+  });
+  return { result, output, elapsedMs: Date.now() - started };
+}
+
+describe('the child runner', () => {
+  it('does not hang when vitest reports and then keeps a handle open', async () => {
+    // Run 48358445437: summary and JSON report printed, then no exit for 96 minutes.
+    const { result, output, elapsedMs } = await runNode(
+      `console.log(process.pid); console.log(${JSON.stringify(`${REPORT_WRITTEN} /tmp/report.json`)}); setInterval(() => {}, 1000);`,
+      300,
+    );
+
+    expect(result).toEqual({ exitCode: null, stalledAfterReport: true, stdioHeldAfterExit: false });
+    expect(elapsedMs).toBeLessThan(5_000);
+    expect(output).toContain('stopping its process group');
+    expect(await waitUntilGone(Number(output.split('\n')[0]))).toBe(true);
+  });
+
+  it('keeps the real exit code when the child exits but a grandchild holds its output', async () => {
+    const { result, output } = await runNode(
+      "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });"
+      + ' console.log(c.pid); setTimeout(() => process.exit(3), 100);',
+      300,
+    );
+
+    expect(result).toEqual({ exitCode: 3, stalledAfterReport: false, stdioHeldAfterExit: true });
+    expect(await waitUntilGone(Number(output.split('\n')[0]))).toBe(true);
+  });
+
+  it('returns an ordinary exit unchanged and waits for a slow child that has not reported', async () => {
+    const { result } = await runNode('setTimeout(() => process.exit(2), 600);', 100);
+
+    expect(result).toEqual({ exitCode: 2, stalledAfterReport: false, stdioHeldAfterExit: false });
+  });
+});
+
+describe('a stopped child', () => {
+  it('stands in green only for a green report with no unhandled error and no coverage step', () => {
+    expect(stalledExitCode(report({ files: 3 }), 'Test Files  3 passed (3)', false)).toBe(0);
+  });
+
+  it('derives a red code for a stalled red run', () => {
+    expect(stalledExitCode(report({ files: 3, failedFiles: 1, failedTests: 1 }), '', false)).toBe(1);
+    expect(stalledExitCode(null, '', false)).toBe(1);
+    expect(stalledExitCode(report({ files: 3 }), 'Vitest caught 1 unhandled error during the test run.', false)).toBe(1);
+    // A coverage run reports coverage after the JSON report: stopped there, its thresholds were never checked.
+    expect(stalledExitCode(report({ files: 3 }), '', true)).toBe(1);
+  });
+
+  it('names the gate process handles left at exit, ignoring its terminals', () => {
+    expect(heldResourcesLine(['TTYWrap', 'TTYWrap'])).toBeNull();
+    expect(heldResourcesLine(['TTYWrap', 'ProcessWrap', 'PipeWrap', 'PipeWrap', 'Timeout'])).toBe(
+      'ci-unit-gate: exiting with handles still open in the gate process: ProcessWrap, PipeWrap x2, Timeout.',
+    );
   });
 });
