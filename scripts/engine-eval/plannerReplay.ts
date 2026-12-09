@@ -42,8 +42,8 @@ import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isEntryModule } from '../lib/isEntryModule';
-import { AGY_CLI_DEFAULT_EXECUTABLE } from '../generalImageWorker/agyCliProcess';
-import { createAgyCliGeneralImageProviderBackend, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProvider';
+import { AGY_CLI_DEFAULT_EXECUTABLE, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProcess';
+import { createAgyCliGeneralImageProviderBackend } from '../generalImageWorker/agyCliProvider';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
 import { assertCaptureDevelopmentPath } from './frozenCapture';
