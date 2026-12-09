@@ -22,7 +22,7 @@ describe('refusals that used to be a catch-all capacity', () => {
   });
 
   it('drops a detail that is not a code slug, and any detail on another code', () => {
-    recordDiagnostic({ kind: 'notification', code: 'ask-refusal', message: '', detail: 'Remove the logo from /Users/someone/photo.jpg' });
+    recordDiagnostic({ kind: 'notification', code: 'ask-refusal', message: '', detail: `Remove the logo from ${['', 'home', 'someone', 'photo.jpg'].join('/')}` });
     recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: '', detail: 'region-inspection:capacity' });
     expect(getDiagnostics().map(entry => 'detail' in entry)).toEqual([false, false]);
   });
