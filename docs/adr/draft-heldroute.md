@@ -75,3 +75,22 @@ the device, or price hold is changed by this draft. A provider's pixels never re
 - A ceiling on `--spend-cap` (today any positive amount is accepted).
 - The price now comes from the reviewed `gemini-nano-banana-3` row in `imagePrices.ts` (reservation: its 1K regional
   bound, about $0.135; actual: its usage arithmetic).
+
+## Round 3: the product body is not repainted
+
+The baseline released pale products with white blocks in them. The cause was the backdrop step's clear-glass
+rule: an opaque pixel within the sweep tolerance of the measured backdrop was repainted as backdrop, in
+sweep-cell blocks, whether or not the product was glass. The look runner now asks for that rule only where
+glass was recognised (`glassBodyOnlyWhenRecognised`); other callers are unchanged and stay pinned.
+
+That rule also did one useful thing by accident: it cleared backdrop seen through a gap the outline had
+closed over, such as a mug's handle. That is now done on purpose. A patch is cleared only when it matches the
+backdrop closely and at least three quarters of its surround is product that plainly does not, so a pale
+product on a pale backdrop is left alone.
+
+A release-time guard backs this whatever the cause: if more than 0.5% of the pixels well inside the outline
+leave the step changed by 16 levels or more (tone curves aside, cleared gaps aside), the photo is held as
+`product-body-altered`.
+
+Not covered: the Prepare stage renders through its own call and keeps the old rule. Turning the option on
+there was tried and made its outputs worse without further work, so it is left and reported.
