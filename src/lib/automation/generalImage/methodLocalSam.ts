@@ -331,6 +331,11 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     const smooth = deriveSmoothBackdropSubject(cleanSource, working);
     attempts.push({ route: SMOOTH_BACKDROP_ROUTE, reason: smooth.status === 'admitted' ? null : smooth.reason });
     if (smooth.status === 'refused' && !smooth.quietBackdrop) return refuse(route, reason);
+    // This route may only add an outline or say that a studio photo has none. Its piece count and frame contact are
+    // read from a last-resort outline, so they never replace the reason an earlier route gave.
+    if (smooth.status === 'refused' && smooth.reason !== 'not-separated') return refuse(route, reason);
+    // A cluttered frame that the busy-scene reader calls a room stays a room, however clean its outer band is.
+    if (smooth.status === 'refused' && smooth.clutter && classical.busy && roomLikeBackdrop(busyScene ?? measureBusyScene(working))) return refuse(route, reason);
     // A studio backdrop is not a room: the busy-scene reading is dropped, and a hold says what is missing (an outline).
     busyScene = null;
     return smooth.status === 'admitted' ? outcome(SMOOTH_BACKDROP_ROUTE, { alpha: smooth.alpha, confidence: smooth.confidence })

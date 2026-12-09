@@ -229,13 +229,13 @@ const COMPASS_DIRS = [
   [-1, -1], [1, -1], [-1, 1], [1, 1],
 ] as const;
 
+/** A body pixel moved at least this many levels in a channel, over more than this share of the body, was repainted. */
+const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
+
 /**
  * Unmixes background colour spill across soft cutout edges in linear light and normalizes
  * pure backdrop transmission inside clear glass when a studio-sweep model is available.
  */
-/** A body pixel moved at least this many levels in a channel, over more than this share of the body, was repainted. */
-const BODY_ALTERED_LEVELS = 16, BODY_ALTERED_SHARE = 0.005;
-
 export function decontaminateSubjectForeground(input: {
   readonly width: number;
   readonly height: number;
@@ -895,10 +895,6 @@ export function addSubjectContactShadow(
   return output;
 }
 
-/**
- * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
- * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
- */
 /** Share of a patch's surround that must be product, clearly unlike the backdrop, for the patch to be a see-through gap. */
 const ENCLOSED_BACKDROP_CONTRAST = 0.75;
 /** Share of a patch's surround that may lie outside the outline before it stops counting as enclosed. */
@@ -981,6 +977,10 @@ function findEnclosedBackdrop(input: {
   return any ? enclosed : null;
 }
 
+/**
+ * Replaces the background behind a subject matte at 1:1 resolution with edge decontamination
+ * and configurable contact-shadow preservation or synthesis. Shared by Ask and batch stages.
+ */
 export function replaceSubjectBackground(options: SubjectBackgroundFillOptions): SubjectBackgroundFillResult {
   const { width, height, rgba, subjectAlpha, shadow = 'keep', sweep = null, toneLuts = null } = options;
   const background = options.background ?? WHITE;
