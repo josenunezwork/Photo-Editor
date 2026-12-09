@@ -35,12 +35,14 @@ async function run(first: 'refused' | 'lost', second: 'refused' | 'lost' | 'wins
   }
   const paidAreas: number[] = [];
   const asked: number[] = [];
+  const dropped: string[] = [];
   const outcome = await runLayerProgramFlow({
     ...f.flowInput,
     goal: 'Remove the white charging cable.',
     scene: { ...f.flowInput.scene, markRemoval: undefined, parts: [{ id: 's1', kind: 'mark', label: 'cable', reliable: true, box: { left: 3300, top: 3000, right: 6700, bottom: 4200 } }] },
     hasImageServiceCapacity: () => true,
     hasPaidComparisonCapacity: () => true,
+    onRegionalRepairTrace: event => { if (event.stage === 'dropped') dropped.push(`${event.dropped!.exit}:${event.dropped!.branch}`); },
     ...(mayRetry === undefined ? {} : { maySendAnotherPaidCall: () => { asked.push(paidAreas.length); return mayRetry; } }),
     propose: async context => context.mode === 'plan' ? plan
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
@@ -64,7 +66,7 @@ async function run(first: 'refused' | 'lost', second: 'refused' | 'lost' | 'wins
   const raster = 'execution' in outcome ? outcome.execution?.raster : undefined;
   let paidInside = 0;
   for (let i = 0; i < mask.length; i++) if (mask[i] && raster?.data[i * 4] === 124 && raster.data[i * 4 + 1] === 127) paidInside++;
-  return { paidAreas, asked, paidShare: paidInside / mask.filter(Boolean).length, attempts: attemptsOf(outcome) };
+  return { paidAreas, asked, dropped, paidShare: paidInside / mask.filter(Boolean).length, attempts: attemptsOf(outcome) };
 }
 
 it('keeps a removal to one paid call when the host does not admit another', async () => {
@@ -99,4 +101,11 @@ it('never sends a third draft: a second refusal or loss leaves the local draft',
     // The host was asked once, after the first draft failed.
     expect(result.asked, result.attempts).toEqual([1]);
   }
+});
+
+it('records which exit dropped each paid draft, and on which condition', async () => {
+  expect((await run('refused', 'wins', false)).dropped).toEqual(['restore-incumbent:device-check']);
+  expect((await run('lost', 'wins', false)).dropped).toEqual(['restore-incumbent:comparison']);
+  expect((await run('refused', 'lost', true)).dropped).toEqual(['restore-incumbent:device-check', 'restore-incumbent:comparison']);
+  expect((await run('lost', 'wins', true)).dropped).toEqual(['restore-incumbent:comparison']);
 });

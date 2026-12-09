@@ -143,7 +143,8 @@ const MAIN: Record<string, ReturnType<typeof fingerprint>> = {
   'adjust+removal/clean': { status: 'completed', verdict: '5a13697efa712ae6', modelCalls: 1, reviews: 1, repairTurns: 0, paid: 0, trace: '538bdc61b4e30c84', raster: '77959130887583f6' },
   'adjust+removal/ghost': { status: 'completed', verdict: '5a13697efa712ae6', modelCalls: 1, reviews: 1, repairTurns: 0, paid: 0, trace: 'e25e0d5ae86e98b4', raster: '3a7592cf6c716f4a' },
   'removal+corner/clean': { status: 'completed', verdict: '5a13697efa712ae6', modelCalls: 1, reviews: 1, repairTurns: 0, paid: 0, trace: 'd3f4e30c41be78ae', raster: 'bbdca62cde4b0b04' },
-  'removal+corner/ghost': { status: 'completed', verdict: '5a13697efa712ae6', modelCalls: 1, reviews: 1, repairTurns: 0, paid: 1, trace: '05479277286aad57', raster: '7ade246a0ae2fc77' },
+  // The trace here gained one event: the paid draft this run drops is now recorded (stage 'dropped'). Everything else is main's.
+  'removal+corner/ghost': { status: 'completed', verdict: '5a13697efa712ae6', modelCalls: 1, reviews: 1, repairTurns: 0, paid: 1, trace: '407f4f10cebb1e96', raster: '7ade246a0ae2fc77' },
 };
 
 it('a clean removal followed by exposure +0.5 reads clean: no paid call and no dossier lines on the review', async () => {
