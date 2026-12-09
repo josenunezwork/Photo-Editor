@@ -261,12 +261,12 @@ const branchExpectations = {
     absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
   },
   zoom: {
-    present: () => screen.getByText('Ready'),
-    absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+    present: () => screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+    absent: () => screen.queryByLabelText('Move auto-select'),
   },
   hand: {
-    present: () => screen.getByText('Ready'),
-    absent: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+    present: () => screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+    absent: () => screen.queryByLabelText('Move auto-select'),
   },
 } satisfies Record<ToolId, BranchExpectation>;
 
@@ -312,8 +312,8 @@ const expectedBranchFamily = {
   directSelect: 'anchors',
   shape: 'vector',
   picker: 'picker',
-  zoom: null,
-  hand: null,
+  zoom: 'viewport',
+  hand: 'viewport',
 } satisfies Record<ToolId, BranchFamily | null>;
 
 beforeEach(() => {
@@ -434,8 +434,9 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-pressure',
         'paint-spacing',
         'paint-smoothing',
+        'paint-guide',
       ]);
-      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing']);
+      expect(groups.map((element) => element.getAttribute('aria-label'))).toEqual(['Blend mode', 'Symmetry', 'Flow', toolOptionsBarCopy.brushPressure, 'Spacing', 'Smoothing', 'Recipe']);
       const flow = within(popover).getByRole('slider', { name: 'Brush flow' });
       expect(within(popover).getByRole('combobox', { name: 'Symmetry painting mode' })).not.toBeNull();
       expect(within(popover).getByRole('spinbutton', { name: 'Brush spacing' })).not.toBeNull();
@@ -465,6 +466,7 @@ describe('ToolOptionsBar overflow into More', () => {
         'paint-pressure',
         'paint-spacing',
         'paint-smoothing',
+        'paint-guide',
       ]);
       expect(within(region).queryByRole('button', { name: toolOptionsBarCopy.more })).toBeNull();
     } finally {
@@ -1200,23 +1202,19 @@ describe('paint controls', () => {
   });
 });
 
-describe('ToolOptionsBar identity icon', () => {
-  it.each([['brush', 'lucide-brush'], ['zoom', 'lucide-zoom-in'], ['marquee', 'lucide-square-dashed']] as const)('shows the %s tool icon, not the generic sliders glyph', (tool, iconClass) => {
-    renderReadyBar(tool);
-    const identity = screen.getAllByRole('status').find((el) => el.getAttribute('aria-label')?.startsWith(TOOL_LABELS[tool] + ' tool'))!;
+describe('ToolOptionsBar magnetic lasso guidance', () => {
+  it('names Esc in the guide pill tooltip, as the hint and cheat sheet now do', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('magneticLasso');
 
-    expect(identity.querySelector('svg')?.getAttribute('class')).toContain(iconClass);
-    expect(identity.querySelector('.lucide-sliders-horizontal')).toBeNull();
-  });
-});
+    // The guide pill, not the tool identity block: its text is the live readout
+    // `selectionToolGuideText` builds for this tool.
+    const pill = screen.getByText(/Edge contrast /);
+    await user.hover(pill);
 
-describe('ToolOptionsBar selection recipe pill', () => {
-  it.each(['marquee', 'lasso', 'magneticLasso', 'wand'] as const)('does not restate the %s sliders in a recipe pill', (tool) => {
-    renderReadyBar(tool);
-
-    expect(screen.queryByText(/Edge contrast /)).toBeNull();
-    expect(screen.queryByText(/^Selection ·/)).toBeNull();
-    expect(screen.queryByText(/^Wand ·/)).toBeNull();
+    const tip = await screen.findByRole('tooltip');
+    expect(tip.textContent).toBe('Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary, Esc cancels.');
+    expect(tip.textContent?.endsWith('Esc cancels.')).toBe(true);
   });
 });
 
@@ -1572,13 +1570,66 @@ describe('preset and specialist controls', () => {
     expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
   });
 
-  it('leaves zoom to the view bar: Zoom and Hand carry no zoom cluster', () => {
-    renderReadyBar('zoom');
-    for (const tool of ['zoom', 'hand'] as const) {
-      setTool(tool);
-      expect(screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' })).toBeNull();
-      expect(screen.queryByRole('button', { name: /zoom in|zoom out|fit|100%/i })).toBeNull();
+  it('scrubs the Zoom label into one zoom on release, and Escape leaves the zoom where it was', () => {
+    // jsdom ships no PointerEvent; without one fireEvent drops `clientX`.
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 1; }
+    });
+    try {
+      useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
+      renderReadyBar('zoom');
+      act(() => useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } }));
+      const zoom = screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
+      const grip = zoom.closest('label')?.querySelector('[data-scrub-label]') as HTMLElement;
+      expect(grip?.textContent).toBe('Zoom');
+      const before = useEditorStore.getState().viewport;
+
+      fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
+      fireEvent.pointerMove(grip, { clientX: 140, pointerId: 1 });
+      expect(zoom.value).toBe('60');
+      // Nothing zooms while dragging: the draft settles once on release.
+      expect(useEditorStore.getState().viewport).toBe(before);
+      fireEvent.pointerUp(grip, { clientX: 140, pointerId: 1 });
+      expect(useEditorStore.getState().viewport.zoom).toBe(0.6);
+
+      const settled = useEditorStore.getState().viewport;
+      fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 2 });
+      fireEvent.pointerMove(grip, { clientX: 200, pointerId: 2 });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(grip, { clientX: 200, pointerId: 2 });
+      expect(useEditorStore.getState().viewport).toBe(settled);
+      expect(zoom.value).toBe('60');
+    } finally {
+      vi.unstubAllGlobals();
     }
+  });
+
+  it('converts typed zoom percentages, rejects an empty edit, and reflects viewport clamps', () => {
+    useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
+    renderReadyBar('zoom');
+    act(() => useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } }));
+    const zoom = screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
+    expect(zoom.value).toBe('50');
+
+    fireEvent.change(zoom, { target: { value: '1' } });
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
+    fireEvent.keyDown(zoom, { key: 'Enter' });
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
+    expect(zoom.value).toBe('2');
+
+    fireEvent.change(zoom, { target: { value: '10000' } });
+    fireEvent.blur(zoom);
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(zoom.value).toBe('6400');
+
+    fireEvent.change(zoom, { target: { value: '' } });
+    fireEvent.blur(zoom);
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(zoom.value).toBe('6400');
+
+    act(() => useEditorStore.getState().zoomTo(1.25));
+    expect(zoom.value).toBe('125');
   });
 });
 
@@ -1698,6 +1749,7 @@ describe('the clone and healing source have a control, not only a key', () => {
       toolOptionsBarCopy.cloneSourceRefusal,
       toolOptionsBarCopy.healCheckedSourceRefusal,
       toolOptionsBarCopy.healBoundedSourceRefusal,
+      toolOptionsBarCopy.cloneRecipeTooltip,
       toolOptionsBarCopy.healRecipeTooltip,
     ];
 

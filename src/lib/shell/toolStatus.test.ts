@@ -1642,7 +1642,7 @@ describe('status-bar field density', () => {
   // string truncates into its own tooltip rather than crowding a neighbour --
   // but only while this gate is where it is.
   it('keeps the selection field gated where a longer label cannot crowd a neighbour', () => {
-    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 7 });
+    expect(statusBarFieldMeta('selection')).toMatchObject({ minWidth: 1536, rank: 6 });
   });
 
   it('never asks a more important field for a wider window', () => {
@@ -1673,9 +1673,7 @@ describe('status-bar field density', () => {
     for (const id of ids) {
       const meta = statusBarFieldMeta(id);
 
-      // The document size is the one deliberate exception: a short "W × H px" readout the owner wants
-      // from 1280 px; the Hint's 380 px floor still fits beside it.
-      if (!meta.className.includes('shrink-0') || id === 'document-size') {
+      if (!meta.className.includes('shrink-0')) {
         continue;
       }
 
@@ -1684,12 +1682,6 @@ describe('status-bar field density', () => {
         id + ' arrives at ' + meta.minWidth.toString() + 'px as a field that cannot give way, which crowds the Hint at 1280',
       ).toBe(true);
     }
-  });
-
-  it('shows the document size from 1280 and the pipeline and target only from 1536', () => {
-    expect(statusBarFieldMeta('document-size').minWidth).toBe(1280);
-    expect(statusBarFieldMeta('color-pipeline').minWidth).toBe(1536);
-    expect(statusBarFieldMeta('target').minWidth).toBe(1536);
   });
 
   it('keeps the layer readout ahead of the Hint', () => {

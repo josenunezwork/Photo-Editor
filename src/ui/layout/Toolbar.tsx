@@ -70,7 +70,7 @@ interface ToolbarEntry {
  * the model layer must not import lucide — every layer imports the registry, so an icon map there
  * would drag lucide into cold chunks. Exhaustive by type; the registry owns every other tool fact.
  */
-export const toolIcons: Record<ToolId, LucideIcon> = {
+const toolIcons: Record<ToolId, LucideIcon> = {
   move: Move,
   transform: Frame,
   marquee: SquareDashed,
