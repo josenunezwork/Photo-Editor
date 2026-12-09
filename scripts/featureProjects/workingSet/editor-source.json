@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "58c11e6662f44aab662cfd767e9e55262c016573",
-  "editorRevision": "58c11e6662f44aab662cfd767e9e55262c016573",
+  "qualifiedBase": "6deb50902e097536d219744fc625fe0a6b0a317b",
+  "editorRevision": "6deb50902e097536d219744fc625fe0a6b0a317b",
   "files": [
     {
       "path": "index.html",
@@ -10130,6 +10130,11 @@
       "bytes": 721
     },
     {
+      "path": "src/lib/shell/askEnergyChrome.ts",
+      "sha256": "9b288afa67f322d96271ba67be2670f031268970591db91bcc5a100e808b76c8",
+      "bytes": 1273
+    },
+    {
       "path": "src/lib/shell/askEntryCopy.ts",
       "sha256": "fb5dc13a133ba2c1e746920f0b3e449063b9b809c02803f5f49ea66642f7d4f9",
       "bytes": 2707
@@ -11466,8 +11471,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askEnergy.ts",
-      "sha256": "cccd6465b683dcd70de93155d496d79dc5bb8d557766fb753cabcacd90c7d8ae",
-      "bytes": 6066
+      "sha256": "0c703f115bb334a93a702dad72fe50eb81a35c401196e72b59a09521f457b356",
+      "bytes": 5248
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askEnginePrompt.ts",
@@ -15441,8 +15446,8 @@
     },
     {
       "path": "src/ui/layout/LocalAgentRunShortcut.tsx",
-      "sha256": "c464e89f249d94abe1444cb9bf564afd7e095e220e1d1f4100c0d0cf49591491",
-      "bytes": 2424
+      "sha256": "199c915a81270b5cd41407930b3a1a01a0e597bbc5ab1f084ca2245ed620e353",
+      "bytes": 2400
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
