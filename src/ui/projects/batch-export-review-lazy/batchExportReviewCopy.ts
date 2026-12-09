@@ -24,7 +24,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   projectTitle: 'Export Photos',
   lookTitle: 'Export Kept Photos',
   description: 'Review the export settings. Your choices are remembered on this device.',
-  lookDescription: 'Naming and the CSV list are remembered on this device. Size and format follow this export only.',
+  // Matches rememberLookExportChoices: naming and both CSV choices are saved when the export starts.
+  lookDescription: 'Naming and the list and audit CSV choices are remembered on this device when you export. Size and format follow this export only.',
   groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write', moreOptions: 'More options' },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
