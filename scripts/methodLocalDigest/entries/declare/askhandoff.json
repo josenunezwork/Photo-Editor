@@ -1,0 +1,1 @@
+{"lane":"askhandoff","files":["src/lib/automation/agent/creativePartner/assignmentValidation.ts"],"kind":"equivalent","reason":"Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."}
