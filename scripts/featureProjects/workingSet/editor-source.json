@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "02d27e24f3f48c92d095918dafdae818396dd7a2",
-  "editorRevision": "02d27e24f3f48c92d095918dafdae818396dd7a2",
+  "qualifiedBase": "6c84adebb44832a685f18a0e482f37925d97ddca",
+  "editorRevision": "6c84adebb44832a685f18a0e482f37925d97ddca",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "8afccb4796318faf8c96560da6f9fac2af75e8b36b2ac265b57c7b761fe6f17c",
-      "bytes": 116606
+      "sha256": "800f5c2caaaa67c622c8086c67482f3331f9baa8bae61daf59cb1c55d5e44cbd",
+      "bytes": 116958
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "407bd39a420eeaec588fd6671c4593dca7f52b3ba5feed153c24237641b4e548",
-      "bytes": 167209
+      "sha256": "aafdea259499f5959f0c97fc8a096577556e119c489cf891db86a834bcf93dc9",
+      "bytes": 167378
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2916,8 +2916,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/imageRouteAvailability.ts",
-      "sha256": "f6a88cce32e80b6e3c6151df369621802e5f935ada61a2fa4d81d23c8ebb0749",
-      "bytes": 3584
+      "sha256": "66de06f205723d7a524f7c44bd7a73510da8ecf56ddc2e717945373e31f240f8",
+      "bytes": 3617
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFindings.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "39b45acfeeb1492f5ba9fdf6eeb3c9daa9e41fc90d7343c8412d51b1b7e349bf",
-      "bytes": 355587
+      "sha256": "acf8954591dbfd942d09473557ee1dd641e285bd2679a24a0d82514a809049d6",
+      "bytes": 358351
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6691,8 +6691,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/throughInkHardware.ts",
-      "sha256": "0c4663f29e136b20e76db1ca1cb10276602fb1889947cf69411597bd1b678854",
-      "bytes": 115415
+      "sha256": "1db8e92ee4d0d46c854943708041e9b8ebb8f55533e9c67f32e91ae3d2fd5044",
+      "bytes": 116834
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
