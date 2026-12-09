@@ -1,0 +1,6 @@
+{
+  "lane": "k-isnetgate",
+  "files": ["src/lib/automation/generalImage/methodLocalSam.ts", "src/lib/segmentation/localObjectSubject.ts"],
+  "kind": "identity-change",
+  "reason": "Busy-scene photos whose smooth-backdrop cutout refuses stray-edges with the leaked-outline signature (quiet outer band, edgeShare <= 0.1, strayShare within the cutout limit, strayPerContour >= 0.6, frame contact <= the clipped limit) now ask the on-device object model before the smooth-backdrop refusal; an admitted object-model matte can release photos that were held not-separated. Every other photo keeps its answer."
+}
