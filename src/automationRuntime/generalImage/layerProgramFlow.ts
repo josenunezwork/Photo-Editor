@@ -1887,6 +1887,24 @@ export function resolveCornerRepairWitness({
  * 4. Single-turn Review (skipped when deterministic-only or `!sharePreviews`), fenced by `steerEpoch`
  * 5. Monotonic layer-scoped host-first Repair (`nextRepair`), stopping ONLY on engine judgement (`clean`, `look`, `cannot-meet`) or safety limits.
  */
+/**
+ * Every layer id in the removal lineage connected to `layerId`, walked in both directions: a touch-up and the layer it is
+ * over, a repair attempt's target and its replacement layers. Disjoint removals stay separate components.
+ */
+export function removalSpendLineage(program: LayerProgram, layerId: string): ReadonlySet<string> {
+  const edges = new Map<string, Set<string>>();
+  const link = (a: string, b: string) => {
+    if (a === b) return;
+    (edges.get(a) ?? edges.set(a, new Set()).get(a)!).add(b);
+    (edges.get(b) ?? edges.set(b, new Set()).get(b)!).add(a);
+  };
+  for (const layer of [...program.pre, ...program.post]) if (layer.kind === 'patch' && layer.over) link(layer.id, layer.over);
+  for (const attempt of program.attempts) for (const id of attempt.replacementLayerIds ?? []) link(attempt.layerId, id);
+  const component = new Set([layerId, ...repairLayerLineage(program, layerId)]);
+  for (const id of component) for (const next of edges.get(id) ?? []) component.add(next);
+  return component;
+}
+
 export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgramFlowOutcome> {
   const {
     programId,
@@ -2534,14 +2552,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let feasibilityHeld = false;
   const sessionSpentRemovals = input.spentPaidRemovals ?? new Set<string>();
   /**
-   * One paid call per removal on this photo. A removal has spent when any id in its repair lineage (the layer it replaced,
-   * the layer it touches up) is in either book for this source: the session's spent set, written by the regional,
-   * clean-plate and surgical routes, or the surgical claim. Writes keep the literal id; the walk happens on read with the
-   * program the caller holds, so stored session state keeps its shape. Without a program only the layer's own id counts.
+   * One paid call per removal on this photo. A removal has spent when any id in its connected repair lineage is in either
+   * book for this source: the session's spent set, written by the regional, clean-plate and surgical routes (and by the
+   * keep-local win for the retained local copy), or the surgical claim. The lineage is walked both ways (the layer it
+   * replaced or touches up, the layers that replaced or touch it up, and so the siblings of a split), so whichever member
+   * spent first, every other member reads spent. Writes keep the literal id; the walk happens on read with the program the
+   * caller holds, so stored session state keeps its shape. Without a program only the layer's own id counts.
    */
   const spentRemovalLayers = {
     has: (layerId: string, program: LayerProgram | null) => {
-      const ids = program ? new Set([layerId, ...repairLayerLineage(program, layerId)]) : [layerId];
+      const ids = program ? removalSpendLineage(program, layerId) : [layerId];
       for (const id of ids) {
         if (sessionSpentRemovals.has(`${sourceSha256}\u0000${id}`) || paidCache.hasSurgicalAttempt(sourceSha256, id)) return true;
       }
@@ -4448,6 +4468,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               continue;
             }
             const { localId } = retained;
+            // The retained local copy is the same removal under a new id: book it spent so no later turn pays for it again.
+            spentRemovalLayers.add(localId);
             const traces = evidence.localExecution.traces.map(trace => trace.layerId === evidence.layer.id ? { ...trace, layerId: localId } : trace);
             const last = traces.reduce((index, trace, i) => memberIds.has(trace.layerId) || trace.layerId === localId ? i : index, -1);
             traces.splice(last + 1, 0, paidTrace);
