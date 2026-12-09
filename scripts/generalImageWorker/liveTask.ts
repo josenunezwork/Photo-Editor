@@ -105,15 +105,15 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   });
 }
 
+/** The live task runs with the near-miss second call on (its own slot, within --max-image-cost); the product UI leaves it off. */
+export const LIVE_TASK_NEAR_MISS = 'auto' as const;
+
 /**
  * What the paid control beside Start shows for this request, by the rule the panel uses, for the receipt: one image,
  * its tries and the most they hold. Null without an image allowance, and for a marked-area run: there the panel
  * shows the smaller regional hold of the worker's own service, which this tool does not read, so it records no line
  * instead of one the panel would not have shown.
  */
-/** The live task runs with the near-miss second call on (its own slot, within --max-image-cost); the product UI leaves it off. */
-export const LIVE_TASK_NEAR_MISS = 'auto' as const;
-
 export function liveTaskPaidShownBeforeStart(
   options: Pick<LiveTaskOptions, 'maxImageCostMicros' | 'paidGraphicPrint' | 'markedArea'>,
   planner: Pick<GeneralImageLauncherBackendConfiguration, 'imageCost'>,
