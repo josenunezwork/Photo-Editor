@@ -3,7 +3,9 @@ import { useEditorStore } from '@/state/editorStore';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   cancelAskAreaPendingRequest,
+  askAreaClearedBySize,
   clearAskMarkedArea,
+  hasMarkedAskAreaBefore,
   toggleAskAreaToolMode,
   useActiveAskArea,
 } from './askAreaState';
@@ -98,8 +100,11 @@ export function AskAreaComposerBar({
         : area.toolMode === 'brush'
           ? (area.hasArea ? ASK_AREA_COPY.brushRefineHint : ASK_AREA_COPY.brushHint)
           : null;
+  const sizeNotice = !area.hasArea && askAreaClearedBySize(openDocument);
+  const firstRunHint = includeTools && !area.hasArea && area.toolMode === 'idle' && !hasMarkedAskAreaBefore();
+  const shownHint = toolHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : firstRunHint ? ASK_AREA_COPY.firstRunHint : null);
 
-  if (!includeTools && !area.hasArea && toolHint === null) {
+  if (!includeTools && !area.hasArea && shownHint === null) {
     return null;
   }
 
@@ -130,10 +135,10 @@ export function AskAreaComposerBar({
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
       ) : null}
-      {toolHint ? (
+      {shownHint ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" data-ask-area-hint="true" className="text-[11px] leading-4 text-secondary">
-            {toolHint}
+            {shownHint}
           </p>
           {download ? (
             <span

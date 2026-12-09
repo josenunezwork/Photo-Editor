@@ -354,7 +354,7 @@ describe('handing an on-device removal decline to the engine review', () => {
       mounted.rerender(<AskExperience {...props} view={{ ...declined('mark-removal-not-isolated'), execution: 'interpreting' }} messages={[message]} />);
       act(() => {
         if (area === 'cleared') clearAskMarkedArea(photoDocument);
-        else useEditorStore.setState({ document: { ...photoDocument, revision: photoDocument.revision + 1 } });
+        else useEditorStore.setState({ document: { ...photoDocument, width: photoDocument.width + 1, revision: photoDocument.revision + 1 } });
       });
       mounted.rerender(<AskExperience {...props} view={declined('mark-removal-not-isolated')} messages={[message]} />);
       expect(onSendToEngine).not.toHaveBeenCalled();
