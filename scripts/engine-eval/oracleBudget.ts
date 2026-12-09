@@ -22,11 +22,15 @@ import {
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
 } from './rehearseStructuredRemoval';
 import { isEntryModule } from '../lib/isEntryModule';
-import { planVariants, type PlantVariant, type VariantBaseCase } from './oracleBudgetVariants';
+import {
+  MIN_SIMULATED_INK_SHARE, matteInkShare, planVariants, simulatedSamMask, type PlantVariant, type VariantBaseCase,
+} from './oracleBudgetVariants';
+import { chooseFreshPhotos, freshPhotoPool, planFreshMarks, type FreshPlan } from './oracleBudgetFreshPhotos';
+import { rehearsalInkLabels } from './rehearseStructuredRemoval';
 
 const exec = promisify(execFile);
 const here = fileURLToPath(new URL('.', import.meta.url));
-type Case = RehearsalCase & { readonly sha256: string; readonly variantOf?: string };
+type Case = RehearsalCase & { readonly sha256: string; readonly variantOf?: string; readonly fresh?: true };
 type ParametersTruth = {
   colour: [number, number, number]; opacity: number; shadow: [number, number, number, number, number, number] | null;
   opaque: boolean; singleCast: boolean; hasCompanion: boolean;
@@ -185,8 +189,10 @@ export function physicalFeatures(
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
   crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string) {
   const path = await developmentPath(join(directory, item.id));
-  // A variant moved the mark, so no saved SAM response matches its pixels: it grounds on the simulated SAM mask.
-  const mode = item.variantOf ? { kind: 'simulation' } as const : rehearsalMaskMode(item, sampler);
+  // A variant moved the mark and a fresh case is on a new photo, so no saved SAM response matches its pixels: it grounds
+  // on the simulated SAM mask, which keeps strokes thinner than its erosion instead of eroding them to nothing.
+  const simulated = Boolean(item.variantOf || item.fresh);
+  const mode = simulated ? { kind: 'simulation', mask: simulatedSamMask } as const : rehearsalMaskMode(item, sampler);
   if (mode.kind === 'fixture') await developmentPath(join(sampler, `${item.id}.json.gz`));
   const source = await developmentPath(join(path, 'marked.png'));
   const ground = await groundCase(item, path, mode, source);
@@ -200,6 +206,8 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
   // Main-arm drafts kept for the draft-choice dump: the pool the route oracle chooses from.
   const dumped: { frames: number; before?: DraftChoiceDumpCase['before']; matte?: DraftChoiceDumpCase['matte'];
     candidates: DraftChoiceDumpCandidate[]; physical?: DraftChoiceDumpCase['physical'] } = { frames: 0, candidates: [] };
+  // The main arm's first matte: the one the case's own route removes with.
+  let firstMatte = null as DraftChoiceDumpCase['matte'] | null;
   const marked: Candidate = {
     ...scoreTruth(clean, native, native, ink, shadow, roi), id: 'no-draft', hardChecks: false,
     digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
@@ -218,6 +226,7 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
         ground, substitute,
         competition(result, matte, scope) {
           const keep = Boolean(dump) && mask === 'main' && !withParameters && !before;
+          if (mask === 'main' && !withParameters && !before && !firstMatte) firstMatte = matte;
           if (keep && !dumped.frames++) Object.assign(dumped, { before: working, matte });
           // The physical ranking's per-draft features, recomputed on the same inputs (rehearsal ranks no finalists).
           const physical = keep && dumped.frames === 1 && result.kind === 'removal'
@@ -308,6 +317,12 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       if (cropPath !== join(crops, `${item.id}.png`)) throw new Error('Do not redirect crop output.');
       await writePngRgba(cropPath, { width: roi.width, height: 5 * roi.height + 4 * 4, data: sheet });
     }
+    // A matte grounded on the simulated SAM mask that still misses most of the ink is not reliable, whatever the
+    // resolver said: its drafts cannot remove the mark.
+    const simulatedSam = simulated && item.grounding === 'find' && item.erodedSam;
+    const inkShare = simulatedSam && firstMatte ? matteInkShare(firstMatte, rehearsalInkLabels(ink, working), working.width) : null;
+    const matte = dumped.matte && inkShare !== null && inkShare < MIN_SIMULATED_INK_SHARE
+      ? { ...dumped.matte, reliable: false } : dumped.matte;
     if (dump) {
       if (dumped.candidates.length !== main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length) {
         throw new Error(`${item.id}: the dump holds a different number of drafts than the study scored.`);
@@ -319,13 +334,14 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
         noDraft: { ink: markedInk, shadow: markedShadow, loss, outsideChanged },
         // A case that delivered no competition still gets a record, with no drafts to choose from.
         before: dumped.before ?? working,
-        matte: dumped.matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
+        matte: matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
         candidates: dumped.candidates,
         ...(dumped.physical ? { physical: dumped.physical } : {}),
       });
     }
     return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,
       inputDigest: rehearsalRasterDigest(native), parameters, scores, needsCapability,
+      ...(inkShare === null ? {} : { simulatedMatte: { inkShare, unreliable: inkShare < MIN_SIMULATED_INK_SHARE } }),
       cropFile: cropPath && `crops/${item.id}.png`,
       arms: { main, ink: inkOnly, inkShadow, parameters: fitted, inkParameters: fittedInk, unionParameters: fittedUnion } };
   } finally {
@@ -343,6 +359,8 @@ async function main() {
     'dump-candidates': { type: 'string' },
     // Seeded plant variants of every registered case: N more marks per case, ids `<case>-v<k>-s<seed>`.
     variants: { type: 'string' }, seed: { type: 'string', default: '1' },
+    // N development photos no registered case uses, M marks each, ids `fresh-<sha8>-m<k>-s<seed>`; runs only those.
+    'fresh-photos': { type: 'string' }, 'fresh-marks': { type: 'string', default: '4' },
   } });
   if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
     throw new Error('Worker identifiers must refer to development resources.');
@@ -373,13 +391,21 @@ async function main() {
   }
   const variantsPath = variantCount ? join(banksPath, `variants-n${variantCount}-s${seed}`) : null;
   const plantVariants = variantsPath !== null && !await exists(variantsPath);
+  const freshCount = values['fresh-photos'] === undefined ? 0 : Number(values['fresh-photos']);
+  const freshMarks = Number(values['fresh-marks']);
+  if (values['fresh-photos'] !== undefined && !(Number.isInteger(freshCount) && freshCount >= 1)) {
+    throw new Error('--fresh-photos takes a whole number of at least 1.');
+  }
+  if (freshCount && variantCount) throw new Error('Run --fresh-photos and --variants as separate banks.');
+  const freshPath = freshCount ? join(banksPath, `fresh-n${freshCount}-m${freshMarks}-s${seed}`) : null;
+  const plantFresh = freshPath !== null && !await exists(freshPath);
   const python = await developmentPath(join(here, 'oracleBudget.py'));
   if (!values.prepared) {
     if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
     const photos = await developmentPath(values.photos);
     await exec('python3', ['-I', '-c', 'import numpy, scipy, PIL']);
     await exec('python3', ['-I', python, '--photos', photos, '--out', banksPath]);
-  } else if (values.photos && !plantVariants) {
+  } else if (values.photos && !plantVariants && !plantFresh) {
     await developmentPath(values.photos);
     throw new Error('Use either --prepared or --photos.');
   }
@@ -388,7 +414,7 @@ async function main() {
   if (v1Cases.length !== 52 || new Set(v1Cases.map(item => item.id)).size !== 52
       || v1Cases.some(item => !/^[a-z][a-z0-9-]+-[0-9]{2}$/.test(item.id))) throw new Error('Expected 52 unique v1 cases.');
   const v2Cases = await readPhysicsCases<Case>(v2);
-  const groups: { path: string; sampler: string; cases: Case[] }[] = [
+  const groups: { path: string; sampler: string; cases: Case[]; fresh?: true }[] = [
     { path: v1, sampler: await developmentPath(join(here, 'rehearsal-sam-fixtures')), cases: v1Cases },
     { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: v2Cases },
   ];
@@ -411,6 +437,33 @@ async function main() {
     }
     groups.push({ path: await developmentPath(variantsPath), sampler: '', cases });
   }
+  let freshPlan = null as FreshPlan | null;
+  if (freshPath) {
+    const planPath = freshPath + '.plan.json';
+    if (plantFresh) {
+      if (!values.photos || !isAbsolute(values.photos)) throw new Error('Planting fresh photos needs the absolute development photo root.');
+      const photos = await developmentPath(values.photos);
+      const registry = new Set([...v1Cases, ...v2Cases].map(item => item.sha256));
+      const { pool, offered, registered } = await freshPhotoPool(photos, registry);
+      freshPlan = planFreshMarks(chooseFreshPhotos(pool, freshCount, seed, registry), freshMarks, seed);
+      process.stdout.write(`fresh photos: ${offered} in the named development folders, ${registered} registered, `
+        + `${pool.length} distinct unregistered; planting ${freshPlan.fresh.length} marks on ${freshCount}\n`);
+      await writeFile(planPath, JSON.stringify(freshPlan, null, 2) + '\n');
+      await exec('python3', ['-I', python, '--photos', photos, '--fresh-plan', planPath, '--out', freshPath],
+        { maxBuffer: 16 * 1024 * 1024 });
+    } else {
+      freshPlan = await readJson<FreshPlan>(planPath);
+    }
+    const registry = new Set([...v1Cases, ...v2Cases].map(item => item.sha256));
+    const cases = await readJson<Case[]>(join(freshPath, 'cases.json'));
+    if (freshPlan.fresh.some(mark => registry.has(mark.sourceSha256))
+        || JSON.stringify(freshPlan.fresh.map(mark => [mark.id, mark.sourceSha256]))
+          !== JSON.stringify(cases.map(row => [row.id, row.sha256]))
+        || cases.some(row => row.fresh !== true || registry.has(row.sha256))) {
+      throw new Error(`${freshPath} does not match its plan or names a registered photo; plant into a new --seed or --out.`);
+    }
+    groups.push({ path: await developmentPath(freshPath), sampler: '', cases, fresh: true });
+  }
   const runName = values.case ? 'smoke' : 'study';
   const crops = await writable(runName === 'study' ? 'crops' : 'smoke-crops');
   await mkdir(crops, { recursive: true });
@@ -423,18 +476,23 @@ async function main() {
   type Result = Awaited<ReturnType<typeof runCase>>;
   type Row = Result | SkippedCase;
   type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number;
-    variants?: { count: number; seed: number } | null; cases: Row[] };
+    variants?: { count: number; seed: number } | null; fresh?: { photos: number; marks: number; seed: number } | null;
+    cases: Row[] };
   const named = (item: Case) => !values.case || values.case.includes(item.id)
     || (item.variantOf !== undefined && values.case.includes(item.variantOf));
-  const selected = groups.flatMap(group => group.cases.filter(named).map(item => ({ ...group, item })));
+  // A fresh run confirms on the fresh cases only: the registered cases are already in the earlier banks.
+  const selected = groups.filter(group => !freshPath || group.fresh)
+    .flatMap(group => group.cases.filter(named).map(item => ({ ...group, item })));
   const known = new Set(groups.flatMap(group => group.cases.map(item => item.id)));
   if (values.case ? values.case.some(id => !known.has(id)) || new Set(values.case).size !== values.case.length
-    : selected.length !== 80 * (1 + variantCount)) throw new Error('A requested development case is missing or duplicated.');
+    : selected.length !== (freshPlan ? freshPlan.fresh.length : 80 * (1 + variantCount))) throw new Error('A requested development case is missing or duplicated.');
   if (values.resume && (!values.prepared || values.case)) throw new Error('Resume requires --prepared on the full banks.');
   const variants = variantCount ? { count: variantCount, seed } : null;
+  const fresh = freshCount ? { photos: freshCount, marks: freshMarks, seed } : null;
   const previous = values.resume ? await readJson<Receipt>(resultPath) : null;
   if (previous && (previous.revision !== rev.trim() || previous.image !== image.trim()
     || JSON.stringify(previous.variants ?? null) !== JSON.stringify(variants)
+    || JSON.stringify(previous.fresh ?? null) !== JSON.stringify(fresh)
     || previous.cases.some((row, i) => row.id !== selected[i]?.item.id || row.sha256 !== selected[i]?.item.sha256))) {
     throw new Error('The partial receipt belongs to different code, images, variants or cases.');
   }
@@ -448,7 +506,7 @@ async function main() {
   const started = performance.now();
   const report = async (complete: boolean) => {
     await writeFile(temporary, JSON.stringify({
-      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters, variants,
+      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters, variants, ...(fresh ? { fresh } : {}),
       elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
     }, null, 2) + '\n');
     await rename(temporary, resultPath);
@@ -475,7 +533,8 @@ async function main() {
     await report(false);
     const seconds = ((performance.now() - caseStarted) / 1000).toFixed(1);
     process.stdout.write('skipped' in row ? `${item.id} SKIPPED ${row.skipped.reason} ${seconds}s\n`
-      : `${item.id} main=${row.scores.main.loss.toFixed(2)} all=${row.scores.all.loss.toFixed(2)} floor=${row.scores.floor.loss.toFixed(2)} ${seconds}s\n`);
+      : `${item.id}${item.fresh ? ` ${(item as Case & { family?: string }).family}` : ''}${'simulatedMatte' in row && row.simulatedMatte
+        ? ` inkShare=${row.simulatedMatte.inkShare.toFixed(2)}` : ''} main=${row.scores.main.loss.toFixed(2)} all=${row.scores.all.loss.toFixed(2)} floor=${row.scores.floor.loss.toFixed(2)} ${seconds}s\n`);
   }
   await report(true);
 }

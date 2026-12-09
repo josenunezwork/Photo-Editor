@@ -34,14 +34,22 @@ const rankUncovered = (crops: readonly ReviewCropPair[]): readonly UncoveredChan
   crops.flatMap(crop => (crop as { unshownHotspots?: readonly UncoveredChange[] }).unshownHotspots ?? []);
 
 /**
- * The hotspot invariant, on every return path: each supplied hotspot box is in exactly one of two places, a returned
- * non-control crop that contains it, or an `uncovered` entry that contains it.
+ * The hotspot invariant, on every return path: every pixel of each supplied hotspot box lies in a returned non-control
+ * crop or an `uncovered` entry (a cut crop and its spare window or listed strip together count), and a box one crop
+ * contains is never also listed.
  */
 function expectEveryHotspotAccounted(hotspots: readonly RankCropsHotspot[], crops: readonly CropPair[], uncovered: readonly UncoveredChange[]): void {
+  const views = [...crops.filter(crop => crop.reason !== 'control').map(crop => crop.roi), ...uncovered.map(entry => entry.roi)];
   for (const { box } of hotspots) {
-    const shown = crops.some(crop => crop.reason !== 'control' && inside(crop.roi, box));
+    let unshown = 0;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let x = box.x; x < box.x + box.width; x++) {
+        if (!views.some(v => x >= v.x && x < v.x + v.width && y >= v.y && y < v.y + v.height)) unshown++;
+      }
+    }
+    const inOne = crops.some(crop => crop.reason !== 'control' && inside(crop.roi, box));
     const listed = uncovered.filter(entry => inside(entry.roi, box)).length;
-    expect({ box, shown, listed }).toEqual({ box, shown, listed: shown ? 0 : 1 });
+    expect({ box, unshown, listed: inOne ? listed : 0 }).toEqual({ box, unshown: 0, listed: 0 });
   }
 }
 
@@ -151,8 +159,9 @@ describe('the amplified difference cut does not evict ranked crops', () => {
     const strip = crops[ranked.length]!;
     expect(strip.id).toBe('coverage-1');
     expect(inside(plainRoi(before, after, hotspots), strip.roi)).toBe(true);
-    // Every changed pixel is shown at 1:1, but no single view holds the 440 px box, so it is still named (0 px left).
-    expect(uncovered).toEqual([{ roi: plainRoi(before, after, hotspots), changedPixels: 0 }]);
+    // Every pixel of the 440 px box is shown at 1:1 by the cut crop and the strip together, so it is not named
+    // (main a8fce15b5 still named it, with 0 px left, because no single view held it).
+    expect(uncovered).toEqual([]);
     expectEveryHotspotAccounted(hotspots, crops, uncovered);
   });
 });

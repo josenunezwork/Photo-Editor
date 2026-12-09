@@ -135,6 +135,40 @@ describe('projectMethodNeedCheckModel', () => {
     expect(groups[3]!.rows.map(row => row.documentRefId)).toEqual(['custom-text-1']);
   });
 
+  it('groups a quiet backdrop the product blends into apart from a busy room', () => {
+    const room = checkRow(0, 'room', { failure: { failures: ['not-separated'], subjectRoute: 'busy-scene' } });
+    const studio = checkRow(1, 'studio', { failure: { failures: ['low-contrast'], subjectRoute: 'smooth-backdrop' } });
+    // The token wins on any route, alone or after an earlier route's reason.
+    const onBusyRoute = checkRow(2, 'busy-route', { failure: { failures: ['low-contrast'], subjectRoute: 'busy-scene' } });
+    const joined = checkRow(3, 'joined', { failure: { failures: ['not-separated; low-contrast'], subjectRoute: 'busy-scene' } });
+    expect(classifyNeedCheckRow(room)).toBe('busy-background');
+    expect(classifyNeedCheckRow(studio)).toBe('low-contrast');
+    expect(classifyNeedCheckRow(onBusyRoute)).toBe('low-contrast');
+    expect(classifyNeedCheckRow(joined)).toBe('low-contrast');
+    // A person still outranks tone; a quiet backdrop without the token keeps its outline group.
+    expect(classifyNeedCheckRow(checkRow(4, 'p', { failure: { failures: ['low-contrast; person-or-animal'] } }))).toBe('person-or-animal');
+    expect(classifyNeedCheckRow(checkRow(5, 'q', { failure: { failures: ['not-separated'], subjectRoute: 'smooth-backdrop' } })))
+      .toBe('outline-uncertain');
+
+    const groups = groupNeedCheckRows([room, studio, onBusyRoute]);
+    expect(groups.map(group => ({ kind: group.kind, count: group.rows.length, canRetry: group.canRetryWithSettings }))).toEqual([
+      { kind: 'low-contrast', count: 2, canRetry: false },
+      { kind: 'busy-background', count: 1, canRetry: false },
+    ]);
+    const lowContrast = groups[0]!;
+    expect(lowContrast.title).toBe(PROJECT_METHOD_NEED_CHECK_GROUPS['low-contrast'].title);
+    expect(lowContrast.title).not.toMatch(/busy/i);
+    // Honest copy: names tone, offers the editor or setting aside, promises no automatic fix.
+    expect(lowContrast.fix).toMatch(/similar in tone/);
+    expect(lowContrast.fix).toMatch(/editor/);
+    expect(lowContrast.fix).toMatch(/set aside/);
+    expect(lowContrast.fix).not.toMatch(/automatic|try again|will fix/i);
+    expect(projectMethodReasonText(['low-contrast'], 'smooth-backdrop')).toMatch(/too close in tone/);
+    expect(projectMethodReasonText(['not-separated'], 'busy-scene')).toBe('The background is too busy.');
+    // The per-card line repeats the group's reason, so it is not shown twice.
+    expect(needCheckCardDetail({ ...studio, reason: projectMethodReasonText(['low-contrast']) }, lowContrast, true)).toBeNull();
+  });
+
   it('orders post-render check failures by normalized distance from the look limit, matching the CLI', async () => {
     const version = await handBuiltMethodVersion({
       ...HAND_BUILT_DEFAULTS,

@@ -126,6 +126,7 @@ export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: F
     },
     ignoredSelection: null,
   };
+  rememberMarkedAskArea();
   emit();
 }
 
@@ -439,13 +440,57 @@ export function selectionWashMask(
   return wash;
 }
 
+const MARKED_ONCE_KEY = 'gimpshop.askArea.markedOnce';
+let markedOnceThisSession = false;
+
+/** True once the person has marked an area (remembered on this device, or for the session when storage is unavailable). */
+export function hasMarkedAskAreaBefore(): boolean {
+  if (markedOnceThisSession) return true;
+  try {
+    return globalThis.localStorage?.getItem(MARKED_ONCE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberMarkedAskArea(): void {
+  markedOnceThisSession = true;
+  try {
+    globalThis.localStorage?.setItem(MARKED_ONCE_KEY, '1');
+  } catch {
+    // Session-only is the fallback.
+  }
+}
+
+/** Test seam: forgets that an area was ever marked. */
+export function resetMarkedAskAreaMemory(): void {
+  markedOnceThisSession = false;
+  try {
+    globalThis.localStorage?.removeItem(MARKED_ONCE_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/** True when a mark exists for this photo but no longer lines up because the photo's size changed. */
+export function askAreaClearedBySize(
+  document: Pick<Document, 'id' | 'width' | 'height'> | null,
+  rawState: InternalAskAreaState = state,
+): boolean {
+  const entry = rawState.entry;
+  return document !== null
+    && entry !== null
+    && entry.documentId === document.id
+    && (entry.width !== document.width || entry.height !== document.height);
+}
+
 export function isAskMarkedArea(area: ActiveAskArea): boolean {
   return area.source === 'ask';
 }
 
 /**
  * Resolves the live area for Ask and the image engine: an explicit Ask-marked area for the open
- * document revision wins first, followed by a partial editor selection that was not detached.
+ * document (any revision of the same size) wins first, followed by a partial editor selection that was not detached.
  */
 export function resolveActiveAskArea(
   document: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'selection'> | null,
@@ -463,7 +508,6 @@ export function resolveActiveAskArea(
   if (
     entry !== null
     && entry.documentId === document.id
-    && entry.revision === document.revision
     && entry.width === document.width
     && entry.height === document.height
   ) {

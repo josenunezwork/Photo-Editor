@@ -33,10 +33,10 @@ resume may use different numbers. `--dry-run` checks the originals, Look and out
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
 on the command line prints usage and exits 0.
 
-Use a flat folder of PNG, JPEG or WebP originals and an existing private output parent outside that
-folder. Prepare reads PNG and JPEG; WebP (and `.jpe`) originals go straight to Method, which decodes
-them. Other entries are not processed but are listed under `skipped` in the dry-run plan and in
-`report.json`: TIFF, HEIC, AVIF and other photo formats (`unsupported-format`) and subfolders
+Use a flat folder of PNG, JPEG, WebP or HEIC/HEIF originals and an existing private output parent outside that
+folder. Prepare reads PNG and JPEG; WebP, HEIC (and `.jpe`) originals go straight to Method, which decodes
+them (HEIC with the editor's own decoder, upright, colour profile converted to sRGB). Other entries are not
+processed but are listed under `skipped` in the dry-run plan and in `report.json`: TIFF, AVIF and other photo formats (`unsupported-format`) and subfolders
 (`subfolder-not-read`) count in `skippedPhotos` and make the exit code 2; other files are listed as
 `not-an-image`; dotfiles are ignored. Convert such photos to PNG or JPEG and use a fresh `--out`.
 `--recursive` reads subfolders too: each folder that holds originals is released into the same
@@ -191,7 +191,7 @@ to learn shared marks.
 
 ## Audit a folder before a run
 
-`audit-set` reads a flat folder of PNG, JPEG or WebP originals (`--recursive`: subfolders too, as
+`audit-set` reads a flat folder of PNG, JPEG, WebP or HEIC originals (`--recursive`: subfolders too, as
 one set, photos named by relative path), derives the Look target a run would use,
 and lists the photos that drift from the set. It is local, makes no provider request and writes
 nothing unless `--out` is given.

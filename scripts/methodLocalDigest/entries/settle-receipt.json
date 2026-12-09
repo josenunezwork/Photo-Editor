@@ -1,14 +1,14 @@
 {
-  "base": "b115d754c8955b167426b52bac38cd383321bb95e1336550737ab8921e09de54",
-  "accepted": "95801fa7b5b04ad138c30c053c5f607211363d47ffaccd655f43efb6624f3200",
+  "base": "58505a0fe2427f0be0ce3f3e5d4aae0f2663f63e92da18ca29c4219ba76025c4",
+  "accepted": "4ab9ca71ddbe11e863e359ea779e15e45bd964807e2050a015d0934c4ca987ef",
   "declarations": [
     {
-      "lane": "askhandoff",
+      "lane": "p-runstatus",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."
+      "reason": "Adds an in-memory, per-tab record of which photos a worker is preparing (start time) and which needed a second worker, read only by Review's run status. The worker task, its messages, the retry/isolation path, turns, deadlines and every outcome are unchanged; the existing projectMethodBatchPool isolation, parity and turns tests pass unchanged."
     }
   ],
   "legacyIdentity": []

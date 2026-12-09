@@ -144,6 +144,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   lessColor: (color: string) => `Less ${color}`,
   /** MAGIC1 L2 item 3: the draft now equals the kept photo, so there is nothing to keep. */
   backToPhoto: 'Back to your photo.',
+  /** The draft now equals what the person already kept (a Keep in this session, or the kept look it opened on). */
+  backToKept: 'Back to what you kept.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
   skipped: (wordings: readonly string[]) => `These parts weren’t applied here: ${joinWords(wordings, 'or')}.`,
   /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
@@ -783,9 +785,13 @@ export function describeCreativeAssignmentUnchangedHintV1(operations: readonly C
   return qualities.length > 0 ? hintOf('at-limit', copy.atLimit(qualities)) : hintOf('already-there', copy.alreadyThere);
 }
 
-/** MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it. */
-export function describeCreativeAssignmentBackToPhotoReplyV1(): CreativeAssignmentReplyV1 {
-  return Object.freeze({ kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto, parts: Object.freeze([]) });
+/**
+ * MAGIC1 L2 item 3: the reply for a draft that now equals the kept photo. Keep is refused for it.
+ * `kept` says the photo already carries kept edits, so the draft is back to those, not to the untouched photo.
+ */
+export function describeCreativeAssignmentBackToPhotoReplyV1(options: { readonly kept?: boolean } = {}): CreativeAssignmentReplyV1 {
+  const text = options.kept === true ? CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept : CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToPhoto;
+  return Object.freeze({ kind: 'draft', text, parts: Object.freeze([]) });
 }
 
 export function describeCreativeAssignmentKeptUndoneReplyV1(): CreativeAssignmentReplyV1 {

@@ -6,6 +6,8 @@ import {
   INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
   defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
+import { GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { geminiImageCostBound } from './imagePrices';
 import { generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { launcherCredentialErrors } from './launcherCredentials';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
@@ -28,16 +30,28 @@ const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts =>
 describe('engine settings', () => {
   it('defaults the normal engine to a bounded image service while preserving explicit settings', () => {
     const configure = (args: string[]) => generalImageLauncherBackendConfiguration(defaultEngineImageService(args, { hasGeminiKey: true, hasOpenAIKey: true }));
-    expect(configure([])).toMatchObject({ imageProviders: ['gemini', 'openai'], imageCost: 500_000 });
+    expect(configure([])).toMatchObject({ imageProviders: ['gemini', 'openai'], imageCost: 1_500_000 });
     expect(configure(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toMatchObject({ imageProvider: 'gemini', imageCost: 1_500_000 });
     expect(configure(['--image-providers', 'openai,gemini'])).toMatchObject({ imageProviders: ['openai', 'gemini'], imageCost: 1_500_000 });
     expect(configure(['--image-provider', 'none'])).toMatchObject({ imageCost: null });
     expect(configure(['--image-provider', 'openai', '--image-cost-micros', '250000'])).toMatchObject({ imageCost: 250_000 });
   });
 
+  it('gives an automatic Gemini route a ceiling that admits whole-photo and reference edits on the default model', () => {
+    const ceiling = (available: { hasGeminiKey: boolean; hasOpenAIKey: boolean }) => {
+      const args = defaultEngineImageService([], available);
+      return Number(args[args.indexOf('--image-cost-micros') + 1]);
+    };
+    // The service refuses a whole-photo or reference call below max(price bound, full-frame minimum): geminiImageService.ts.
+    const wholePhoto = Math.max(geminiImageCostBound(GEMINI_IMAGE_DEFAULT_MODEL, '2K')!, GEMINI_IMAGE_MIN_RESERVATION_MICROS);
+    expect(ceiling({ hasGeminiKey: true, hasOpenAIKey: false })).toBeGreaterThanOrEqual(wholePhoto);
+    expect(ceiling({ hasGeminiKey: true, hasOpenAIKey: true })).toBeGreaterThanOrEqual(wholePhoto);
+    expect(ceiling({ hasGeminiKey: false, hasOpenAIKey: true })).toBe(500_000);
+  });
+
   const credentialCases: [Record<string, string>, string[]][] = [
-    [{ gemini: 'gemini-fixture', openai: 'openai-fixture' }, ['--image-providers', 'gemini,openai', '--image-cost-micros', '500000']],
-    [{ gemini: 'gemini-fixture' }, ['--image-provider', 'gemini', '--image-cost-micros', '500000']],
+    [{ gemini: 'gemini-fixture', openai: 'openai-fixture' }, ['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']],
+    [{ gemini: 'gemini-fixture' }, ['--image-provider', 'gemini', '--image-cost-micros', '1500000']],
     [{ openai: 'openai-fixture' }, ['--image-provider', 'openai', '--image-cost-micros', '500000']],
     [{}, ['--image-provider', 'none']],
   ];
@@ -62,12 +76,12 @@ describe('engine settings', () => {
     const staleEnvironment = { GEMINI_API_KEY: 'stale-shared-gemini', OPENAI_API_KEY: 'stale-shared-openai' };
     const installed = { environment: staleEnvironment, sessionInstalled: async () => true, loadSessionClient: readySessionClient({ gemini: 'session-gemini' }) };
     const session = await prepareEngineLaunch(args, ports(installed));
-    expect(session.args).toEqual([...args, '--image-provider', 'gemini', '--image-cost-micros', '500000']);
+    expect(session.args).toEqual([...args, '--image-provider', 'gemini', '--image-cost-micros', '1500000']);
     expect(session.checks.find(check => check.name === 'Image service')?.ok).toBe(true);
     const environment = await prepareEngineLaunch([...args, '--credential-source', 'environment'], ports(installed));
-    expect(environment.args).toEqual([...args, '--credential-source', 'environment', '--image-providers', 'gemini,openai', '--image-cost-micros', '500000']);
+    expect(environment.args).toEqual([...args, '--credential-source', 'environment', '--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']);
     const notInstalled = await prepareEngineLaunch(args, ports({ ...installed, sessionInstalled: async () => false }));
-    expect(notInstalled.args).toEqual([...args, '--image-providers', 'gemini,openai', '--image-cost-micros', '500000']);
+    expect(notInstalled.args).toEqual([...args, '--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']);
     // An API planner whose default session cannot answer is refused; the stale environment key is never used instead.
     const refused = await engineDoctor(['--planner-provider', 'openai', '--image-provider', 'none'], ports({ ...installed, loadSessionClient: readySessionClient({}) }));
     expect(refused.find(check => check.name === 'Planner')).toMatchObject({ ok: false, detail: expect.stringContaining(launcherCredentialErrors.unavailable) });

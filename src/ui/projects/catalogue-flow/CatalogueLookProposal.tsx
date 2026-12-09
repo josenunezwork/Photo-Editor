@@ -18,6 +18,7 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCop
 import { LOOK_BACKGROUNDS, otherSizeCount, type LookChip, type LookSizeChoice } from './catalogueLookChips';
 import type { CatalogueLookChips } from './useCatalogueLookChips';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
+import { useObjectModelDownload } from './useObjectModelDownload';
 import type { ProjectLookProposalHandoff } from './useProjectLookAuthoring';
 
 /** Display pixels per side of a pair; large enough to judge a product's framing on a 200 px frame at 2x. */
@@ -208,6 +209,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
+  // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
+  const modelDownload = useObjectModelDownload();
   // The reply to the last typed change; any other change (a chip, Undo Change) makes it stale, so it goes.
   const [reply, setReply] = useState<HandBuiltLookRevision | null>(null);
   const [words, setWords] = useState('');
@@ -234,6 +237,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
+          : modelDownload ? COPY.downloadingModel(modelDownload)
           : trialProgress !== null && current ? COPY.trying(doneCount, samples.length)
             : chips.busy ? COPY.updating
               : chips.adjusted && failedCount ? COPY.changeLeftChecks(failedCount)
