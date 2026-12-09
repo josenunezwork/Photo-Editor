@@ -59,6 +59,14 @@ export const SMOOTH_BACKDROP = Object.freeze({
   shadowSlabHeight: 0.08, shadowSlabShare: 0.003,
   /** A slab's channels may sit this far apart: a shadow on a warm backdrop is also more saturated (0.082 on the lamp). */
   shadowSlabSpread: 0.12,
+  /**
+   * Such a slab is dropped, not refused, when it is a cast shadow by its shading: it brightens toward the backdrop with
+   * distance from the product (bands of `shadowFadeBand` px along that path, each no darker than the last by more than
+   * `shadowFadeSlack`, the far band at least `shadowFadeRise` brighter than the near one, over `shadowFadeBands` bands
+   * or more) and is no more textured than the paper beside it (`shadowMaximumTexture` times its mean |Laplacian|: a
+   * linen or wooden part reads about 2x or more). A uniform plinth has no fade and is still refused.
+   */
+  shadowFadeBand: 8, shadowFadeBandPixels: 12, shadowFadeBands: 3, shadowFadeSlack: 0.01, shadowFadeRise: 0.05, shadowMaximumTexture: 2,
   /** Matte pieces below this share of the frame are dropped. */
   minimumPieceShare: 0.0005,
   /** Share of a border row or column that must hold the bar colour, and the least step that ends a bar. */
@@ -191,6 +199,50 @@ function contourLength(mask: Uint8Array, width: number, height: number): number 
     if (x === 0 || y === 0 || x === width - 1 || y === height - 1 || !mask[i - 1] || !mask[i + 1] || !mask[i - width] || !mask[i + width]) count += 1;
   }
   return count;
+}
+
+/**
+ * Whether a shadow-coloured slab at the product's foot is a cast shadow by its shading rather than a product part of
+ * the same tone: walking away from the product it only brightens toward the backdrop, and it is as smooth as the paper.
+ */
+function castShadowSlab(rgb: Uint8Array, width: number, height: number, piece: Uint8Array, backdrop: Uint8Array, labels: Int32Array,
+  id: number, box: { x: number; y: number; width: number; height: number }, nearLuma: number): boolean {
+  const limits = SMOOTH_BACKDROP;
+  const luma = (i: number) => 0.299 * rgb[i * 3]! + 0.587 * rgb[i * 3 + 1]! + 0.114 * rgb[i * 3 + 2]!;
+  // Path distance inside the slab from where it touches the rest of the product.
+  const distance = new Int32Array(box.width * box.height).fill(-1), queue: number[] = [];
+  const local = (i: number) => { const x = i % width, y = (i - x) / width; return (y - box.y) * box.width + x - box.x; };
+  for (let y = box.y; y < box.y + box.height; y += 1) for (let x = box.x; x < box.x + box.width; x += 1) {
+    const i = y * width + x;
+    if (labels[i] !== id) continue;
+    const touches = (x > 0 && piece[i - 1] && labels[i - 1] !== id) || (x + 1 < width && piece[i + 1] && labels[i + 1] !== id)
+      || (y > 0 && piece[i - width] && labels[i - width] !== id) || (y + 1 < height && piece[i + width] && labels[i + width] !== id);
+    if (touches) { distance[local(i)] = 0; queue.push(i); }
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const i = queue[head]!, x = i % width, d = distance[local(i)]!;
+    for (const j of [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, i - width, i + width]) {
+      if (j < 0 || j >= width * height || labels[j] !== id || distance[local(j)]! >= 0) continue;
+      distance[local(j)] = d + 1; queue.push(j);
+    }
+  }
+  const sums: number[] = [], counts: number[] = [];
+  for (const i of queue) {
+    const band = Math.floor(distance[local(i)]! / limits.shadowFadeBand);
+    sums[band] = (sums[band] ?? 0) + luma(i); counts[band] = (counts[band] ?? 0) + 1;
+  }
+  const profile: number[] = [];
+  for (let band = 0; band < counts.length; band += 1) if ((counts[band] ?? 0) >= limits.shadowFadeBandPixels) profile.push(sums[band]! / counts[band]! / Math.max(1, nearLuma));
+  if (profile.length < limits.shadowFadeBands || profile[profile.length - 1]! - profile[0]! < limits.shadowFadeRise) return false;
+  for (let k = 1; k < profile.length; k += 1) if (profile[k]! < profile[k - 1]! - limits.shadowFadeSlack) return false;
+  // Texture: mean |Laplacian| of luminance in the slab against the backdrop around it.
+  const laplacian = (i: number) => Math.abs(4 * luma(i) - luma(i - 1) - luma(i + 1) - luma(i - width) - luma(i + width));
+  let own = 0, ownCount = 0, paper = 0, paperCount = 0;
+  for (let y = Math.max(1, box.y - 12); y < Math.min(height - 1, box.y + box.height + 12); y += 1) for (let x = Math.max(1, box.x - 12); x < Math.min(width - 1, box.x + box.width + 12); x += 1) {
+    const i = y * width + x;
+    if (labels[i] === id) { own += laplacian(i); ownCount += 1; } else if (backdrop[i]) { paper += laplacian(i); paperCount += 1; }
+  }
+  return ownCount > 0 && paperCount > 0 && own / ownCount <= limits.shadowMaximumTexture * Math.max(0.25, paper / paperCount);
 }
 
 /** The product matte on a smooth, non-uniform backdrop, or the reason there is none. Pure; reads only `source`. */
@@ -427,6 +479,7 @@ export function smoothBackdropCutout(source: PixelBuffer): SmoothBackdropCutout 
     for (let i = 0; i < n; i += 1) slim[i] = piece[i] && !thick[i] ? 1 : 0;
     const foot = bottom - (bottom - top) * limits.shadowFootShare;
     const slimParts = labelComponents(slim, width, height), partLabels = slimParts.labels;
+    const castShadows: number[] = [];
     for (const part of slimParts.components) {
       const { box } = part;
       if (part.pixels < productPixels * limits.shadowSlabShare || box.y < foot) continue;
@@ -441,9 +494,12 @@ export function smoothBackdropCutout(source: PixelBuffer): SmoothBackdropCutout 
       const ratios = [0, 1, 2].map(c => (own[c]! / part.pixels) / Math.max(1, near[c]! / nearCount));
       const low = Math.min(...ratios), high = Math.max(...ratios);
       if (high <= limits.shadowMaximumRatio && low >= limits.shadowMinimumRatio && high - low <= limits.shadowSlabSpread) {
+        const nearLuma = (0.299 * near[0]! + 0.587 * near[1]! + 0.114 * near[2]!) / nearCount;
+        if (castShadowSlab(rgb, width, height, piece, found.backdrop, partLabels, part.id, box, nearLuma)) { castShadows.push(part.id); continue; }
         return { quietBackdrop, refusal: 'ambiguous-shadow', measures: { low, high, slabShare: part.pixels / productPixels, level, borderEdgeShare } };
       }
     }
+    if (castShadows.length) for (let i = 0; i < n; i += 1) if (piece[i] && castShadows.includes(partLabels[i]!)) piece[i] = 0;
   }
 
   // Peeling can strand crumbs of a whisker; anything this small is dust in the result, not a product part.
