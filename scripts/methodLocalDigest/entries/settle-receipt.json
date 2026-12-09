@@ -1,15 +1,14 @@
 {
-  "base": "ee321166e6e1c22a0e1436a8f423bfef44ea464bae6161f99a078afc46713b31",
-  "accepted": "9839ec0c6318eea44255b19f6f7df4618047a8fa967e0c29e75e801b82de6a20",
+  "base": "9839ec0c6318eea44255b19f6f7df4618047a8fa967e0c29e75e801b82de6a20",
+  "accepted": "895bbb7d4d0f902a2f35c88e6e03e04f6034ea1940933ce814b5533eb4f73ef2",
   "declarations": [
     {
-      "lane": "p-pmstorage",
+      "lane": "askhandoff",
       "files": [
-        "src/lib/automation/project/jobs/database.ts",
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds one new method, releaseStoppedRunCandidates, reached only from a person's Free button in Review. Staging, Keep, Undo and every run path are unchanged, so no saved Look produces different output or holds."
+      "reason": "Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."
     }
   ],
   "legacyIdentity": []
