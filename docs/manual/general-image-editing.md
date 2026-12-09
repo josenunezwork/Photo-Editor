@@ -42,7 +42,7 @@ larger than about 2.8 megapixels, keep the on-device placement at no cost.
 After the first request, **Show Me** or a starting point can reuse the kept choices. Requests
 with paid image editing show the named image service and the allowance before you send.
 A changed image service requires a fresh choice.
-**Engine Options** opens setup again; **Disconnect** forgets the connection. The connection is
+**Open Engine** opens setup again; **Disconnect** forgets the connection. The connection is
 kept for the browser tab. A reload keeps it and closing the tab forgets it. If the engine stops,
 restart it and choose **Reconnect**. Ask keeps your words and opens fresh Send review so you can
 choose what to share.
@@ -55,7 +55,7 @@ Open **Details** to see exact allowances, reservations, and receipts. Reservatio
 Your provider determines the final charge.
 
 Each new result appears over the photo. **Checking whether this draft can be kept…** means
-a required photo check is still running. **Keep This Result** becomes available once the browser's
+a required photo check is still running. **Keep** becomes available once the browser's
 integrity checks and any required local-worker check pass. **Checking it — you can keep it now**
 means the model is still reviewing. Keep stops that review and any further work for the result.
 If model review finishes first, a **Checked:** line gives its advice, including any concern.
@@ -80,14 +80,14 @@ you can also write your own and choose **Try This Correction**. **Discard** stop
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
 open), the panel shows it with **Side by Side**, **Swipe**, **Toggle**, **Changes** and **Protected Area**.
 
-Choose **Keep This Result** on the photo or in the panel fallback when satisfied. Model review
+Choose **Keep** on the photo or in the panel fallback when satisfied. Model review
 is advice, including when it raises a concern or no previews were shared. A failed integrity, mask,
 source-currentness or required photo check blocks Keep and shows the reason. Keep adds the result
 to your document, and Undo reverses it. Inspect kept layers in the editor's Layers panel and undo
 history in History.
 After **Keep** or **Discard** the panel returns to Ask with the composer ready and says **Kept.** (with **Undo**
 while that Keep remains the newest History command) or **Discarded.** Earlier requests stay reachable through
-**Engine Options**. **Do the Same to Other
+**Open Engine**. **Do the Same to Other
 Photos** opens the request as a collection; **Continue Request** follows up on the current photo
 within the remaining limits.
 
@@ -129,7 +129,7 @@ Region-aware requests can use the paired worker’s available SAM localization t
 
 ## Recolor a neutral object with Color Balance
 
-For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, result comparison, **Keep This Result**, and Undo workflow described above.
+For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, result comparison, **Keep**, and Undo workflow described above.
 
 Inspect the actual color, edges, shading, and texture before keeping. Luminosity preservation does not guarantee an exact target color or unchanged texture, and this capability has not yet received visual qualification. A saved native Color Balance method currently reuses fixed color settings; only its layer name can vary through method settings. Each reuse still needs a fresh result review.
 

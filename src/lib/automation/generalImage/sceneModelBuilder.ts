@@ -502,6 +502,161 @@ export function findSmallDefectsInStrip(input: {
 }
 const MIN_NEAR_OVERLAP_FOR_WEAK_MASK = 0.45;
 
+/** What `readFallbackMarkCast` measured; `holdsCast` alone decides. */
+export interface FallbackMarkCastReading {
+  readonly holdsCast: boolean;
+  readonly reason: string;
+  readonly extraPixels: number;
+  readonly shadePixels?: number;
+  readonly offset?: readonly [number, number];
+  readonly castFill?: number;
+  readonly explained?: number;
+  readonly opposite?: number;
+}
+
+/**
+ * Does the fallback mask hold the mark's cast shadow that a weak (0.55-0.79) detector mask left out? Truth-free, on
+ * the working source only. A cast is the mark's own silhouette displaced away from one light and multiplied darker:
+ * - light: some of the fallback's extra area (fallback minus weak, off the mark's anti-aliased edge) is the surround
+ *   multiplied darker with the surround's chromaticity (a product part has its own colour; under 8% darker is not a
+ *   visible cast, past 70% is an opaque object);
+ * - shape: at one offset, most of the weak silhouette that moves off the mark lands on those shaded pixels and most of
+ *   them are that moved silhouette (a stripe or product edge has its own shape), and the opposite offset does clearly
+ *   worse (one light casts to one side; a halo or texture darkens every side).
+ * The fallback must also still hold the weak mask, or it found something else. (q6-castchoice, 2026-12-09)
+ */
+export function readFallbackMarkCast(source: RgbaImage, weak: Uint8Array, fallback: Uint8Array): FallbackMarkCastReading {
+  const { width, height, data } = source;
+  const n = width * height;
+  const inWeak = new Uint8Array(n), extra = new Uint8Array(n), either = new Uint8Array(n);
+  let weakCount = 0, kept = 0, extraCount = 0;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let i = 0; i < n; i++) {
+    const w = weak[i]! >= 128, f = fallback[i]! >= 128;
+    if (w || f) either[i] = 1;
+    if (w) {
+      inWeak[i] = 1; weakCount++;
+      if (f) kept++;
+      const x = i % width, y = (i - x) / width;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    } else if (f) { extra[i] = 1; extraCount++; }
+  }
+  const refuse = (reason: string, more: Partial<FallbackMarkCastReading> = {}): FallbackMarkCastReading =>
+    ({ holdsCast: false, reason, extraPixels: extraCount, ...more });
+  if (weakCount < 4) return refuse('no weak mask');
+  if (kept < CAST_FALLBACK_KEEPS_MARK * weakCount) return refuse('the fallback drops the mark');
+  if (extraCount < Math.max(16, CAST_MIN_EXTRA_SHARE * weakCount)) return refuse('no extra area');
+
+  // 1. Light: which extra pixels (off the mark's anti-aliased edge) are the surround multiplied darker.
+  const luma = (i: number) => 0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!;
+  const chroma = (i: number) => {
+    const sum = data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]! + 3;
+    return [(data[i * 4]! + 1) / sum, (data[i * 4 + 1]! + 1) / sum] as const;
+  };
+  const median = (v: number[]) => { v.sort((a, b) => a - b); return v.length ? v[v.length >> 1]! : NaN; };
+  const outer = dilate(either, width, height, 1 + CAST_RING_PX);
+  const inner = dilate(either, width, height, 1);
+  const ringL: number[] = [], ringR: number[] = [], ringG: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!outer[i] || inner[i]) continue;
+    const [r, g] = chroma(i);
+    ringL.push(luma(i)); ringR.push(r); ringG.push(g);
+  }
+  if (ringL.length < 8) return refuse('no surround to compare');
+  const surround = { luma: median(ringL), r: median(ringR), g: median(ringG) };
+  if (!(surround.luma > 0)) return refuse('no surround to compare');
+  const markEdge = dilate(inWeak, width, height, 1);
+  const shade = new Uint8Array(n);
+  let shadeCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (!extra[i] || markEdge[i]) continue;
+    const ratio = luma(i) / surround.luma;
+    const [r, g] = chroma(i);
+    const shift = Math.abs(r - surround.r) + Math.abs(g - surround.g) + Math.abs((r + g) - (surround.r + surround.g));
+    if (ratio >= CAST_MIN_LUMA_RATIO && ratio <= CAST_MAX_LUMA_RATIO && shift <= CAST_MAX_CHROMA_SHIFT) { shade[i] = 1; shadeCount++; }
+  }
+  const light = { shadePixels: shadeCount };
+  if (shadeCount < Math.max(16, CAST_MIN_SHADE_SHARE * weakCount)) return refuse('the extra area holds no shadow', light);
+
+  // 2. Shape: the offset at which the weak silhouette, softened, best covers the shaded pixels.
+  const reach = Math.max(2, Math.min(CAST_MAX_OFFSET_PX, Math.round(CAST_OFFSET_SHARE * Math.max(x1 - x0 + 1, y1 - y0 + 1))));
+  const blur = Math.min(CAST_BLUR_MAX_PX, Math.max(CAST_BLUR_PX, Math.round(CAST_BLUR_SHARE * Math.min(x1 - x0 + 1, y1 - y0 + 1))));
+  const shadeNear = dilate(shade, width, height, blur);
+  const pixels: number[] = [];
+  const sample = Math.max(1, Math.ceil(weakCount / 20_000));
+  for (let i = 0, k = 0; i < n; i++) if (inWeak[i] && k++ % sample === 0) pixels.push(i);
+  const fillAt = (dx: number, dy: number) => {
+    let moved = 0, landed = 0;
+    for (const i of pixels) {
+      const x = (i % width) + dx, y = Math.floor(i / width) + dy;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const j = y * width + x;
+      if (inWeak[j]) continue;
+      moved++;
+      if (shadeNear[j]) landed++;
+    }
+    return moved >= CAST_MIN_MOVED_SHARE * pixels.length ? landed / moved : 0;
+  };
+  const stride = Math.max(1, Math.floor(reach / 12));
+  let best = { dx: 0, dy: 0, fill: 0 };
+  const consider = (dx: number, dy: number) => {
+    if ((dx === 0 && dy === 0) || Math.abs(dx) > reach || Math.abs(dy) > reach) return;
+    const fill = fillAt(dx, dy);
+    if (fill > best.fill + 1e-9 || (Math.abs(fill - best.fill) <= 1e-9 && dx * dx + dy * dy < best.dx * best.dx + best.dy * best.dy)) {
+      best = { dx, dy, fill };
+    }
+  };
+  for (let dy = -reach; dy <= reach; dy += stride) for (let dx = -reach; dx <= reach; dx += stride) consider(dx, dy);
+  if (stride > 1) {
+    const coarse = best;
+    for (let dy = coarse.dy - stride + 1; dy < coarse.dy + stride; dy++) {
+      for (let dx = coarse.dx - stride + 1; dx < coarse.dx + stride; dx++) consider(dx, dy);
+    }
+  }
+  const shifted = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!inWeak[i]) continue;
+    const x = (i % width) + best.dx, y = Math.floor(i / width) + best.dy;
+    if (x >= 0 && y >= 0 && x < width && y < height) shifted[y * width + x] = 1;
+  }
+  const castNear = dilate(shifted, width, height, blur);
+  let explainedCount = 0;
+  for (let i = 0; i < n; i++) if (shade[i] && castNear[i]) explainedCount++;
+  const shape = {
+    ...light, offset: [best.dx, best.dy] as const, castFill: best.fill, explained: explainedCount / shadeCount,
+    opposite: fillAt(-best.dx, -best.dy),
+  };
+  if (best.fill < CAST_MIN_FILL || shape.explained < CAST_MIN_EXPLAINED) return refuse('the shadow is not the mark\u2019s shape', shape);
+  if (shape.opposite > CAST_MAX_OPPOSITE_SHARE * best.fill) return refuse('the shadow lies on every side', shape);
+  return { holdsCast: true, reason: 'the extra area holds the mark\u2019s cast', extraPixels: extraCount, ...shape };
+}
+// The fallback keeps at least this much of the weak mask (it found the same mark).
+const CAST_FALLBACK_KEEPS_MARK = 0.6;
+// Extra area below this share of the weak mask changes too little to be worth a different source.
+const CAST_MIN_EXTRA_SHARE = 0.1;
+// A cast lies within half the mark's long extent of it; farther, it is another object.
+const CAST_OFFSET_SHARE = 0.5;
+const CAST_MAX_OFFSET_PX = 64;
+// The shift must move a real part of the silhouette off the mark, or a 1 px offset trivially "explains" a fringe.
+const CAST_MIN_MOVED_SHARE = 0.2;
+// A cast is softened by its blur: tolerance of 15% of the mark's short extent, 2-8 px at working size.
+const CAST_BLUR_PX = 2;
+const CAST_BLUR_SHARE = 0.15;
+const CAST_BLUR_MAX_PX = 8;
+// Any visible uncovered cast leaves a ghost, so the shaded area only has to be a few percent of the mark.
+const CAST_MIN_SHADE_SHARE = 0.02;
+// One light: the opposite offset lands at most two-thirds as well as the cast side (a halo lands about equally).
+const CAST_MAX_OPPOSITE_SHARE = 2 / 3;
+// Most of the moved silhouette lands on the shaded pixels, and most of them are that silhouette.
+const CAST_MIN_FILL = 0.5;
+const CAST_MIN_EXPLAINED = 0.5;
+const CAST_RING_PX = 3;
+// Multiplicative darkening a person reads as a shadow: at least 8% (visible), at most 70% (still lets light through).
+const CAST_MIN_LUMA_RATIO = 0.3;
+const CAST_MAX_LUMA_RATIO = 0.92;
+// Summed chromaticity difference: a multiplied surround keeps its chromaticity; a product part's paint does not.
+const CAST_MAX_CHROMA_SHIFT = 0.06;
+
 // A conjunct that names an effect of the object (its shadow, glow) is measured by the matte steps, never detected alone.
 const EFFECT_CONJUNCT_RE = /\b(?:shadows?|reflections?|halos?|outlines?|glow|fringe|residue|ghosts?)\b/iu;
 
@@ -647,6 +802,7 @@ function estimateFloorWallPlanes(
 // ── 2. SceneModel implementation ──────────────────────────────────────────
 /** The layer-program grounder also says when a find query is a layer's primary target (not a protection). */
 type FindGroundingContext = PartGroundingContext & { readonly primaryTarget?: true; readonly removalTarget?: true };
+type SamBoxChoice = { readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true };
 
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
@@ -1494,19 +1650,21 @@ class SceneModelImpl implements SceneModel {
    * Resolves an interactive box-seeded segmenter query (`segmentBox`) clipped to `withinMask`.
    * Used both when text segmentation misses and when an ambiguous noun carries a `near` seed box.
    * Every candidate is ranked by 0.5 * IoU-with-the-box + 0.5 * score; a 0.55-0.79 candidate is admitted only
-   * when most of it lies inside the box it was seeded from.
+   * when most of it lies inside the box it was seeded from. When a 0.55-0.79 candidate wins, `strong` is the
+   * candidate the 0.8 floor would have chosen (if any), for the cast-shadow comparison.
    */
   private async resolveSamBoxMask(
     near: SceneNormalizedBox,
     noun: string,
     withinMask: Uint8Array | null,
     signal: AbortSignal,
-  ): Promise<{ readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true } | null> {
+  ): Promise<SamBoxChoice & { readonly strong?: SamBoxChoice } | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
     if (!boxMasks?.length) return null;
     const nearBox = normalizedBoxToPixelBox(near, this.workingSize);
     let best: { raw: SceneRawSegmentMask; base: Uint8Array; rank: number } | null = null;
+    let strong = null as { raw: SceneRawSegmentMask; base: Uint8Array; rank: number } | null;
     for (const raw of boxMasks) {
       if (raw.unreliable || raw.cleanupGuarded || raw.score < MIN_SAM_CORROBORATED_SCORE) continue;
       const base = this.rawToWorkingAlpha(raw);
@@ -1520,8 +1678,17 @@ class SceneModelImpl implements SceneModel {
         && this.boxOverlapFraction(base, nearBox) < MIN_NEAR_OVERLAP_FOR_WEAK_MASK) continue;
       const rank = 0.5 * this.maskBoxIoU(base, nearBox) + 0.5 * raw.score;
       if (!best || rank > best.rank) best = { raw, base, rank };
+      if (raw.score >= SCENE_MODEL_LIMITS.minSamScore && (!strong || rank > strong.rank)) strong = { raw, base, rank };
     }
-    return best ? { alpha: best.base, score: best.raw.score, scoreKind: best.raw.scoreKind, alreadyGrown: best.raw.alreadyGrown } : null;
+    const choice = (c: { raw: SceneRawSegmentMask; base: Uint8Array }): SamBoxChoice =>
+      ({ alpha: c.base, score: c.raw.score, scoreKind: c.raw.scoreKind, alreadyGrown: c.raw.alreadyGrown });
+    if (!best) return null;
+    return strong && strong.raw !== best.raw ? { ...choice(best), strong: choice(strong) } : choice(best);
+  }
+
+  /** True when `fallback`, the 0.8-floor path's part, holds the cast shadow the weak box part `weak` leaves out. */
+  private castChoice(weak: ScenePart, fallback: ScenePart): boolean {
+    return readFallbackMarkCast(this.source, weak.mask.resolveWorkingMask(), fallback.mask.resolveWorkingMask()).holdsCast;
   }
 
   private matchExistingPartsForNoun(noun: string, confirmation = false): readonly ScenePart[] {
@@ -2641,9 +2808,12 @@ class SceneModelImpl implements SceneModel {
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
-    context?: PartGroundingContext,
+    context?: FindGroundingContext,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
+    // Same test as the find dispatcher.
+    const removal = Boolean(context?.nativeMarkRemoval
+      || context?.removalTarget && isRemovalRequest(context.goal ?? context.intent ?? ''));
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
       ...options,
       writeScope: options.writeScope ?? writeScope,
@@ -2971,24 +3141,39 @@ class SceneModelImpl implements SceneModel {
     }
 
     // 1b. If `near` is supplied as a detector seed and text segmentation missed, try SAM interactive box seed.
+    // A 0.55-0.79 box mask for a removal can be the letters without their offset cast shadow, which the path the 0.8
+    // floor takes (the strongest box mask, else the classical steps below) holds. That path's mask is computed too and
+    // wins only when its extra area reads as the mark's cast (readFallbackMarkCast); otherwise the weak mask stays.
+    let weakBox = null as ScenePart | null;
     if (query.near && this.tools.segmentBox) {
       const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
       if (boxResolved) {
-        const part = makePart({
+        const boxPart = (choice: SamBoxChoice) => makePart({
           name: id,
           kind: scopedFindKind(withinPart),
           label: query.noun,
           tier: 1,
-          alpha: boxResolved.alpha,
-          confidence: boxResolved.score,
-          scoreKind: boxResolved.scoreKind,
-          markCore: !boxResolved.alreadyGrown ? boxResolved.alpha : undefined,
+          alpha: choice.alpha,
+          confidence: choice.score,
+          scoreKind: choice.scoreKind,
+          markCore: !choice.alreadyGrown ? choice.alpha : undefined,
           provenance: 'tier1-sam',
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
-        if (part) return bind([part]);
+        const part = boxPart(boxResolved);
+        if (part && removal && boxResolved.score < SCENE_MODEL_LIMITS.minSamScore) {
+          const strong = boxResolved.strong && boxPart(boxResolved.strong);
+          if (!strong) weakBox = part;
+          else return bind([this.castChoice(part, strong) ? strong : part]);
+        } else if (part) return bind([part]);
       }
     }
+    // The floor path's own result, or the weak box mask when that path finds nothing or no cast.
+    const settle = (fallback: ScenePart, onFallback?: () => void): PartGroundingResult => {
+      if (weakBox && !this.castChoice(weakBox, fallback)) return bind([weakBox]);
+      onFallback?.();
+      return bind([fallback]);
+    };
 
     // 2. Classical chromatic overlay-text stroke detector when noun specifies a coloured text/badge overlay.
     const overlayColour = inferRequestedTextBadgeColour([query.noun], { isText: true, isBadge: true });
@@ -3025,7 +3210,7 @@ class SceneModelImpl implements SceneModel {
           alreadyGrown: true,
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
-        if (part) return bind([part]);
+        if (part) return settle(part);
       } else if (context?.nativeMarkRead && !withinPart?.unreliable
         && (inferRequestedTextBadgeColour([context.goal], { isText: true, isBadge: true }) === overlayColour
           || context.nativeMarkRead.selectionBounds)) {
@@ -3059,7 +3244,7 @@ class SceneModelImpl implements SceneModel {
             alreadyGrown: true,
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
-          if (part) return bind([part]);
+          if (part) return settle(part);
         }
       }
     }
@@ -3104,7 +3289,7 @@ class SceneModelImpl implements SceneModel {
             metadata: { neutralOverlay: true },
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
-          if (part) return bind([part]);
+          if (part) return settle(part);
         }
       }
     }
@@ -3129,7 +3314,7 @@ class SceneModelImpl implements SceneModel {
           markCore: extracted.core,
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
-        if (part) return bind([part]);
+        if (part) return settle(part);
       }
     }
 
@@ -3154,7 +3339,7 @@ class SceneModelImpl implements SceneModel {
       ? ordinaryMatches : scopedMatches(this.matchExistingPartsForNoun(query.noun, true));
 
     if (existingMatches.length > 0) {
-      if (query.count === 'one' && existingMatches.length > 1 && !nearBox
+      if (query.count === 'one' && existingMatches.length > 1 && !nearBox && !weakBox
         && existingMatches[0]!.part.kind === existingMatches[1]!.part.kind) {
         return Object.freeze({
           status: 'ambiguous',
@@ -3184,11 +3369,12 @@ class SceneModelImpl implements SceneModel {
         parentName: picked[0]!.part.name,
       });
       if (bound) {
-        this.partDependencies.set(id, [...picked.map(entry => entry.part.name), ...(withinPart ? [withinPart.name] : [])]);
-        return bind([bound]);
+        return settle(bound, () => this.partDependencies.set(id,
+          [...picked.map(entry => entry.part.name), ...(withinPart ? [withinPart.name] : [])]));
       }
     }
 
+    if (weakBox) return bind([weakBox]);
     return Object.freeze({ status: 'missing', reason: `Couldn\u2019t find \u201c${query.noun}\u201d in the photo.` });
   }
 

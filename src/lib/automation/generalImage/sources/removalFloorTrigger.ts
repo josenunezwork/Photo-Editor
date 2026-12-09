@@ -797,8 +797,7 @@ export type RemovalDraftDefectKind =
  */
 export interface RemovalDraftHotspot {
   readonly kind: Extract<RemovalDraftDefectKind,
-    'contour-segment' | 'seam-local' | 'blur-local' | 'small-object' | 'cast-shadow-far' | 'missed-sibling'>
-    | 'background-departure';
+    'contour-segment' | 'seam-local' | 'blur-local' | 'small-object' | 'cast-shadow-far' | 'missed-sibling'>;
   /** Box on the input raster grid (matte roi offset applied). */
   readonly box: PixelRect;
   readonly score: number;
@@ -810,45 +809,6 @@ export interface RemovalDraftHotspot {
    * so it cannot decide a paid call on its own; contour-segment is the only local read that decides.
    */
   readonly advisory: boolean;
-  /** background-departure only: the embedding model that scored E. */
-  readonly model?: string;
-}
-
-/**
- * A background-departure reading E scored outside the witness (patch-embedding distance between the before and the
- * draft around the matte; scripts/engine-eval/backgroundDeparture.ts) with the threshold it is read against.
- */
-export interface RemovalBackgroundDeparture {
-  readonly score: number;
-  readonly threshold: number;
-  readonly model: string;
-  /**
-   * The route that made the draft. The witness cannot tell a generative fill from a local one, so the caller says;
-   * only the local non-generative routes in BACKGROUND_DEPARTURE_LOCAL_SOURCES are read.
-   */
-  readonly sourceKind: string;
-  /** Share of the E crop's patches the matte does not touch, after the crop is clamped to the photo (0..1). */
-  readonly backgroundShare: number;
-}
-
-/**
- * Design premises of E, not tuned thresholds. E asks "does the background around the fill still look like itself",
- * which (a) only means something for a local fill that copies or propagates the surround: a generative fill invents
- * texture by design and always departs (live 2026-12-08: E fired on every accepted-good paid fill), so a paid,
- * generative or unknown source is never read; and (b) needs the crop to be mostly background: E was designed on crops
- * where the untouched patches are at least half, and with a large matte or an edge-clamped crop it is high for every
- * draft.
- */
-export const BACKGROUND_DEPARTURE_LOCAL_SOURCES: ReadonlySet<string> = new Set([
-  'donor', 'lama', 'match-ring', 'measured', 'component-local', 'guided-patch',
-]);
-export const BACKGROUND_DEPARTURE_MIN_BACKGROUND_SHARE = 0.5;
-
-/** Why a supplied E reading was not read (it then adds no hotspot). */
-export interface RemovalBackgroundDepartureNote {
-  readonly status: 'not-applicable';
-  readonly reason: 'source-kind' | 'background-share';
-  readonly detail: string;
 }
 
 export interface RemovalDraftDefectInput {
@@ -858,12 +818,6 @@ export interface RemovalDraftDefectInput {
   readonly matte: ResolvedMatte;
   /** Optional mark core on `matte.roi`; the matte alpha is used when absent. */
   readonly core?: Uint8Array;
-  /**
-   * Optional precomputed E. When E >= its threshold the witness carries one advisory `background-departure` hotspot
-   * on the matte box; it never adds a kind, never sets `defect` and never changes `shouldEscalateRemoval`. Absent,
-   * the witness is unchanged.
-   */
-  readonly backgroundDeparture?: RemovalBackgroundDeparture;
 }
 
 export interface RemovalDraftDefectOptions {
@@ -935,8 +889,6 @@ export interface RemovalDraftDefectWitness {
   readonly scores: RemovalDraftDefectScores;
   /** Present only when a local-hotspot read fires (so a witness without one is unchanged); advisory ones add no kind. */
   readonly localHotspots?: readonly RemovalDraftHotspot[];
-  /** Present only when an E reading was supplied but its premises do not hold (see BACKGROUND_DEPARTURE_LOCAL_SOURCES). */
-  readonly backgroundDeparture?: RemovalBackgroundDepartureNote;
 }
 
 // ── 5. Draft defect measurement ──────────────────────────────────────────
@@ -1061,49 +1013,7 @@ function measureInteriorBlotchShare(
 export function measureRemovalDraftDefects(
   input: RemovalDraftDefectInput, options: RemovalDraftDefectOptions = {},
 ): RemovalDraftDefectWitness {
-  const witness = measureRemovalDraftDefectsIn(input, options, true);
-  return input.backgroundDeparture ? withBackgroundDeparture(witness, input.matte, input.backgroundDeparture) : witness;
-}
-
-/**
- * Appends the advisory background-departure hotspot (box = the matte's alpha >= 128 bounding box on the input grid)
- * when E >= its threshold; every other field, the kinds and the defect flag stay as they were. A reading whose premises
- * do not hold (non-local source, crop under half background) adds only a not-applicable note; a non-finite or
- * below-threshold reading, or an empty matte, adds nothing.
- */
-function withBackgroundDeparture(
-  witness: RemovalDraftDefectWitness, matte: ResolvedMatte, departure: RemovalBackgroundDeparture,
-): RemovalDraftDefectWitness {
-  const { score, threshold, model, sourceKind, backgroundShare } = departure;
-  const note = (reason: RemovalBackgroundDepartureNote['reason'], detail: string) =>
-    Object.freeze({ ...witness, backgroundDeparture: Object.freeze({ status: 'not-applicable' as const, reason, detail }) });
-  if (!BACKGROUND_DEPARTURE_LOCAL_SOURCES.has(sourceKind)) {
-    return note('source-kind', `source ${sourceKind || 'unknown'} is not a local non-generative fill`);
-  }
-  if (!(backgroundShare >= BACKGROUND_DEPARTURE_MIN_BACKGROUND_SHARE)) {
-    return note('background-share', `background share ${Number.isFinite(backgroundShare) ? round4(backgroundShare) : 'unknown'}`
-      + ` < ${BACKGROUND_DEPARTURE_MIN_BACKGROUND_SHARE}`);
-  }
-  if (!Number.isFinite(score) || !Number.isFinite(threshold) || score < threshold) return witness;
-  const { roi, alpha } = matte;
-  if (alpha.length !== roi.width * roi.height) return witness;
-  let x0 = roi.width, y0 = roi.height, x1 = -1, y1 = -1;
-  for (let y = 0, i = 0; y < roi.height; y += 1) {
-    for (let x = 0; x < roi.width; x += 1, i += 1) {
-      if (alpha[i]! < 128) continue;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-    }
-  }
-  if (x1 < 0) return witness;
-  const spot: RemovalDraftHotspot = Object.freeze({
-    kind: 'background-departure' as const,
-    box: Object.freeze({ x: roi.x + x0, y: roi.y + y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }),
-    score: round4(score), threshold: round4(threshold), advisory: true, model,
-  });
-  return Object.freeze({ ...witness, localHotspots: Object.freeze([...(witness.localHotspots ?? []), spot]) });
+  return measureRemovalDraftDefectsIn(input, options, true);
 }
 
 /** The witness window (on the roi grid): the mark and core box grown by the reach, snapped out to the lattice. */
@@ -1513,8 +1423,7 @@ function measureRemovalDraftDefectsIn(
   if (interiorSmear) kinds.push('interior-smear');
   if (castShadow) kinds.push('cast-shadow');
   if (tonal.ring) kinds.push('tonal-ring');
-  // background-departure is appended after this point and is always advisory; the guard only narrows the type.
-  for (const spot of localHotspots) if (!spot.advisory && spot.kind !== 'background-departure') kinds.push(spot.kind);
+  for (const spot of localHotspots) if (!spot.advisory) kinds.push(spot.kind);
   const scores: RemovalDraftDefectScores = {
     maskPixels,
     maxInscribedRadius: round4(maxInscribedRadius),

@@ -2,6 +2,12 @@ export interface StraightenSample { width: number; height: number; data: Uint8Ar
 export type StraightenAxis = 'vertical' | 'horizontal';
 export interface StraightenProposal { angle: number; confidence: number; axis: StraightenAxis }
 
+/** One full-contrast (weight 100) straight edge spanning 5% of the axis length. */
+const MIN_LINE_EVIDENCE = 100 * .05;
+
+/** How often each angled-product abstention fired (replay and study counts). */
+export const straightenAbstentions = { outOfWindow: 0, weakOtherAxis: 0, noLine: 0 };
+
 function bestAxisPeak(scores: readonly number[]) {
   let best = 0;
   let sum = scores[0]!;
@@ -36,6 +42,7 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
   if (edgeCount < 20) return null;
   const radius = Math.ceil(Math.hypot(width, height));
   const horizontalScores: number[] = [], verticalScores: number[] = [];
+  const horizontalLines: number[][] = [], verticalLines: number[][] = [];
   for (let step = -60; step <= 60; step++) {
     const angle = step * Math.PI / 720;
     const c = Math.cos(angle), s = Math.sin(angle);
@@ -60,24 +67,71 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
         selected.push(bestIndex);
         score += bestValue;
       }
-      return score;
+      return { score, selected };
     };
     const prior = Math.exp(-Math.abs(step) / 240);
-    horizontalScores.push(scoreLines(horizontal) / width * prior);
-    verticalScores.push(scoreLines(vertical) / height * prior);
+    const horizontalLinesAtStep = scoreLines(horizontal), verticalLinesAtStep = scoreLines(vertical);
+    horizontalScores.push(horizontalLinesAtStep.score / width * prior);
+    verticalScores.push(verticalLinesAtStep.score / height * prior);
+    horizontalLines.push(horizontalLinesAtStep.selected);
+    verticalLines.push(verticalLinesAtStep.selected);
   }
+  /**
+   * Orientation (radians, same convention as the steps) of the edges that voted for the axis's winning lines,
+   * read from their own gradients: the weighted mean signed difference between each edge's normal and the
+   * step's normal, added to the step angle. A line inside the window reads back near the step; edges of a line
+   * past the window all lean the same way and read back past it.
+   */
+  const supportingOrientation = (lineAxis: StraightenAxis, stepIndex: number) => {
+    const angle = (stepIndex - 60) * Math.PI / 720, c = Math.cos(angle), s = Math.sin(angle);
+    const [ix, iy] = lineAxis === 'vertical' ? [c, s] : [-s, c];
+    const lines = (lineAxis === 'vertical' ? verticalLines : horizontalLines)[stepIndex]!;
+    let sum = 0, total = 0;
+    for (let edge = 0; edge < edgeCount * 5; edge += 5) {
+      const x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!, weight = edges[edge + 4]!;
+      const dot = nx * ix + ny * iy;
+      if (lineAxis === 'vertical' ? Math.abs(dot) <= .96 : Math.abs(nx * c + ny * s) >= .28 || y <= height * .15 || y >= height * .8) continue;
+      const bin = Math.round(lineAxis === 'vertical' ? x * c + y * s : -x * s + y * c) + radius;
+      if (!lines.some(line => Math.abs(line - bin) <= 1)) continue;
+      const sign = dot < 0 ? -1 : 1;
+      sum += weight * Math.atan2(sign * (ix * ny - iy * nx), sign * dot);
+      total += weight;
+    }
+    return total > 0 ? angle + sum / total : angle;
+  };
   const verticalPeak = bestAxisPeak(verticalScores);
   const horizontalPeak = bestAxisPeak(horizontalScores);
-  // Architectural verticals stay plumb under horizontal 1-point perspective while receding
-  // ceiling, floor, and cabinet lines slope toward the vanishing point. Prefer verticals
-  // whenever they form a confident architectural peak relative to horizontals.
-  const chosenAxis: StraightenAxis = axis ?? (
-    (verticalPeak.confidence >= .30 && verticalPeak.peak >= horizontalPeak.peak * .45)
-    || (verticalPeak.confidence >= .18 && verticalPeak.peak > horizontalPeak.peak * .8)
+  // The alignment gate (|cos| > .96 / < .28) admits edges up to ~16 degrees off each step, so a line lying
+  // 15-31 degrees off its axis (a pen or key placed diagonally) still votes near the window's last step, and its
+  // votes concentrate more the closer the step gets to the line. Its score maximum therefore lands at the window
+  // edge, where the clamp turned it into a 15 degree roll. Reading the winning lines' orientation back from their
+  // own gradients tells the two apart: past the window means a product at an angle, not camera roll, so that axis
+  // carries no roll evidence. The other axis is used only when its own lines are comparable in strength (the
+  // existing .45 ratio); otherwise they are likely the same angled product's short ends.
+  const windowEdge = 60 * Math.PI / 720;
+  const verticalAliased = Math.abs(supportingOrientation('vertical', verticalPeak.best)) > windowEdge;
+  const horizontalAliased = Math.abs(supportingOrientation('horizontal', horizontalPeak.best)) > windowEdge;
+  let chosenAxis: StraightenAxis;
+  if (axis) chosenAxis = axis;
+  else if (verticalAliased !== horizontalAliased) {
+    const [kept, dropped] = verticalAliased ? [horizontalPeak, verticalPeak] : [verticalPeak, horizontalPeak];
+    if (kept.peak < dropped.peak * .45) { straightenAbstentions.weakOtherAxis++; return null; }
+    chosenAxis = verticalAliased ? 'horizontal' : 'vertical';
+  } else {
+    // Architectural verticals stay plumb under horizontal 1-point perspective while receding
+    // ceiling, floor, and cabinet lines slope toward the vanishing point. Prefer verticals
+    // whenever they form a confident architectural peak relative to horizontals.
+    chosenAxis = (verticalPeak.confidence >= .30 && verticalPeak.peak >= horizontalPeak.peak * .45)
+      || (verticalPeak.confidence >= .18 && verticalPeak.peak > horizontalPeak.peak * .8)
       ? 'vertical'
-      : 'horizontal'
-  );
+      : 'horizontal';
+  }
+  if (chosenAxis === 'vertical' ? verticalAliased : horizontalAliased) { straightenAbstentions.outOfWindow++; return null; }
   const chosen = chosenAxis === 'vertical' ? verticalPeak : horizontalPeak;
+  // Scores are the three best lines' gradient weight (capped at 100 per pixel) over the axis length, so a peak
+  // under MIN_LINE_EVIDENCE is less than one full-contrast straight edge spanning 5% of the frame: corner
+  // pixels of a product at 45 degrees, not a line.
   if (!Number.isFinite(chosen.confidence) || chosen.confidence < .18) return null;
+  if (chosen.peak < MIN_LINE_EVIDENCE) { straightenAbstentions.noLine++; return null; }
   return { angle: chosen.angle, confidence: chosen.confidence, axis: chosenAxis };
 }

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
-import { GeneralImageConnectionStatus } from './GeneralImageConnectionStatus';
+import { ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
 import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 
 const absent = vi.hoisted(() => ({ phase: 'absent', worker: null } as { phase: EngineConnection['phase']; worker: EngineConnection['worker'] }));
@@ -49,11 +49,13 @@ it('opens complete setup directly when Ask requests it', () => {
   expect(screen.getByRole('button', { name: COPY.copyDoctor })).toBeTruthy();
 });
 
-it('renders a Dismiss button with accessible label when onDismiss is provided', () => {
+it('closes setup from an icon button whose tooltip matches its accessible name', () => {
   const onDismiss = vi.fn();
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} setupRequest={1} onDismiss={onDismiss} />);
   const dismiss = screen.getByRole('button', { name: COPY.dismissAriaLabel });
-  expect(dismiss.textContent).toBe(COPY.dismiss);
+  expect(dismiss.textContent).toBe('');
+  expect(dismiss.getAttribute('title')).toBe(COPY.dismissAriaLabel);
+  expect(dismiss.querySelector('svg')).not.toBeNull();
   fireEvent.click(dismiss);
   expect(onDismiss).toHaveBeenCalledOnce();
 });
@@ -151,7 +153,47 @@ it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => 
   // A ready or working engine never wears Ask's orange or the danger red, which read as an error at dot size.
   const dot = container.querySelector('[data-engine-connection-dot]')!;
   expect(dot.className).not.toMatch(/\bbg-(?:ask|danger)\b/u);
-  expect(dot.className).toContain(state === 'connected' || state === 'working' ? 'bg-success' : 'bg-muted');
+  const tone = state === 'checking' ? 'checking' : state === 'connected' || state === 'working' || state === 'replay' ? 'ready' : 'action';
+  expect(dot.getAttribute('data-engine-connection-tone')).toBe(tone);
+  expect(dot.className).toContain({ ready: 'bg-success', action: 'bg-warn', checking: 'bg-muted' }[tone]);
+  // Hovering the dot reads the status sentence.
+  expect(dot.parentElement!.getAttribute('title')).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+});
+
+it('gives the dot three looks for every state and an unusable look-setup engine', () => {
+  const tones = new Set(STATES.map(([state]) => engineConnectionTone(state)));
+  expect(tones).toEqual(new Set(['ready', 'action', 'checking']));
+  expect(engineConnectionTone('connected', true)).toBe('action');
+});
+
+it('shows a ready engine as the dot alone and keeps its sentence for assistive technology', () => {
+  absent.phase = 'connected'; absent.worker = candidateFixtureStatus;
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe(COPY.connected);
+  expect(screen.getByText(COPY.connected).className).toContain('sr-only');
+  cleanup();
+  absent.phase = 'absent'; absent.worker = null;
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getByText(COPY.absent).className).not.toContain('sr-only');
+});
+
+it('flips the Copy icon to a check for two seconds instead of adding a Copied paragraph', async () => {
+  vi.useFakeTimers();
+  const writeText = vi.fn(async (_text: string) => undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
+  const copy = screen.getByRole('button', { name: COPY.copy });
+  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('copy');
+  await act(async () => { fireEvent.click(copy); });
+  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('check');
+  expect(screen.getByText(COPY.copied).className).toContain('sr-only');
+  expect(screen.getByText(COPY.copied).tagName).not.toBe('P');
+  act(() => vi.advanceTimersByTime(ENGINE_COPY_CONFIRM_MS - 1));
+  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('check');
+  act(() => vi.advanceTimersByTime(1));
+  expect(copy.querySelector('[data-engine-copy-icon]')?.getAttribute('data-engine-copy-icon')).toBe('copy');
+  expect(screen.queryByText(COPY.copied)).toBeNull();
 });
 
 

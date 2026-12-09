@@ -16,6 +16,7 @@ import { clsx } from 'clsx';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -27,6 +28,7 @@ import {
   FolderPlus,
   ImagePlus,
   Lock,
+  MoreHorizontal,
   MoveVertical,
   Pencil,
   Plus,
@@ -97,6 +99,7 @@ import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
@@ -229,6 +232,7 @@ function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
 
 interface LayerContextMenuItem {
   action?: string;
+  checked?: boolean;
   children?: LayerContextMenuItem[];
   disabled?: boolean;
   disabledReason?: string;
@@ -380,21 +384,22 @@ function contextMenuItems(
     ...(layer.type === 'adjustment' ? [
       {
         action: 'adjustment-scope-backdrop',
-        disabled: layer.adjustmentScope === 'backdrop',
-        disabledReason: layer.adjustmentScope === 'backdrop' ? 'Current scope' : undefined,
-        label: (layer.adjustmentScope === 'backdrop' ? '✓ ' : '') + 'Scope: Backdrop',
+        checked: layer.adjustmentScope === 'backdrop',
+        label: 'Scope: Backdrop',
       },
       {
         action: 'adjustment-scope-group',
-        disabled: !parentIsGroup || layer.adjustmentScope === 'group',
-        disabledReason: !parentIsGroup ? 'Move into a group first' : layer.adjustmentScope === 'group' ? 'Current scope' : undefined,
-        label: (layer.adjustmentScope === 'group' ? '✓ ' : '') + 'Scope: Parent Group',
+        disabled: !parentIsGroup,
+        disabledReason: !parentIsGroup ? 'Move into a group first' : undefined,
+        checked: layer.adjustmentScope === 'group',
+        label: 'Scope: Parent Group',
       },
       {
         action: 'adjustment-scope-clipping-base',
-        disabled: !canClip || layer.adjustmentScope === 'clipping-base',
-        disabledReason: !canClip ? 'Needs a raster or group below' : layer.adjustmentScope === 'clipping-base' ? 'Current scope' : undefined,
-        label: (layer.adjustmentScope === 'clipping-base' ? '✓ ' : '') + 'Scope: Clipping Base',
+        disabled: !canClip,
+        disabledReason: !canClip ? 'Needs a raster or group below' : undefined,
+        checked: layer.adjustmentScope === 'clipping-base',
+        label: 'Scope: Clipping Base',
       },
     ] : [{
       action: 'clipping-toggle',
@@ -938,6 +943,11 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer Tools';
+
+/** A footer tooltip with its registry shortcut; a refusal reason stays bare. */
+function tooltipWithShortcut(tooltip: string, shortcut: string, available: boolean): string {
+  return available ? tooltip + ' (' + shortcutGlyphLabel(shortcut) + ')' : tooltip;
+}
 
 export function LayersPanel() {
   const actions = useCanvasActions();
@@ -2110,6 +2120,20 @@ export function LayersPanel() {
     </Tooltip>
   );
 
+  const moreButton = (
+    <Dropdown
+      align="end"
+      items={[{ disabled: !document, disabledReason: !document ? layerStackCopyMeta.tooltip : undefined, label: 'Copy summary', onSelect: copyLayerStackSummary }]}
+      trigger={(
+        <IconButton label="More layer actions" size="sm">
+          <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+        </IconButton>
+      )}
+      triggerTooltip="More layer actions"
+    />
+  );
+  const headerButtons = <>{findButton}{moreButton}</>;
+
   // One identity for the panel's life, so a memoised row skips every layer
   // action that does not change its own props (see LayerRow).
   const rowHandlers = useStableHandlers({
@@ -2194,24 +2218,22 @@ export function LayersPanel() {
             selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
           <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
             label={opacityControlLabel} tooltip={opacityControlTooltip} />
-          {headerActions ? null : findButton}
+          {headerActions ? null : headerButtons}
         </div>
 
         <LayerBlendModeExplanation layer={activeLayer} />
         <LayerOpacityRecovery />
       </div>
 
-      {headerActions ? createPortal(findButton, headerActions) : null}
+      {headerActions ? createPortal(headerButtons, headerActions) : null}
       <div className={clsx('absolute inset-x-2 top-[44px] z-20 max-h-[calc(100%-52px)] flex-col gap-1 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
         onKeyDown={(event) => { if (event.key === 'Escape' && !layerToolActive) { event.stopPropagation(); hideFindLayers(); } }}
         data-layer-find-surface="true" hidden={!findToolsShown && !layerToolActive}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <SearchInput clearLabel="Clear layer search" countLabel={layerFilterCount?.label} countTooltip={layerFilterCount?.tooltip}
           disabled={!document} disabledLabel={layerSearchMeta.ariaLabel} disabledTooltip={layerSearchMeta.tooltip}
           inputRef={layerSearchInputRef} label={layerSearchMeta.ariaLabel} onChange={changeLayerSearch}
           onClear={() => changeLayerSearch('')} placeholder="Search layers" value={layerSearch} />
-        <TooltipIconButton disabled={!document} label={layerStackCopyMeta.ariaLabel} onClick={copyLayerStackSummary}
-          side="bottom" size="sm" tooltip={layerStackCopyMeta.tooltip}><Copy aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
       </div>
       {findToolsShown ? <div className="flex h-7 items-center gap-1 rounded border border-border bg-input px-1">
         {layerStackStatus ? (
@@ -2735,7 +2757,7 @@ export function LayersPanel() {
       */}
       <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
-          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={addLayerMeta.tooltip} />
+          <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={tooltipWithShortcut(addLayerMeta.tooltip, SHORTCUTS.newLayer, Boolean(document))} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
             {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
               <DropdownMenu.Trigger asChild>
@@ -2791,7 +2813,7 @@ export function LayersPanel() {
             triggerDisabledLabel={addMaskMeta.ariaLabel}
             triggerTooltip={addMaskMeta.tooltip}
           />
-          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} tooltip={duplicateLayerMeta.tooltip} />
+          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} tooltip={tooltipWithShortcut(duplicateLayerMeta.tooltip, SHORTCUTS.duplicateLayer, Boolean(activeLayer))} />
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
@@ -2809,8 +2831,8 @@ export function LayersPanel() {
             </IconButton>
           </Tooltip>
           </> : null}
-          {showMoveDown ? <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.tooltip} /> : null}
-          {showMoveUp ? <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.tooltip} /> : null}
+          {showMoveDown ? <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : tooltipWithShortcut(moveLayerDownMeta.tooltip, SHORTCUTS.moveLayerDown, true)} /> : null}
+          {showMoveUp ? <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : tooltipWithShortcut(moveLayerUpMeta.tooltip, SHORTCUTS.moveLayerUp, true)} /> : null}
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (
@@ -2937,6 +2959,29 @@ function LayerContextMenuEntries({
             </ContextMenu.SubContent>
           </ContextMenu.Portal>
         </ContextMenu.Sub>
+      );
+    }
+
+    if (item.checked !== undefined) {
+      return (
+        <ContextMenu.CheckboxItem
+          aria-label={disabledMeta.ariaLabel}
+          checked={item.checked}
+          className={itemClassName}
+          disabled={item.disabled}
+          key={item.label + '-' + index.toString()}
+          onSelect={() => item.action && !item.checked && onContextAction(layer, item.action)}
+        >
+          <span className="min-w-0 truncate">{item.label}</span>
+          <ContextMenu.ItemIndicator>
+            <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+          </ContextMenu.ItemIndicator>
+          {disabledMeta.reasonLabel ? (
+            <span className="max-w-[150px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+              {disabledMeta.reasonLabel}
+            </span>
+          ) : null}
+        </ContextMenu.CheckboxItem>
       );
     }
 

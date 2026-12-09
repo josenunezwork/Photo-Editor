@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { clsx } from 'clsx';
 
 import {
+  ArrowLeftRight,
   Bandage,
   Blend,
   Brush,
@@ -27,7 +28,6 @@ import {
   Pipette,
   RotateCcw,
   Shapes,
-  Shuffle,
   SquareDashed,
   Stamp,
   SunMedium,
@@ -70,7 +70,7 @@ interface ToolbarEntry {
  * the model layer must not import lucide — every layer imports the registry, so an icon map there
  * would drag lucide into cold chunks. Exhaustive by type; the registry owns every other tool fact.
  */
-const toolIcons: Record<ToolId, LucideIcon> = {
+export const toolIcons: Record<ToolId, LucideIcon> = {
   move: Move,
   transform: Frame,
   marquee: SquareDashed,
@@ -686,7 +686,7 @@ export function Toolbar() {
               onClick={swapColors}
               type="button"
             >
-              <Shuffle aria-hidden="true" className="h-3 w-3" />
+              <ArrowLeftRight aria-hidden="true" className="h-3 w-3" />
             </button>
           </Tooltip>
           <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="right">

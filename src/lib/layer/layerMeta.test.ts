@@ -25,7 +25,6 @@ import {
   layerVisibilityActionMeta,
   layerVisibilityAnnouncement,
   newGroupSetupSummary,
-  newLayerSetupSummary,
 } from './layerMeta';
 
 function effect(id: string, enabled = true): AdjustmentNode {
@@ -203,29 +202,6 @@ describe('layerPanelFilterDisclosureMeta', () => {
       label: 'Filters · 1 active',
       tooltip: 'Hide layer label filters, 1 active filter',
     });
-  });
-});
-
-describe('newLayerSetupSummary', () => {
-  it('summarizes a named transparent raster layer at document size', () => {
-    expect(newLayerSetupSummary('Retouch', 'transparent', 1600, 1000)).toBe(
-      'Retouch · Raster layer · 1600 × 1000 px · Transparent pixels',
-    );
-  });
-
-  it('uses an automatic-name label when the entered name is blank', () => {
-    expect(newLayerSetupSummary('   ', 'white', 12.6, 0.4)).toBe(
-      'Automatic name · Raster layer · 13 × 1 px · White pixels',
-    );
-  });
-
-  it('labels foreground and background fill choices clearly', () => {
-    expect(newLayerSetupSummary('Paint', 'foreground', 320, 240)).toBe(
-      'Paint · Raster layer · 320 × 240 px · Foreground color',
-    );
-    expect(newLayerSetupSummary('Plate', 'background', null, null)).toBe(
-      'Plate · Raster layer · Document size · Background color',
-    );
   });
 });
 

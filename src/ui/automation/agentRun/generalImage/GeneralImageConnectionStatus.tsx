@@ -1,12 +1,25 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
+import { Check, Copy, X } from 'lucide-react';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import {
   ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
-  engineConnectionState, engineHostMismatch, engineImageServiceOff,
+  engineConnectionState, engineHostMismatch, engineImageServiceOff, type EngineConnectionState,
 } from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
+
+/** How long a Copy button shows its check after a successful copy. */
+export const ENGINE_COPY_CONFIRM_MS = 2_000;
+
+/** The status dot's three looks: the engine is ready, it needs the person to act, or it is being checked. */
+export type EngineConnectionTone = 'ready' | 'action' | 'checking';
+export function engineConnectionTone(phase: EngineConnectionState, methodUnavailable = false): EngineConnectionTone {
+  if (phase === 'checking') return 'checking';
+  if (methodUnavailable) return 'action';
+  // A replay engine needs nothing from the person; it is a ready engine that answers from recordings.
+  return ENGINE_CONNECTION_STATES[phase].live || phase === 'replay' ? 'ready' : 'action';
+}
 
 export interface GeneralImageConnectionStatusProps {
   readonly working?: boolean;
@@ -28,7 +41,6 @@ export function GeneralImageConnectionStatus({
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [setupOpen, setSetupOpen] = useState(setupRequest > 0);
-  const [copyOutcome, setCopyOutcome] = useState<'copied' | 'failed' | null>(null);
   const [checked, setChecked] = useState(false);
   const setupId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
@@ -64,8 +76,9 @@ export function GeneralImageConnectionStatus({
     return () => window.removeEventListener('focus', refresh);
   }, [monitoring, state.phase]);
   useEffect(() => () => { if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current); }, []);
+  // Each Copy button shows its own outcome (its icon flips to a check, or a short failure line beside it); this only
+  // arms the re-check, so a fix pasted into Terminal shows up without pressing Check.
   const copied = (outcome: 'copied' | 'failed') => {
-    setCopyOutcome(outcome);
     if (outcome !== 'copied') return;
     if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
     recheckTimer.current = window.setTimeout(() => { recheckTimer.current = null; recheckRef.current(); }, ENGINE_RECHECK_AFTER_COPY_MS);
@@ -96,7 +109,6 @@ export function GeneralImageConnectionStatus({
     statusRef.current?.focus();
     setChecking(true);
     setChecked(true);
-    setCopyOutcome(null);
     try {
       if (connect) {
         await generalImageConnection.connect();
@@ -108,14 +120,24 @@ export function GeneralImageConnectionStatus({
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
-  const dismissButton = onDismiss ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} aria-label={COPY.dismissAriaLabel} onClick={onDismiss}>{COPY.dismiss}</button> : null;
-  // A ready or working engine is good news: the success hue, never Ask's orange, which reads as an error at dot size.
-  const dot = <span aria-hidden="true" data-engine-connection-dot={info.live && !unavailable ? 'live' : 'idle'} className={`h-1.5 w-1.5 shrink-0 rounded-full ${info.live && !unavailable ? 'bg-success' : 'bg-muted'}`} />;
+  // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
+  const dismissButton = onDismiss ? <button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
+    aria-label={COPY.dismissAriaLabel} title={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button> : null;
+  // Three looks for twelve states: ready (success hue, never Ask's orange, which reads as an error at dot size), needs
+  // action (warning hue) and checking (muted, pulsing). Hovering the dot reads the status sentence.
+  const tone = engineConnectionTone(phase, unavailable);
+  const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
+  const dot = <span title={dotTitle} className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+    <span aria-hidden="true" data-engine-connection-dot={info.live && !unavailable ? 'live' : 'idle'} data-engine-connection-tone={tone}
+      className={`h-1.5 w-1.5 rounded-full ${tone === 'ready' ? 'bg-success' : tone === 'action' ? 'bg-warn' : 'bg-muted motion-safe:animate-pulse'}`} />
+  </span>;
+  // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
+  const sentenceHidden = phase === 'connected' && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
         aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
-        {dot}<span className={compact ? 'truncate' : undefined}
+        {dot}<span className={sentenceHidden ? 'sr-only' : compact ? 'truncate' : undefined}
           title={compact ? imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span>
       </p>
       {!compact && !setupVisible ? dismissButton : null}
@@ -133,12 +155,10 @@ export function GeneralImageConnectionStatus({
       {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
         <p className="font-medium text-primary">{COPY.fixIt}</p>
         <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
-        {!setupVisible && copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
-        {!setupVisible && copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
       </div> : null}
       {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
         type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
-        onClick={() => { setSetupOpen(value => !value); setCopyOutcome(null); }}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
+        onClick={() => setSetupOpen(value => !value)}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
       {setupVisible ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true" id={setupId}>
         {phase !== 'origin-refused' ? <div className="flex items-start justify-between gap-2">
           <div className="grid gap-1"><p className="font-medium text-primary">{COPY.setup}</p><p>{COPY.prerequisites}</p></div>
@@ -148,8 +168,6 @@ export function GeneralImageConnectionStatus({
         <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
           {checkConnection}
         </CopyCommand>
-        {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
-        {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
         {variant !== 'project' ? <details className="min-w-0">
           <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
           <div className="mt-2 grid gap-2">
@@ -186,11 +204,25 @@ export function GeneralImageConnectionStatus({
 }
 
 function CopyCommand({ command, label, onOutcome, children }: Readonly<{ command: string; label: string; onOutcome: (outcome: 'copied' | 'failed') => void; children?: ReactNode }>) {
+  // The outcome lives on the button: a check for a moment after a copy, or the way forward beside it when the
+  // clipboard refuses. Assistive technology hears "Copied" from a visually hidden status.
+  const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  const settle = (next: 'copied' | 'failed') => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    setOutcome(next);
+    if (next === 'copied') timer.current = window.setTimeout(() => { timer.current = null; setOutcome(null); }, ENGINE_COPY_CONFIRM_MS);
+    onOutcome(next);
+  };
+  const Icon = outcome === 'copied' ? Check : Copy;
   return <div className="grid min-w-0 gap-1">
     <code className="break-words whitespace-pre-wrap text-primary">{command}</code>
-    <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={async () => {
-      try { await navigator.clipboard.writeText(command); onOutcome('copied'); }
-      catch { onOutcome('failed'); }
-    }}>{label}</button>{children}</div>
+    <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} inline-flex w-fit items-center gap-1.5`} onClick={async () => {
+      try { await navigator.clipboard.writeText(command); settle('copied'); }
+      catch { settle('failed'); }
+    }}><Icon aria-hidden="true" data-engine-copy-icon={outcome === 'copied' ? 'check' : 'copy'} className={`h-3.5 w-3.5 shrink-0 ${outcome === 'copied' ? 'text-success' : ''}`} />{label}</button>{children}
+      {outcome ? <span role="status" className={outcome === 'failed' ? 'basis-full' : 'sr-only'}>{outcome === 'copied' ? COPY.copied : COPY.copyFailed}</span> : null}</div>
   </div>;
 }

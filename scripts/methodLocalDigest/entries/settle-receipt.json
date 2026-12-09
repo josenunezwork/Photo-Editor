@@ -1,15 +1,14 @@
 {
-  "base": "1a650080d75cb3d7648d91ce50558e969b87d8879e6c13e092eec6fda4e73dd0",
-  "accepted": "0b0b36920e74f10412231547b315d34e82bbbc1aab581ba46278aaa333752094",
+  "base": "0b0b36920e74f10412231547b315d34e82bbbc1aab581ba46278aaa333752094",
+  "accepted": "ab1b5ec3b26185b0e841e6d5b35114621934d5f5498c7cd79a2fa5f695c9d4ab",
   "declarations": [
     {
-      "lane": "mtc-lowsam",
+      "lane": "j-askmarquee",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/project/jobs/projectMethodTypes.ts"
+        "src/engine/ops/registry.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A smooth-backdrop hold on a quiet studio backdrop whose product is too close in tone to it now records low-contrast instead of not-separated (smoothBackdropRefusalReason). projectMethodTypes.ts adds low-contrast to POINT_CUTOUT_FAILURES so that hold keeps the point-repair offer it had (strict parity with not-separated, tested). Admitted mattes and every other hold are unchanged; saved Looks whose proofs held such a photo record a different reason."
+      "kind": "equivalent",
+      "reason": "effectsHash adds a `selection` key only when a node carries selection:'ignore'. Saved Looks never set it (only the Ask selection-neutral compiler does), so their hashes and outputs are byte-identical; executor clip skipping applies only to marked nodes."
     }
   ],
   "legacyIdentity": []

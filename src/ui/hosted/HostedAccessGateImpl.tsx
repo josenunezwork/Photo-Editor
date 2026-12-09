@@ -53,6 +53,7 @@ import {
 } from '@/lib/hosted/types';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
@@ -70,6 +71,30 @@ interface SessionEnvelope {
 }
 
 const CLIENT_INSTANCE_STORAGE_KEY = 'gimpshop.hosted.client-instance.v1';
+/**
+ * The gate sits above the canvas provider, so it cannot reach the toast host
+ * itself. This node is rendered by the editor's notice seat, which is inside the
+ * provider: it raises the notice as a toast once, then lets the gate forget it.
+ * With no canvas under it (the seat has no provider) it stays a plain banner.
+ */
+function BillingReturnToast({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  const actions = useOptionalCanvasActions();
+  const raisedRef = useRef(null as string | null);
+  useEffect(() => {
+    if (!actions || raisedRef.current === message) return;
+    raisedRef.current = message;
+    actions.showToast(message, 'info');
+    onDismiss();
+  }, [actions, message, onDismiss]);
+  if (actions) return null;
+  return (
+    <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel-raised'} role="status">
+      <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{message}</span>
+      <button aria-label="Dismiss billing notice" className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={onDismiss} type="button">Dismiss</button>
+    </div>
+  );
+}
+
 const BILLING_RECONCILE_ATTEMPTS = 6;
 const BILLING_RECONCILE_DELAY_MS = 3_000;
 const BILLING_RECONCILE_DEADLINE_MS = 30_000;
@@ -758,10 +783,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
         }}
       >
         <EditorNoticeContentContext.Provider value={!blocked && billingNoticeText ? (
-          <div aria-live="polite" className={EDITOR_NOTICE_CLASS + ' border-accent-muted bg-panel-raised'} role="status">
-            <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{billingNoticeText}</span>
-            <button aria-label="Dismiss billing notice" className="focus-ring pointer-events-auto shrink-0 rounded px-2 text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
-          </div>
+          <BillingReturnToast message={billingNoticeText} onDismiss={() => setBillingNoticeText(null)} />
         ) : null}>
           {workspaceActivated ? children : null}
         </EditorNoticeContentContext.Provider>

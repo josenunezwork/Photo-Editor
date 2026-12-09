@@ -12,6 +12,7 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { Select } from '@/ui/primitives';
 import { HistoryRecorderDetails } from '@/ui/panels/history-recorder-lazy/HistoryRecorderDetails';
 import {
   HISTORY_RECORDER_COPY,
@@ -25,6 +26,9 @@ import { useHistoryRecorderRange } from '@/ui/panels/history-recorder-lazy/useHi
 import { useHistoryRecorderSave } from '@/ui/panels/history-recorder-lazy/useHistoryRecorderSave';
 
 import type { HistoryRecipeRecorderProps } from './useHistoryRecipeWorkflow';
+
+const NO_ENDPOINT = 'none';
+const endpointValue = (index: number | null) => index === null ? NO_ENDPOINT : String(index);
 
 /** Keep text fields mounted for the exact visit, including stale review and retained save feedback. */
 export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderProps) {
@@ -48,7 +52,12 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
   const notice = status === 'saved' && save.outcome?.name && save.outcome.id
     ? historyRecorderSaved(save.outcome.name, save.outcome.id, save.outcome.stepCount)
     : status ? HISTORY_RECORDER_COPY[status] : null;
-  const chooseEndpoint = (kind: 'from' | 'through', value: string) => range.select(kind, value === '' ? null : Number(value));
+  const chooseEndpoint = (kind: 'from' | 'through', value: string) => range.select(kind, value === NO_ENDPOINT ? null : Number(value));
+  // "Choose" appears only while an endpoint is unset (a lost endpoint after renewal); the visit opens on first → last.
+  const endpointOptions = (current: number | null, isDisabled: (index: number) => boolean) => [
+    ...(current === null ? [{ value: NO_ENDPOINT, label: HISTORY_RECORDER_COPY.choose }] : []),
+    ...range.rows.map((row) => ({ disabled: isDisabled(row.index), label: historyRecorderRangeRow(row.index, row.label), value: String(row.index) })),
+  ];
 
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) close(); }} open>
     <DialogPrimitive.Portal>
@@ -69,16 +78,10 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
           <p className="text-[11px] leading-4 text-secondary">{HISTORY_RECORDER_COPY.boundary}</p>
           <div className="grid grid-cols-2 gap-2">
             <label className="grid gap-1 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.from}
-              <select aria-label={HISTORY_RECORDER_COPY.fromLabel} className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary" disabled={stale || save.attempted} onChange={(event) => chooseEndpoint('from', event.currentTarget.value)} value={range.from ?? ''}>
-                <option value="">{HISTORY_RECORDER_COPY.choose}</option>
-                {range.rows.map((row) => <option key={row.index} value={row.index}>{historyRecorderRangeRow(row.index, row.label)}</option>)}
-              </select>
+              <Select disabled={stale || save.attempted} label={HISTORY_RECORDER_COPY.fromLabel} onChange={(value) => chooseEndpoint('from', value)} options={endpointOptions(range.from, () => false)} value={endpointValue(range.from)} />
             </label>
             <label className="grid gap-1 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.through}
-              <select aria-label={HISTORY_RECORDER_COPY.throughLabel} className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary" disabled={stale || save.attempted} onChange={(event) => chooseEndpoint('through', event.currentTarget.value)} value={range.through ?? ''}>
-                <option value="">{HISTORY_RECORDER_COPY.choose}</option>
-                {range.rows.map((row) => <option disabled={range.from !== null && row.index < range.from} key={row.index} value={row.index}>{historyRecorderRangeRow(row.index, row.label)}</option>)}
-              </select>
+              <Select disabled={stale || save.attempted} label={HISTORY_RECORDER_COPY.throughLabel} onChange={(value) => chooseEndpoint('through', value)} options={endpointOptions(range.through, (index) => range.from !== null && index < range.from)} value={endpointValue(range.through)} />
             </label>
           </div>
           <ol aria-label={HISTORY_RECORDER_COPY.historyList} className="focus-ring max-h-32 overflow-auto rounded border border-border bg-input p-2 text-[11px] text-secondary" tabIndex={0}>

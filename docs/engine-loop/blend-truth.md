@@ -67,18 +67,24 @@ The receipt records the Git revisions, engine diff, bank hash, worker helper has
 
 Main revision `6a90b4ad9862879ad900801326348c54db269394`, measured from rehearsal commit `cde9b6f16922a3d81e1676967990682817f34598` with an empty engine diff. Bank manifest SHA-256 `1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d`. The receipt from that run has SHA-256 `b07c36a192a7360a3aa365944372397b05611239ccc040068a5c5251e6934e50`.
 
+The two cutout rows (`ground-composite`, `studio-shadow`) were re-measured on main `e9797a38bf6d4d086c5ee006cadbdaa2b2fe6c4f` (2026-12-09), same bank hash, after the rehearsal's native Keep began passing `productInterior`. Receipt SHA-256 `33333d1488bd6078b2dada8ef0fb6726dd4beccab2b6a5557067484a4df55c4b` (the 40 cutout cases, worker at 512 MiB and 1 CPU). The other rows keep the earlier numbers; the layer-paste rows were re-run on the same main and matched.
+
 | Family and route | Fit rendered | Fit RGB MAE, input → render | Test rendered | Test RGB MAE, input → render |
 | --- | ---: | ---: | ---: | ---: |
 | Surface graphic add, `assetSource` | 20/20 | 34.78 → 32.09 | 20/20 | 36.60 → 38.16 |
 | Mark replace, `assetSource` | 20/20 | 58.79 → 31.21 | 20/20 | 63.10 → 34.36 |
-| Cutout composite blend, `ground-composite` | 20/20 | 14.39 → 15.06 | 20/20 | 15.43 → 15.30 |
-| Cutout composite blend, `studio-shadow` | 20/20 | 5.48 → 11.70 | 20/20 | 7.76 → 14.03 |
+| Cutout composite blend, `ground-composite` | 20/20 | 14.39 → 14.15 (halo RMS 49.35) | 20/20 | 15.43 → 15.21 (halo RMS 55.31) |
+| Cutout composite blend, `studio-shadow` | 20/20 | 5.48 → 17.49 | 20/20 | 7.76 → 21.08 |
 | Layer paste harmonize, `match-reference-look` | 0/20 | 38.50 → refused | 0/20 | 42.49 → refused |
 | Layer paste harmonize, `masked-tone` | 20/20 | 38.50 → 10.60 | 20/20 | 42.49 → 18.79 |
 
+`masked-tone` is an oracle: it is handed the inverse of the planted EV, so its score shows what an exposure-only fix can reach when the answer is known, not what a route earns from the photo. `studio-shadow` MAE on clipped-white floors measures the distance to the photo's own faint shadow; it is a diagnostic, not a quality gate (decision recorded 2026-12-09).
+
 The reference-look route read an unmodified strip of each input and refused all 40 cases because it found no measurable lighting or backdrop adjustment. The `masked-tone` control received the inverse planted EV. Its remaining colour and grain errors reflect the limits of an exposure-only diagnostic. All 40 ground worker requests reached `executeWorkerLayerSource`, executed the prepared local program and reported `groundApplied = 1`.
 
-All 200 rendered attempts changed pixels. Their preview and retained-publication rasters matched byte-for-byte. Across 400 scored rasters, the maximum exterior, protected and alpha byte deltas were each zero. All 240 result rows matched the earlier rehearsal on main `4d9147559de342ac49abd3570beef69dd562c293`.
+Before the Keep fix the bank's native Keep skipped the product's rim restore, so `ground-composite` scored a Keep nobody gets: 17 of 40 cases differed between preview and Keep (23/40 matched) and the fit and test halo RMS read 50.99 and 56.93 with inside MAE 14.17 and 15.24. The rehearsal now passes the retained operation's `productInterior` to the publication, as `layerProgramFlow.ts` and `generalImageCanvasHost.ts` do. Preview and Keep now match on 40/40, and the halo is lower on 17 cases and higher on none. Every other route is byte-identical to before (240 rows compared across the cutout and layer-paste cases). The old halo and MAE for this route should not be compared with the new ones.
+
+All other rendered attempts changed pixels. Their preview and retained-publication rasters matched byte-for-byte. Across 400 scored rasters, the maximum exterior, protected and alpha byte deltas were each zero. All 240 result rows matched the earlier rehearsal on main `4d9147559de342ac49abd3570beef69dd562c293`.
 
 ## Limits
 

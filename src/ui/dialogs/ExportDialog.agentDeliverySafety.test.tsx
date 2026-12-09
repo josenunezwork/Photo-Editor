@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadLastExportPreset, saveLastExportPreset } from '@/lib/export/quickPresets';
 
 type SelectStubProps = {
   disabled?: boolean;
@@ -156,6 +157,14 @@ function ExportHarness({
   open = true,
 }: ExportHarnessProps) {
   const [visit] = useState(() => {
+    // Stand in for a device that last exported the initial format at full size; with
+    // nothing saved, Export would open on the Web preset instead.
+    if (!loadLastExportPreset()) {
+      saveLastExportPreset({
+        id: 'last-used', name: 'Last used', format: initialFormat, quality: initialQuality,
+        background: initialBackground, metadataPolicy: 'strip-location', size: { kind: 'full' },
+      });
+    }
     const source = documentId && documentWidth && documentHeight
       ? createBlankDocument(documentWidth, documentHeight, documentName ?? 'Campaign', documentDpi ?? 300) : null;
     if (source) {
@@ -299,6 +308,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('gimpshop:export-last-used:v1');
 });
 
 describe('Export delivery safety across changing settings and recovery', () => {
@@ -308,7 +318,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(async (_submission: ExportSubmission) => undefined);
     renderExportDialog({ onSubmit });
-    await user.click(screen.getByRole('button', { name: /Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright/ }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Local author');
     await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }), 'strip-all');
     await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -323,7 +333,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
-    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for PNG/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Example Author');
     await selectValue(user, 'Export format', 'webp');
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
@@ -351,7 +361,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     renderExportDialog({ actions, hasSelection: true, initialFormat: 'tiff', onSubmit });
     await user.click(screen.getByRole('radio', { name: 'Selection' }));
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
-    await user.click(screen.getByRole('button', { name: /Metadata.*Available for TIFF/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for TIFF/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Artist');
     await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledWith(expect.objectContaining({ scope: 'selection' })));
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));

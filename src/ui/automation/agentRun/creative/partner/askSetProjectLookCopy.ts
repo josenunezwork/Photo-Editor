@@ -1,11 +1,11 @@
 import type { Size } from '@/lib/marketplace/types';
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 export const ASK_SET_PROJECT_LOOK_COPY = {
   action: 'Save as Project Look…',
   title: 'Save as Project Look',
   name: 'Look name',
-  review: (size: Size, count = 3) => `Review the look at ${dimensionText(size.width, size.height)} on ${count} stored project photos.`,
+  review: (size: Size, count = 3) => `Review the look at ${dimensionText(size.width, size.height)} on ${countNoun(count, 'stored project photo')}.`,
   preparing: 'Trying the look on your photos…',
   pickLegend: 'Photos to try it on (3 to 5)',
   pickCount: (n: number) => `${n} of 5 chosen`,

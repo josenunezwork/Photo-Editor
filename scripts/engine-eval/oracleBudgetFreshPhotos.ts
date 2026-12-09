@@ -3,7 +3,9 @@
  * confirmation can be out-of-sample by photo. The photos come only from the named development folders that
  * `forgeCorpus.ts` lists (its `listDevSmbPhotos`); a photo whose sha256 is a registered case's `sha256` is never
  * chosen. The choice and the marks planned on each photo are a pure function of the photo bytes and the seed.
- * `oracleBudget.py --fresh-plan` plants the plan with the registered planters.
+ * `oracleBudget.py --fresh-plan` plants the plan with the registered planters. A second confirmation bank can leave out
+ * photos an earlier fresh bank used (or near-duplicates of registered photos): name a file of sha256s, one per line, in
+ * `ORACLE_BUDGET_FRESH_EXCLUDE`; with the variable unset the pool is unchanged.
  */
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
@@ -43,6 +45,27 @@ export interface FreshPool {
   readonly offered: number;
   /** Of those, files whose sha256 is a registered case's photo. */
   readonly registered: number;
+  /** Of the rest, files whose sha256 the exclude list names. */
+  readonly excluded: number;
+}
+
+/** Names a file of sha256s the fresh pool leaves out (an earlier fresh bank's photos, screened near-duplicates). */
+export const FRESH_EXCLUDE_ENV = 'ORACLE_BUDGET_FRESH_EXCLUDE';
+
+/**
+ * Reads an exclude list: one lowercase sha256 per line; blank lines and text after `#` are ignored. Any other line
+ * stops the run, so a malformed list never silently excludes nothing.
+ */
+export async function readFreshExclude(path: string): Promise<ReadonlySet<string>> {
+  assertDevelopmentPath(path);
+  const exclude = new Set<string>();
+  for (const [i, raw] of (await readFile(path, 'utf8')).split('\n').entries()) {
+    const line = raw.replace(/#.*/, '').trim();
+    if (!line) continue;
+    if (!/^[0-9a-f]{64}$/.test(line)) throw new Error(`Line ${i + 1} of the fresh exclude list is not a sha256.`);
+    exclude.add(line);
+  }
+  return exclude;
 }
 
 /** Planter parameters for one fresh mark; each family reads the ones its planter takes. */
@@ -93,8 +116,10 @@ export async function fileSha256(path: string): Promise<string> {
  * one of those folders and to name no held-out resource.
  */
 export async function freshPhotoPool(photosRoot: string, registry: ReadonlySet<string>,
-  hash: (path: string) => Promise<string> = fileSha256): Promise<FreshPool> {
+  hash: (path: string) => Promise<string> = fileSha256, exclude?: ReadonlySet<string>): Promise<FreshPool> {
   assertDevelopmentPath(photosRoot);
+  const excludeFile = process.env[FRESH_EXCLUDE_ENV];
+  const left = exclude ?? (excludeFile ? await readFreshExclude(excludeFile) : new Set<string>());
   const smbRoot = resolve(photosRoot, 'smb');
   const inventory = await listDevSmbPhotos(smbRoot);
   const folders = new Set<string>();
@@ -103,7 +128,7 @@ export async function freshPhotoPool(photosRoot: string, registry: ReadonlySet<s
     if (real) folders.add(assertDevelopmentPath(real));
   }
   const bySha = new Map<string, string>();
-  let registered = 0;
+  let registered = 0, excluded = 0;
   for (const listed of inventory.all) {
     assertDevelopmentPath(listed);
     const path = await resolveSafeDevPhotoPath(listed);
@@ -115,9 +140,14 @@ export async function freshPhotoPool(photosRoot: string, registry: ReadonlySet<s
       registered++;
       continue;
     }
+    if (left.has(sha256)) {
+      excluded++;
+      continue;
+    }
     if (!bySha.has(sha256)) bySha.set(sha256, path);
   }
-  return { pool: [...bySha].map(([sha256, path]) => ({ path, sha256 })), offered: inventory.all.length, registered };
+  return { pool: [...bySha].map(([sha256, path]) => ({ path, sha256 })), offered: inventory.all.length, registered,
+    excluded };
 }
 
 /** The seeded order of the pool: a function of each photo's bytes and the seed, never of paths or listing order. */

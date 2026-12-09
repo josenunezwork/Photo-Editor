@@ -41,6 +41,10 @@ describe('per-push CI workflow', () => {
     expect(unit).toMatch(/numpy==\S+ scipy==\S+/u);
     expect(unit).toContain('ENGINE_GUARD_PYTHON=');
   });
+
+  it('gives the static job full history, which the retired source-pin check reads', () => {
+    expect(jobText('static')).toMatch(/uses: actions\/checkout@\S+\n\s+with:\n\s+fetch-depth: 0\n\s+filter: blob:none\n/u);
+  });
 });
 
 describe('dependency audit gate', () => {

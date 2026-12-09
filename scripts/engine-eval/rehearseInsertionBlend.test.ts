@@ -1,10 +1,12 @@
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { fitSurfaceArtwork, oldMarkSubQuad, paintBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import type { RgbaImage } from '@/lib/marketplace/types';
+import * as layerProgramKeep from '@/lib/automation/generalImage/layerProgramKeep';
+import type { CompositeProductInterior } from '@/lib/automation/generalImage/compositeProductProtection';
 import {
   computeResidualInkChromaP95,
   developmentPath,
@@ -12,6 +14,7 @@ import {
   evaluateMarkReplaceGate,
   getExecutionCounters,
   MARK_REPLACE_GATE_THRESHOLDS,
+  renderRehearsalKeep,
   replayDefaultRoute,
   score,
   type ScoreMasks,
@@ -137,6 +140,31 @@ function buildSyntheticMarkReplace(options: { flat?: boolean; opaqueOld?: boolea
     oldOnly,
   };
 }
+
+vi.mock('@/lib/automation/generalImage/layerProgramKeep', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/layerProgramKeep')>();
+  return { ...actual, renderLayerProgramPublication: vi.fn(actual.renderLayerProgramPublication) };
+});
+
+describe('rehearseInsertionBlend native Keep', () => {
+  it('hands the retained productInterior to the publication, as the product Keep does', () => {
+    const size = { width: 4, height: 4 };
+    const source: RgbaImage = { ...size, data: new Uint8Array(4 * 4 * 4).fill(90) };
+    const productInterior = { size, alpha: new Uint8Array(16).fill(255) } as unknown as CompositeProductInterior;
+    const retained = { steps: [], programSteps: [], tone: [], productInterior } as unknown as Parameters<typeof renderRehearsalKeep>[1];
+    const keep = vi.mocked(layerProgramKeep.renderLayerProgramPublication);
+    const calls = keep.mock.calls.length;
+    const allowed = new Uint8Array(16).fill(255);
+    renderRehearsalKeep(source, retained, allowed);
+    expect(keep.mock.calls.length - calls).toBe(1);
+    const [, steps, permission, interior] = keep.mock.calls[calls]!;
+    expect(steps).toBe(retained.programSteps);
+    expect(permission).toBe(allowed);
+    expect(interior).toBe(productInterior);
+    renderRehearsalKeep(source, { ...retained, productInterior: undefined } as typeof retained, allowed);
+    expect(keep.mock.calls[calls + 1]![3]).toBeUndefined();
+  });
+});
 
 describe('rehearseInsertionBlend split mark-replace scoring and gate', () => {
   it('passes exact clean restoration and accepts plausible quantized oldOnly even when pooled inside dE00 p95 > 2.0', () => {

@@ -971,6 +971,8 @@ export function AskExperience(props: AskExperienceProps) {
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptAction}{engineOneLineLink}</>
       : keptAction ?? panelKeep;
+  // The marking request is said once, in the composer's status; the thread does not print the same sentence again.
+  const needsAreaPromptShown = needsAreaHint && openDocument !== null && hasOpenPhoto && replyLine !== null && activeAskArea.toolMode !== 'idle' && activeAskArea.pendingRequest?.prompt === replyLine;
   const replyActionWithArea = replyLine !== null && areaRefusalChips ? <>{replyAction}{areaRefusalChips}</> : replyAction;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
   // view would answer with a hint stays (the hint explains), except Undo That with nothing to take back.
@@ -1024,7 +1026,9 @@ export function AskExperience(props: AskExperienceProps) {
   const newLayerDraft = view.currentDraft?.graph.operations.some(op => op.kind === 'layer-from-area') === true;
   const followUpChips = activeCropDraft
     ? ASK_CROP_FOLLOW_UPS
-    : ASK_FOLLOW_UPS.filter(chip => (chip.id !== 'undo' || view.strength !== null) && !(newLayerDraft && chip.id !== 'undo'));
+    // While the strength slider shows, it is the way to say more or less; the two chips would repeat it.
+    : ASK_FOLLOW_UPS.filter(chip => (chip.id !== 'undo' || view.strength !== null) && !(newLayerDraft && chip.id !== 'undo')
+      && !(draftOnPhoto && !pureStraightenDraft && view.strength && (chip.id === 'more' || chip.id === 'less')));
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
   const followUps = unkeptDraft ? <>
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
@@ -1362,7 +1366,7 @@ export function AskExperience(props: AskExperienceProps) {
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
           renderBackgroundStarter={backgroundStarterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
-          reply={replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
+          reply={needsAreaPromptShown ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={workingLine === null ? null : { line: shownWorkingLine ?? workingLine, action: acknowledged ? <button type="button" className={ASK_CONTROL_CLASS} onClick={acknowledged.onStop}>{ASK_COPY.stop}</button>
             : stopRunning ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null }}

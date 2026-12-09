@@ -82,7 +82,7 @@ import {
   loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, quickExportScale,
   quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
-import { EXPORT_FLOW_COPY, exportQuickPresetLabel } from './exportFlowCopy';
+import { EXPORT_FLOW_COPY, exportFillNote, exportQuickPresetLabel } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 
@@ -181,6 +181,8 @@ interface ExportPreviewState {
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PREVIEW_DETAIL_THRESHOLD = 2048;
 const EXPORT_PRESET_NONE = '__none__';
+/** The preset an export opens on when nothing has been exported on this device yet. */
+const EXPORT_OPENING_PRESET_ID = 'web';
 const EXPORT_PRESET_MODIFIED = '__modified__';
 /** 16-bit output never passes the 8-bit resampler, so its queue is one native-size target. */
 const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
@@ -352,6 +354,9 @@ export function ExportDialog({
   const deliveryMetadataSupported = deliveryFormats.some(formatCarriesExportMetadata);
   const deliveryQualitySupported = deliveryFormats.some((format) => exportFormatUsesQuality(format, exportBackground));
   const companionTransparency = deliveryFormats.length > 1 && deliveryFormats.some((format) => format === 'png' || format === 'webp');
+  // A format with no alpha (and no transparent companion) has nothing for a matte to keep: the
+  // Output card hides it, and the fill color moves to Source and Color.
+  const matteHidden = opaqueMatteRequired && !companionTransparency;
   const exportMetadata = sourceCurrent && metadataDraft && metadataDraft.replacementEpoch === review.expectation.replacementEpoch
     ? metadataDraft.values : EMPTY_EXPORT_METADATA;
   const hasMetadata = metadataPolicy !== 'strip-all' && exportMetadataHasValues(exportMetadata);
@@ -734,8 +739,12 @@ export function ExportDialog({
     setPreviewBackdrop('transparent');
     setExportError(null);
     setPreviewAt100(false);
+    // Open ready: the last-used settings, else the Web preset — never an empty "Choose a preset".
     const last = loadLastExportPreset();
+    const web = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
     if (last) applyQuickPreset({ ...last, id: 'last-used' });
+    // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
+    else if (web) applyQuickPreset({ ...web, background: exportBackground });
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
   }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);
@@ -1760,7 +1769,7 @@ export function ExportDialog({
                       value={exportFileName}
                     />
                   </label>
-                  <div className={clsx('grid gap-2', !simple && 'grid-cols-2')}>
+                  <div className={clsx('grid gap-2', !simple && !matteHidden && 'grid-cols-2')}>
                     <div className="min-w-0">
                       <span className="mb-1 block truncate text-[10px] text-muted">{avifSupportPending ? EXPORT_AVIF_PENDING_COPY.previewLabel : 'Format'}</span>
                       <Select
@@ -1783,19 +1792,14 @@ export function ExportDialog({
                         value={exportFormat}
                       />
                     </div>
-                    {simple ? null : <div>
+                    {simple || matteHidden ? null : <div>
                       <span className="mb-1 block text-[10px] text-muted">Output matte</span>
                       <ToggleGroup
                         coarse="floor"
                         items={[
-                          {
-                            disabled: opaqueMatteRequired && !companionTransparency,
-                            label: 'Alpha',
-                            tooltip: opaqueMatteRequired && !companionTransparency ? exportFormat.toUpperCase() + ' requires an opaque matte' : 'Keep transparency',
-                            value: 'transparent',
-                          },
-                          { value: 'white', label: 'W', ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
-                          { value: 'black', label: 'B', ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                          { value: 'transparent', label: EXPORT_FLOW_COPY.matteTransparent, tooltip: 'Keep transparency' },
+                          { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
+                          { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
                         ]}
                         label="Export output matte"
                         onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
@@ -1859,95 +1863,22 @@ export function ExportDialog({
                 </section>
 
                 <ExportQueuePanel {...queuePanel} simple />
-                <div className="space-y-1 text-[10px] leading-4 text-secondary">
-                  <label className="flex items-center justify-between gap-2">{EXPORT_FLOW_COPY.metadata}
-                    <select aria-label={EXPORT_FLOW_COPY.metadata} className="focus-ring h-8 rounded border border-border bg-input px-2 text-primary" value={metadataPolicy} onChange={(event) => setMetadataPolicy(event.currentTarget.value as ExportMetadataPolicy)}>
+                {/* One Metadata section: what is kept, the privacy line, then (full form) the authorship fields. */}
+                <section
+                  className="space-y-2 rounded border border-border bg-input p-3 text-[10px] leading-4 text-secondary"
+                  data-export-metadata="true"
+                  data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
+                >
+                  <label className="flex items-center justify-between gap-2">
+                    <span className="font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.metadata}</span>
+                    <select aria-label={EXPORT_FLOW_COPY.metadata} className="focus-ring h-8 rounded border border-border bg-panel px-2 text-primary" value={metadataPolicy} onChange={(event) => setMetadataPolicy(event.currentTarget.value as ExportMetadataPolicy)}>
                       <option value="keep">{EXPORT_FLOW_COPY.keep}</option>
                       <option value="strip-location">{EXPORT_FLOW_COPY.stripLocation}</option>
                       <option value="strip-all">{EXPORT_FLOW_COPY.stripAll}</option>
                     </select>
                   </label>
                   <p>{EXPORT_FLOW_COPY.privacy}</p>
-                  <p>{EXPORT_FLOW_COPY.color}</p>
-                </div>
-                {simple ? null : <>
-                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
-                  <section className="space-y-2 rounded border border-border bg-input p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
-                  <ToggleGroup
-                    coarse="floor"
-                    items={[
-                      // The note under the group says what the chosen scope exports, so Document and Selection need no tooltip restating it.
-                      { value: 'document', label: 'Document' },
-                      {
-                        disabled: !hasSelection,
-                        disabledReason: selectionUnavailableReason ?? undefined,
-                        value: 'selection',
-                        label: 'Selection',
-                      },
-                      {
-                        disabled: !activeLayerExportable,
-                        disabledReason: layerUnavailableReason ?? undefined,
-                        value: 'active-layer',
-                        label: 'Layer',
-                        tooltip: activeLayerExportable && activeLayerName
-                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
-                          : undefined,
-                      },
-                    ]}
-                    label="Export scope"
-                    onValueChange={(value) => changeExportScope(value as ExportScope)}
-                    value={exportScope}
-                  />
-                  {selectionUnavailableReason || layerUnavailableReason ? (
-                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
-                      {selectionUnavailableReason ? (
-                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
-                      ) : null}
-                      {layerUnavailableReason ? (
-                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.layerLabel}:</span> {layerUnavailableReason}</li>
-                      ) : null}
-                    </ul>
-                  ) : null}
-                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
-                    {exportScope === 'selection'
-                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
-                      : exportScope === 'active-layer'
-                        ? 'Output is cropped to the selected layer bounds on transparency.'
-                        : 'Output uses the full visible document composite.'}
-                  </div>
-                </section>
-                  <p className="text-[10px] leading-4 text-secondary" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
-                </ExportOptionsDisclosure>
-                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
-                <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
-                  maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes} disabled={exporting} />
-
-                <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
-                  {(widthSetLauncher) => <ExportQueuePanel {...queuePanel} error={null} showDimensions={false} widthSetLauncher={widthSetLauncher} />}
-                </ExportWidthSetOwner>
-
-                {supportsExportFormatSet(exportFormat) ? <ExportFormatSetPanel
-                  primary={exportFormat} formats={deliveryFormats} files={selectedDownloadTargets}
-                  dimensionsAvailable={scopedSourceWidth !== null && scopedSourceHeight !== null}
-                  scope={exportScope} error={formatPlan.error} disabled={exporting}
-                  onChange={(format, included) => {
-                    if (!open || !visit.active || !mountedRef.current || exporting || exportAbortRef.current) return;
-                    setFormatSet((current) => {
-                      const companions = current.primary === exportFormat ? current.companions : [];
-                      return { primary: exportFormat, companions: included
-                        ? [...companions.filter((entry) => entry !== format), format]
-                        : companions.filter((entry) => entry !== format) };
-                    });
-                  }}
-                /> : null}
-
-                </ExportOptionsDisclosure>
-
-                <section
-                  className="overflow-hidden rounded border border-border bg-input"
-                  data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
-                >
+                  {simple ? null : <div className="overflow-hidden rounded border border-border bg-panel">
                   <button
                     aria-controls="export-metadata-fields"
                     aria-expanded={metadataOpen}
@@ -1956,10 +1887,7 @@ export function ExportDialog({
                     type="button"
                   >
                     <span className="min-w-0">
-                      <span className="flex items-center gap-2">
-                        <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Metadata</span>
-                        <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[9px] text-muted">Optional</span>
-                      </span>
+                      <span className="block text-[11px] font-medium text-primary">{EXPORT_FLOW_COPY.authorship}</span>
                       <span
                         aria-live="polite"
                         className={clsx('mt-0.5 block text-[10px]', deliveryMetadataSupported ? 'text-secondary' : 'text-muted')}
@@ -2031,7 +1959,95 @@ export function ExportDialog({
                         </label>
                       </fieldset>
                   </div>
+                  </div>}
                 </section>
+                {simple ? null : <>
+                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.sourceOptions}>
+                  {matteHidden ? <section className="space-y-2 rounded border border-border bg-input p-3">
+                    <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{EXPORT_FLOW_COPY.fill}</div>
+                    <ToggleGroup
+                      coarse="floor"
+                      items={[
+                        { value: 'white', label: EXPORT_FLOW_COPY.matteWhite, ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
+                        { value: 'black', label: EXPORT_FLOW_COPY.matteBlack, ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                      ]}
+                      label="Export output matte"
+                      onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
+                      value={backgroundForFormat}
+                    />
+                    <p className="text-[10px] leading-4 text-secondary">{exportFillNote(exportFormat)}</p>
+                  </section> : null}
+                  <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  <ToggleGroup
+                    coarse="floor"
+                    items={[
+                      // The note under the group says what the chosen scope exports, so Document and Selection need no tooltip restating it.
+                      { value: 'document', label: 'Document' },
+                      {
+                        disabled: !hasSelection,
+                        disabledReason: selectionUnavailableReason ?? undefined,
+                        value: 'selection',
+                        label: 'Selection',
+                      },
+                      {
+                        disabled: !activeLayerExportable,
+                        disabledReason: layerUnavailableReason ?? undefined,
+                        value: 'active-layer',
+                        label: 'Layer',
+                        tooltip: activeLayerExportable && activeLayerName
+                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
+                          : undefined,
+                      },
+                    ]}
+                    label="Export scope"
+                    onValueChange={(value) => changeExportScope(value as ExportScope)}
+                    value={exportScope}
+                  />
+                  {selectionUnavailableReason || layerUnavailableReason ? (
+                    <ul aria-label={EXPORT_SCOPE_COPY.unavailableLabel} className="space-y-1 border-l border-border pl-2 text-[10px] leading-4 text-secondary">
+                      {selectionUnavailableReason ? (
+                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.selectionLabel}:</span> {selectionUnavailableReason}</li>
+                      ) : null}
+                      {layerUnavailableReason ? (
+                        <li><span className="font-medium text-primary">{EXPORT_SCOPE_COPY.layerLabel}:</span> {layerUnavailableReason}</li>
+                      ) : null}
+                    </ul>
+                  ) : null}
+                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                    {exportScope === 'selection'
+                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
+                      : exportScope === 'active-layer'
+                        ? 'Output is cropped to the selected layer bounds on transparency.'
+                        : 'Output uses the full visible document composite.'}
+                  </div>
+                </section>
+                  <p className="text-[10px] leading-4 text-secondary" id="export-color-boundary">{EXPORT_WORKSPACE_COPY.colorBoundary}</p>
+                </ExportOptionsDisclosure>
+                <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.batchOptions}>
+                <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
+                  maxBytes={byteLimit.maxBytes} error={byteLimit.error} previewBytes={byteLimitPreviewBytes} disabled={exporting} />
+
+                <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
+                  {(widthSetLauncher) => <ExportQueuePanel {...queuePanel} error={null} showDimensions={false} widthSetLauncher={widthSetLauncher} />}
+                </ExportWidthSetOwner>
+
+                {supportsExportFormatSet(exportFormat) ? <ExportFormatSetPanel
+                  primary={exportFormat} formats={deliveryFormats} files={selectedDownloadTargets}
+                  dimensionsAvailable={scopedSourceWidth !== null && scopedSourceHeight !== null}
+                  scope={exportScope} error={formatPlan.error} disabled={exporting}
+                  onChange={(format, included) => {
+                    if (!open || !visit.active || !mountedRef.current || exporting || exportAbortRef.current) return;
+                    setFormatSet((current) => {
+                      const companions = current.primary === exportFormat ? current.companions : [];
+                      return { primary: exportFormat, companions: included
+                        ? [...companions.filter((entry) => entry !== format), format]
+                        : companions.filter((entry) => entry !== format) };
+                    });
+                  }}
+                /> : null}
+
+                </ExportOptionsDisclosure>
 
                 <ExportOptionsDisclosure title={EXPORT_WORKSPACE_COPY.presetOptions}>
                 <ExportPresetPanel

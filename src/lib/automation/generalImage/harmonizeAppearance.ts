@@ -7,11 +7,15 @@
  * hemispherical log-linear illumination field from the ring, keeps specular highlights, and
  * skin damping). Hole repair, floor-edge recovery and rim-light wrap are not ported.
  *
- * Two additions over the Python step:
+ * Three additions over the Python step:
  * - every edited pixel is held within `maxCoreDeltaE` (CIEDE2000, measured on the encoded 8-bit result
  *   against the source pixel), so a product's own colours cannot drift beyond a stated distance;
  * - the solve returns resolution-independent parameters (`HarmonizeAppearanceParams`, plain JSON)
- *   that `replayHarmonizeAppearance` applies per pixel at native resolution without resampling grain.
+ *   that `replayHarmonizeAppearance` applies per pixel at native resolution without resampling grain;
+ * - in `wb-and-tone`, when the Lab terms hit their own exposure or cast clamp (a cast or exposure step
+ *   larger than they can express), a per-channel linear-light diagonal gain (von Kries) fitted from the
+ *   scene ring runs first, the Lab terms are refitted on the gained subject, and the ΔE hold is measured
+ *   against the gained pixel: a uniform illuminant change is not counted as damage, anything beyond it is.
  *
  * Nothing outside `subject \ protect` is written, alpha is never written, and when the solved change
  * is below one CIEDE2000 unit on the subject core the source bytes are returned unchanged.
@@ -92,6 +96,11 @@ export interface HarmonizeAppearanceParams {
   readonly bShift: number;
   readonly chromaGain: number;
   readonly spatial: HarmonizeSpatialParams | null;
+  /**
+   * Linear-light per-channel gain applied before the Lab terms (already raised to `strength`). Absent
+   * when the Lab terms alone suffice; params without it replay exactly as before the field existed.
+   */
+  readonly channelGain?: Vec3;
 }
 
 export interface HarmonizeReplayMeasurements {
@@ -116,6 +125,10 @@ export interface HarmonizeAppearanceMeasurements extends HarmonizeReplayMeasurem
   readonly directionalR2: number;
   /** Mean CIEDE2000 the solve would move core pixels (identity below 1). */
   readonly meanCoreShift: number;
+  /** 'neutral' or 'grey-world' when a channel gain was fitted, otherwise 'none'. */
+  readonly channelGainSource: 'none' | 'neutral' | 'grey-world';
+  /** Correlation of log luminance across the layer edge (-1 when not measured); gates the channel gain. */
+  readonly seamCorrelation: number;
 }
 
 export type HarmonizeAppearanceResult =
@@ -141,6 +154,20 @@ const SPATIAL_GRAD = 0.1;
 const IDENTITY_DE = 1;
 const MAX_SOLVE_PIXELS = 4_194_304;
 const LUMA: Vec3 = [0.2126, 0.7152, 0.0722];
+/** Each channel gain within ±1.5 EV. */
+const GAIN_EV = 1.5;
+/**
+ * Channel ratios of the gain stay within the span of Planckian illuminants 2,500 K..15,000 K seen from
+ * 5,500 K (log2 R/G -0.41..+0.88, B/G -1.42..+0.68), widened to a symmetric ±0.9 / ±1.45 EV.
+ */
+const GAIN_RG_EV = 0.9;
+const GAIN_BG_EV = 1.45;
+/** Minimum log-luminance correlation across the layer edge for the scene ring to stand in for the layer. */
+const SEAM_CONTINUITY = 0.5;
+/** Same share as `HARMONIZE_MAX_CLAMPED_SHARE` in sources/opSource.ts, where more clamped pixels refuse the op. */
+const GAIN_MAX_CLAMPED_SHARE = 0.02;
+const SEAM_STEP = 3;
+const SEAM_MIN_PAIRS = 64;
 
 // ---------------------------------------------------------------------------------------------
 // Solve
@@ -182,78 +209,91 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
   const ringLabAll = ringIdx.map(p => labAt(rgba, p));
   // A neutral studio sweep carries white-balance evidence but no exposure; drop it from the scene
   // statistics when enough real scene remains, otherwise treat the ring as a sweep.
+  const fullRingIdx = ringIdx;
   const nonWhite = ringIdx.filter((_, i) => !isStudioWhite(ringLabAll[i]!));
   const studioWhiteRing = ringIdx.length >= 16 && nonWhite.length < 16;
   if (!studioWhiteRing && nonWhite.length >= 16) ringIdx = nonWhite;
   if (coreIdx.length < 16 || ringIdx.length < 16) return { ok: false, reason: 'subject interior or scene ring has too few visible pixels' };
 
-  const labS = coreIdx.map(p => labAt(rgba, p));
+  const sourceLabS = coreIdx.map(p => labAt(rgba, p));
+  const labS = sourceLabS;
   const labR = studioWhiteRing ? ringLabAll : ringIdx.map(p => labAt(rgba, p));
   const statsS = labStats(labS);
   const statsR = labStats(labR);
-  const neutralS = neutralMask(labS);
+  let neutralS = neutralMask(labS);
   const neutralR = neutralMask(labR);
   const castS = meanAb(labS, neutralS);
   const castR = studioWhiteRing ? ([0, 0] as [number, number]) : meanAb(labR, neutralR);
-
-  let clampedGains = 0;
-  const clamp = (value: number, lo: number, hi: number): number => {
-    if (value < lo || value > hi) clampedGains++;
-    return Math.min(hi, Math.max(lo, value));
-  };
-  let lShift = 0; let lGain = 1; let aShift = 0; let bShift = 0; let chromaGain = 1;
-  let colorFromNeutrals: boolean;
-  if (studioWhiteRing) {
-    colorFromNeutrals = countTrue(neutralS) >= 64;
-    if (colorFromNeutrals && castS) {
-      aShift = clamp(-castS[0], -AB_SHIFT, AB_SHIFT);
-      bShift = clamp(-castS[1], -AB_SHIFT, AB_SHIFT);
-    }
-  } else {
-    lShift = clamp(statsR.mean[0] - statsS.mean[0], -L_SHIFT, L_SHIFT);
-    lGain = clamp(statsR.lStd / Math.max(statsS.lStd, 1e-6), L_GAIN[0], L_GAIN[1]);
-    colorFromNeutrals = countTrue(neutralS) >= MIN_NEUTRAL && countTrue(neutralR) >= MIN_NEUTRAL && !!castS && !!castR;
-    const da = colorFromNeutrals ? castR![0] - castS![0] : 0.5 * (statsR.mean[1] - statsS.mean[1]);
-    const db = colorFromNeutrals ? castR![1] - castS![1] : 0.5 * (statsR.mean[2] - statsS.mean[2]);
-    aShift = clamp(da, -AB_SHIFT, AB_SHIFT);
-    bShift = clamp(db, -AB_SHIFT, AB_SHIFT);
-    chromaGain = clamp(statsR.cStd / Math.max(statsS.cStd, 1e-6), C_GAIN[0], C_GAIN[1]);
-  }
 
   const spatial = mode === 'directional-relight' && !studioWhiteRing && strength > 0
     ? fitSpatialField(rgba, width, height, ringIdx, inside, coreIdx)
     : null;
 
-  const solved: HarmonizeAppearanceParams = {
-    revision: HARMONIZE_APPEARANCE_REVISION,
-    mode,
-    identity: false,
-    strength,
-    maxCoreDeltaE,
-    protectSkin,
-    featherPx,
-    workingWidth: width,
-    workingHeight: height,
-    subjectMean: [round(statsS.mean[0], 6), round(statsS.mean[1], 6), round(statsS.mean[2], 6)],
-    lShift: round(strength * lShift, 6),
-    lGain: round(1 + strength * (lGain - 1), 6),
-    aShift: round(strength * aShift, 6),
-    bShift: round(strength * bShift, 6),
-    chromaGain: round(1 + strength * (chromaGain - 1), 6),
-    spatial,
+  const build = (terms: LabTerms, pivotMean: Vec3, appliedGain: Vec3 | null) => {
+    const solved: HarmonizeAppearanceParams = {
+      revision: HARMONIZE_APPEARANCE_REVISION,
+      mode,
+      identity: false,
+      strength,
+      maxCoreDeltaE,
+      protectSkin,
+      featherPx,
+      workingWidth: width,
+      workingHeight: height,
+      subjectMean: [round(pivotMean[0], 6), round(pivotMean[1], 6), round(pivotMean[2], 6)],
+      lShift: round(strength * terms.lShift, 6),
+      lGain: round(1 + strength * (terms.lGain - 1), 6),
+      aShift: round(strength * terms.aShift, 6),
+      bShift: round(strength * terms.bShift, 6),
+      chromaGain: round(1 + strength * (terms.chromaGain - 1), 6),
+      spatial,
+      ...(appliedGain ? { channelGain: appliedGain } : {}),
+    };
+    // Predicted movement of the core under the solved transfer decides identity.
+    let shiftSum = 0;
+    for (let i = 0; i < coreIdx.length; i++) {
+      const p = coreIdx[i]!;
+      const next = transformPixel(solved, rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!, p % width, Math.floor(p / width), width, height, 1);
+      shiftSum += deltaE2000Lab(sourceLabS[i]!, linearRgbToLab(next.out[0], next.out[1], next.out[2]));
+    }
+    const meanCoreShift = shiftSum / coreIdx.length;
+    const params: HarmonizeAppearanceParams = meanCoreShift < IDENTITY_DE || strength === 0 ? { ...solved, identity: true } : solved;
+    return { terms, params, meanCoreShift, replay: applyParams(params, width, height, rgba, inside, input.protect, depthIn) };
   };
 
-  // Predicted movement of the core under the solved transfer decides identity.
-  let shiftSum = 0;
-  for (let i = 0; i < coreIdx.length; i++) {
-    const p = coreIdx[i]!;
-    const next = transformPixel(solved, rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!, p % width, Math.floor(p / width), width, height, 1);
-    shiftSum += deltaE2000Lab(labS[i]!, linearRgbToLab(next[0], next[1], next[2]));
+  const plainTerms = fitLabTerms(statsS, statsR, neutralS, neutralR, castS, castR, studioWhiteRing);
+  let chosen = build(plainTerms, statsS.mean, null);
+  let channelGainSource: 'none' | 'neutral' | 'grey-world' = 'none';
+  let seamCorrelation = -1;
+  if (mode === 'wb-and-tone' && !studioWhiteRing && strength > 0 && plainTerms.shortfall) {
+    // The Lab terms cannot express the scene's exposure or cast step. The scene ring stands in for the
+    // layer's own illuminant only when the layer's content continues across its edge (scene content
+    // pasted back), not when a different object sits on the scene.
+    seamCorrelation = edgeContinuity(rgba, width, height, inside, visible, depthIn, depthOut);
+    const fitted = seamCorrelation >= SEAM_CONTINUITY
+      ? fitChannelGain(rgba, coreIdx, fullRingIdx, neutralS, neutralMask(fullRingIdx.map(p => labAt(rgba, p))), plainTerms.colorFromNeutrals)
+      : null;
+    if (fitted) {
+      const gainedS = coreIdx.map(p => gainedLab(rgba, p, fitted.gain));
+      const gainedStats = labStats(gainedS);
+      const gainedNeutral = neutralMask(gainedS);
+      const terms = fitLabTerms(gainedStats, statsR, gainedNeutral, neutralR, meanAb(gainedS, gainedNeutral), castR, studioWhiteRing);
+      const applied: Vec3 = [round(fitted.gain[0] ** strength, 6), round(fitted.gain[1] ** strength, 6), round(fitted.gain[2] ** strength, 6)];
+      // The Lab contrast terms pivot on the subject mean as the gain at `strength` leaves it.
+      const pivotMean = strength < 1 ? labStats(coreIdx.map(p => gainedLab(rgba, p, applied))).mean : gainedStats.mean;
+      const gained = build(terms, pivotMean, applied);
+      // Keep the gain when what is left after it stays within the refusal line of the op, or holds the
+      // ΔE cap at least as well as the Lab terms alone.
+      const left = gained.replay.measurements.clampedPct;
+      if (left <= GAIN_MAX_CLAMPED_SHARE || left <= chosen.replay.measurements.clampedPct) {
+        chosen = gained;
+        channelGainSource = fitted.source;
+        neutralS = gainedNeutral;
+      }
+    }
   }
-  const meanCoreShift = shiftSum / coreIdx.length;
-  const params: HarmonizeAppearanceParams = meanCoreShift < IDENTITY_DE || strength === 0 ? { ...solved, identity: true } : solved;
-
-  const replay = applyParams(params, width, height, rgba, inside, input.protect, depthIn);
+  const { params, replay, meanCoreShift } = chosen;
+  const { clampedGains, colorFromNeutrals } = chosen.terms;
   const after = labStats(coreIdx.map(p => labAt(replay.rgba, p)));
   const castAfter = meanAb(coreIdx.map(p => labAt(replay.rgba, p)), neutralS);
   const castDe = (a: readonly number[] | null, b: readonly number[] | null) =>
@@ -276,6 +316,8 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
       corePixels: coreIdx.length,
       directionalR2: spatial ? spatial.r2 : 0,
       meanCoreShift: round(meanCoreShift, 4),
+      channelGainSource,
+      seamCorrelation: round(seamCorrelation, 4),
     },
   };
 }
@@ -330,7 +372,9 @@ function applyParams(
       edited++;
       const r8 = rgba[p * 4]!; const g8 = rgba[p * 4 + 1]!; const b8 = rgba[p * 4 + 2]!;
       const next = transformPixel(params, r8, g8, b8, p % width, Math.floor(p / width), width, height, ramp);
-      const encoded = clampToDeltaE(r8, g8, b8, next, params.maxCoreDeltaE);
+      const encoded = next.ref
+        ? clampToDeltaEFrom(next.ref, next.out, params.maxCoreDeltaE)
+        : clampToDeltaE(r8, g8, b8, next.out, params.maxCoreDeltaE);
       if (encoded.clamped) clamped++;
       let pixelDelta = 0;
       for (let c = 0; c < 3; c++) {
@@ -353,20 +397,27 @@ function applyParams(
   };
 }
 
-/** Source pixel -> harmonized linear RGB (before 8-bit encoding and the ΔE clamp). */
+/**
+ * Source pixel -> harmonized linear RGB (before 8-bit encoding and the ΔE clamp). With a channel gain,
+ * `ref` is the source after the gain alone (feathered like the edit), the point the ΔE hold measures from.
+ */
 function transformPixel(
   params: HarmonizeAppearanceParams,
   r8: number, g8: number, b8: number,
   x: number, y: number, width: number, height: number,
   ramp: number,
-): Vec3 {
+): { out: Vec3; ref: Vec3 | null } {
   const src: Vec3 = [SRGB8_TO_LINEAR[r8]!, SRGB8_TO_LINEAR[g8]!, SRGB8_TO_LINEAR[b8]!];
-  const lab = srgb8ToLab(r8, g8, b8);
+  const gain = params.channelGain;
+  const base: Vec3 = gain ? [clamp01(src[0] * gain[0]), clamp01(src[1] * gain[1]), clamp01(src[2] * gain[2])] : src;
+  const lab = gain ? linearRgbToLab(base[0], base[1], base[2]) : srgb8ToLab(r8, g8, b8);
   const [muL, muA, muB] = params.subjectMean;
   let L = (lab.l - muL) * params.lGain + muL + params.lShift;
   let A = (lab.a - muA) * params.chromaGain + muA + params.aShift;
   let B = (lab.b - muB) * params.chromaGain + muB + params.bShift;
-  const skin = params.protectSkin && isSkin(r8, g8, b8, lab);
+  const skin = params.protectSkin && (gain
+    ? isSkin(encodeLinear(base[0]), encodeLinear(base[1]), encodeLinear(base[2]), lab)
+    : isSkin(r8, g8, b8, lab));
   if (skin) {
     // Skin keeps luminance matching but bounds the white-balance shift (<= 2 Lab), chroma loss (>= 92 %) and hue (<= 4 deg).
     const shift = Math.hypot(params.aShift, params.bShift);
@@ -386,20 +437,26 @@ function transformPixel(
   L = Math.min(100, Math.max(0, L));
   const raw = labToLinearRgb({ l: L, a: A, b: B });
   const next: Vec3 = [clamp01(raw[0]), clamp01(raw[1]), clamp01(raw[2])];
-  const spec = specularWeight(src);
+  const spec = specularWeight(base);
   if (params.spatial) {
-    const gain = spatialGain(params.spatial, x, y, width, height, params.strength, skin);
+    const sg = spatialGain(params.spatial, x, y, width, height, params.strength, skin);
     for (let c = 0; c < 3; c++) {
-      const g = 1 + (gain[c]! - 1) * (1 - 0.85 * spec);
+      const g = 1 + (sg[c]! - 1) * (1 - 0.85 * spec);
       next[c] = clamp01(next[c]! * g);
     }
   }
   const keep = 0.85 * spec;
   for (let c = 0; c < 3; c++) {
-    const v = next[c]! * (1 - keep) + src[c]! * keep;
+    const v = next[c]! * (1 - keep) + base[c]! * keep;
     next[c] = src[c]! * (1 - ramp) + v * ramp;
   }
-  return next;
+  if (!gain) return { out: next, ref: null };
+  const ref: Vec3 = [
+    src[0] * (1 - ramp) + base[0] * ramp,
+    src[1] * (1 - ramp) + base[1] * ramp,
+    src[2] * (1 - ramp) + base[2] * ramp,
+  ];
+  return { out: next, ref };
 }
 
 /**
@@ -422,6 +479,36 @@ function clampToDeltaE(r8: number, g8: number, b8: number, next: Vec3, maxDe: nu
       encodeLinear(src[2] + t * (next[2] - src[2])),
     ];
     if (deltaE2000Lab(srcLab, srgb8ToLab(candidate[0], candidate[1], candidate[2])) <= maxDe) {
+      lo = t;
+      best = candidate;
+    } else {
+      hi = t;
+    }
+  }
+  return { rgb: best, clamped: true };
+}
+
+/**
+ * The ΔE hold measured from a gained reference instead of the source: encodes both, keeps the result
+ * within `maxDe` CIEDE2000 of the encoded reference, and bisects the linear step from the reference.
+ * `clamped` counts only movement beyond the global channel gain.
+ */
+function clampToDeltaEFrom(ref: Vec3, next: Vec3, maxDe: number): { rgb: Vec3; clamped: boolean } {
+  const ref8: Vec3 = [encodeLinear(ref[0]), encodeLinear(ref[1]), encodeLinear(ref[2])];
+  const refLab = srgb8ToLab(ref8[0], ref8[1], ref8[2]);
+  const full: Vec3 = [encodeLinear(next[0]), encodeLinear(next[1]), encodeLinear(next[2])];
+  if (deltaE2000Lab(refLab, srgb8ToLab(full[0], full[1], full[2])) <= maxDe) return { rgb: full, clamped: false };
+  let lo = 0;
+  let hi = 1;
+  let best: Vec3 = ref8;
+  for (let i = 0; i < 14; i++) {
+    const t = 0.5 * (lo + hi);
+    const candidate: Vec3 = [
+      encodeLinear(ref[0] + t * (next[0] - ref[0])),
+      encodeLinear(ref[1] + t * (next[1] - ref[1])),
+      encodeLinear(ref[2] + t * (next[2] - ref[2])),
+    ];
+    if (deltaE2000Lab(refLab, srgb8ToLab(candidate[0], candidate[1], candidate[2])) <= maxDe) {
       lo = t;
       best = candidate;
     } else {
@@ -632,6 +719,160 @@ function solve3(a: number[], b: [Vec3, Vec3, Vec3]): [Vec3, Vec3, Vec3] | null {
 // Statistics and colour helpers
 // ---------------------------------------------------------------------------------------------
 
+interface LabTerms {
+  readonly lShift: number;
+  readonly lGain: number;
+  readonly aShift: number;
+  readonly bShift: number;
+  readonly chromaGain: number;
+  readonly clampedGains: number;
+  readonly colorFromNeutrals: boolean;
+  /** The exposure or cast step the scene asks for is larger than the L or a/b shift clamp allows. */
+  readonly shortfall: boolean;
+}
+
+/** CIELAB mean / contrast / cast transfer with the clamps of `harmonizeSubject.py`. */
+function fitLabTerms(
+  statsS: ReturnType<typeof labStats>,
+  statsR: ReturnType<typeof labStats>,
+  neutralS: Uint8Array,
+  neutralR: Uint8Array,
+  castS: [number, number] | null,
+  castR: [number, number] | null,
+  studioWhiteRing: boolean,
+): LabTerms {
+  let clampedGains = 0;
+  let shortfall = false;
+  const clamp = (value: number, lo: number, hi: number, step = false): number => {
+    if (value < lo || value > hi) { clampedGains++; if (step) shortfall = true; }
+    return Math.min(hi, Math.max(lo, value));
+  };
+  let lShift = 0; let lGain = 1; let aShift = 0; let bShift = 0; let chromaGain = 1;
+  let colorFromNeutrals: boolean;
+  if (studioWhiteRing) {
+    colorFromNeutrals = countTrue(neutralS) >= 64;
+    if (colorFromNeutrals && castS) {
+      aShift = clamp(-castS[0], -AB_SHIFT, AB_SHIFT);
+      bShift = clamp(-castS[1], -AB_SHIFT, AB_SHIFT);
+    }
+  } else {
+    lShift = clamp(statsR.mean[0] - statsS.mean[0], -L_SHIFT, L_SHIFT, true);
+    lGain = clamp(statsR.lStd / Math.max(statsS.lStd, 1e-6), L_GAIN[0], L_GAIN[1]);
+    colorFromNeutrals = countTrue(neutralS) >= MIN_NEUTRAL && countTrue(neutralR) >= MIN_NEUTRAL && !!castS && !!castR;
+    const da = colorFromNeutrals ? castR![0] - castS![0] : 0.5 * (statsR.mean[1] - statsS.mean[1]);
+    const db = colorFromNeutrals ? castR![1] - castS![1] : 0.5 * (statsR.mean[2] - statsS.mean[2]);
+    aShift = clamp(da, -AB_SHIFT, AB_SHIFT, true);
+    bShift = clamp(db, -AB_SHIFT, AB_SHIFT, true);
+    chromaGain = clamp(statsR.cStd / Math.max(statsS.cStd, 1e-6), C_GAIN[0], C_GAIN[1]);
+  }
+  return { lShift, lGain, aShift, bShift, chromaGain, clampedGains, colorFromNeutrals, shortfall };
+}
+
+/**
+ * Von Kries diagonal gain in linear light that maps the subject's illuminant onto the ring's. Colour comes
+ * from the mean of neutral pixels on both sides when the Lab fit read its cast from neutrals, otherwise
+ * from per-channel medians (robust grey-world); exposure comes from the median luminance ratio. Bounded
+ * to ±GAIN_EV per channel and the Planckian channel-ratio span; null when a statistic is unusable.
+ */
+function fitChannelGain(
+  rgba: Uint8ClampedArray | Uint8Array,
+  coreIdx: readonly number[],
+  ringIdx: readonly number[],
+  neutralS: Uint8Array,
+  neutralR: Uint8Array,
+  fromNeutrals: boolean,
+): { gain: Vec3; source: 'neutral' | 'grey-world' } | null {
+  const linOf = (idx: readonly number[]): Vec3[] => idx.map(p => [
+    SRGB8_TO_LINEAR[rgba[p * 4]!]!, SRGB8_TO_LINEAR[rgba[p * 4 + 1]!]!, SRGB8_TO_LINEAR[rgba[p * 4 + 2]!]!,
+  ]);
+  const linS = linOf(coreIdx);
+  const linR = linOf(ringIdx);
+  const chroma = (values: readonly Vec3[], mask: Uint8Array | null): Vec3 | null => {
+    let stat: Vec3;
+    if (mask) {
+      const sum: Vec3 = [0, 0, 0];
+      let k = 0;
+      values.forEach((v, i) => { if (mask[i]) { sum[0] += v[0]; sum[1] += v[1]; sum[2] += v[2]; k++; } });
+      if (!k) return null;
+      stat = [sum[0] / k, sum[1] / k, sum[2] / k];
+    } else {
+      stat = channelMedians(values);
+    }
+    const y = dot(stat, LUMA);
+    return y > 1e-4 ? [stat[0] / y, stat[1] / y, stat[2] / y] : null;
+  };
+  const cS = chroma(linS, fromNeutrals ? neutralS : null);
+  const cR = chroma(linR, fromNeutrals ? neutralR : null);
+  const yS = medianOf(Float64Array.from(linS, v => dot(v, LUMA)));
+  const yR = medianOf(Float64Array.from(linR, v => dot(v, LUMA)));
+  if (!cS || !cR || yS < 1e-4 || yR < 1e-4) return null;
+  const log: Vec3 = [0, 0, 0];
+  for (let c = 0; c < 3; c++) log[c] = Math.log2(cR[c]! / cS[c]!) + Math.log2(yR / yS);
+  // Channel ratios within the Planckian span, then each channel within ±GAIN_EV.
+  const rg = clampRange(log[0] - log[1], -GAIN_RG_EV, GAIN_RG_EV);
+  const bg = clampRange(log[2] - log[1], -GAIN_BG_EV, GAIN_BG_EV);
+  const g = log[1];
+  const gain: Vec3 = [
+    2 ** clampRange(g + rg, -GAIN_EV, GAIN_EV),
+    2 ** clampRange(g, -GAIN_EV, GAIN_EV),
+    2 ** clampRange(g + bg, -GAIN_EV, GAIN_EV),
+  ];
+  return { gain, source: fromNeutrals ? 'neutral' : 'grey-world' };
+}
+
+/**
+ * Pearson correlation of log luminance between pixels SEAM_STEP px inside and outside the subject edge,
+ * paired along the edge normal. Scene content that continues under a pasted layer correlates; an object
+ * placed on a scene (or a flat backdrop) does not. -1 with fewer than SEAM_MIN_PAIRS pairs.
+ */
+function edgeContinuity(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  inside: Uint8Array,
+  visible: Uint8Array,
+  depthIn: Float32Array,
+  depthOut: Float32Array,
+): number {
+  const sd = (x: number, y: number): number => {
+    const p = y * width + x;
+    return inside[p] ? depthIn[p]! : -depthOut[p]!;
+  };
+  const logY = (p: number): number => Math.log(Math.max(1e-3,
+    LUMA[0] * SRGB8_TO_LINEAR[rgba[p * 4]!]! + LUMA[1] * SRGB8_TO_LINEAR[rgba[p * 4 + 1]!]! + LUMA[2] * SRGB8_TO_LINEAR[rgba[p * 4 + 2]!]!));
+  let n = 0; let sa = 0; let sb = 0; let saa = 0; let sbb = 0; let sab = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const p = y * width + x;
+      if (!inside[p] || depthIn[p]! > 1.01) continue;
+      const gx = sd(x + 1, y) - sd(x - 1, y);
+      const gy = sd(x, y + 1) - sd(x, y - 1);
+      const norm = Math.hypot(gx, gy);
+      if (!(norm > 1e-6) || !Number.isFinite(norm)) continue;
+      const ix = Math.round(x + (SEAM_STEP * gx) / norm); const iy = Math.round(y + (SEAM_STEP * gy) / norm);
+      const ox = Math.round(x - (SEAM_STEP * gx) / norm); const oy = Math.round(y - (SEAM_STEP * gy) / norm);
+      if (ix < 0 || iy < 0 || ox < 0 || oy < 0 || ix >= width || ox >= width || iy >= height || oy >= height) continue;
+      const pi = iy * width + ix; const po = oy * width + ox;
+      if (!inside[pi] || inside[po] || !visible[pi] || !visible[po] || !visible[p]) continue;
+      const a = logY(pi); const b = logY(po);
+      n++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+    }
+  }
+  if (n < SEAM_MIN_PAIRS) return -1;
+  const va = saa / n - (sa / n) ** 2;
+  const vb = sbb / n - (sb / n) ** 2;
+  if (va < 1e-6 || vb < 1e-6) return 0;
+  return (sab / n - (sa / n) * (sb / n)) / Math.sqrt(va * vb);
+}
+
+function gainedLab(rgba: Uint8ClampedArray | Uint8Array, p: number, gain: Vec3): CieLab {
+  return linearRgbToLab(
+    clamp01(SRGB8_TO_LINEAR[rgba[p * 4]!]! * gain[0]),
+    clamp01(SRGB8_TO_LINEAR[rgba[p * 4 + 1]!]! * gain[1]),
+    clamp01(SRGB8_TO_LINEAR[rgba[p * 4 + 2]!]! * gain[2]),
+  );
+}
+
 function labAt(rgba: Uint8ClampedArray | Uint8Array, p: number): CieLab {
   return srgb8ToLab(rgba[p * 4]!, rgba[p * 4 + 1]!, rgba[p * 4 + 2]!);
 }
@@ -757,7 +998,7 @@ function medianOf(values: Float64Array): number {
 }
 
 function validateGrid(width: number, height: number, rgba: ArrayLike<number>, subject: Uint8Array, protect: Uint8Array | undefined): void {
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8) throw new RangeError('harmonize image must be at least 8x8.');
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 8 || height < 8) throw new RangeError('harmonize image must be at least 8 pixels on each side.');
   if (rgba.length !== width * height * 4) throw new RangeError('harmonize rgba length does not match the grid.');
   if (subject.length !== width * height) throw new RangeError('subject matte must be on the image grid.');
   if (protect && protect.length !== width * height) throw new RangeError('protect matte must be on the image grid.');

@@ -47,8 +47,6 @@ import {
 } from '@/lib/shell/savedColors';
 import {
   colorChannelInputMeta,
-  colorCssTokenCopyLabel,
-  colorCssTokenText,
   colorHexCopyLabel,
   colorHexInputMeta,
   colorHexPasteLabel,
@@ -164,7 +162,6 @@ function ColorPanelBody() {
   const hexInvalid = hexDraft.trim().length > 0 && normalizedHexDraft === null;
   const hsv = effectiveColorEntryHsv(activeColor, colorEntry.hints[activeColorTarget]);
   const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
-  const copyCssTokenLabel = colorCssTokenCopyLabel(activeColorTarget, activeColor);
   const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
   const pasteHexLabel = colorHexPasteLabel(activeColorTarget);
   const hexErrorId = 'color-panel-active-hex-error';
@@ -272,22 +269,6 @@ function ColorPanelBody() {
       actions?.showToast('Copied ' + copied, 'success');
     } catch (error) {
       actions?.showToast(clipboardErrorMessage(error, 'Could not copy HEX color.'), 'error');
-    }
-  };
-
-  const copyActiveCssToken = async () => {
-    const text = colorCssTokenText(activeColorTarget, activeColor);
-
-    if (!text) {
-      actions?.showToast('Active color is not a valid HEX value.', 'error');
-      return;
-    }
-
-    try {
-      await copyTextToClipboard(text);
-      actions?.showToast('Copied ' + activeColorTarget + ' CSS token', 'success');
-    } catch (error) {
-      actions?.showToast(clipboardErrorMessage(error, 'Could not copy color CSS token.'), 'error');
     }
   };
 
@@ -700,8 +681,8 @@ function ColorPanelBody() {
           // Copy hex and Copy CSS token did not exist for the user. `minmax(0,…)` lets the value
           // field pay for the row instead of the actions.
           supportsEyeDropper
-            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto_auto]'
-            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]',
+            ? 'grid-cols-[42px_minmax(0,1fr)_auto_auto_auto]'
+            : 'grid-cols-[42px_minmax(0,1fr)_auto_auto]',
         )}
       >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
@@ -759,13 +740,8 @@ function ColorPanelBody() {
             <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
-        <Tooltip content={copyCssTokenLabel} side="bottom">
-          <IconButton label={copyCssTokenLabel} onClick={() => void copyActiveCssToken()} size="sm">
-            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-          </IconButton>
-        </Tooltip>
         {hexInvalid ? (
-          <div className="col-span-5 -mt-1 text-[10px] leading-4 text-primary" id={hexErrorId}>
+          <div className="col-span-full -mt-1 text-[10px] leading-4 text-primary" id={hexErrorId}>
             {hexInputMeta.error}
           </div>
         ) : null}

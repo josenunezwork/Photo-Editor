@@ -1611,6 +1611,18 @@ it('auto-arms one-click Point mode to confirm the subject when a background repl
   expect(getAskAreaRawState().toolMode).toBe('point');
 });
 
+it('says the marking request once: in the composer status when a photo is open, not again in the thread', () => {
+  act(() => { resetAskAreaState(); useEditorStore.setState({ document: createDocument({ name: 'Photo', width: 8, height: 4 }) }); });
+  const base = creativeAssignmentViewFixtureV1();
+  const clause = { ...base.brief!.clauses[0]!, wording: 'make the background white', support: 'needs-target' as const };
+  const view = { ...base, brief: { ...base.brief!, clauses: [clause] }, refusal: null,
+    reply: { kind: 'hint' as const, reason: 'needs-area' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject } };
+  render(<AskExperience {...props({ view, messages: [{ id: 'one', role: 'user', text: 'make the background white' }], onConnectEngine: vi.fn() })} />);
+  expect(document.querySelector('[data-ask-reply]')).toBeNull();
+  expect(document.body.textContent).toContain(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.confirmSubject);
+  act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+});
+
 it.each([false, true])('arms one-click Point mode for a named subject correction with an active draft: %s', async activeDraft => {
   act(() => {
     resetAskAreaState();

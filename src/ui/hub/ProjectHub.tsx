@@ -12,7 +12,7 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
+import { FolderKanban, History, Search, Sparkles, X } from 'lucide-react';
 
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -21,7 +21,6 @@ import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
-import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -52,7 +51,6 @@ import {
   type HubSection,
   initialHubSection,
   nextHubSection,
-  showHubQuickActions,
   showHubSearch,
 } from './hubModel';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -764,6 +762,8 @@ export function ProjectHub(props: ProjectHubProps) {
             expanded phone search field, preventing horizontal overflow at 320px. */}
         {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
             heading is kept for assistive tech only: one visible "Projects", not two. */}
+        {/* One seat for the Ask pill on every page: the visible title is only absent on Projects, so a spacer keeps its width. */}
+        {hubSection === 'projects' ? <span aria-hidden="true" className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0', mobileSearchOpen && 'max-sm:hidden')} /> : null}
         <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
@@ -993,51 +993,6 @@ export function ProjectHub(props: ProjectHubProps) {
             onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
         </div>
 
-        {/* Header quick actions — hidden on Start (whose tiles carry them) and on
-            Projects (All projects has HubPhotoEntry, and ProjectDetail has Add Photos…
-            and Options). */}
-        {showHubQuickActions(hubSection) && hubSection !== 'projects' ? (
-        <div className={clsx('flex shrink-0 items-center gap-1.5', mobileSearchOpen && 'max-sm:hidden')}>
-          <Tooltip content="Open New Document setup" side="bottom">
-            <button
-              aria-label="Open New Document setup to choose canvas size, DPI, and fill"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onOpenNewDocumentSetup}
-              onFocus={warmEditorEntry}
-              onPointerDown={warmEditorEntry}
-              onPointerEnter={warmEditorEntry}
-              type="button"
-            >
-              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">{props.newMeta.label}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={props.openMeta.tooltip} side="bottom">
-            <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onOpenFilePicker}
-              onFocus={warmEditorEntry}
-              onPointerDown={warmEditorEntry}
-              onPointerEnter={warmEditorEntry}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">{props.openMeta.label}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={importFolderTooltip()} side="bottom">
-            <button
-              aria-label="Import folder"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onImportFolder}
-              type="button"
-            >
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">Import</span>
-            </button>
-          </Tooltip>
-        </div>
-        ) : null}
       </header>
 
       <div className={clsx('shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2',

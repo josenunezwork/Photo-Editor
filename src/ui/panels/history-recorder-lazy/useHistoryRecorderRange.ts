@@ -10,6 +10,7 @@ export interface HistoryRecorderRow { readonly index: number; readonly label: st
 /** Only weak endpoint identities and scalar rows survive the native stack read. */
 export function useHistoryRecorderRange(workflow: HistoryRecipeWorkflow, name: string, description: string) {
   const endpointsRef = useRef<{ from: Endpoint | null; through: Endpoint | null }>({ from: null, through: null });
+  const defaultedVisitRef = useRef<object | null>(null);
   const [from, setFrom] = useState<number | null>(null);
   const [through, setThrough] = useState<number | null>(null);
   const [rows, setRows] = useState<readonly HistoryRecorderRow[]>([]);
@@ -26,6 +27,15 @@ export function useHistoryRecorderRange(workflow: HistoryRecipeWorkflow, name: s
     const live = read(visit);
     if (!live) { setPreview(null); return; }
     const commands = live.history.undoStack;
+    // Start each visit on the whole history (first → last) so a recipe is one Save away.
+    if (defaultedVisitRef.current !== visit) {
+      defaultedVisitRef.current = visit;
+      const first = commands[0];
+      const last = commands[commands.length - 1];
+      if (first && last && !endpointsRef.current.from && !endpointsRef.current.through) {
+        endpointsRef.current = { from: { command: new WeakRef(first) }, through: { command: new WeakRef(last) } };
+      }
+    }
     const resolve = (endpoint: Endpoint | null) => endpoint ? commands.indexOf(endpoint.command.deref()!) : -1;
     const start = resolve(endpointsRef.current.from);
     const end = resolve(endpointsRef.current.through);

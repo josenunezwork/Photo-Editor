@@ -7,9 +7,9 @@ const backUpProject = `Back Up Project (${PROJECT_ARCHIVE_EXTENSION})`;
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
-  check: 'Check Set…',
+  check: 'Find Outliers…',
   checkTooltip: 'Spot photos whose background, size, or framing stand out',
-  catalogueCheck: 'Check Set',
+  catalogueCheck: 'Find Outliers',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
@@ -134,6 +134,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
   select: 'Select Documents',
   selectPhotos: 'Select Photos',
+  selectTooltip: '⌘-click to add · ⇧-click for a range',
   finish: 'Finish Selecting',
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',

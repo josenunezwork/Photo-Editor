@@ -194,7 +194,7 @@ other operating systems and runtime configurations need their own qualification.
 ### Run a request
 
 1. Open the link printed by `npm run engine` to open Ask connected to that engine. Alternatively,
-   open **Ask** and choose **Set Up the Engine** (**Engine Options** once configured), then
+   open **Ask** and choose **Set Up the Engine** (**Open Engine** once configured), then
    **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
 2. Describe the change in Ask. The first engine send card shows the photo, named provider and
    spending limit. Choose **Send, and Let It See the Photo** or **Send Without Showing It** to
@@ -217,7 +217,7 @@ other operating systems and runtime configurations need their own qualification.
    revokes the task and asks the worker to cancel its active container.
 6. Compare the source and selected result, read **Local Findings**, browser checks and review
    basis, and send a correction in ordinary language if needed. A result the model review accepted enables
-   **Keep This Result**. Without visual evidence, the result is explicitly unreviewed.
+   **Keep**. Without visual evidence, the result is explicitly unreviewed.
    **Keep — I’ve Checked It** lets you choose a result when the model review is unavailable or disagrees,
    provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
 7. Review the visible requirement ledger alongside the result. The planner can split a request

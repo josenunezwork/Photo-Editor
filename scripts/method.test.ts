@@ -8,6 +8,11 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 
 const exec = promisify(execFile);
+
+// Every test here runs the method CLI in a child process, all of them concurrently: the two that process photos take
+// about 15-17 s on the Mac and about twice that on a GitHub runner, so the suite's 30 s default timed them out on CI,
+// and the shorter ones wait behind them for CPU.
+const CLI_PROCESS_TIMEOUT_MS = 120_000;
 const roots: string[] = [];
 afterAll(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
@@ -55,13 +60,13 @@ it.concurrent('documents machine output, dry-run, and verification on resume in 
   expect(result.stdout).toMatch(/--resume .*verif/i);
   expect(result.stdout).toContain('--keep-captions');
   expect(result.stdout).toContain('--catalogue-release');
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('rejects catalogue release with layer-program before reading a Look', async () => {
   const result = await cli(['run', '--catalogue-release', '--layer-program']);
   expect(result.code).not.toBe(0);
   expect(result.stderr).toContain('--catalogue-release cannot be combined with --layer-program');
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('reports a recursive dry-run without decoding photos, starting work, or creating the output directory', async () => {
   const { out, run } = await setup();
@@ -78,7 +83,7 @@ it.concurrent('reports a recursive dry-run without decoding photos, starting wor
   expect(invalid).toMatchObject({ code: 1, stdout: '' });
   expect(invalid.stderr).toContain('parameter-out-of-range');
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('writes a single JSON summary with verified output paths on partial failure', async () => {
   const { out, run } = await setup();
@@ -94,7 +99,7 @@ it.concurrent('writes a single JSON summary with verified output paths on partia
     ],
   });
   await expect(access(join(out, summary.photos[1].outputPath))).resolves.toBeUndefined();
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('runs only the two named photos and reads a JSON source list for dry runs', async () => {
   const { input, run } = await setup();
@@ -111,7 +116,7 @@ it.concurrent('runs only the two named photos and reads a JSON source list for d
   expect(JSON.parse(plan.stdout).photos.map((photo: { source: string }) => photo.source)).toEqual(sources);
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ count: 2, written: 2, photos: sources.map(source => ({ source })) });
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent.each([
   [['--sources', '../outside.png'], /Invalid method source path/],
@@ -123,7 +128,7 @@ it.concurrent.each([
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(message);
   await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('rejects a source JSON file above 1 MB before parsing it', async () => {
   const { input, run } = await setup();
@@ -132,7 +137,7 @@ it.concurrent('rejects a source JSON file above 1 MB before parsing it', async (
   const result = await run('--dry-run', '--sources', '@' + list);
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(/--sources.*1 MB/);
-});
+}, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit runs', async () => {
   const help = await cli(['audit-set', '--help']);
@@ -146,4 +151,4 @@ it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit ru
   const result = await cli(['audit-set', '--in', root]);
   expect(result.code).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ schema: 'catalogue-set-audit-v1', count: 3 });
-});
+}, CLI_PROCESS_TIMEOUT_MS);

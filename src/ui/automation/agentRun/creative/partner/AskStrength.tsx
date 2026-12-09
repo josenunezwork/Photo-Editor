@@ -4,6 +4,7 @@ import type { CreativeAssignmentDispatchResultV1 } from '@/lib/automation/agent/
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { Slider } from '@/ui/primitives/Slider';
 import { ASK_COPY } from './askCopy';
+import { AskTip } from './AskTip';
 
 /** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
 export const ASK_STRENGTH_MIN = 0;
@@ -122,15 +123,15 @@ export function AskStrengthControlView({ control }: Readonly<{ control: AskStren
   const down = Math.ceil(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP - ASK_STRENGTH_STEP;
   const up = Math.floor(value / ASK_STRENGTH_STEP) * ASK_STRENGTH_STEP + ASK_STRENGTH_STEP;
   return <div role="group" aria-label={ASK_COPY.strength} data-ask-strength="true" className="flex shrink-0 items-center gap-1">
-    <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown} title={ASK_COPY.strengthDown}
-      disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button>
+    <AskTip content={ASK_COPY.strengthDown}><button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthDown}
+      disabled={!enabled || value <= ASK_STRENGTH_MIN} onClick={() => set(down, true)}>−</button></AskTip>
     <div style={{ width: 'var(--ask-strength-slider-width, 96px)' }} onKeyDownCapture={keyDown}>
       <Slider value={value} min={ASK_STRENGTH_MIN} max={ASK_STRENGTH_MAX} step={1} label={ASK_COPY.strength}
         valueText={ASK_COPY.strengthValue(value)} disabled={!enabled} deferKeyboardCommit
         onChange={next => set(next, false)} onCommit={next => set(next, true)} />
     </div>
-    <button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthUp} title={ASK_COPY.strengthUp}
-      disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button>
+    <AskTip content={ASK_COPY.strengthUp}><button type="button" className={STEP_BUTTON_CLASS} aria-label={ASK_COPY.strengthUp}
+      disabled={!enabled || value >= ASK_STRENGTH_MAX} onClick={() => set(up, true)}>+</button></AskTip>
     <span aria-hidden="true" data-ask-strength-value="true" style={{ display: 'var(--ask-strength-value-display, block)' }} className="numeric w-9 shrink-0 text-right text-[11px] leading-4 tabular-nums text-secondary">{ASK_COPY.strengthValue(value)}</span>
   </div>;
 }

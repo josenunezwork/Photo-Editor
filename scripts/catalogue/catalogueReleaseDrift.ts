@@ -99,9 +99,10 @@ export interface CatalogueReleaseDrift {
 }
 
 /**
- * frame-subject fills `1 - 2 * margin` on the limiting axis only (methodLocalFraming.ts:424, `fillError`), so the Look's
- * margin is the smaller of the two per-axis mean gutters, and only on the plain centre route: keep-size, clipped edges,
- * a baseline or a reserved mark change it, and Prepare's own framing is not that code. Printed, not flagged.
+ * frame-subject fills `1 - 2 * margin` on the limiting axis only (methodLocalFraming.ts
+ * `measureLocalMethodPlacement`, `fillError`), so the Look's margin is the smaller of the two per-axis mean gutters,
+ * and only on the plain centre route: keep-size, clipped edges, a baseline or a reserved mark change it, and Prepare's
+ * own framing is not that code. Printed, not flagged.
  */
 export const LOOK_MARGIN_NOTE = 'Look margin is the limiting-axis gutter of frame-subject (methodLocalFraming.ts:424); shown for reference, not flagged.';
 

@@ -8,12 +8,15 @@
  * have been refused live because its turn did not offer something. A repair or diff reply whose context needs a
  * currentProgram or repair family the reply cannot supply reads `unknown`, never `refused`.
  *
- * The schema check uses `compactPrompt` true, the agy setting the worker passes (modelContract.ts:2269 passes
- * `compactLayerProgramPrompt`, which is true for agy), and the default every-operation offer.
+ * The schema check uses `compactPrompt` true, the agy setting the worker passes (modelContract.ts
+ * `prepareGeneralImageModelContract` passes `compactLayerProgramPrompt`, which is true for agy), and the default
+ * every-operation offer.
  *
  * Output holds counts, relative paths, kinds and verdicts only, never reply text, goal text or previews.
  *
- *   npx vite-node --script scripts/engine-eval/savedReplyBank.ts -- --root <dir> --out <scratch>/bank.json
+ *   npx vite-node --script scripts/engine-eval/savedReplyBank.ts -- --root <dir> --out <scratch>/bank.json [--captures <dir>]
+ *
+ * `--captures` adds counts of zero-mask find queries and skipped-grounding layers from the run folders under it.
  */
 import { createHash } from 'node:crypto';
 import { open, readdir, writeFile } from 'node:fs/promises';
@@ -30,6 +33,7 @@ import {
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_LAYER_OPERATIONS } from '@/lib/automation/generalImage/operationRegistry';
 import { parseReviewModelResponse } from '@/lib/automation/generalImage/reviewContract';
 import { isEntryModule } from '../lib/isEntryModule';
 import { developmentPath } from './removalPhysicsBank';
@@ -330,6 +334,7 @@ export function replyUsage(raw: Rec): Map<string, Set<string>> {
       const [key] = Object.keys(layer.source).sort((a, b) => (a === 'params' ? 1 : 0) - (b === 'params' ? 1 : 0) || a.localeCompare(b));
       const val = key ? layer.source[key] : undefined;
       if (key) add('source.kind', typeof val === 'string' ? `${key}:${val}` : key);
+      if (key === 'op' && typeof val === 'string') add('source.op', val);
       if (key === 'op' && typeof val === 'string' && isRec(layer.source.params)) {
         for (const param of Object.keys(layer.source.params)) if (/box/iu.test(param)) add('legacy.boxParam', `${val}.${param}`);
       }
@@ -338,9 +343,25 @@ export function replyUsage(raw: Rec): Map<string, Set<string>> {
   return usage;
 }
 
+/** The `source.kind` labels one schema source variant offers: its first required key, `key:value` when that key is an enum. */
+function sourceLabels(variant: unknown, into: Set<string>): void {
+  if (!isRec(variant) || !Array.isArray(variant.required) || !isRec(variant.properties)) return;
+  const key = variant.required.find((name): name is string => typeof name === 'string' && name !== 'params');
+  const prop = key ? variant.properties[key] : undefined;
+  if (!key || !isRec(prop)) return;
+  const enums: string[] = [];
+  let plain = false;
+  for (const branch of Array.isArray(prop.anyOf) ? prop.anyOf : [prop]) {
+    if (isRec(branch) && Array.isArray(branch.enum)) enums.push(...branch.enum.filter((v): v is string => typeof v === 'string'));
+    else plain = true;
+  }
+  for (const value of enums) into.add(`${key}:${value}`);
+  if (plain || enums.length === 0) into.add(key);
+}
+
 /** Collects every enum under a `query.kind`, `reframe.kind` or `node.type` property path of a schema. */
-export function schemaOffers(schema: Rec): { query: Set<string>; reframe: Set<string>; adjust: Set<string> } {
-  const out = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>() };
+export function schemaOffers(schema: Rec): { query: Set<string>; reframe: Set<string>; adjust: Set<string>; source: Set<string> } {
+  const out = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>(), source: new Set<string>() };
   const defs = isRec(schema.$defs) ? schema.$defs : {};
   const visit = (node: unknown, names: readonly string[], refs: readonly string[]) => {
     if (Array.isArray(node)) { for (const item of node) visit(item, names, refs); return; }
@@ -356,7 +377,10 @@ export function schemaOffers(schema: Rec): { query: Set<string>; reframe: Set<st
         : leaf === 'type' && parent === 'node' ? out.adjust : null;
       for (const value of node.enum) if (target && typeof value === 'string') target.add(value);
     }
-    if (isRec(node.properties)) for (const [key, child] of Object.entries(node.properties)) visit(child, [...names, key], refs);
+    if (isRec(node.properties)) for (const [key, child] of Object.entries(node.properties)) {
+      if (key === 'source' && isRec(child) && Array.isArray(child.anyOf)) for (const variant of child.anyOf) sourceLabels(variant, out.source);
+      visit(child, [...names, key], refs);
+    }
     for (const key of ['anyOf', 'oneOf', 'allOf', 'items', 'additionalProperties']) if (key in node) visit(node[key], names, refs);
   };
   visit(schema, [], []);
@@ -364,16 +388,165 @@ export function schemaOffers(schema: Rec): { query: Set<string>; reframe: Set<st
 }
 
 /** Plan-mode offers over both image-services values, on a marked scene and on a perspective scene. */
-export function planModeOffers(): { query: string[]; reframe: string[]; adjust: string[] } {
+export function planModeOffers(): { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] } {
   const all = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>() };
+  const sources = new Set<string>();
   for (const options of [{ marked: true }, { perspective: true }]) {
     const scene = syntheticScene({ kind: 'layer-program-plan', queries: [], pre: [{ where: { pick: 1 } }] }, options);
     for (const imageServices of [false, true]) {
       const offers = schemaOffers(generalImageLayerProgramSchema({ mode: 'plan', scene, refusedRungs: [] }, imageServices, true));
       for (const key of ['query', 'reframe', 'adjust'] as const) for (const value of offers[key]) all[key].add(value);
+      for (const value of offers.source) sources.add(value);
     }
   }
-  return { query: [...all.query].sort(), reframe: [...all.reframe].sort(), adjust: [...all.adjust].sort() };
+  return {
+    query: [...all.query].sort(), reframe: [...all.reframe].sort(), adjust: [...all.adjust].sort(),
+    // Every registered operation; `sourceKind` is what the schema offers a patch layer on a full-capability scene.
+    op: Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS).sort(), sourceKind: [...sources].sort(),
+  };
+}
+
+// ── captures census ────────────────────────────────────────────────────────────────────────────────────────────
+export interface CaptureCensus {
+  readonly note: string;
+  /** Folders holding `programs.json` or `grounding-evidence.json` (a live run folder). */
+  readonly runFolders: number;
+  /** Folders in capture layout (`programs/N.json`, no run artefacts): grounding was not recorded there. */
+  readonly captureFolders: number;
+  readonly withPrograms: number;
+  readonly withEvidence: number;
+  readonly evidenceEntries: number;
+  readonly zeroMaskEntries: number;
+  readonly zeroMaskByKind: Record<string, number>;
+  readonly findQueries: number;
+  /** Find queries whose exact text has evidence and every entry came back empty. */
+  readonly findQueriesAllZero: number;
+  /** Find queries with no evidence entry of the same text (fallback texts, or no evidence file). */
+  readonly findQueriesNoEvidence: number;
+  /** Distinct layers whose `where`/`protect` names a part from an all-zero find query. */
+  readonly skippedGroundingLayers: number;
+  /** Of those, layers seen in an earlier program snapshot but absent from the last one. */
+  readonly skippedAndDropped: number;
+  readonly layers: number;
+  /** Saved programs (`programs/N.json`) read from capture-layout folders, and the field -> label counts they use (each once per program). */
+  readonly programs: number;
+  readonly programUsage: Record<string, Record<string, number>>;
+  /** Offered kinds none of those programs used (same offers as the bank's `gaps`). */
+  readonly programGaps: { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] };
+}
+
+const KIND_LABEL = /^[a-z][a-z0-9-]{0,39}$/u;
+
+function partIds(value: unknown): Set<string> {
+  const picks = new Set<number>();
+  const parts = new Set<string>();
+  collectRefs(value, picks, parts);
+  return parts;
+}
+
+/** Reads one run folder's saved artefacts into `acc`. Texts are joined in memory and never stored. */
+function readRunFolder(programs: unknown, evidence: unknown, acc: Record<string, number>, kinds: Record<string, number>): void {
+  const entries = Array.isArray(evidence) ? evidence.filter(isRec) : [];
+  const samEntries = entries.filter(entry => Array.isArray(entry.masks));
+  acc.evidenceEntries += samEntries.length;
+  for (const entry of samEntries) {
+    if ((entry.masks as unknown[]).length > 0) continue;
+    acc.zeroMaskEntries += 1;
+    bump(kinds, typeof entry.kind === 'string' && KIND_LABEL.test(entry.kind) ? entry.kind : 'other');
+  }
+  const snapshots = Array.isArray(programs) ? programs.filter(isRec) : [];
+  const finals = new Set<string>();
+  const last = snapshots[snapshots.length - 1];
+  if (last && Array.isArray(last.layers)) for (const layer of last.layers) if (isRec(layer) && typeof layer.id === 'string') finals.add(layer.id);
+  const layerRefs = new Map<string, Set<string>>();
+  const queries = new Map<string, string>();
+  for (const snapshot of snapshots) {
+    if (Array.isArray(snapshot.layers)) for (const layer of snapshot.layers) {
+      if (isRec(layer) && typeof layer.id === 'string') layerRefs.set(layer.id, partIds([layer.where, layer.protect]));
+    }
+    if (Array.isArray(snapshot.queries)) for (const q of snapshot.queries) {
+      if (isRec(q) && typeof q.id === 'string' && isRec(q.query) && q.query.kind === 'find' && typeof q.query.noun === 'string') queries.set(q.id, q.query.noun);
+    }
+  }
+  acc.layers += layerRefs.size;
+  const zeroIds = new Set<string>();
+  for (const [id, noun] of queries) {
+    acc.findQueries += 1;
+    const same = samEntries.filter(entry => entry.text === noun);
+    if (same.length === 0) acc.findQueriesNoEvidence += 1;
+    else if (same.every(entry => (entry.masks as unknown[]).length === 0)) { acc.findQueriesAllZero += 1; zeroIds.add(id); }
+  }
+  for (const [layerId, refs] of layerRefs) {
+    if (![...refs].some(id => zeroIds.has(id))) continue;
+    acc.skippedGroundingLayers += 1;
+    if (!finals.has(layerId)) acc.skippedAndDropped += 1;
+  }
+}
+
+/** Counts zero-mask find queries and skipped-grounding layers over every run folder under `root`. Counts and kinds only. */
+export async function captureCensus(root: string, io: BankIo): Promise<CaptureCensus> {
+  assertRootAllowed(root);
+  const acc: Record<string, number> = {
+    runFolders: 0, captureFolders: 0, withPrograms: 0, withEvidence: 0, evidenceEntries: 0, zeroMaskEntries: 0,
+    findQueries: 0, findQueriesAllZero: 0, findQueriesNoEvidence: 0, skippedGroundingLayers: 0, skippedAndDropped: 0, layers: 0, programs: 0,
+  };
+  const kinds: Record<string, number> = {};
+  const programUsage: Record<string, Record<string, number>> = {};
+  const walk = async (dir: string): Promise<void> => {
+    const entries = [...await io.listDir(dir)].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const has = (name: string, kind: DirEntry['kind'] = 'file') => entries.some(entry => entry.name === name && entry.kind === kind);
+    const programsFile = has('programs.json');
+    const evidenceFile = has('grounding-evidence.json');
+    if (programsFile || evidenceFile) {
+      acc.runFolders += 1;
+      const read = async (name: string): Promise<unknown> => {
+        const text = await io.readText(join(dir, name), MAX_TEXT_BYTES);
+        const parsed = text === null ? null : parseText(text);
+        return parsed && parsed.ok ? parsed.value : null;
+      };
+      const programs = programsFile ? await read('programs.json') : null;
+      const evidence = evidenceFile ? await read('grounding-evidence.json') : null;
+      if (programs !== null) acc.withPrograms += 1;
+      if (evidence !== null) acc.withEvidence += 1;
+      readRunFolder(programs, evidence, acc, kinds);
+    } else if (has('programs', 'dir') && has('source.png')) {
+      acc.captureFolders += 1;
+      const files = [...await io.listDir(join(dir, 'programs'))].filter(entry => entry.kind === 'file' && entry.name.endsWith('.json'))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const file of files) {
+        const text = await io.readText(join(dir, 'programs', file.name), MAX_TEXT_BYTES);
+        const parsed = text === null ? null : parseText(text);
+        if (!parsed || !parsed.ok || !isRec(parsed.value)) continue;
+        acc.programs += 1;
+        for (const [field, values] of replyUsage(parsed.value)) {
+          programUsage[field] ??= {};
+          for (const value of values) bump(programUsage[field]!, value);
+        }
+      }
+    }
+    for (const entry of entries) {
+      if (entry.kind !== 'dir' || HELD_OUT_DIR.test(entry.name) || NEVER_WALKED_DIRS.has(entry.name)) continue;
+      await walk(join(dir, entry.name));
+    }
+  };
+  await walk(root);
+  const out = acc as unknown as Omit<CaptureCensus, 'note' | 'zeroMaskByKind' | 'programUsage' | 'programGaps'>;
+  const offered = planModeOffers();
+  const usedIn = (field: string) => new Set(Object.keys(programUsage[field] ?? {}));
+  const programGaps = {
+    query: offered.query.filter(kind => !usedIn('query.kind').has(kind)),
+    reframe: offered.reframe.filter(kind => !usedIn('reframe.kind').has(kind)),
+    adjust: offered.adjust.filter(kind => !usedIn('adjust.type').has(kind)),
+    op: offered.op.filter(kind => !usedIn('source.op').has(kind)),
+    sourceKind: offered.sourceKind.filter(kind => !usedIn('source.kind').has(kind)),
+  };
+  return {
+    note: 'Counts only. Zero-mask = a saved scene-query evidence entry with no masks; the join to find queries uses the exact query text in memory. Capture-layout folders (programs/N.json) record no grounding, so they add program usage only.',
+    ...out,
+    programUsage,
+    programGaps,
+    zeroMaskByKind: Object.fromEntries(Object.entries(kinds).sort((a, b) => (a[0] < b[0] ? -1 : 1))),
+  };
 }
 
 // ── the walk ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -424,16 +597,23 @@ export interface ReplyBank {
   readonly byMode: Record<string, Record<string, number>>;
   readonly topRefusals: { parser: Record<string, number>; admissionOff: Record<string, number>; admissionOn: Record<string, number> };
   readonly usage: Record<string, Record<string, Record<string, number>>>;
-  readonly gaps: { query: string[]; reframe: string[]; adjust: string[] };
-  readonly offered: { query: string[]; reframe: string[]; adjust: string[] };
+  /** Offered kinds no saved reply used. `op` = registered operations never named in `source.op`; `sourceKind` = schema source variants never used. */
+  readonly gaps: { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] };
+  readonly offered: { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] };
+  /** Replies using each op and source kind, across every mode (each once per reply). */
+  readonly kindUse: { op: Record<string, number>; sourceKind: Record<string, number> };
+  /** Present only when `--captures` was given. */
+  readonly captures?: CaptureCensus;
   readonly rows: BankRow[];
 }
 
 const bump = (record: Record<string, number>, key: string, by = 1) => { record[key] = (record[key] ?? 0) + by; };
 
 /** Walks `root` (already checked) through the injected io and builds the bank. */
-export async function buildReplyBank(root: string, io: BankIo): Promise<ReplyBank> {
+export async function buildReplyBank(root: string, io: BankIo, capturesRoot: string | null = null): Promise<ReplyBank> {
   assertRootAllowed(root);
+  if (capturesRoot !== null) assertRootAllowed(capturesRoot);
+  const captures = capturesRoot === null ? null : await captureCensus(capturesRoot, io);
   const collector = new Collector();
   await walkTree(io, root, '', collector);
   const rows: BankRow[] = [];
@@ -444,7 +624,8 @@ export async function buildReplyBank(root: string, io: BankIo): Promise<ReplyBan
   const offRefusals: Record<string, number> = {};
   const onRefusals: Record<string, number> = {};
   const usage: Record<string, Record<string, Record<string, number>>> = {};
-  const used = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>() };
+  const used = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>(), op: new Set<string>(), sourceKind: new Set<string>() };
+  const kindUse = { op: {} as Record<string, number>, sourceKind: {} as Record<string, number> };
   for (const [sha, seen] of collector.bySha) {
     unique[seen.cls] += 1;
     const paths = [...seen.paths].sort();
@@ -475,6 +656,10 @@ export async function buildReplyBank(root: string, io: BankIo): Promise<ReplyBan
         for (const value of values) bump(usage[mode]![field]!, value);
         const target = field === 'query.kind' ? used.query : field === 'reframe.kind' ? used.reframe : field === 'adjust.type' ? used.adjust : null;
         for (const value of values) target?.add(value);
+        if (field === 'source.op' || field === 'source.kind') {
+          const key = field === 'source.op' ? 'op' : 'sourceKind';
+          for (const value of values) { used[key].add(value); bump(kindUse[key], value); }
+        }
       }
     } else if (seen.cls === 'critic') {
       const findings = parseReviewModelResponse(seen.value);
@@ -492,6 +677,8 @@ export async function buildReplyBank(root: string, io: BankIo): Promise<ReplyBan
     query: offered.query.filter(kind => !used.query.has(kind)),
     reframe: offered.reframe.filter(kind => !used.reframe.has(kind)),
     adjust: offered.adjust.filter(op => !used.adjust.has(op)),
+    op: offered.op.filter(op => !used.op.has(op)),
+    sourceKind: offered.sourceKind.filter(kind => !used.sourceKind.has(kind)),
   };
   const top = (record: Record<string, number>) => Object.fromEntries(
     Object.entries(record).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 20));
@@ -504,6 +691,8 @@ export async function buildReplyBank(root: string, io: BankIo): Promise<ReplyBan
     usage,
     gaps,
     offered,
+    kindUse,
+    ...(captures ? { captures } : {}),
     rows,
   };
 }
@@ -538,14 +727,17 @@ function argValue(args: readonly string[], name: string): string | null {
 if (isEntryModule(import.meta.url)) {
   const args = process.argv.slice(2).filter(arg => arg !== '--');
   const rootArg = argValue(args, '--root');
+  const capturesArg = argValue(args, '--captures');
+  if (args.includes('--captures') && !capturesArg) { console.error('--captures needs a directory'); process.exit(2); }
   const outArg = argValue(args, '--out');
   if (!rootArg || !outArg) {
-    console.error('usage: savedReplyBank.ts --root <dir> --out <file>');
+    console.error('usage: savedReplyBank.ts --root <dir> --out <file> [--captures <dir>]');
     process.exit(2);
   }
   const root = await developmentPath(rootArg);
   const out = await developmentPath(outArg, true);
-  const bank = await buildReplyBank(root, nodeIo);
+  const captures = capturesArg ? await developmentPath(capturesArg) : null;
+  const bank = await buildReplyBank(root, nodeIo, captures);
   await writeFile(out, serializeBank(bank));
-  console.log(JSON.stringify({ out, totals: bank.totals, planner: bank.planner, gaps: bank.gaps }));
+  console.log(JSON.stringify({ out, totals: bank.totals, planner: bank.planner, gaps: bank.gaps, captures: bank.captures ?? null }));
 }

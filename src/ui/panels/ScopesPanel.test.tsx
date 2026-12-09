@@ -47,6 +47,17 @@ vi.mock('@/ui/primitives', () => ({
   Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
     <span data-tooltip={String(content)}>{children}</span>
   ),
+  IconButton: ({ children, label }: { children: ReactNode; label: string }) => (
+    <button aria-label={label} type="button">{children}</button>
+  ),
+  Dropdown: ({ items, trigger }: { items: Array<{ label: string; onSelect: () => void }>; trigger: ReactNode }) => (
+    <span>
+      {trigger}
+      {items.map((item) => (
+        <button aria-label={item.label} key={item.label} onClick={item.onSelect} role="menuitem" type="button">{item.label}</button>
+      ))}
+    </span>
+  ),
   TooltipIconButton: ({
     children,
     label,
@@ -195,7 +206,7 @@ describe('ScopesPanel', () => {
     const user = userEvent.setup();
     render(<ScopesPanel />);
     await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
-    const copy = screen.getByRole('button', { name: 'Copy scope sample summary' });
+    const copy = screen.getByRole('menuitem', { name: 'Copy summary' });
 
     await user.click(copy);
     await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
@@ -250,7 +261,7 @@ describe('ScopesPanel', () => {
     expect(obsoleteFrame).toBeDefined();
 
     act(() => useEditorStore.setState({ document: nextDocument }));
-    expect(screen.queryByRole('button', { name: 'Copy scope sample summary' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Copy summary' })).toBeNull();
     act(() => obsoleteFrame?.(0));
     expect(capture).not.toHaveBeenCalled();
     expect(putImageData).not.toHaveBeenCalled();
@@ -263,7 +274,7 @@ describe('ScopesPanel', () => {
     act(() => interruptedFrame?.(0));
     expect(capture).toHaveBeenCalledOnce();
     expect(putImageData).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Copy scope sample summary' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Copy summary' })).toBeNull();
   });
 
   it('clears the old bridge sample and suppresses feedback from a copy started for it', async () => {
@@ -271,7 +282,7 @@ describe('ScopesPanel', () => {
     let finishCopy: (() => void) | null = null;
     mocks.copyText.mockImplementationOnce(() => new Promise<void>((resolve) => { finishCopy = resolve; }));
     render(<ScopesPanel />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy scope sample summary' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy summary' }));
     expect(mocks.copyText).toHaveBeenCalledOnce();
 
     const frames: FrameRequestCallback[] = [];
@@ -285,7 +296,7 @@ describe('ScopesPanel', () => {
       resourceBridge: { captureCompositeSample: replacementCapture } as unknown as LayerResourceBridge,
     }));
     expect(clearRect).toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Copy scope sample summary' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Copy summary' })).toBeNull();
 
     await act(async () => { finishCopy?.(); });
     expect(mocks.actions.current?.showToast).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 
@@ -52,6 +52,7 @@ import { billingReturnNotice } from '@/lib/hosted/sessionState';
 import { HostedApiError, type HostedAccessGrant, type HostedCapacityResponse } from '@/lib/hosted/types';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { registerProjectSyncBackend, type ProjectSyncBackend } from '@/state/libraryStore';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 
 import { useHostedAccess } from './HostedAccessContext';
@@ -526,6 +527,25 @@ describe('HostedAccessGateImpl admission states', () => {
     expect((await screen.findByText(message)).closest('section')).toBe(screen.getByRole('region', { name: 'Notice seat' }));
     await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss billing notice' }));
     expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it('raises the billing return notice as a toast when the editor has a canvas, and drops the banner', async () => {
+    window.history.replaceState(null, '', '/?billing=canceled');
+    installClient({ data: { session: signedInSession }, error: null });
+    hostedMocks.accessSession.mockResolvedValue(accessGrant());
+    const showToast = vi.fn();
+    function Seat() {
+      const { setActions } = useCanvasActionsRegistry();
+      useEffect(() => { setActions({ showToast } as unknown as CanvasActions); }, [setActions]);
+      return <EditorNoticeContentContext.Consumer>{notice => <section aria-label="Notice seat">{notice}</section>}</EditorNoticeContentContext.Consumer>;
+    }
+    renderGate(<CanvasActionsProvider><Seat /></CanvasActionsProvider>);
+
+    const message = billingReturnNotice('canceled')!;
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 'info'));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dismiss billing notice' })).toBeNull();
   });
 
   it('keeps the billing notice on the error screen when a checkout return fails its admission claim', async () => {

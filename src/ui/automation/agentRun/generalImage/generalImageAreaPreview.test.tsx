@@ -187,7 +187,7 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
     expect(img.style.width).not.toBe('100%');
     expect(img.style.clipPath).toBe('inset(0 0 0 0%)');
 
-    const beforeButton = screen.getByRole('button', { name: COPY.before });
+    const beforeButton = screen.getByRole('button', { name: COPY.holdBefore });
     const keepButton = screen.getByRole('button', { name: 'Keep' });
     fireEvent(beforeButton, new MouseEvent('pointerdown', { button: 0, bubbles: true }));
     expect(img.style.clipPath).toBe('inset(0 0 0 100%)');

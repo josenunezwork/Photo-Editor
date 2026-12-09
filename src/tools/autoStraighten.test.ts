@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { proposeStraighten } from './autoStraighten';
+import { proposeStraighten, straightenAbstentions } from './autoStraighten';
 
 it.each([-12, -5, 0, 3, 10])('finds a synthetic horizon tilted %s degrees', degrees => {
   const width = 320, height = 240, data = new Uint8Array(width * height * 4);
@@ -56,4 +56,55 @@ it.each([0, -4, 4])('prefers plumb verticals over receding perspective horizonta
 });
 it('declines a flat image', () => {
   expect(proposeStraighten({ width: 100, height: 100, data: new Uint8Array(40000).fill(255) })).toBeNull();
+});
+
+// A product placed at an angle (a pen or key lying diagonally on a plain sweep) is not camera roll. Its edges
+// are outside the +-15 degree vote window, but the alignment gate still lets them vote at the window's last
+// step, so the score maximum lands on the boundary. A boundary maximum is not a peak: abstain.
+type Paint = (ux: number, uy: number) => number;
+function render(width: number, height: number, rollDegrees: number, paint: Paint) {
+  const data = new Uint8Array(width * height * 4);
+  const rad = rollDegrees * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    let sum = 0;
+    // 3x3 supersampling gives anti-aliased edges like a resampled photo.
+    for (let sy = 0; sy < 3; sy++) for (let sx = 0; sx < 3; sx++) {
+      const dx = x + (sx + .5) / 3 - width / 2, dy = y + (sy + .5) / 3 - height / 2;
+      sum += paint(dx * c + dy * s, -dx * s + dy * c);
+    }
+    const i = (y * width + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = Math.round(sum / 9); data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+/** Long thin dark bar through the centre, its long axis `degrees` from horizontal (screen, y down). */
+const bar = (degrees: number, length = 300, thickness = 22): Paint => {
+  const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return (ux, uy) => Math.abs(ux * c + uy * s) < length / 2 && Math.abs(-ux * s + uy * c) < thickness / 2 ? 60 : -1;
+};
+const backdrop = (paint: Paint): Paint => (ux, uy) => { const v = paint(ux, uy); return v >= 0 ? v : 240; };
+const degreesOf = (result: { angle: number } | null) => result === null ? null : result.angle * 180 / Math.PI;
+
+it.each([20, 30, 45, -30, 60, 70, -70])('abstains on one thin bar at %s degrees on a flat backdrop', degrees => {
+  const before = Object.values(straightenAbstentions).reduce((a, b) => a + b, 0);
+  expect(proposeStraighten(render(400, 400, 0, backdrop(bar(degrees))))).toBeNull();
+  // The null comes from the angled-product guard, not from the older confidence floor.
+  expect(Object.values(straightenAbstentions).reduce((a, b) => a + b, 0)).toBe(before + 1);
+});
+it.each([30, 60])('still finds a 5 degree roll from a level horizon beside a bar at %s degrees', degrees => {
+  const horizon: Paint = (ux, uy) => { const v = bar(degrees)(ux - 40, uy - 30); return v >= 0 ? v : uy > 70 ? 150 : 235; };
+  expect(degreesOf(proposeStraighten(render(400, 400, 5, horizon)))).toBeCloseTo(-5, 0);
+});
+it.each([30, 60])('still finds a 5 degree roll from box edges beside a bar at %s degrees', degrees => {
+  const scene: Paint = (ux, uy) => {
+    const v = bar(degrees, 220, 18)(ux + 90, uy + 60); if (v >= 0) return v;
+    return Math.abs(ux - 70) < 90 && Math.abs(uy - 40) < 110 ? 130 : 240;
+  };
+  expect(degreesOf(proposeStraighten(render(420, 420, 5, scene)))).toBeCloseTo(-5, 0);
+});
+it.each([3, 8, 12, -3, -8, -12])('still straightens an upright box rolled %s degrees on a flat backdrop', degrees => {
+  const box: Paint = (ux, uy) => Math.abs(ux) < 80 && Math.abs(uy) < 110 ? 120 : 240;
+  const result = degreesOf(proposeStraighten(render(400, 400, degrees, box)));
+  expect(result).not.toBeNull();
+  expect(Math.abs(result! + degrees)).toBeLessThan(.5);
 });
