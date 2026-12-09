@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8399f65f35e0190c03accb2fa95cbbb2bc8a8dbe",
-  "editorRevision": "8399f65f35e0190c03accb2fa95cbbb2bc8a8dbe",
+  "qualifiedBase": "4a0169f6fed7e890f765c342ee23085f405100a6",
+  "editorRevision": "4a0169f6fed7e890f765c342ee23085f405100a6",
   "files": [
     {
       "path": "index.html",
@@ -11296,13 +11296,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
-      "sha256": "05c6e439ca86acb1863ada9ad650fa2034ee08d143131731a5a189ae419ff209",
-      "bytes": 46455
+      "sha256": "834de8a97b71b33bae5f228de4d9f718cc91d59868bef0fa149831b94bf06d69",
+      "bytes": 46614
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx",
-      "sha256": "bfb24aefd4071fce404c4dd04c386af843890bb02526b35bdba0f938124ce139",
-      "bytes": 5047
+      "sha256": "401d55dc680d20dd3086a644a01e02c195fead254a20dd04f32cc47484682a1f",
+      "bytes": 5302
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx",
@@ -11551,8 +11551,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProgress.ts",
-      "sha256": "57247bb895a5e9514a3b4585d0798c164af6a82c0756d8f418dc3a891419c390",
-      "bytes": 3908
+      "sha256": "48393af3a73aefa32a987286f9ba80b6fccf6cdb76f437d85a650d3586609f52",
+      "bytes": 4413
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProject.ts",
@@ -17241,8 +17241,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "efbd6a8acd6cb4d893b4677849bc085d3a4d259e82e45714a24926db4ac4e336",
-      "bytes": 22215
+      "sha256": "8dab891cf9162738a12d77970e7409923a7ce6f04b23a3e6e07ab4879907e39b",
+      "bytes": 22392
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -17616,8 +17616,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodLiveStage.tsx",
-      "sha256": "da6e684347de0cc8281a79bfa6af1fd09dfa927e1f90ce904feb47c6f9073a2d",
-      "bytes": 8104
+      "sha256": "fddde3043fb25dbd86a18685fb1a24e0efc4726276de29619d238b0482d018cf",
+      "bytes": 8543
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodLogoControl.tsx",
