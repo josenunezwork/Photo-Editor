@@ -155,3 +155,16 @@ it('says the look model is downloading, with its size and progress, before the s
   expect(screen.queryByText(/Downloading the look model/)).toBeNull();
   expect(screen.getByText(COPY.trying(0, 3))).toBeTruthy();
 });
+
+it('says the look model is downloading in place of the batch start line, and the start line once it is in', () => {
+  setup();
+  mocks.proposal = { ...mocks.proposal, starting: { done: 0, total: 12 } };
+  renderPanel();
+  expect(screen.getByText(COPY.starting(0, 12))).toBeTruthy();
+  act(() => reportObjectModelDownload({ loaded: 44_000_000, total: 176_000_000 }));
+  expect(screen.getByText('Downloading the look model (176 MB, once)… 25%')).toBeTruthy();
+  expect(screen.queryByText(COPY.starting(0, 12))).toBeNull();
+  act(() => reportObjectModelDownload(null));
+  expect(screen.queryByText(/Downloading the look model/)).toBeNull();
+  expect(screen.getByText(COPY.starting(0, 12))).toBeTruthy();
+});

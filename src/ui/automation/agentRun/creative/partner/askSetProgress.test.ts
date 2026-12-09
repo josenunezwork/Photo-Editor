@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
 import { askSetProgress, countAskSetOutcomes } from './askSetProgress';
 import type { AskSetTileView } from './useAskSetController';
 
@@ -17,6 +18,15 @@ describe('set progress', () => {
   it('shows ready once every tile settles, including when a preparation flag arrives late', () => {
     expect(askSetProgress(view(['ready', 'ready', 'ready']))).toBe('3 drafts · 3 in Keep All');
     expect(askSetProgress(view(['ready', 'error'], false))).toBe('1 draft · 1 in Keep All · 1 unavailable');
+  });
+  it('says the look model is downloading before the first photo is prepared, and nothing once it is cached or a photo is in', () => {
+    const download = { loaded: 88_000_000, total: 176_000_000 };
+    expect(askSetProgress(view(['preparing', 'preparing']), download)).toBe('Downloading the look model (176 MB, once)… 50%');
+    expect(askSetProgress(view([]), download)).toBe(LOOK_COPY.downloadingModel(download));
+    expect(askSetProgress(view(['preparing', 'preparing']), null)).toBe(COPY.preparingProgress(0, 2));
+    expect(askSetProgress(view(['preparing', 'preparing']))).toBe(COPY.preparingProgress(0, 2));
+    expect(askSetProgress(view(['ready', 'preparing']), download)).toBe(COPY.preparingProgress(1, 2));
+    expect(askSetProgress(view(['ready', 'ready'], false), download)).toBe('2 drafts · 2 in Keep All');
   });
 });
 

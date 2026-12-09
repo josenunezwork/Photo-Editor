@@ -232,7 +232,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
   const nextId = trialProgress !== null ? samples.find(id => !trialFor(id)) : undefined;
   const tried = chips.adjusted ? authoring.settings : version ? handBuiltSettingsOf(version) : null;
   const failedCount = samples.filter(id => { const trial = trialFor(id); return trial && trial.trial?.result.status !== 'checks-passed'; }).length;
-  const status = starting ? COPY.starting(starting.done, starting.total)
+  // The batch can be the first use of the model too (samples tried elsewhere): the download line stands in for 0 of N.
+  const status = starting ? (modelDownload ? COPY.downloadingModel(modelDownload) : COPY.starting(starting.done, starting.total))
     : committing ? COPY.saving
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck)
