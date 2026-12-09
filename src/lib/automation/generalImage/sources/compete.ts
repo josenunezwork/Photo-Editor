@@ -65,11 +65,7 @@ import {
   type GeneratedDraftTaskKind,
   type GeneratedVsLocalSelection,
 } from './generatedDraftSelection';
-import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals, type RemovalSurroundModel } from './removalDraftSignals';
-import {
-  buildRehearsalDecoy, decideRehearsal, rehearsalTruthError, reportFinalistRehearsal, selectRehearsalWindows,
-  type FinalistRehearsalEvent,
-} from './finalistRehearsal';
+import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals } from './removalDraftSignals';
 import {
   GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
   GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
@@ -83,7 +79,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 //   3. Proposing candidates — Propose and prune the candidate sources by prior.
 //   4. Rendering competing sources — Render each proposed candidate into a scored layer.
 //   5. Source-specific competitions — Run the structural, guided-patch and component-local competitions.
-//   6. Physical ranking and finalists — Label, rank and review the rendered candidates; rehearse tied removal finalists.
+//   6. Physical ranking and finalists — Label, rank and review the rendered candidates.
 //   7. Run competition — Run the whole competition and choose between generated and local drafts.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
@@ -206,14 +202,6 @@ export interface LayerCompetitionResult {
   readonly rankDecision: CandidateRankDecision | null;
   readonly boundaryFluxWitnesses?: number;
   readonly finalists?: LayerCompetitionFinalists;
-  /** Set only when a decoy rehearsal decided a removal signal tie (`errors` are mean truth errors, leader first). */
-  readonly finalistRehearsal?: FinalistRehearsalResult;
-}
-
-export interface FinalistRehearsalResult {
-  readonly winner: 'leader' | 'challenger';
-  readonly windows: number;
-  readonly errors: readonly [number, number];
 }
 
 // ── 2. Candidate classification ──────────────────────────────────────────
@@ -1407,129 +1395,21 @@ function leadsOnEveryAxis(leader: PhysicalCandidate, challenger: PhysicalCandida
 const inkPixels = (entry: PhysicalCandidate) =>
   (entry.candidate.score.ringMatch?.residualInkChroma?.residualPixels ?? 0) + entry.outerInkResidualPixels;
 
-/** Proposal kinds whose fill inside the hole never reads the hole, so a decoy hole can rehearse them. */
-const REHEARSABLE_KINDS: ReadonlySet<string> = new Set(['inpaint:donor', 'inpaint:lama', 'fill:match-ring']);
-
-/** Rehearsal renders per tie: two finalists on two windows. */
-const REHEARSAL_MAX_RENDERS = 4;
-
-function rehearsable(input: RunLayerCompetitionInput, candidate: RenderedLayerCandidate): boolean {
-  const { proposal } = candidate;
-  const scoringDetail = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain' ? 'none' : proposal.detail;
-  return REHEARSABLE_KINDS.has(proposal.sourceKind) && scoringDetail === 'none' && !candidate.preserveCoverage
-    && input.proposals.some(entry => entry.id === proposal.id && entry.source === proposal.source);
-}
-
-/**
- * Breaks a removal signal tie at $0 by rehearsal (`finalistRehearsal.ts`): the finalists' hole is cut into up to two
- * clean windows of the same surface on a decoy raster, each finalist's own Source fills them, and the fills are scored
- * against the real pixels. Undecided (`null`) for any finalist that is not a donor, LaMa or match-ring proposal, with no
- * stage, fewer than two windows, a Source refusal or a dropped connection (never recorded as a candidate refusal), or
- * mixed errors. Any other error is thrown.
- */
-async function rehearseRemovalFinalists(
-  input: RunLayerCompetitionInput, leader: PhysicalCandidate, challenger: PhysicalCandidate, model: RemovalSurroundModel,
-): Promise<FinalistRehearsalResult | 'aborted' | null> {
-  const started = Date.now();
-  const finalists = [leader.candidate, challenger.candidate] as const;
-  let sourceCalls = 0;
-  const report = (outcome: FinalistRehearsalEvent['outcome'], extra: Partial<FinalistRehearsalEvent> = {}) => reportFinalistRehearsal({
-    route: input.deferRanking ? 'defer' : 'rank', leaderKind: finalists[0].proposal.sourceKind,
-    challengerKind: finalists[1].proposal.sourceKind, outcome, native: finalists.some(f => f.nativeRoi !== undefined),
-    targetRingMeanRgb: model.ringMeanRgb, sourceCalls, ms: Date.now() - started, ...extra,
-  });
-  const [lm, cm] = finalists.map(f => f.writeScope.matte);
-  const { stage } = input;
-  if (!stage || !finalists.every(f => rehearsable(input, f)) || lm!.alpha.length !== cm!.alpha.length
-    || lm!.roi.x !== cm!.roi.x || lm!.roi.y !== cm!.roi.y || lm!.roi.width !== cm!.roi.width || lm!.roi.height !== cm!.roi.height) {
-    report('ineligible');
-    return null;
-  }
-  const { roi } = lm!;
-  const hole = lm!.alpha.map((value, i) => Math.max(value, cm!.alpha[i]!));
-  const scored = lm!.alpha.map((value, i) => Math.min(value, cm!.alpha[i]!));
-  const ring = lm!.band.map((value, i) => Math.max(value, cm!.band[i]!));
-  const { windows } = selectRehearsalWindows({
-    raster: input.baseRaster, roi, alpha: hole, band: ring,
-    targets: [{ roi: input.matte.roi, alpha: input.matte.alpha }, { roi, alpha: hole }],
-    ringMeanRgb: model.ringMeanRgb, bandGradMed: model.bandGradMed, bandPx: DEFAULT_MATTE_BAND_PX,
-    groundedBoxes: input.groundedMarkTargets?.map(target => target.roi), personMask: input.personMask,
-    userPermissionMask: input.userPermissionMask,
-  });
-  if (windows.length < 2 || !scored.some(Boolean)) {
-    report('no-windows', { windows });
-    return null;
-  }
-  const decoy = buildRehearsalDecoy(input.baseRaster, [
-    { roi: input.matte.roi, alpha: input.matte.alpha }, { roi, alpha: hole }, ...windows.map(w => ({ roi: w.roi, alpha: hole })),
-  ]);
-  const decoyStage = { ...stage, raster: decoy, recolorTarget: null };
-  const competitionSource = input.runSource.forCompetition?.(input.signal) ?? input.runSource;
-  const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) => {
-    sourceCalls++;
-    return competitionSource(source, crop, alpha, band, sourceStage, input.signal);
-  };
-  const advertised = input.sandboxConcurrency ?? 1;
-  const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
-    && Number.isSafeInteger(advertised) && advertised > 0 ? Math.min(advertised, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY) : 1;
-  const jobs = finalists.flatMap((finalist, f) => windows.map((window, w) => ({ finalist, f, window, w })))
-    .slice(0, REHEARSAL_MAX_RENDERS);
-  const errors = [windows.map(() => NaN), windows.map(() => NaN)] as [number[], number[]];
-  let next = 0, unavailable = false, failure = null as { error: unknown } | null;
-  const work = async () => {
-    while (next < jobs.length && !unavailable && !failure && !input.signal?.aborted) {
-      const { finalist, f, window, w } = jobs[next++]!;
-      const { writeScope: _scope, grounding: _grounding, silhouetteProtection: _protection, ...matte } = finalist.writeScope.matte;
-      const shifted: ResolvedMatte = { ...matte, roi: window.roi };
-      try {
-        const composited = await renderLayerSource(finalist.proposal.source, sliceCrop(decoy, window.roi), shifted, decoyStage,
-          runSource, decoy, 'none');
-        errors[f]![w] = rehearsalTruthError(composited.raster, input.baseRaster, window.roi, scored);
-      } catch (error) {
-        if (error instanceof SourceUnavailableError || error instanceof GeneralImageLayerSourceTransportError) unavailable = true;
-        else failure = { error };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(capacity, jobs.length) }, work));
-  if (input.signal?.aborted) {
-    report('aborted', { windows });
-    return 'aborted';
-  }
-  if (failure) throw failure.error;
-  if (unavailable) {
-    report('unavailable', { windows });
-    return null;
-  }
-  const decision = decideRehearsal(errors[0], errors[1]);
-  // The ink guard of the signal decision stays: a challenger keeping more residual mark ink never wins.
-  const outcome = decision === 'challenger' && inkPixels(challenger) > inkPixels(leader) ? null : decision;
-  report(outcome ?? 'undecided', { windows, errors });
-  if (!outcome) return null;
-  const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-  return Object.freeze({ winner: outcome, windows: windows.length, errors: Object.freeze([mean(errors[0]), mean(errors[1])] as const) });
-}
-
 /**
  * Contested removal finalists are first decided at $0 from removal draft signals, so the same inputs keep the same
  * draft without a model call. The challenger replaces the measured leader only when `compareRemovalDrafts` prefers it
- * and it keeps no more residual mark ink than the leader. A signal tie is rehearsed on decoy windows
- * (`rehearseRemovalFinalists`); only a tie the rehearsal cannot decide (`null`) goes on to the pairwise ranker.
+ * and it keeps no more residual mark ink than the leader. Only a signal tie (`null`) goes on to the pairwise ranker.
  */
-async function chooseRemovalFinalist(
+function chooseRemovalFinalist(
   input: RunLayerCompetitionInput, leader: PhysicalCandidate, challenger: PhysicalCandidate, sigmaFlat: number | null,
-): Promise<Readonly<{ winner: RenderedLayerCandidate; rehearsal?: FinalistRehearsalResult }> | 'aborted' | null> {
+): RenderedLayerCandidate | null {
   const { baseRaster, matte } = input;
   const model = buildRemovalSurroundModel(baseRaster, matte);
   const sigma = sigmaFlat ?? 1;
   const measure = (entry: PhysicalCandidate) => measureRemovalDraftSignals(baseRaster, entry.candidate.raster, matte, model, sigma);
   const { challengerWins, decidedBy } = compareRemovalDrafts(measure(leader), measure(challenger));
-  if (decidedBy === 'tie') {
-    const rehearsal = await rehearseRemovalFinalists(input, leader, challenger, model);
-    if (rehearsal === 'aborted' || rehearsal === null) return rehearsal;
-    return { winner: rehearsal.winner === 'challenger' ? challenger.candidate : leader.candidate, rehearsal };
-  }
-  return { winner: challengerWins && inkPixels(challenger) <= inkPixels(leader) ? challenger.candidate : leader.candidate };
+  if (decidedBy === 'tie') return null;
+  return challengerWins && inkPixels(challenger) <= inkPixels(leader) ? challenger.candidate : leader.candidate;
 }
 
 function finalistDisagreement(before: Raster, left: Raster, right: Raster, roi: PixelRect) {
@@ -1816,7 +1696,6 @@ export async function runLayerCompetition(
     chosenWinner: RenderedLayerCandidate,
     finalReview: Awaited<ReturnType<typeof reviewFinalists>> | null,
     pendingFinalists?: LayerCompetitionFinalists,
-    rehearsal?: FinalistRehearsalResult,
   ): LayerCompetitionResult => {
     const shownWinner = withLabel(chosenWinner, chosenWinner);
     const winner = withLabel(grainFinishes.get(chosenWinner)?.() ?? chosenWinner, chosenWinner);
@@ -1834,7 +1713,6 @@ export async function runLayerCompetition(
       rankDecision: finalReview?.decision ?? null,
       boundaryFluxWitnesses: physical.witnesses,
       ...(pendingFinalists ? { finalists: pendingFinalists } : {}),
-      ...(rehearsal ? { finalistRehearsal: rehearsal } : {}),
     });
   };
 
@@ -1846,9 +1724,8 @@ export async function runLayerCompetition(
   const contested = disagreement !== null && !disagreement.nearIdentical;
 
   const signalWinner = contested && leader && challenger && kind === 'removal' && (input.rankCandidates || input.deferRanking)
-    ? await chooseRemovalFinalist(input, leader, challenger, sigmaFlat) : null;
-  if (signalWinner === 'aborted') return null;
-  if (signalWinner) return buildResult(signalWinner.winner, null, undefined, signalWinner.rehearsal);
+    ? chooseRemovalFinalist(input, leader, challenger, sigmaFlat) : null;
+  if (signalWinner) return buildResult(signalWinner, null);
 
   if (contested && leader && challenger) {
     const rank = async (
