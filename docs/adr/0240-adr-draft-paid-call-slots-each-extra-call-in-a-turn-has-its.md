@@ -1,4 +1,4 @@
-# ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum
+# ADR 0240 — ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum
 
 Written by the paidturns lane (Claude Fable 5.2), 2026-12-08, on the independent review of ADR 0239 and the
 coordinator's round-two brief. Owner decision behind both: 2026-12-08, "one image gen per turn isn't needed".

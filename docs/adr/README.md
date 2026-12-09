@@ -246,3 +246,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0237 | [ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes](0237-adr-draft-a-placed-graphic-may-be-sent-with-its-crop-for-one.md) |
 | 0238 | [Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)](0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md) |
 | 0239 | [ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum](0239-adr-draft-a-turn-may-make-more-than-one-paid-image-call-the.md) |
+| 0240 | [ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum](0240-adr-draft-paid-call-slots-each-extra-call-in-a-turn-has-its.md) |
