@@ -26,6 +26,12 @@ export interface ContextRestoreTarget<Snapshot, PagedOwner> {
   restoreResourceSnapshot(snapshot: Snapshot): void;
   /** Moves cold (paged) tab resources from the lost manager to the new one. */
   adoptPagedResources(owner: PagedOwner): void;
+  /**
+   * Frees whatever a snapshot restore put on the new context. Called when a
+   * later step refuses, so the degraded compositor never holds the
+   * checkpoint's pixels under the live documents.
+   */
+  clearRestoredResources(): void;
 }
 
 type TabSession<Tab extends ContextRestoreTab> = NonNullable<Tab['session']>;
@@ -106,15 +112,21 @@ export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends C
   });
   if (plan.kind === 'none') return plan;
 
+  const clearTarget = () => {
+    try { request.target.clearRestoredResources(); } catch { /* Degraded either way; the context stays halted. */ }
+  };
   try {
     request.target.restoreResourceSnapshot(request.checkpoint!.snapshot);
   } catch {
+    // A partial restore may have installed some resources before refusing.
+    clearTarget();
     return { kind: 'none', reason: 'restore-failed' };
   }
   if (plan.kind === 'exact') {
     try {
       request.target.adoptPagedResources(owner!);
     } catch {
+      clearTarget();
       return { kind: 'none', reason: 'restore-failed' };
     }
     return plan;
@@ -146,6 +158,7 @@ export function restoreContextFromCheckpoint<Snapshot, PagedOwner, Tab extends C
     if (tabsAttempted) {
       try { request.publishTabs([...request.currentTabs], request.currentActiveTabId); } catch { /* Degraded either way. */ }
     }
+    clearTarget();
     return { kind: 'none', reason: 'restore-failed' };
   };
   try {

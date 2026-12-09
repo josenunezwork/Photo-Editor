@@ -104,7 +104,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
-import { contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextViewportSample } from './contextRestorePlan';
+import { contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -3067,6 +3067,7 @@ export function CanvasView() {
           target: {
             restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
             adoptPagedResources: (owner) => owner.transferPagedResourcesTo(compositor.resources),
+            clearRestoredResources: () => compositor.resources.disposeAll(),
           },
           currentSignature: resourceCheckpointSignature(documentTabsRef.current),
           currentTabs: documentTabsRef.current,
@@ -3075,7 +3076,7 @@ export function CanvasView() {
           currentActiveDocument: useEditorStore.getState().document,
           currentSavedSelections: useEditorStore.getState().savedSelections,
           tabTransitionActive: tabTransitionRef.current,
-          storeBusy: contextRestoreStoreBusy(useEditorStore.getState()),
+          storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
           publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
           captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
           publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
@@ -5436,14 +5437,18 @@ export function CanvasView() {
   const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
 
-    if (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
+    // A lost, degraded or half-restored context holds no pixels that belong to
+    // the live documents: it must never overwrite the stored recovery copy or
+    // the raw checkpoint a later restore resumes from.
+    if (tabTransitionRef.current || renderHaltedRef.current || contextRestorePendingRef.current
+      || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
     }
 
     const paging = await import('./hooks/documentTabPaging');
     const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
     try {
-      if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
+      if (tabTransitionRef.current || renderHaltedRef.current || contextRestorePendingRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
         return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
       }
       const active = useEditorStore.getState().document;
@@ -5454,6 +5459,33 @@ export function CanvasView() {
       const tabsBeforeCapture = documentTabsRef.current;
       const activeTabIdBeforeCapture = activeDocumentTabIdRef.current;
       const savedSelectionsBeforeCapture = useEditorStore.getState().savedSelections;
+      const pagedSignatureBeforeCapture = compositor.resources.pagedResourceSignature();
+      const captureBasis: ContextCheckpointCaptureBasis = {
+        signature: signatureBeforeCapture,
+        pagedSignature: pagedSignatureBeforeCapture,
+        activeTabId: activeTabIdBeforeCapture,
+        savedSelections: savedSelectionsBeforeCapture,
+        document: useEditorStore.getState().document,
+        history: useEditorStore.getState().history,
+      };
+      // Judged against the store's live state: the tab list lags it by a render
+      // and does not move at all during a stroke.
+      const captureStillCurrent = () => {
+        const store = useEditorStore.getState();
+        return contextCheckpointCaptureStillCurrent(captureBasis, {
+          signature: resourceCheckpointSignature(documentTabsRef.current),
+          pagedSignature: compositor.resources.pagedResourceSignature(),
+          activeTabId: activeDocumentTabIdRef.current,
+          savedSelections: store.savedSelections,
+          document: store.document,
+          history: store.history,
+          compositorLive: compositor === compositorRef.current && !compositor.isContextLost(),
+          halted: renderHaltedRef.current || contextRestorePendingRef.current,
+          tabTransitionActive: tabTransitionRef.current,
+          sourceEditActive: sourceDocumentEditIsActive(),
+          storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()),
+        });
+      };
 
       // The raw GPU checkpoint is the most expensive part of an autosave: float32
       // readback, 16 B/px, of whatever changed among the live resources and
@@ -5463,16 +5495,17 @@ export function CanvasView() {
       // re-reading it would burn the readback to produce an interchangeable
       // snapshot. Skip the capture and keep the one we have; the per-tab tiled
       // checkpoints below still run.
-      const pagedSignature = compositor.resources.pagedResourceSignature();
+      const pagedSignature = pagedSignatureBeforeCapture;
       // A checkpoint never holds an open opacity or effect preview: resuming one would publish it as a conflict.
-      if (!contextRestoreStoreBusy(useEditorStore.getState()) && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
+      if (captureStillCurrent() && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
         while (isAskUserTyping()) {
           await yieldToAskInput(undefined, { background: true });
         }
         if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
           return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
         }
-        try {
+        // An edit, draft or stroke may have started while the capture waited for typing to pause.
+        if (captureStillCurrent()) try {
           // The incremental capture rewrites the pixel arrays of the checkpoint it
           // returned last time, so that one stops being restorable the moment the
           // next capture starts. Its signature is already stale, so nothing is lost.
@@ -5482,8 +5515,7 @@ export function CanvasView() {
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
-          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)
-            && useEditorStore.getState().savedSelections === savedSelectionsBeforeCapture) {
+          if (captureStillCurrent()) {
             resourceCheckpointRef.current = {
               capturedAt: Date.now(),
               signature: signatureBeforeCapture,
@@ -5734,7 +5766,7 @@ export function CanvasView() {
         gestureActive: canvasInteractionState.panRef.current !== null
           || pinchRef.current !== null
           || sourceDocumentEditIsActive()
-          || useEditorStore.getState().automationDocumentIsolationActive,
+          || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
       });
       if (deferMs > 0) {
         timer = window.setTimeout(runOrDefer, deferMs);

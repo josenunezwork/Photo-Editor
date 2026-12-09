@@ -230,15 +230,84 @@ export function viewportChangeIsUserActivity(
   return !followsCanvas;
 }
 
-/**
- * True while the editor store is owned by something a fallback must not
- * publish under: an unsettled opacity or effect draft, or a held
- * document-isolation lease. Also keeps such a state out of a checkpoint.
- */
-export function contextRestoreStoreBusy(state: {
+/** The editor-store fields that say something else owns the live session. */
+export interface ContextRestoreEditorBusyState {
   readonly opacityDraft: unknown;
   readonly effectDraft: unknown;
   readonly automationDocumentIsolationActive: boolean;
-}): boolean {
-  return state.opacityDraft != null || state.effectDraft != null || state.automationDocumentIsolationActive;
+  /** Set while a failed studio publication waits for recovery. */
+  readonly studioPublicationTransitionQuarantine?: unknown;
+  /** Set while a failed automation isolation waits for recovery. */
+  readonly automationIsolationQuarantine?: unknown;
+  /** Throws while a document-transition token is held (a save or a transient open in flight). */
+  readonly assertDocumentTransitionIdle?: () => void;
+}
+
+/** The tab-store fields that say a tab operation owns the tab list. */
+export interface ContextRestoreTabsBusyState {
+  readonly busy: boolean;
+  readonly transitioning: boolean;
+  readonly automationLease: unknown;
+  readonly automationIsolation: unknown;
+}
+
+/**
+ * True while the editor or the tab list is owned by something a fallback must
+ * not publish under: an unsettled opacity or effect draft, a held isolation
+ * lease or transition token, a quarantine waiting for recovery, or a busy or
+ * leased tab list. Also keeps such a state out of a checkpoint.
+ */
+export function contextRestoreStoreBusy(
+  state: ContextRestoreEditorBusyState,
+  tabs?: ContextRestoreTabsBusyState | null,
+): boolean {
+  if (state.opacityDraft != null || state.effectDraft != null || state.automationDocumentIsolationActive) return true;
+  if (state.studioPublicationTransitionQuarantine != null || state.automationIsolationQuarantine != null) return true;
+  if (state.assertDocumentTransitionIdle) {
+    try { state.assertDocumentTransitionIdle(); } catch { return true; }
+  }
+  if (tabs && (tabs.busy || tabs.transitioning || tabs.automationLease != null || tabs.automationIsolation != null)) return true;
+  return false;
+}
+
+/** What a raw checkpoint capture was started against. */
+export interface ContextCheckpointCaptureBasis {
+  readonly signature: string;
+  readonly pagedSignature: string;
+  readonly activeTabId: string;
+  readonly savedSelections: unknown;
+  /** The store's live active document and history, not the tab list, which lags them by a render. */
+  readonly document: unknown;
+  readonly history: unknown;
+}
+
+export interface ContextCheckpointCaptureNow extends ContextCheckpointCaptureBasis {
+  /** The compositor captured from is still the live one and its context is not lost. */
+  readonly compositorLive: boolean;
+  /** Rendering is halted (a lost or degraded context) or a context restore is pending. */
+  readonly halted: boolean;
+  readonly tabTransitionActive: boolean;
+  /** A stroke or other source edit is in flight. */
+  readonly sourceEditActive: boolean;
+  readonly storeBusy: boolean;
+}
+
+/**
+ * True when a raw checkpoint may be (or, after its awaits, still be) recorded:
+ * the context is live and healthy, nothing owns the store, and the live tabs,
+ * active document, history, cold pages and saved selections are those the
+ * capture started against. Anything else would pair one moment's tab list with
+ * another moment's pixels, which the fallback would then resume.
+ */
+export function contextCheckpointCaptureStillCurrent(
+  basis: ContextCheckpointCaptureBasis,
+  now: ContextCheckpointCaptureNow,
+): boolean {
+  if (!now.compositorLive || now.halted || now.tabTransitionActive || now.sourceEditActive || now.storeBusy) return false;
+  return basis.signature === now.signature
+    && basis.pagedSignature === now.pagedSignature
+    && basis.activeTabId === now.activeTabId
+    && basis.savedSelections === now.savedSelections
+    && basis.document === now.document
+    && basis.history === now.history;
 }

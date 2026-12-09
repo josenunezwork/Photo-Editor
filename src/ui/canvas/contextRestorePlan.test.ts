@@ -62,6 +62,7 @@ function harness(overrides: {
         calls.push('paged');
         if (overrides.adoptThrows) throw new Error('overlap');
       },
+      clearRestoredResources: () => {},
     },
     currentSignature: overrides.currentSignature ?? 'new',
     currentTabs: overrides.currentTabs,
