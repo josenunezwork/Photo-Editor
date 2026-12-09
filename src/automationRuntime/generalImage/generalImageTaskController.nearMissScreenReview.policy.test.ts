@@ -94,8 +94,8 @@ function makeScreenHostFixture(
 ) {
   const calls: number[] = [];
   let seq = 0;
-  let publishedPixels = sourceAsset;
-  let publishedRevision = 1;
+  const publishedPixels = sourceAsset;
+  const publishedRevision = 1;
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => ({
       version: GENERAL_IMAGE_PROTOCOL,
@@ -202,23 +202,8 @@ function makeScreenHostFixture(
       binding: { documentId: 'doc-screen', revision: publishedRevision, generation: 1 },
       sourceKey: `src-${String(publishedRevision)}`,
     })),
-    publish: vi.fn(async req => {
-      publishedRevision += 1;
-      publishedPixels = {
-        id: 'source',
-        name: 'photo.webp',
-        role: 'source',
-        width: req.pixels.width,
-        height: req.pixels.height,
-        rgbaBase64: req.pixels.rgbaBase64,
-      };
-      return {
-        status: 'published' as const,
-        layerId: `layer-${String(publishedRevision)}`,
-        sourceKey: `src-${String(publishedRevision)}`,
-        binding: { documentId: 'doc-screen', revision: publishedRevision, generation: 1 },
-      };
-    }),
+    // Nothing in these turns is kept.
+    publish: vi.fn(),
   };
 
   // As GeneralImageTaskHost builds its controllers.
@@ -485,6 +470,7 @@ describe('g-nearmissui review round 1 (agy-carbon): shown covers planned with th
         } : { kind: 'layer-program-review', findings: [], summary: 'Reviewed' }),
         imageEdit, experiment: vi.fn(), cancel: vi.fn(),
         runLayerSource: vi.fn<NonNullable<GeneralImageWorkerPort['runLayerSource']>>(async request => {
+          if (request.kind !== 'remove-mark') throw new Error('Expected removal');
           const bytes = decodeGeneralImagePixels(request.crop)!;
           const permitted = Buffer.from(request.alpha8Base64, 'base64');
           for (let i = 0; i < permitted.length; i++) if (permitted[i]) bytes.set([130, 130, 130, 255], i * 4);
