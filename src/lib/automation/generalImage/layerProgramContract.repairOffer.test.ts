@@ -6,6 +6,7 @@ import {
   LAYER_PROGRAM_ADJUST_OPS,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   layerProgramOfferedAdjustOps,
+  layerProgramOfferedQueryKinds,
   parseGeneralImageLayerProgramReply,
   parseLayerProgram,
   type GeneralImageLayerProgramContext,
@@ -147,5 +148,37 @@ describe('blend is not offered', () => {
   it('admits a repair reply that still carries blend, as before', () => {
     expect(admit(removalRepair, repairReply('fix', [{ ...fix, source: { fill: 'match-ring' }, blend: { poissonSeam: true } }])))
       .toEqual({ admitted: true, reasons: [] });
+  });
+});
+
+// tl11-personselgate: tone and background repairs follow the plan turn's rule (no person-selection without the person's
+// mark); the removal scope offers every repair query, mark or not, as on main.
+describe('repair scopes offer person-selection only with the person\'s mark', () => {
+  const shadow: Layer = { id: 'shadow', kind: 'patch', where: { part: 'backdrop' }, source: { op: 'studio-shadow', params: { light: 'top-front', strength: 0.5 } }, detail: 'none' };
+  const backgroundRepair = repair('shadow', { ...base, pre: [fix, tone, shadow] });
+  const marked = (context: GeneralImageLayerProgramContext): GeneralImageLayerProgramContext => ({ ...context, scene: { ...context.scene, hasUserMask: true } });
+  const selection = { id: 'person', query: { kind: 'person-selection', regionKey: 'person-mask' } };
+  const withSelection = (targetLayerId: string, layer: Layer) => ({ ...repairReply(targetLayerId, [{ ...layer, where: { part: 'person' } }]), queries: [selection] });
+  const offersSelection = (context: GeneralImageLayerProgramContext) => ({
+    kinds: layerProgramOfferedQueryKinds(context).includes('person-selection'),
+    schema: JSON.stringify(schemaOf(context)).includes('"person-selection"'),
+  });
+
+  it('leaves it out of an unmarked tone or background repair and refuses a reply that uses it', () => {
+    for (const [name, context, layer] of [['tone', toneRepair, tone], ['background', backgroundRepair, shadow]] as const) {
+      expect(offersSelection(context), name).toEqual({ kinds: false, schema: false });
+      expect(offersSelection(marked(context)), `marked ${name}`).toEqual({ kinds: true, schema: true });
+      expect(admit(context, withSelection(layer.id, layer)), name)
+        .toEqual({ admitted: false, reasons: ['query kind person-selection is not offered on this turn'] });
+      expect(admit(marked(context), withSelection(layer.id, layer)), `marked ${name}`).toEqual({ admitted: true, reasons: [] });
+    }
+  });
+
+  it('keeps the removal scope unchanged: it offers and admits person-selection with or without a mark', () => {
+    for (const context of [removalRepair, marked(removalRepair)]) {
+      expect(offersSelection(context)).toEqual({ kinds: true, schema: true });
+      expect(layerProgramOfferedQueryKinds(context)).toEqual(layerProgramOfferedQueryKinds(marked(removalRepair)));
+      expect(admit(context, withSelection('fix', fix))).toEqual({ admitted: true, reasons: [] });
+    }
   });
 });

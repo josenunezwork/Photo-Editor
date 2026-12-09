@@ -330,15 +330,17 @@ describe('LayerProgram shared schema definitions', () => {
 // tl10-offertrim (2026-12-08): `blend` left every patch layer schema; plan, plan-narrow, plan-starting, diff, tone,
 // unscoped and grouped repairs, point and review are otherwise identical to main 5d4a2a42d. Removal, mark and
 // background repairs offer the five tone adjust ops; the reframe repair also drops fill and inpaint.
+// tl11-personselgate (2026-12-08): this scene has no person's mark, so plan, plan-narrow, plan-starting, tone and shadow
+// (background) repairs leave out the person-selection query; every other turn is identical to main 88a6443f5.
 const INLINED_SCHEMA_SHA256: Record<string, string> = {
-  'plan': '29c0d2297adf3b72', 'plan strict': '2565d67bc29dcc88', 'plan no-image': '9fe30ca895fcc1bf', 'plan no-image strict': 'a5c2086d934fa913',
-  'plan-narrow': 'ea43bf448675b2ec', 'plan-narrow strict': '71d9dcfa7c733816', 'plan-narrow no-image': '8b767b13235567b2', 'plan-narrow no-image strict': 'af89010c93fabd63',
-  'plan-starting': 'ac16dd5ddd1d4e34', 'plan-starting strict': 'dba05ab200ffad7a', 'plan-starting no-image': '7f1cfaca4307d133', 'plan-starting no-image strict': '1c8de390513cc1d0',
+  'plan': '49ac050a728a8477', 'plan strict': '96c82e417ba34981', 'plan no-image': 'fbeaacee5a5ca312', 'plan no-image strict': 'c1c7d40abfbafad9',
+  'plan-narrow': '326b5357efcfafe9', 'plan-narrow strict': '194a5063b8261ecd', 'plan-narrow no-image': 'd1c307ad403758d6', 'plan-narrow no-image strict': '6cfe4ab4ea1956ff',
+  'plan-starting': '318ba7ea8287b390', 'plan-starting strict': 'ba929c22f54591f2', 'plan-starting no-image': '75673cecea5fb03e', 'plan-starting no-image strict': '712ee841b4baa558',
   'diff': 'c0bbaef44b363ca4', 'diff strict': 'd61af0783233e177', 'diff no-image': '964c5148de406180', 'diff no-image strict': '6f25f5e023731fb6',
   'repair:fix': 'b0329d26fc2c803a', 'repair:fix strict': 'e4a600a96cb1b782', 'repair:fix no-image': 'ea58ace91bda8069', 'repair:fix no-image strict': '5526b0c5d39dc726',
-  'repair:tone': '98026273835876dd', 'repair:tone strict': 'addbf78d03e61344', 'repair:tone no-image': '3ff5af995a75a2fb', 'repair:tone no-image strict': 'f4624625ecde0dee',
+  'repair:tone': '01957c95ee526048', 'repair:tone strict': '46a0927fdee57820', 'repair:tone no-image': 'f82261ec7fa37af6', 'repair:tone no-image strict': '0b782b539a72dd40',
   'repair:logo': '59eb16b46b7010e7', 'repair:logo strict': '770320ad4c1b7476', 'repair:logo no-image': 'a6766d2c51322370', 'repair:logo no-image strict': '79f3a0073e280b16',
-  'repair:shadow': 'd79083b253cb692f', 'repair:shadow strict': 'db8f0960251ec68b', 'repair:shadow no-image': '65d2e47240730044', 'repair:shadow no-image strict': 'df71794eb1d1ac6c',
+  'repair:shadow': '9867839fd3a60f1e', 'repair:shadow strict': 'fec2236b2336ed6e', 'repair:shadow no-image': 'd13e9418c195e58b', 'repair:shadow no-image strict': '6c0c742a00d99e4e',
   'repair:gen': 'fe0a3b388e9ad78e', 'repair:gen strict': '9330df1540c5ee88', 'repair:gen no-image': '25e2556d3f42d8f3', 'repair:gen no-image strict': '607e3e0809e99ab5',
   'repair:geometry': '978f2edf7316acd7', 'repair:geometry strict': '92ee795db6ce65df', 'repair:geometry no-image': 'd63d03f74d157df7', 'repair:geometry no-image strict': '09f2602ad93a3875',
   'repair-findings': '03788900442f45b4', 'repair-findings strict': 'cc50a26a72b3b725', 'repair-findings no-image': 'dc53ae280bbd4767', 'repair-findings no-image strict': 'd3d1b10302e2b29f',

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
 import {
   generalImageLayerProgramReplyAllowed,
@@ -279,3 +280,78 @@ describe('closed reasons for what the turn did not offer', () => {
     }
   });
 });
+
+// tl11-personselgate: person-selection resolves only from the person's own mark, so a plan turn on an unmarked photo
+// leaves it out of its schema and admission refuses a reply that uses it. With a mark every schema is main's, byte for byte.
+describe('person-selection is offered only with the person\'s mark', () => {
+  const marked: LayerProgramWireScene = { ...scene, hasUserMask: true };
+  const withScene = (context: GeneralImageLayerProgramContext, next: LayerProgramWireScene): GeneralImageLayerProgramContext => ({ ...context, scene: next });
+  const digest = (context: GeneralImageLayerProgramContext, compact: boolean) =>
+    createHash('sha256').update(JSON.stringify(generalImageLayerProgramSchema(context, true, compact))).digest('hex').slice(0, 16);
+  const selection = { id: 'person', query: { kind: 'person-selection', regionKey: 'person-mask' } };
+  const planReply = { kind: 'layer-program-plan', intent: [{ id: 'i', say: 'Brighten them.', layerId: 'lift' }], queries: [selection],
+    pre: [{ id: 'lift', kind: 'adjust', where: { part: 'person' }, node: { type: 'exposure', params: { exposure: 0.2 } } }],
+    reframe: null, post: [], summary: 'Brighten.' };
+
+  it('leaves person-selection out of an unmarked plan schema and refuses a reply that uses it', () => {
+    const unmarked = contexts.plan!;
+    for (const compact of [true, false]) {
+      expect(JSON.stringify(generalImageLayerProgramSchema(unmarked, true, compact)), `compact ${compact}`).not.toContain('"person-selection"');
+      expect(JSON.stringify(generalImageLayerProgramSchema(withScene(unmarked, marked), true, compact)), `compact ${compact}`).toContain('"person-selection"');
+    }
+    const reasons: string[] = [];
+    const reply = parseGeneralImageLayerProgramReply(planReply);
+    expect(reply).not.toBeNull();
+    expect(generalImageLayerProgramReplyAllowed(reply!, unmarked, true, reason => reasons.push(reason))).toBe(false);
+    expect(reasons).toEqual(['query kind person-selection is not offered on this turn']);
+    expect(generalImageLayerProgramReplyAllowed(reply!, withScene(unmarked, marked), true)).toBe(true);
+  });
+
+  it('keeps every marked schema, and every unmarked schema outside plan, tone and background, byte-identical to main', () => {
+    const measured: Record<string, string> = {};
+    for (const [mode, context] of Object.entries(contexts)) {
+      for (const compact of [true, false]) measured[`marked ${mode} ${compact ? 'compact' : 'strict'}`] = digest(withScene(context, marked), compact);
+    }
+    for (const mode of ['diff', 'repair:removal', 'repair:mark', 'repair:unscoped', 'repair:geometry', 'repair-findings']) {
+      for (const compact of [true, false]) measured[`unmarked ${mode} ${compact ? 'compact' : 'strict'}`] = digest(contexts[mode]!, compact);
+    }
+    console.info(`[personsel-digests] ${JSON.stringify(measured)}`);
+    expect(measured).toEqual(MAIN_SCHEMA_DIGESTS);
+  });
+});
+
+// sha256 (first 16 hex) of each schema on main 88a6443f5, before this lane.
+const MAIN_SCHEMA_DIGESTS: Record<string, string> = {
+  'marked plan compact': '00c0daff2737d6c6',
+  'marked plan strict': '2cd4156594ebd683',
+  'marked plan-starting compact': 'd852a2f201f484bd',
+  'marked plan-starting strict': 'bad411bddd2f13d6',
+  'marked diff compact': '7157ff656de7cc6d',
+  'marked diff strict': 'ce102e9260e3264d',
+  'marked repair:removal compact': 'ddf3e47d0b3182c4',
+  'marked repair:removal strict': '29195a8c54aa9953',
+  'marked repair:tone compact': 'b4466c6e670858dd',
+  'marked repair:tone strict': 'd369caa8df9cc40a',
+  'marked repair:mark compact': '47d24559fdaab7a5',
+  'marked repair:mark strict': 'd9c0fa76f785e8ac',
+  'marked repair:background compact': 'de7cca28a9fb519c',
+  'marked repair:background strict': '4626c83f78b8ad75',
+  'marked repair:unscoped compact': '0b5eb2f5fb45933b',
+  'marked repair:unscoped strict': 'f18f5067392e746b',
+  'marked repair:geometry compact': 'cb0f368cb7fb89ea',
+  'marked repair:geometry strict': 'beed5b698fe2ead2',
+  'marked repair-findings compact': '71d27d80b1d74a84',
+  'marked repair-findings strict': '4316bb570cbc9896',
+  'unmarked diff compact': '7157ff656de7cc6d',
+  'unmarked diff strict': 'ce102e9260e3264d',
+  'unmarked repair:removal compact': 'ddf3e47d0b3182c4',
+  'unmarked repair:removal strict': '29195a8c54aa9953',
+  'unmarked repair:mark compact': '47d24559fdaab7a5',
+  'unmarked repair:mark strict': 'd9c0fa76f785e8ac',
+  'unmarked repair:unscoped compact': '0b5eb2f5fb45933b',
+  'unmarked repair:unscoped strict': 'f18f5067392e746b',
+  'unmarked repair:geometry compact': 'cb0f368cb7fb89ea',
+  'unmarked repair:geometry strict': 'beed5b698fe2ead2',
+  'unmarked repair-findings compact': '71d27d80b1d74a84',
+  'unmarked repair-findings strict': '4316bb570cbc9896',
+};

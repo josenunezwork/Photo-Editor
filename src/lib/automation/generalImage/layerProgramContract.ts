@@ -2716,6 +2716,12 @@ function partQueryVariants(
 // capability-mask is not offered: no production host resolves it (every use grounds as missing). Saved role programs
 // still carry it, so parsePartQuery keeps reading it.
 const PLAN_QUERY_KINDS: readonly OfferedQueryKind[] = ['find', 'mark-stroke', 'auto-people', 'auto-hardware', 'person-selection'];
+// person-selection resolves only from the person's own mark (the task wires resolvePersonSelection only for one), so a
+// turn whose scene has no hasUserMask leaves it out of the plan and surface-repair menus: it could only fail to ground.
+// mark-stroke grounds from pixels in its box, mark or not, and stays.
+const withoutPersonSelection = (kinds: readonly OfferedQueryKind[]): readonly OfferedQueryKind[] =>
+  Object.freeze(kinds.filter(kind => kind !== 'person-selection'));
+const UNMARKED_PLAN_QUERY_KINDS = withoutPersonSelection(PLAN_QUERY_KINDS);
 const SHARED_PART_QUERY_VARIANTS = partQueryVariants(SHARED_PART_REF, SHARED_NORM_RECT, SHARED_NORM_POINT);
 
 /** The named query with only the listed kinds, its refs, rects and points shared under `$defs`. */
@@ -2751,10 +2757,13 @@ interface RepairFamilyScope {
   readonly ops: readonly OperationKind[];
   readonly sources: readonly RepairSourceKind[];
   readonly queries: readonly OfferedQueryKind[];
+  /** The queries when the turn's scene has no person's mark; absent means the same as `queries`. */
+  readonly unmarkedQueries?: readonly OfferedQueryKind[];
   readonly reframe: boolean;
 }
 const EVERY_REPAIR_QUERY: readonly OfferedQueryKind[] = [...PLAN_QUERY_KINDS, 'sam-points', 'scattered-defects', 'attached-shadow', 'color-region'];
 const SURFACE_REPAIR_QUERIES: readonly OfferedQueryKind[] = ['find', 'auto-people', 'auto-hardware', 'person-selection'];
+const UNMARKED_SURFACE_REPAIR_QUERIES = withoutPersonSelection(SURFACE_REPAIR_QUERIES);
 /**
  * The geometry family splits in two scopes: a frame-extension layer is refilled under the frame it keeps (admission
  * refuses a reframe on it), and a repair of the reframe itself has no patch layer to fill. Other files read the family.
@@ -2769,12 +2778,12 @@ const REPAIR_FAMILY_SCOPES: Readonly<Record<RepairScopeKey, RepairFamilyScope>> 
   removal: { ops: ['remove-mark', 'remove-corner-mark'], sources: ['fill', 'inpaint'], queries: EVERY_REPAIR_QUERY, reframe: false },
   tone: {
     ops: ['adjust-tone-colour', 'recolor-surface', 'masked-tone', 'match-reference-look', 'repair-compression', 'repair-glare', 'harmonize-appearance'],
-    sources: [], queries: SURFACE_REPAIR_QUERIES, reframe: false,
+    sources: [], queries: SURFACE_REPAIR_QUERIES, unmarkedQueries: UNMARKED_SURFACE_REPAIR_QUERIES, reframe: false,
   },
   mark: { ops: ['remove-mark', 'remove-corner-mark', 'replace-logo'], sources: ['fill', 'inpaint', 'asset'], queries: EVERY_REPAIR_QUERY, reframe: false },
   background: {
     ops: ['replace-background', 'cutout-background', 'ground-composite', 'studio-shadow', 'match-reference-look', 'harmonize-appearance'],
-    sources: ['fill'], queries: SURFACE_REPAIR_QUERIES, reframe: false,
+    sources: ['fill'], queries: SURFACE_REPAIR_QUERIES, unmarkedQueries: UNMARKED_SURFACE_REPAIR_QUERIES, reframe: false,
   },
   extension: { ops: [], sources: ['fill', 'inpaint'], queries: ['find'], reframe: false },
   reframe: { ops: [], sources: [], queries: ['find'], reframe: true },
@@ -2888,14 +2897,24 @@ function repairScope(context: Partial<Pick<GeneralImageLayerProgramContext, 'mod
 
 /**
  * The query kinds one turn's schema offers and its reply may use: the schema and the reply filter read this one answer.
- * Plan turns get the plan menu; diff turns and unscoped repairs every kind; a scoped repair its families' kinds.
+ * Plan turns get the plan menu; diff turns and unscoped repairs every kind; a scoped repair its families' kinds. Without
+ * the person's mark (scene.hasUserMask) the plan menu and the tone and background scopes leave out person-selection.
  */
 export function layerProgramOfferedQueryKinds(
-  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram'>>,
+  context: Partial<Pick<GeneralImageLayerProgramContext, 'mode' | 'repair' | 'currentProgram' | 'scene'>>,
 ): readonly OfferedQueryKind[] {
   if (context.mode === 'diff') return EVERY_REPAIR_QUERY;
-  if (context.mode === 'repair') return repairScope(context)?.queries ?? EVERY_REPAIR_QUERY;
-  return PLAN_QUERY_KINDS;
+  const marked = context.scene?.hasUserMask === true;
+  if (context.mode === 'repair') {
+    const keys = repairScopeKeys(context);
+    if (!keys) return EVERY_REPAIR_QUERY;
+    // The same union repairScope takes, each family's unmarked menu when the scene has no mark.
+    return [...new Set(keys.flatMap(key => {
+      const scope = REPAIR_FAMILY_SCOPES[key];
+      return marked ? scope.queries : scope.unmarkedQueries ?? scope.queries;
+    }))];
+  }
+  return marked ? PLAN_QUERY_KINDS : UNMARKED_PLAN_QUERY_KINDS;
 }
 
 const offeredKindOf = (kind: PartQuery['kind']): OfferedQueryKind => kind === 'interior-holes' ? 'auto-hardware' : kind;
