@@ -1194,7 +1194,7 @@ export function AskExperience(props: AskExperienceProps) {
     } else if (action === 'before') {
       if (!draftOnPhoto) return;
       event.preventDefault();
-      if (!event.repeat && beforeAvailable) { beforeKeyHeld.current = true; setHolding(true); }
+      if (!event.repeat && beforeAvailable && !keepControl.pending) { beforeKeyHeld.current = true; setHolding(true); }
     } else if (action === 'next' || action === 'previous') {
       // The starter looks: focusing one auditions it on the photo, as Tab does.
       const tiles = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile]')].filter(tile => !tile.disabled
