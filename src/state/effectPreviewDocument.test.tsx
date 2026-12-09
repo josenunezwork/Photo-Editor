@@ -11,7 +11,8 @@ const store = () => useEditorStore.getState();
 afterEach(() => {
   cleanup();
   const draft = store().effectDraft;
-  if (draft) store().cancelEffectParamChange(draft.token);
+  if (draft?.phase === 'conflict') store().keepEffectDraftCurrentState(draft.token);
+  else if (draft) store().cancelEffectParamChange(draft.token);
   act(() => store().setDocument(null));
 });
 
@@ -76,6 +77,20 @@ describe('slider drags do not fan out to layer-list and menu subscribers', () =>
     act(() => store().undo());
     expect(result.current).toBe(store().document);
     expect(result.current!.layers[0]!.effects[0]!.params.stdDevX).toBe(before!.layers[0]!.effects[0]!.params.stdDevX);
+  });
+
+  it('releases the held document when the draft goes to conflict, so layer and menu controls see the live one', () => {
+    const { layerId, nodeId } = openWithBlur();
+    const { result } = renderHook(() => useDocumentExceptEffectPreview());
+    const before = store().document;
+    const token = beginDraft(layerId, nodeId);
+    act(() => { store().previewEffectParam(token, 'stdDevX', 9); });
+    expect(result.current).toBe(before);
+    // A write to a witnessed field that leaves the document alone flips the draft to conflict.
+    act(() => store().selectEffect(null));
+    expect(store().effectDraft?.phase).toBe('conflict');
+    expect(result.current).toBe(store().document);
+    expect(result.current!.layers[0]!.effects[0]!.params.stdDevX).toBe(9);
   });
 
   it('treats only a transient effect value change as a preview tick', () => {

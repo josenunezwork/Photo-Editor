@@ -50,12 +50,19 @@ export function sameDocumentExceptEffectPreview(held: Document | null, next: Doc
 
 const selectDocument = (state: EditorState) => state.document;
 
+/** Holds only while a drag is live: a draft that went to 'conflict' leaves the user free to use the
+ * layer list and menus, which then need the live document (identity guards compare against it). */
+function sameWhileDraftActive(held: Document | null, next: Document | null): boolean {
+  if (held === next) return true;
+  return useEditorStore.getState().effectDraft?.phase === 'active' && sameDocumentExceptEffectPreview(held, next);
+}
+
 /**
  * The document for surfaces that never show effect parameter values (layer list, menus).
  * During a slider or scrub drag it holds the document from before the drag, so those
  * surfaces do not re-render on every pointer event; the committed or cancelled document
- * arrives with a real revision and re-renders them once.
+ * arrives with a real revision and re-renders them once. A draft in conflict releases it.
  */
 export function useDocumentExceptEffectPreview(): Document | null {
-  return useStoreWithEqualityFn(useEditorStore, selectDocument, sameDocumentExceptEffectPreview);
+  return useStoreWithEqualityFn(useEditorStore, selectDocument, sameWhileDraftActive);
 }
