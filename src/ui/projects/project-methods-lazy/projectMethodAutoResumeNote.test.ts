@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { renderHook, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { AUTO_RESUME_CONTINUED_MESSAGE, autoResumeRefusalFromMessage, autoResumeRefusalMessage } from '@/lib/automation/project/jobs/coordinator';
 import type { AutomationJobEventRecord } from '@/lib/automation/project/jobs/types';
 import { latestAutoResumeRefusal, PROJECT_METHOD_AUTO_RESUME_REFUSAL_COPY as COPY, useProjectMethodAutoResumeNote } from './projectMethodAutoResumeNote';
+
+afterEach(cleanup);
 
 const reader = { continuedMessage: AUTO_RESUME_CONTINUED_MESSAGE, refusalFromMessage: autoResumeRefusalFromMessage };
 const readNotes = async () => reader;

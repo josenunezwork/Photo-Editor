@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as COPY } from './projectMethodStorageFullCopy';
 import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
+
+afterEach(cleanup);
 
 const HELD = 2 * 1024 ** 3;
 
