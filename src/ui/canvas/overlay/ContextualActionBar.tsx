@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Bot, MoreHorizontal, Sparkles, X } from 'lucide-react';
+import { MoreHorizontal, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
@@ -217,7 +217,7 @@ export function ContextualActionBar({
               onClick={onAsk}
               type="button"
             >
-              <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               {ask.label}
             </button>
           </Tooltip>
