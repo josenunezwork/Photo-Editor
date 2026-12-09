@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 
 import { Dialog } from '@/ui/primitives';
 import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
@@ -23,7 +23,8 @@ export interface CloseDocumentRequest {
 
 const CLOSE_WITHOUT_SAVING_LABEL = 'Close without saving';
 
-export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest | null }) {
+/** Memoised on `request`, so CanvasView's other renders skip the closed dialog. */
+export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }: { request: CloseDocumentRequest | null }) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   // Keep the last title through the exit animation: `request` nulls on resolve,
   // but the dialog stays mounted until Radix's close animation finishes.
@@ -115,4 +116,4 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       </div>
     </Dialog>
   );
-}
+});

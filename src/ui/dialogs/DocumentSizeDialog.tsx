@@ -58,7 +58,7 @@ export function DocumentSizeDialog({
               <button
                 aria-pressed={active}
                 className={[
-                  'focus-ring flex min-h-12 flex-col items-start justify-center rounded border px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
+                  'group focus-ring flex min-h-12 flex-col items-start justify-center rounded border px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
                   active
                     ? 'border-accent-muted bg-accent-muted text-primary'
                     : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary',
@@ -71,7 +71,7 @@ export function DocumentSizeDialog({
                 type="button"
               >
                 <span className="text-[12px] font-medium leading-4">{preset.label}</span>
-                <span className="numeric text-[10px] leading-3 text-muted">{presetSizeLabel(preset)}</span>
+                <span className="numeric text-[10px] leading-3 text-muted group-hover:text-primary">{presetSizeLabel(preset)}</span>
               </button>
             );
           })}
@@ -84,15 +84,20 @@ export function DocumentSizeDialog({
           widthInputRef={widthInputRef}
         />
         {includeDpi ? (
-          <DraftNumberInput
-            label="DPI"
-            min={1}
-            max={1200}
-            onCommit={setDpi}
-            value={dpi}
-          />
+          // Same label column as Fill below, so the two single-field rows line up.
+          <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="dpi">
+            <span aria-hidden="true" className="text-[11px] text-muted">DPI</span>
+            <DraftNumberInput
+              aria-label="DPI"
+              label=""
+              min={1}
+              max={1200}
+              onCommit={setDpi}
+              value={dpi}
+            />
+          </div>
         ) : null}
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2" data-document-size-row="fill">
           <span className="text-[11px] text-muted">Fill</span>
           <Select
             label="Document fill"

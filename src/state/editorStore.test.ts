@@ -1037,6 +1037,17 @@ describe('editorStore live document sessions', () => {
     expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
   });
 
+  it('surfaces a variant rejection that carries no reason after restoring the source', async () => {
+    const source = createBlankDocument(20, 20, 'Variant reasonless rejection source');
+    useEditorStore.getState().setDocument(source);
+
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a reasonless rejection is the case under test
+    await expect(useEditorStore.getState().withRevertedDocumentState(() => Promise.reject())).rejects.toBeUndefined();
+
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+  });
+
   it('detaches the public variant timeline before backup disposal can reenter undo', async () => {
     const source = createBlankDocument(20, 20, 'Variant reentrant disposal source');
     const inverse = vi.fn();

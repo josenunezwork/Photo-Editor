@@ -51,7 +51,7 @@ export function Tooltip({ children, content, onOpenChange, open, side = 'right' 
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in"
+          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           side={side}
           sideOffset={8}
           // Radix gives content an inline pointer-events value inside a modal menu.

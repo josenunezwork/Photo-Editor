@@ -273,6 +273,48 @@ describe('Compositor async checked layer installation', () => {
   });
 });
 
+describe('Compositor async checked installs superseded mid-flight', () => {
+  it('leaves a source another owner installed under the same id while the upload was yielding', async () => {
+    const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 10 });
+    try {
+      const layer = createRasterLayer({ id: 'retried-layer', name: 'Retried', width: 16, height: 200 });
+      const replacement = { handle: {}, height: 200, width: 16 } as unknown as Texture;
+      // A cancel-and-retry owner swaps in its own finished source during the first yield.
+      setTimeout(() => harness.textures.set('retried-layer', replacement), 0);
+
+      const ok = await harness.compositor.installLayerPixelsCheckedAsync(layer, 16, 200, new Uint8Array(16 * 200 * 4), { stripRows: 64 });
+
+      expect(ok).toBe(false);
+      expect(harness.textures.get('retried-layer')).toBe(replacement);
+      expect(harness.disposeLayerResource).not.toHaveBeenCalled();
+      expect(harness.bumpLayerSourceRevision).not.toHaveBeenCalled();
+    } finally {
+      harness.perfSpy.mockRestore();
+    }
+  });
+
+  it('leaves a mask another owner installed under the same id while the upload was yielding', async () => {
+    const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 10 });
+    try {
+      const layer = createAdjustmentLayer({ id: 'retried-mask', name: 'Retried Mask', width: 16, height: 200, effects: [] });
+      layer.hasMask = true;
+      const replacement = { handle: {}, height: 200, width: 16 } as unknown as Texture;
+      setTimeout(() => harness.masks.set('retried-mask', replacement), 0);
+
+      const ok = await harness.compositor.installLayerMaskCheckedAsync(layer, 16, 200, new Uint8Array(16 * 200).fill(90), { stripRows: 64 });
+
+      expect(ok).toBe(false);
+      expect(harness.masks.get('retried-mask')).toBe(replacement);
+      expect(harness.textures.has('retried-mask')).toBe(true);
+      expect(harness.deleteMaskResource).not.toHaveBeenCalled();
+      expect(harness.disposeLayerResource).not.toHaveBeenCalled();
+      expect(harness.invalidate).not.toHaveBeenCalled();
+    } finally {
+      harness.perfSpy.mockRestore();
+    }
+  });
+});
+
 describe('Compositor async checked mask installation', () => {
   it('uploads masks in bottom-up row bands, yields to the event loop, and verifies GPU mask residency without full CPU readback', async () => {
     const harness = createMockAsyncCompositor({ gpuVerifyResult: true, stallPerSubUploadMs: 5 });

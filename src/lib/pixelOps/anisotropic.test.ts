@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { anisotropicDiffusion, type AnisotropicImage } from './anisotropic';
+import { anisotropicDiffusion } from './anisotropic';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): AnisotropicImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -41,7 +42,7 @@ describe('anisotropicDiffusion', () => {
       const noise = () => Math.round((rnd() - 0.5) * 70);
       return [base + noise(), base + noise(), base + noise(), 255];
     });
-    const variance = (im: AnisotropicImage) => {
+    const variance = (im: RgbaImage) => {
       let acc = 0;
       for (let p = 0; p < im.width * im.height; p += 1) acc += (im.data[p * 4] - base) ** 2;
       return acc / (im.width * im.height);
@@ -93,5 +94,26 @@ describe('anisotropicDiffusion', () => {
     const a = anisotropicDiffusion(build(), { iterations: 10 });
     const b = anisotropicDiffusion(build(), { iterations: 10 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
+  });
+});
+
+describe('anisotropicDiffusion hidden RGB under alpha 0', () => {
+  // Left half: opaque ramp. Right half: alpha 0 carrying arbitrary hidden RGB.
+  const build = (hidden: number): RgbaImage =>
+    makeImage(32, 16, (x, y) => (x < 16 ? [40 + x * 8 + y, 60 + x * 6, 90 + y * 4, 255] : [hidden, hidden, hidden, 0]));
+
+  it('does not let the hidden colour change visible pixels, and leaves it untouched', () => {
+    const run = (i: RgbaImage) => anisotropicDiffusion(i, { iterations: 8, kappa: 150 });
+    const a = run(build(110));
+    const b = run(build(130));
+    for (let p = 0; p < 32 * 16; p += 1) {
+      const i = p * 4;
+      if (a.data[i + 3] === 0) {
+        expect([a.data[i], a.data[i + 1], a.data[i + 2]]).toEqual([110, 110, 110]);
+        expect([b.data[i], b.data[i + 1], b.data[i + 2]]).toEqual([130, 130, 130]);
+      } else {
+        expect(Array.from(a.data.slice(i, i + 4))).toEqual(Array.from(b.data.slice(i, i + 4)));
+      }
+    }
   });
 });

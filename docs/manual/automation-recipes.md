@@ -9,13 +9,13 @@ ledger, pause, cancel, and recovery.
 Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
 
 On a project grid, **Options → Run Recipe…** opens the local recipe runner.
-Use **Make These Consistent** to review samples and save a look for a set.
+Use **Looks…** on the project page to review samples and save a look for a set.
 
 ---
 
 ## Use a saved project look from the command line
 
-Save a look through **Make These Consistent** first. Put each command below in its own JSON file.
+Save a look through **Looks…** first. Put each command below in its own JSON file.
 Use the same loopback origin and Chromium profile that hold your project, and choose a new output
 directory for each call. For example, to list looks from a local development server:
 
@@ -727,7 +727,7 @@ A privacy panel sits near the top of the dialog:
 > export metadata—not source or output bytes, or provider credentials. Do not put secrets in recipe
 > names, notes, or variables.
 
-With no jobs yet, **No Automation Jobs Yet** points to **Make These Consistent** and
+With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
 **Options → Run Recipe…**. **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
@@ -1122,11 +1122,11 @@ API, Runtime.*).
 | **Copy Agent Playbook** | The Markdown playbook |
 
 Three menu items cover the same ground without opening the panel.
-**Edit ▸ Handoff & Status ▸ Copy Automation Recipe Pack** and
-**Edit ▸ Handoff & Status ▸ Download Automation Recipe Pack** produce one bundle —
+**Edit ▸ Share Details ▸ Copy Automation Recipe Pack** and
+**Edit ▸ Share Details ▸ Download Automation Recipe Pack** produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
-**Edit ▸ Handoff & Status ▸ Copy LLM Automation Prompt** is the same artefact as the panel's
+**Edit ▸ Share Details ▸ Copy LLM Automation Prompt** is the same artefact as the panel's
 **Copy LLM Prompt**. In the command palette these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 

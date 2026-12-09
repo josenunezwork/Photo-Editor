@@ -45,6 +45,17 @@ export function isAskKeepCommand(command: Command | null): boolean {
   return command !== null && askKeepCommands.has(command);
 }
 
+/** Each Keep's Undo receipt by its command, so an Undo from Cmd+Z or the History panel restores as Ask's own Undo does. */
+const askKeepReceipts = new WeakMap<Command, AskKeptUndoReceipt>();
+
+export function rememberAskKeepReceipt(command: Command, receipt: AskKeptUndoReceipt): void {
+  askKeepReceipts.set(command, receipt);
+}
+
+export function askKeepReceipt(command: Command | null): AskKeptUndoReceipt | undefined {
+  return command ? askKeepReceipts.get(command) : undefined;
+}
+
 export interface AskDocumentConversation {
   strength: number | null;
   generation: number;

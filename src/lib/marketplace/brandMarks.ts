@@ -236,23 +236,122 @@ function sameProduct(a: Uint8Array, b: Uint8Array): boolean {
   return difference / a.length < BRAND_MARK_RULES.duplicateDifference;
 }
 
+/**
+ * A pixel is the backdrop seen under smooth lighting falloff when it equals the backdrop colour times one brightness
+ * factor: falloff darkens all three channels together, while a different surface changes their balance.
+ */
+function matchesBackdropUnderFalloff(r: number, g: number, b: number, backdrop: readonly number[]): boolean {
+  const k = (r + g + b) / Math.max(1, backdrop[0]! + backdrop[1]! + backdrop[2]!);
+  if (k < 0.8 || k > 1.1) return false;
+  return Math.max(Math.abs(r - k * backdrop[0]!), Math.abs(g - k * backdrop[1]!), Math.abs(b - k * backdrop[2]!)) <= 8;
+}
+
+/** Share of a pixel run that is smooth: within 6 of its running mean on every channel, so falloff passes and texture does not. */
+function smoothRunShare(run: readonly number[]): number {
+  const n = run.length / 3;
+  if (n < 3) return 0;
+  const win = Math.max(2, Math.min(16, Math.round(n / 24)));
+  let smooth = 0;
+  for (let i = 0; i < n; i++) {
+    const lo = Math.max(0, i - win), hi = Math.min(n - 1, i + win);
+    let worst = 0;
+    for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let j = lo; j <= hi; j++) sum += run[j * 3 + c]!;
+      worst = Math.max(worst, Math.abs(run[i * 3 + c]! - sum / (hi - lo + 1)));
+    }
+    if (worst <= 6) smooth++;
+  }
+  return smooth / n;
+}
+
+interface MeasuredFrameBackdrop { readonly rgb: readonly [number, number, number]; readonly uniform: boolean }
+const measuredFrameBackdrops = new WeakMap<Uint8Array, MeasuredFrameBackdrop>();
+
+/**
+ * The photo's backdrop measured along its whole one-pixel frame border: the border's median colour, and whether at
+ * least 72% of the border is that one colour under smooth lighting falloff (a product or shadow may touch the rest).
+ * Tinted studio paper (beige, light grey) measures uniform; wood, rooms and pasted cards do not.
+ */
+function measuredFrameBackdrop(image: BrandMarkRaster): MeasuredFrameBackdrop {
+  const cached = measuredFrameBackdrops.get(image.rgba);
+  if (cached) return cached;
+  const { width, height, rgba } = image;
+  const ring: number[] = [];
+  for (let x = 0; x < width; x++) ring.push(x);
+  for (let y = 1; y < height - 1; y++) ring.push(y * width + width - 1);
+  for (let x = width - 1; x >= 0; x--) ring.push((height - 1) * width + x);
+  for (let y = height - 2; y >= 1; y--) ring.push(y * width);
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let opaque = true;
+  for (const i of ring) {
+    if (rgba[i * 4 + 3]! < 240) { opaque = false; break; }
+    for (let c = 0; c < 3; c++) hist[c]![rgba[i * 4 + c]!]!++;
+  }
+  const rgb = hist.map(h => {
+    let sum = 0;
+    for (let v = 0; v < 256; v++) { sum += h[v]!; if (sum * 2 >= ring.length) return v; }
+    return 255;
+  }) as [number, number, number];
+  let measured: MeasuredFrameBackdrop = { rgb, uniform: false };
+  if (opaque && Math.min(...rgb) >= 150) {
+    const run: number[] = [];
+    for (const i of ring) run.push(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!);
+    let matched = 0;
+    for (const i of ring) if (matchesBackdropUnderFalloff(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!, rgb)) matched++;
+    measured = { rgb, uniform: matched / ring.length >= 0.72 && smoothRunShare(run) >= 0.72 };
+  }
+  measuredFrameBackdrops.set(image.rgba, measured);
+  return measured;
+}
+
+interface CornerBackdrop {
+  readonly rgb: [number, number, number];
+  readonly plain: boolean;
+  /**
+   * True when the corner was judged plain from the frame's measured backdrop (tinted paper or lighting falloff) rather
+   * than as near-white paper. Checks that compare against white then compare against this backdrop instead.
+   */
+  readonly measured?: true;
+}
+
 /** The backdrop along the corner's two outer frame edges; transparent or busy edges mean no mark can be judged. */
-function cornerBackdrop(image: BrandMarkRaster, window: BrandMarkBox, corner: BrandMarkCorner): { rgb: [number, number, number]; plain: boolean } {
+function cornerBackdrop(image: BrandMarkRaster, window: BrandMarkBox, corner: BrandMarkCorner): CornerBackdrop {
   const channels: number[][] = [[], [], []];
+  const runs: number[][] = [];
   const outerY = bottom(corner) ? [image.height - 1, Math.max(0, image.height - 2)] : [0, Math.min(image.height - 1, 1)];
   const outerX = right(corner) ? [image.width - 1, Math.max(0, image.width - 2)] : [0, Math.min(image.width - 1, 1)];
-  const take = (x: number, y: number) => {
+  const take = (x: number, y: number, run: number[]) => {
     const p = (y * image.width + x) * 4;
     if (image.rgba[p + 3]! < 240) return false;
-    for (let c = 0; c < 3; c++) channels[c]!.push(image.rgba[p + c]!);
+    for (let c = 0; c < 3; c++) { channels[c]!.push(image.rgba[p + c]!); run.push(image.rgba[p + c]!); }
     return true;
   };
-  for (let x = window.x; x < window.x + window.width; x++) for (const y of outerY) if (!take(x, y)) return { rgb: [255, 255, 255], plain: false };
-  for (let y = window.y; y < window.y + window.height; y++) for (const x of outerX) if (!take(x, y)) return { rgb: [255, 255, 255], plain: false };
+  for (const y of outerY) {
+    const run: number[] = []; runs.push(run);
+    for (let x = window.x; x < window.x + window.width; x++) if (!take(x, y, run)) return { rgb: [255, 255, 255], plain: false };
+  }
+  for (const x of outerX) {
+    const run: number[] = []; runs.push(run);
+    for (let y = window.y; y < window.y + window.height; y++) if (!take(x, y, run)) return { rgb: [255, 255, 255], plain: false };
+  }
   for (const values of channels) values.sort((a, b) => a - b);
   const spread = Math.max(...channels.map(v => (v[Math.floor(v.length * 0.85)] ?? 255) - (v[Math.floor(v.length * 0.15)] ?? 0)));
   const rgb = channels.map(v => v[v.length >> 1] ?? 255) as [number, number, number];
-  return { rgb, plain: spread <= 10 && Math.min(...rgb) >= 180 && Math.max(...rgb) - Math.min(...rgb) <= 30 };
+  if (spread <= 10 && Math.min(...rgb) >= 180 && Math.max(...rgb) - Math.min(...rgb) <= 30) return { rgb, plain: true };
+  // Not near-white paper with flat light. It is still plain when the frame measures one uniform backdrop and these
+  // corner edges are that backdrop under smooth falloff: the same evidence, measured instead of assumed to be white.
+  const frame = measuredFrameBackdrop(image);
+  if (!frame.uniform) return { rgb, plain: false };
+  let matched = 0, total = 0;
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i += 3) {
+      total++;
+      if (matchesBackdropUnderFalloff(run[i]!, run[i + 1]!, run[i + 2]!, frame.rgb)) matched++;
+    }
+  }
+  const plain = matched / Math.max(1, total) >= 0.85 && runs.every(run => smoothRunShare(run) >= 0.85);
+  return plain ? { rgb, plain, measured: true } : { rgb, plain: false };
 }
 
 function canonicalPatch(image: BrandMarkRaster, box: BrandMarkBox): Uint8Array {
@@ -1803,38 +1902,49 @@ export interface VerifiedBrandMarkTemplate {
 }
 
 /**
- * Derives a `96 × 32` template's ink support strictly from its own RGB pixels against its own bright-neutral
- * background. Used identically during learning, file parsing, and per-photo runtime verification so supplied
- * `patchInk` bits can never authorize clearing background or product pixels.
+ * The background of a `96 × 32` template patch: the median of the most common light colour bucket and its neighbours.
+ * With `neutral`, only near-neutral light pixels count (paper photographed white). Without it, any light colour counts,
+ * but the colour must also be what surrounds the mark (most light cells of the patch's outer ring, and a tenth of the ring), so a tinted
+ * backdrop is measured from the patch itself instead of being assumed white.
  */
-export function deriveBrandMarkTemplateInk(patchRgba: Uint8Array): {
-  readonly ok: true;
-  readonly patchBg: readonly [number, number, number];
-  readonly derivedInk: Uint8Array;
-} | { readonly ok: false } {
+function templateBackdrop(patchRgba: Uint8Array, neutral: boolean): [number, number, number] | null {
   const total = PW * PH;
-  if (!(patchRgba instanceof Uint8Array) || patchRgba.length !== total * 4) return { ok: false };
   const buckets = new Map<number, number[]>();
+  const keyOf = (i: number) => ((patchRgba[i * 4]! >> 3) << 10) | ((patchRgba[i * 4 + 1]! >> 3) << 5) | (patchRgba[i * 4 + 2]! >> 3);
   for (let i = 0; i < total; i++) {
     const p = i * 4;
     const r = patchRgba[p]!, g = patchRgba[p + 1]!, b = patchRgba[p + 2]!;
     const minC = Math.min(r, g, b), maxC = Math.max(r, g, b);
-    if (minC >= 175 && maxC - minC <= 32) {
-      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    if (minC >= 175 && (!neutral || maxC - minC <= 32)) {
+      const key = keyOf(i);
       const list = buckets.get(key);
       if (list) list.push(i);
       else buckets.set(key, [i]);
     }
   }
+  // Paper photographed white clips into the top bucket; a tinted backdrop straddles bucket edges, so it is chosen by
+  // the count of its bucket and the bucket's neighbours together.
+  const score = (key: number) => {
+    if (neutral) return buckets.get(key)!.length;
+    let sum = 0;
+    const r = (key >> 10) & 31, g = (key >> 5) & 31, b = key & 31;
+    for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) {
+      const nr = r + dr, ng = g + dg, nb = b + db;
+      if (nr >= 0 && nr <= 31 && ng >= 0 && ng <= 31 && nb >= 0 && nb <= 31) sum += buckets.get((nr << 10) | (ng << 5) | nb)?.length ?? 0;
+    }
+    return sum;
+  };
   let bestKey = -1, bestCount = 0;
-  for (const [key, list] of buckets) {
-    if (list.length > bestCount || (list.length === bestCount && key > bestKey)) {
+  for (const key of buckets.keys()) {
+    const count = score(key);
+    if (count > bestCount || (count === bestCount && key > bestKey)) {
       bestKey = key;
-      bestCount = list.length;
+      bestCount = count;
     }
   }
-  if (bestKey < 0 || bestCount < Math.ceil(total * 0.05)) return { ok: false };
+  if (bestKey < 0 || bestCount < Math.ceil(total * 0.05)) return null;
   const kr = (bestKey >> 10) & 31, kg = (bestKey >> 5) & 31, kb = bestKey & 31;
+  const near = (key: number) => Math.abs(((key >> 10) & 31) - kr) <= 1 && Math.abs(((key >> 5) & 31) - kg) <= 1 && Math.abs((key & 31) - kb) <= 1;
   const bgCh: [number[], number[], number[]] = [[], [], []];
   for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) {
     const nr = kr + dr, ng = kg + dg, nb = kb + db;
@@ -1847,8 +1957,36 @@ export function deriveBrandMarkTemplateInk(patchRgba: Uint8Array): {
       bgCh[2].push(patchRgba[i * 4 + 2]!);
     }
   }
-  if (bgCh[0].length < Math.ceil(total * 0.08)) return { ok: false };
-  const patchBg: [number, number, number] = [median(bgCh[0]), median(bgCh[1]), median(bgCh[2])];
+  if (bgCh[0].length < Math.ceil(total * 0.08)) return null;
+  if (!neutral) {
+    let ring = 0, ringLight = 0, ringBg = 0;
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+      if (y !== 0 && y !== PH - 1 && x !== 0 && x !== PW - 1) continue;
+      ring++;
+      const i = y * PW + x;
+      if (Math.min(patchRgba[i * 4]!, patchRgba[i * 4 + 1]!, patchRgba[i * 4 + 2]!) < 175) continue;
+      ringLight++;
+      if (near(keyOf(i))) ringBg++;
+    }
+    if (ringBg < ring * 0.1 || ringBg < ringLight * 0.5) return null;
+  }
+  return [median(bgCh[0]), median(bgCh[1]), median(bgCh[2])];
+}
+
+/**
+ * Derives a `96 × 32` template's ink support strictly from its own RGB pixels against its own background: bright
+ * neutral paper, or else the light tinted backdrop measured around the mark (see `templateBackdrop`). Used identically during learning, file parsing, and per-photo runtime verification so supplied
+ * `patchInk` bits can never authorize clearing background or product pixels.
+ */
+export function deriveBrandMarkTemplateInk(patchRgba: Uint8Array): {
+  readonly ok: true;
+  readonly patchBg: readonly [number, number, number];
+  readonly derivedInk: Uint8Array;
+} | { readonly ok: false } {
+  const total = PW * PH;
+  if (!(patchRgba instanceof Uint8Array) || patchRgba.length !== total * 4) return { ok: false };
+  const patchBg = templateBackdrop(patchRgba, true) ?? templateBackdrop(patchRgba, false);
+  if (!patchBg) return { ok: false };
   const derivedInk = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
     derivedInk[i] = channelDistance(patchRgba, i * 4, patchBg) > 15 ? 1 : 0;
@@ -3724,6 +3862,8 @@ export function checkSourceCornerZonesEmpty(
     }
     const transparentCorner = outerTotal > 0 && outerTransparent / outerTotal >= 0.80;
     const nonProdInk = new Uint8Array(zone.width * zone.height);
+    // White paper is the reference for the soft-shadow test below; a measured tinted backdrop replaces it.
+    let paper: readonly [number, number, number] = [255, 255, 255];
 
     if (transparentCorner) {
       for (let ly = 0; ly < zone.height; ly++) {
@@ -3739,6 +3879,7 @@ export function checkSourceCornerZonesEmpty(
       if (!backdrop.plain && !sweep) {
         return { empty: false, corner, reason: 'non-plain-corner' };
       }
+      if (backdrop.measured) paper = backdrop.rgb;
       for (let ly = 0; ly < zone.height; ly++) {
         const y = zone.y + ly;
         for (let lx = 0; lx < zone.width; lx++) {
@@ -3779,7 +3920,8 @@ export function checkSourceCornerZonesEmpty(
             if (inkComps.labels[ly * zone.width + lx] !== comp.id) continue;
             const x = zone.x + lx;
             const p = (y * w + x) * 4;
-            const r = rgba[p]!, g = rgba[p + 1]!, b = rgba[p + 2]!;
+            // Seen relative to the paper: a shadow on beige is beige, only darker.
+            const r = rgba[p]! * 255 / Math.max(1, paper[0]), g = rgba[p + 1]! * 255 / Math.max(1, paper[1]), b = rgba[p + 2]! * 255 / Math.max(1, paper[2]);
             maxChroma = Math.max(maxChroma, Math.max(r, g, b) - Math.min(r, g, b));
             maxDist = Math.max(maxDist, Math.max(255 - r, 255 - g, 255 - b));
             for (let dy = -1; dy <= 1; dy++) {
@@ -3791,7 +3933,7 @@ export function checkSourceCornerZonesEmpty(
                 if (prodHalo[ny * w + nx]) touchesHalo = true;
                 else {
                   const np = (ny * w + nx) * 4;
-                  const step = Math.max(Math.abs(r - rgba[np]!), Math.abs(g - rgba[np + 1]!), Math.abs(b - rgba[np + 2]!));
+                  const step = Math.max(Math.abs(rgba[p]! - rgba[np]!), Math.abs(rgba[p + 1]! - rgba[np + 1]!), Math.abs(rgba[p + 2]! - rgba[np + 2]!));
                   if (step > maxContrast) maxContrast = step;
                 }
               }

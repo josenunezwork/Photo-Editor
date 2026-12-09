@@ -5,7 +5,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { compositeWithInwardMaskLock } from '@/lib/automation/generalImage/pixelLock';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
 import * as jpegDecode from './geminiJpegDecode';
 import { createGeminiFrameMapping, cropGeminiFocusWindow, GEMINI_SURGICAL_FOCUS_LIMITS, measureGeminiFocusWindowAnchors, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
@@ -41,7 +41,7 @@ async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | n
     sent.push(String(init.body));
     return output(replyBytes);
   });
-  const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow });
+  const adapter = createExperimentalGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow });
   const identity = await adapter.status(signal());
   const result = await adapter.imageEdit({ ...base, mask: mask ? asset('mask', mask) : null, imageService: identity, ...(singlePaneCrop ? { singlePaneCrop } : {}) }, signal());
   expect(sent).toHaveLength(1);
@@ -50,7 +50,7 @@ async function run(focusWindow: 'off' | 'auto' | undefined, mask: Uint8Array | n
 
 describe('Gemini focus window service option', () => {
   it('defaults off with the pinned v3 identity and selects the v4 identity only when asked', async () => {
-    const statusOf = async (options: Partial<Parameters<typeof createExperimentalGeminiFullFrameImageService>[0]>) => (await createExperimentalGeminiFullFrameImageService({ ...options, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async () => catalog()) }).status(signal())).executionRevision;
+    const statusOf = async (options: Partial<Parameters<typeof createExperimentalGeminiFullFrameImageService>[0]>) => (await createExperimentalGeminiFullFrameImageService({ model, ...options, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: vi.fn<typeof fetch>(async () => catalog()) }).status(signal())).executionRevision;
     expect(await statusOf({})).toBe('gemini-image-jpeg-full-frame-v3');
     expect(await statusOf({ focusWindow: 'off' })).toBe('gemini-image-jpeg-full-frame-v3');
     expect(await statusOf({ focusWindow: 'auto' })).toBe('gemini-image-jpeg-full-frame-v4');
@@ -59,13 +59,12 @@ describe('Gemini focus window service option', () => {
   it('refuses the focus window on carriers that bind the whole target, and unknown modes', () => {
     const options = { apiKey: 'local-test-key', maxCostMicrosPerCall: cap, focusWindow: 'auto' as const };
     expect(() => createGeminiImageService(options)).toThrow('focus window');
-    expect(() => createGeminiOriginalReferenceImageService(options)).toThrow('focus window');
     expect(() => createExperimentalGeminiFullFrameImageService({ ...options, focusWindow: 'always' as 'auto' })).toThrow('focus window');
   });
 });
 
 describe('Gemini focus window edits', () => {
-  it.each([false, true])('runs the crop-only return guards with invented detail=%s', async invented => {
+  it.each([[false, model], [true, model], [false, 'gemini-nano-banana-3'], [true, 'gemini-nano-banana-3']] as const)('runs the crop-only return guards with invented detail=%s on %s', async (invented, editModel) => {
     const source = rgba.slice(), expected = rgba.slice(), mask = new Uint8Array(rgba.length);
     for (let y = 245; y < 355; y++) for (let x = 245; x < 355; x++) {
       const at = (y * width + x) * 4;
@@ -74,17 +73,17 @@ describe('Gemini focus window edits', () => {
       if (invented && x >= 280 && x < 320 && y >= 278 && y < 322) expected.set([20, 20, 20], at);
     }
     const prompt = 'Remove the printed mark and continue the adjacent surface.';
-    const plan = selectGeminiFullFramePlan(width, height, mask, prompt, 'auto', 'auto', false, source, true)!;
+    const plan = selectGeminiFullFramePlan(width, height, mask, prompt, 'auto', 'auto', editModel, source, true)!;
     const { width: w, height: h } = plan.canvas;
     const edited = prepareGeminiFullFrame(cropGeminiFocusWindow(expected, plan.focus!), plan.mapping);
     const reply = jpeg.encode({ width: w, height: h, data: edited }, 100).data;
     const sent: string[] = [];
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
-      if (init?.method !== 'POST') return catalog();
+      if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${editModel}` }] }), { status: 200 });
       sent.push(String(init.body));
-      return output(reply);
+      return Response.json({ ...await output(reply).json(), model: editModel });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const scoped = { ...base, prompt, source: asset('source', source), mask: asset('mask', mask),
       imageService, cropOnly: true as const, maxCostMicros: 250_000 };
@@ -105,10 +104,11 @@ describe('Gemini focus window edits', () => {
       expect(pixels.some((value, i) => value !== source[i] && (i % 4 === 3 || !mask[(i & ~3) + 3]))).toBe(false);
     }
     expect(sent).toHaveLength(1);
-    expect(JSON.parse(sent[0]!)).toMatchObject({
-      response_format: { image_size: '1K' },
-      generation_config: { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' },
-    });
+    // Nano Banana 3 rejects max_output_tokens, so its crop-only body carries only the thinking level and tool choice.
+    expect(JSON.parse(sent[0]!)).toMatchObject({ model: editModel, response_format: { image_size: '1K' } });
+    expect(JSON.parse(sent[0]!).generation_config).toEqual(editModel === model
+      ? { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' }
+      : { thinking_level: 'minimal', tool_choice: 'none' });
   });
 
   it('decodes a nearby admitted JPEG canvas for crop-only and preserves native permission', async () => {
@@ -146,7 +146,7 @@ describe('Gemini focus window edits', () => {
     });
     const decode = vi.spyOn(jpegDecode, 'decodeGeminiJpeg');
     try {
-      const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+      const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
       const imageService = await adapter.status(signal());
       const request = { ...base, source: { ...base.source, ...encodeGeneralImagePixels(width, height, source)! },
         mask: { id: 'mask', name: 'mask', role: 'mask' as const, ...encodeGeneralImagePixels(width, height, mask)! },
@@ -234,7 +234,8 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) m[(y * w + x) * 4 + 3] = 255;
       return m;
     };
-    // T1 warehouse bank (840x634 inside 1380x698): padded crop > 1024 -> 2K 3:2 (2528x1696).
+    // T1 warehouse bank (840x634 inside 1380x698): padded crop > 1024 -> 2K 3:2 (2528x1696), the closest admitted ratio
+    // whose window exceeds 1024 px (4:3 and 5:4 windows stay under 1024 in this 698 px tall frame).
     const t1 = selectGeminiFullFramePlan(1380, 698, rectMask(1380, 698, 500, 32, 840, 634), 'Make the glass look real.', 'auto', 'auto');
     expect(t1?.imageSize).toBe('2K');
     expect(t1?.canvas).toMatchObject({ width: 2528, height: 1696 });
@@ -323,7 +324,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       sent.push(String(init.body));
       return output(idealReply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const identity = await adapter.status(signal());
     expect(identity.executionRevision).toBe(GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION);
 
@@ -420,7 +421,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       sent.push(String(init.body));
       return output(reply);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const baseReq = {
       ...base,
@@ -449,8 +450,11 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
     expect(sent).toHaveLength(1);
     const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
-    expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+    // A single-target clean plate drops the mask image and names the area in the brief (igwire).
+    expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image']);
     const brief = body.input[0]!.text!;
+    expect(brief).toMatch(/On the single defect in the [a-z-]+(?: part)? of Image 1, leaving every neighbouring object exactly as it is, /u);
+    expect(brief).not.toMatch(/\d+–\d+/u);
     expect(body.input[1]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
     expect(brief).toMatch(new RegExp(`^Edit Image 1 in place to return the ${w}x${h} px photograph`, 'u'));
     expect(brief).toContain('leaving the reconstructed surface blank');
@@ -532,7 +536,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       sent.push(String(init.body));
       return output(replyBytes);
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(signal());
     const result = await adapter.imageEdit({
       ...base,
@@ -558,5 +562,30 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
       texturedCrop: `${surgicalTextured.focus!.width}x${surgicalTextured.focus!.height}`,
       sparseCrop: `${surgicalSparse.focus!.width}x${surgicalSparse.focus!.height}`,
     });
+  });
+});
+
+describe('Gemini regional removal at the photo frame', () => {
+  const sentBrief = async (y0: number) => {
+    const mask = new Uint8Array(rgba.length);
+    for (let y = y0; y < y0 + 110; y++) for (let x = 245; x < 355; x++) mask[(y * width + x) * 4 + 3] = 255;
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return output(Buffer.from(jpeg.encode({ width: 1024, height: 1024, data: new Uint8Array(1024 * 1024 * 4).fill(128) }, 90).data));
+    });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(signal());
+    await adapter.imageEdit({ ...base, prompt: 'the surface under the cable', patchKind: 'remove', mask: asset('mask', mask),
+      imageService, cropOnly: true, quality: 'low', maxCostMicros: 250_000 }, signal()).catch(() => null);
+    expect(sent).toHaveLength(1);
+    const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
+    return body.input.filter(part => part.type === 'text').map(part => part.text!).join('\n');
+  };
+  it('names the frame side a zone runs into, and only then', async () => {
+    expect(await sentBrief(0)).toContain('the surface under the cable. Match');
+    expect(await sentBrief(0)).toMatch(/identical\. Leave anything cut off by the top edge as it is\.$/mu);
+    expect(await sentBrief(245)).not.toContain('cut off by');
   });
 });

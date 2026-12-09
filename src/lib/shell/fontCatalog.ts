@@ -522,7 +522,7 @@ export function fontBrowserListKeyboardAction(
   }
 }
 
-export function browserLocalFontAccessHost(): LocalFontAccessHost | null {
+function browserLocalFontAccessHost(): LocalFontAccessHost | null {
   if (typeof window === 'undefined') {
     return null;
   }

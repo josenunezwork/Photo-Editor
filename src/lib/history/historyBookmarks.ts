@@ -399,12 +399,17 @@ export function persistHistoryBookmarks(
       });
     }
 
-    const serialized = JSON.stringify({
-      version: HISTORY_BOOKMARKS_STORAGE_VERSION,
-      documents: retainedDocuments
-        .sort((a, b) => b.updatedAt - a.updatedAt)
-        .slice(0, MAX_STORED_DOCUMENTS),
-    } satisfies HistoryBookmarkEnvelope);
+    const documents = retainedDocuments
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_STORED_DOCUMENTS);
+    let serialized = JSON.stringify({ version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents } satisfies HistoryBookmarkEnvelope);
+    // The byte ceiling evicts like the document-count ceiling: least recently saved first, so other
+    // documents' older lists can never leave the newest list runtime-only. Only the written
+    // document's own list, alone over the ceiling, falls back.
+    while (serialized.length > MAX_STORAGE_BYTES && documents.length > 1 && documents[documents.length - 1]?.documentId !== documentId) {
+      documents.pop();
+      serialized = JSON.stringify({ version: HISTORY_BOOKMARKS_STORAGE_VERSION, documents } satisfies HistoryBookmarkEnvelope);
+    }
 
     if (serialized.length > MAX_STORAGE_BYTES) {
       return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };

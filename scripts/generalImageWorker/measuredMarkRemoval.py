@@ -128,25 +128,108 @@ def _removal_directional_grain(rgb, residual, far, med, box, strip_shape):
     return grain[..., None] * (gains[0] + gains[1]) / 2
 
 
-def _removal_has_occluder(rgb, mask, backdrop):
+def _removal_clean_backdrop_colors(bg):
+    # Drop <1% per-channel quantiles and <1% 3D colour bins so rare surround highlights or rim bleed
+    # cannot mask an occluder's colour inside the backdrop KD-tree.
+    if len(bg) < 32:
+        return np.unique(bg, axis=0)
+    lo = np.percentile(bg, 1, axis=0)
+    hi = np.percentile(bg, 99, axis=0)
+    in_q = np.all((bg >= lo) & (bg <= hi), axis=1)
+    trimmed = bg[in_q] if int(in_q.sum()) >= max(16, int(len(bg) * 0.5)) else bg
+    min_bin = max(2, int(np.ceil(len(trimmed) * 0.01)))
+    for shift in (4, 5):
+        q = trimmed >> shift
+        keys = (q[:, 0].astype(np.int32) << 8) | (q[:, 1].astype(np.int32) << 4) | q[:, 2].astype(np.int32)
+        counts = np.bincount(keys, minlength=4096)
+        keep = counts[keys] >= min_bin
+        if int(keep.sum()) >= max(16, int(len(trimmed) * 0.5)):
+            return np.unique(trimmed[keep], axis=0)
+    return np.unique(trimmed, axis=0)
+
+
+def _removal_band_transmission(rgb_f, inner, outer):
+    # Pair each inner-band pixel with its nearest outer-band pixel across the mark edge and fit one shared
+    # slope g over the mean-centred RGB: translucent ink gives I = g * B + (1 - g) * ink with g = 1 - alpha.
+    if int(inner.sum()) < 48 or int(outer.sum()) < 48:
+        return None
+    _, (iy, ix) = ndimage.distance_transform_edt(~outer, return_indices=True)
+    ys, xs = np.nonzero(inner)
+    inside = rgb_f[ys, xs]
+    beside = rgb_f[iy[ys, xs], ix[ys, xs]]
+    luma = beside @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    if float(luma.std()) < 6.0:
+        return None
+    # Ink shifts the mean colour; the substrate itself seen through a loose mask does not.
+    if float(np.max(np.abs(inside.mean(axis=0) - beside.mean(axis=0)))) < 12.0:
+        return 1.0, 1.0
+    b = (beside - beside.mean(axis=0)).ravel()
+    i = (inside - inside.mean(axis=0)).ravel()
+    bb = float(b @ b)
+    ii = float(i @ i)
+    if bb <= 0 or ii <= 0:
+        return 0.0, 0.0
+    return float(b @ i) / bb, float(b @ i) / np.sqrt(bb * ii)
+
+
+def _removal_substrate_transmits(rgb, mask, distance):
+    """True when substrate structure crossing the mark edge continues inside it at one attenuated contrast.
+
+    An opaque sticker hides the substrate (slope near 0, no correlation); a mask drawn loose around a sticker
+    shows the substrate itself (slope near 1) at one depth and the sticker at another. Only ink through which
+    the same edges are seen at the same 0.12..0.88 transmission at two depths counts as translucent.
+    """
+    rgb_f = rgb.astype(np.float32)
+    depth = ndimage.distance_transform_edt(mask)
+    outer = (distance >= 1.5) & (distance <= 3.5)
+    slopes = []
+    for lo, hi in ((1.5, 2.5), (3.5, 4.5)):
+        fit = _removal_band_transmission(rgb_f, (depth >= lo) & (depth <= hi), outer)
+        if fit is None:
+            return False
+        slope, correlation = fit
+        if not (0.12 <= slope <= 0.88 and correlation >= 0.85):
+            return False
+        slopes.append(slope)
+    return abs(slopes[0] - slopes[1]) <= 0.15
+
+
+def _removal_has_occluder(rgb, mask, backdrop, *, allow_multicolor=False, distance=None):
     # Flat colour that occupies a connected interior and has no close analogue in the surround
     # is evidence of a covering mark. An isolated outlier or a textured glyph is insufficient.
     core = ndimage.binary_erosion(mask, iterations=2)
     if not np.any(core):
         return False
-    distance, _ = spatial.cKDTree(np.unique(backdrop, axis=0)).query(rgb[core], p=np.inf)
+    dist = distance if distance is not None else ndimage.distance_transform_edt(~mask)
+    outer = (dist > 4) & (dist <= 24)
+    ring = (dist > 0) & (dist <= 24)
+    # Exclude 1..4 px rim bleed when backdrop is the full 1..24 px surround and enough outer context exists.
+    if (distance is not None or len(backdrop) == int(ring.sum())) and int(outer.sum()) >= 32:
+        bg = rgb[outer]
+    else:
+        bg = backdrop
+    tree_colors = _removal_clean_backdrop_colors(bg)
+    if len(tree_colors) == 0:
+        return False
+    cand_dist, _ = spatial.cKDTree(tree_colors).query(rgb[core], p=np.inf)
     candidates = np.zeros_like(mask)
-    candidates[core] = distance >= 24
+    candidates[core] = cand_dist >= 24
     if not candidates.any():
         return False
+    min_size = max(16, core.sum() * 0.20)
     # Printing on a sticker can have more contrast than the sticker itself. Test the base colour separately.
     dominant = np.median(rgb[candidates], axis=0)
     base_color = np.max(np.abs(rgb.astype(np.int16) - dominant), axis=2) <= 12
     labels, count = ndimage.label(candidates & base_color)
+    if count > 0 and np.bincount(labels.ravel(), minlength=count + 1)[1:].max() >= min_size:
+        return True
+    if not allow_multicolor:
+        return False
+    # After unmix fails on a textured backdrop, a connected multi-colour occluder (printed sticker or shaded cable) qualifies.
+    labels, count = ndimage.label(candidates)
     if count == 0:
         return False
-    sizes = np.bincount(labels.ravel(), minlength=count + 1)
-    return sizes[1:].max() >= max(16, core.sum() * 0.20)
+    return np.bincount(labels.ravel(), minlength=count + 1)[1:].max() >= min_size
 
 
 def _removal_has_periodic_vent_pattern(rgb, mask):
@@ -616,6 +699,87 @@ def _removal_delegate_periodic_vent(source, mask, output, measurements):
     return False
 
 
+_TEXTURE_PATCH = 4
+_TEXTURE_MAX_MASK_PIXELS = 60000
+_TEXTURE_MAX_CANDIDATES = 6000
+
+
+def _removal_is_long_thin(mask):
+    """True for a long thin structure (a cable or strand): mean stroke width under 20 px and length over 4 widths."""
+    area = int(mask.sum())
+    edge = int((mask & ~ndimage.binary_erosion(mask, border_value=0)).sum())
+    if area == 0 or edge == 0:
+        return False
+    width = max(1.0, 2.0 * area / edge)
+    return width < 20.0 and area / (width * width) >= 4.0
+
+
+def _removal_synthesise_texture(rgb, mask):
+    """Texture-fill a small blob in one pass. Returns the filled rgb, or None.
+
+    Large or long thin marks (a cable) get no result: patches pasted without blending read as blocks there,
+    and a refusal lets a real inpainter or another method take the region.
+    """
+    if int(mask.sum()) > _TEXTURE_MAX_MASK_PIXELS or _removal_is_long_thin(mask):
+        return None
+    return _removal_synthesise_texture_pass(rgb, mask)
+
+
+def _removal_synthesise_texture_pass(rgb, mask, blocked=None):
+    """Fill `mask` by copying best-matching patches from nearby intact pixels (exemplar synthesis).
+
+    Used when LaMa is not available. Copies real source texture, so the fill keeps the surround's
+    grain and variance instead of a flat colour. Returns None when it cannot run safely.
+    """
+    h, w = mask.shape
+    if int(mask.sum()) > _TEXTURE_MAX_MASK_PIXELS:
+        return None
+    r = _TEXTURE_PATCH
+    p = 2 * r + 1
+    pad = ((r, r), (r, r))
+    work = np.pad(rgb.astype(np.float32), pad + ((0, 0),), mode="edge")
+    hole = mask if blocked is None else (mask | blocked)
+    unknown = np.pad(hole, pad, mode="constant", constant_values=False)
+    known = ~unknown
+    blk = np.pad(np.zeros_like(mask) if blocked is None else blocked, pad, mode="constant", constant_values=False)
+    # Candidate centres: patches fully made of intact pixels, within reach of the mask.
+    full = ndimage.minimum_filter(known.astype(np.uint8), size=p, mode="constant", cval=0) > 0
+    full[:r], full[-r:], full[:, :r], full[:, -r:] = False, False, False, False
+    reach = ndimage.distance_transform_edt(~unknown) <= 56
+    cy, cx = np.nonzero(full & reach)
+    if len(cy) < 16:
+        return None
+    cap = _TEXTURE_MAX_CANDIDATES if int(mask.sum()) <= 20000 else _TEXTURE_MAX_CANDIDATES // 2
+    if len(cy) > cap:
+        pick = np.random.default_rng(0).choice(len(cy), cap, replace=False)
+        cy, cx = cy[pick], cx[pick]
+    offs = np.arange(-r, r + 1)
+    py = cy[:, None, None] + offs[None, :, None]
+    px = cx[:, None, None] + offs[None, None, :]
+    cand = work[py, px]
+    pending = np.pad(mask, pad, constant_values=False)
+    confidence = known.astype(np.float32)
+    guard = int(mask.sum()) + 8
+    while pending.any() and guard > 0:
+        guard -= 1
+        edge = pending & ndimage.binary_dilation(~pending & ~blk, structure=np.ones((3, 3), bool))
+        ys, xs = np.nonzero(edge)
+        if len(ys) == 0:
+            return None
+        score = np.array([confidence[y - r:y + r + 1, x - r:x + r + 1].sum() for y, x in zip(ys, xs)])
+        y, x = ys[int(np.argmax(score))], xs[int(np.argmax(score))]
+        win = work[y - r:y + r + 1, x - r:x + r + 1]
+        ok = (~pending & ~blk)[y - r:y + r + 1, x - r:x + r + 1]
+        ssd = (((cand - win[None]) ** 2).sum(axis=3) * ok[None]).sum(axis=(1, 2))
+        best = cand[int(np.argmin(ssd))]
+        fill = pending[y - r:y + r + 1, x - r:x + r + 1]
+        win_view = work[y - r:y + r + 1, x - r:x + r + 1]
+        win_view[fill] = best[fill]
+        confidence[y - r:y + r + 1, x - r:x + r + 1][fill] = max(0.1, float(score.max()) / (p * p))
+        pending[y - r:y + r + 1, x - r:x + r + 1] = False
+    return np.clip(np.rint(work[r:-r, r:-r]), 0, 255).astype(np.uint8)
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -655,7 +819,7 @@ def edit(images, context):
             if not _removal_has_mark(rgb, mask, uniform_samples):
                 return finish("No mark found to remove.")
             # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank when the guard is enabled.
-            if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
+            if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples, distance=distance) and _removal_has_periodic_vent_pattern(rgb, mask):
                 if _removal_delegate_periodic_vent(source, mask, output, measurements):
                     return finish("Reconstructed repeating vent or louver pattern via verified periodic donor.")
                 return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
@@ -668,7 +832,13 @@ def edit(images, context):
         if span <= 12:
             return finish("The mark boundary crosses a different surface.")
 
-    opaque = _removal_has_occluder(rgb, mask, samples)
+    opaque = _removal_has_occluder(rgb, mask, samples, distance=distance)
+    if opaque and _removal_substrate_transmits(rgb, mask, distance):
+        # Dense translucent ink is flat enough to pass the occluder test, but the substrate's edges show
+        # through it. Unmix first; if no fit is established, the multicolour re-check below restores the
+        # occluder route unchanged.
+        opaque = False
+        measurements["translucentInkEvidence"] = 1
     if not opaque:
         evidence = {}
         unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
@@ -696,6 +866,9 @@ def edit(images, context):
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 
+        if span > 12:
+            opaque = _removal_has_occluder(rgb, mask, samples, allow_multicolor=True, distance=distance)
+
     if opaque and _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
         if _removal_delegate_periodic_vent(source, mask, output, measurements):
             return finish("Reconstructed repeating vent or louver pattern via verified periodic donor.")
@@ -706,4 +879,11 @@ def edit(images, context):
         output[mask, :3] = result["pixels"][mask, :3]
         measurements.update(result["measurements"], removalMethod=3)
         return finish("Reconstructed texture covered by an opaque mark.")
+    if opaque:
+        # No qualified LaMa: never leave a flat colour where texture existed. Synthesise from intact context.
+        texture = _removal_synthesise_texture(rgb, mask)
+        if texture is not None:
+            output[mask, :3] = texture[mask]
+            measurements.update(removalMethod=4, textureSynthesis=1, textureTiles=1)
+            return finish("Synthesised texture for the area covered by an opaque mark from nearby intact texture.")
     return finish("The available methods could not establish a supported removal.")

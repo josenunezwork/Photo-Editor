@@ -21,6 +21,10 @@ export interface ProjectWaiting {
   readonly label: string;
   readonly compactLabel?: string;
   readonly leftToProcess?: number;
+  /** A live run's settled share of its photos (0..1), the same count its label says; absent once the run ends. */
+  readonly progress?: number;
+  /** Unkept, unheld results of a finished run: the number in the label, for an action that keeps them all. */
+  readonly readyCount?: number;
   /** Review offers Resume for this run, so the strip's action says so. */
   readonly resumable?: true;
   readonly destination: ProjectWaitingDestination;
@@ -144,6 +148,8 @@ export function selectProjectWaitingReview(
   looks?: readonly ProjectLookLabel[],
   project?: Pick<LibraryProject, 'documents'>,
   holdsByJobId?: ReadonlyMap<string, ProjectWaitingHolds>,
+  /** Photos the person settled themselves (the Fix ledger, still on that head): no longer an open check. */
+  fixedPhotoIds?: ReadonlySet<string>,
 ): ProjectWaitingReviewSelection {
   const ordered = orderedProjectWaitingMethods(jobs);
   const first = ordered[0];
@@ -159,7 +165,7 @@ export function selectProjectWaitingReview(
     if (!items) return [];
     const key = reviewLookKey(job);
     const newerResults = key ? settledByLook.get(key) ?? new Set<string>() : undefined;
-    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id));
+    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id), fixedPhotoIds);
     // Only a settled result on the live head supersedes work from a compatible earlier run.
     if (key && newerResults) {
       for (const id of run.settledPhotoIds) newerResults.add(id);
@@ -255,12 +261,14 @@ function readWaitingRun(
   refsById: ReadonlyMap<string, LibraryProject['documents'][number]> | undefined,
   newerResults?: ReadonlySet<string>,
   holds?: ProjectWaitingHolds,
+  fixedPhotoIds?: ReadonlySet<string>,
 ) {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
   if (live && job.batchSummary?.candidateStorageBytes !== undefined) {
     return {
       waiting: { label: COPY.preparing(job.batchSummary.completed, targets.length),
+        progress: job.batchSummary.completed / Math.max(1, targets.length),
         destination: { kind: 'review' as const, jobId: job.id, section: 'progress' as const } },
       checkPhotoIds: [],
       settledPhotoIds: [],
@@ -315,14 +323,14 @@ function readWaitingRun(
       if (holds?.get(ordinal) === target.documentRefId) held++;
       else ready++;
     }
-    else if (state !== 'kept' && state !== 'undone' && !staleLook
+    else if (state !== 'kept' && state !== 'undone' && !staleLook && !fixedPhotoIds?.has(target.documentRefId)
       && (settled || job.status === 'succeeded')) checkPhotoIds.push(target.documentRefId);
   }
   const result = (waiting: ProjectWaiting | null) => ({ waiting, checkPhotoIds, settledPhotoIds, stalePhotoIds });
   const review = (section: ProjectMethodReviewSection, label: string): ProjectWaiting => ({
     label, destination: { kind: 'review', jobId: job.id, section },
   });
-  if (live) return result(review('progress', COPY.preparing(done, targets.length)));
+  if (live) return result({ ...review('progress', COPY.preparing(done, targets.length)), progress: done / Math.max(1, targets.length) });
   // The run summary will carry why a run stopped (for example 'storage-full'); read it structurally until the field is typed.
   const recordedHold = (job.batchSummary as { readonly holdReason?: unknown } | undefined)?.holdReason;
   const holdReason = typeof recordedHold === 'string' ? recordedHold : undefined;
@@ -335,7 +343,7 @@ function readWaitingRun(
     const label = paused ? COPY.pausedAt(done, targets.length, ready) : COPY.stoppedAt(done, targets.length, ready, reason);
     return result({ ...review('stopped', label), compactLabel: paused ? COPY.pausedCompact : COPY.stoppedCompact, resumable: true, ...pendingNote });
   }
-  if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
+  if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), readyCount: ready, ...pendingNote });
   if (held) return result({ ...review('ready', COPY.held(held)), ...pendingNote });
   // Resume lives in Review; the strip's own action stays Review, so the label only says a resume is offered there.
   if (stopped) {

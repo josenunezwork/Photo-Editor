@@ -1,0 +1,280 @@
+// The contract between the editor store and whoever owns the GPU resources behind a document
+// (the canvas host in the app, a spy in tests). The store publishes model changes; every pixel,
+// mask and snapshot those changes need is reached through this interface, resolved afresh from
+// `resourceBridge` on each history invocation so a restored GL context owns redo and undo.
+// Types only: nothing here runs.
+import type { DrawableKind } from '@/engine/Compositor';
+import type { LayerSelectionPixels } from '@/engine/CompositorReadback';
+import type { CaptureRawTextureTilesOptions, RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
+import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
+import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
+import type { BenchmarkResult, PerfStats } from '@/lib/platform/perfStats';
+import type { Document } from '@/model/Document';
+import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
+import type { HistogramData } from '@/model/Histogram';
+import type { Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
+import type { BlendMode } from '@/model/types';
+
+/** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
+export interface ScopeSourceData {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export interface LayerResourceBridge {
+  /** Canvas-owned checked whole-document geometry host. A missing host refuses
+   * manual geometry; it never permits an unchecked resource fallback. */
+  executeManualDocumentGeometry?: (operation: DocumentGeometryOperation) => void;
+  createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
+  /** Atomically allocate, upload, and attest pixels for a source that is not live yet. */
+  installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
+  /** Non-blocking sibling of {@link installLayerPixelsChecked} for large raster publications. */
+  installLayerPixelsCheckedAsync?: (
+    layer: Layer,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly stripRows?: number;
+      readonly onProgress?: (fraction: number) => void;
+    },
+  ) => Promise<boolean>;
+  /** Atomically stage, install, and attest replacement pixels without disturbing a live source on failure. */
+  replaceLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
+  /** Exact native snapshot and checked restoration for source-size changes. */
+  readonly maxTextureSize?: number;
+  captureLayerResourceSnapshot?: (layerId: string, maxBytes: number) => LayerResourceSnapshot | null;
+  restoreLayerResourceSnapshotChecked?: (snapshot: LayerResourceSnapshot, maxBytes: number) => void;
+  /** Duplicate a raster source and/or a non-raster layer's mask backing entry. */
+  duplicateLayer: (sourceId: string, target: Layer) => void;
+  disposeLayer: (layerId: string) => void;
+  /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
+  disposeBackup: (backupId: string) => void;
+  /** Exact GPU check that a layer's resident mask equals top-down alpha8 bytes. */
+  layerMaskMatchesAlpha8?: (layerId: string, width: number, height: number, alpha8: Uint8Array) => boolean;
+  /** Exact CPU-native retained raster history tiles. */
+  captureDrawableTiles?: (
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => RawTextureTileSnapshot[];
+  captureDrawableTilePair?: (
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
+  restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
+  restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
+  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  rotateLayer: (layerId: string, clockwise: boolean) => void;
+  clearLayer: (layerId: string) => void;
+  createMask: (layer: Layer, fill: number) => void;
+  /** Non-blocking checked mask installation for unpublished regional layers. */
+  installLayerMaskCheckedAsync?: (
+    layer: Layer,
+    width: number,
+    height: number,
+    alpha8: Uint8Array,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly stripRows?: number;
+    },
+  ) => Promise<boolean>;
+  deleteMask: (layerId: string) => void;
+  copyLayer: (sourceId: string, targetId: string) => void;
+  /** GPU-only pre-gesture backup copy without synchronous readback stall. */
+  stageLayerBackup?: (sourceId: string, targetId: string) => boolean;
+  restoreLayer: (sourceId: string, targetId: string) => void;
+  /** Checked copy/restore used by transactional raster mutations. */
+  copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
+  restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
+  replaceLayer: (sourceId: string, targetId: string) => void;
+  copyMask: (layerId: string, targetId: string) => void;
+  restoreMask: (sourceId: string, layerId: string) => void;
+  replaceMask: (sourceId: string, layerId: string) => void;
+  /** Canonical top-left source-grid coverage for native selection and copy workflows. */
+  uploadMaskTopDown?: (layerId: string, width: number, height: number, data: Float32Array) => void;
+  /** Legacy GL row order retained for existing automation resource contracts. */
+  uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
+  /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
+  readEffectiveMaskPixelsAsync?: (layer: Layer, signal: AbortSignal) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
+  isDocumentEditActive?: () => boolean;
+  readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
+  applyMask: (layerId: string) => void;
+  applyCoverage: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    coverage: Uint8Array,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+    blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
+  ) => void;
+  /**
+   * Dirty-rect brush composite: recomposite only `rect` (source pixel space) from the
+   * pre-stroke `backupId` snapshot. `coverage` holds only the rect sub-region bytes. The
+   * drawable must NOT be restored first — the backup is read as the paint source.
+   */
+  applyCoverageRegion: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+    blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
+  ) => void;
+  applySelectionCoverage?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array | null,
+    color: readonly [number, number, number, number],
+    erase: boolean,
+  ) => boolean;
+  beginSelectionEditDifference?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    rect: { x: number; y: number; w: number; h: number },
+  ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
+  applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
+  /**
+   * The Gradient tool's fill drawn by a shader. `selection` is passed only when the
+   * drawable maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the `applyImage` fill.
+   */
+  applyGradient?: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: import('@/engine/gl/gradientFill').GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
+  ) => boolean;
+  /**
+   * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
+   * sampling the pre-gesture `sourceId` snapshot, so texels outside the rect are
+   * never rewritten from an 8-bit buffer. `pixels` holds only the rect
+   * sub-region bytes. Returns false when the seam is unavailable (missing or
+   * mismatched resources), in which case the caller keeps `applyImage`.
+   */
+  applyImageRegion?: (
+    layerId: string,
+    kind: DrawableKind,
+    sourceId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    pixels: Uint8Array,
+    opacity: number,
+    replace?: boolean,
+  ) => boolean;
+  applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
+  resampleDrawable: (
+    layerId: string,
+    kind: DrawableKind,
+    sourceRect: { x: number; y: number; w: number; h: number },
+    nextWidth: number,
+    nextHeight: number,
+  ) => void;
+  invalidateEffectCache: (nodeId: string) => void;
+  invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
+  captureHistogram: (layer: Layer) => HistogramData | null;
+  captureCurveInput?: (layerId: string, nodeId: string) => ScopeSourceData | null;
+  captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
+  captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
+  captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
+  getPerfStats: () => PerfStats | null;
+  runBenchmark: (iterations?: number) => BenchmarkResult | null;
+  /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
+  beginLazyLayerBackup?: (sourceId: string, targetId: string) => boolean;
+  beginLazyMaskBackup?: (layerId: string, targetId: string) => boolean;
+  stageCloneMergedSource?: (document: Document) => boolean;
+  applyGpuBrushDabs?: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    strokeKey: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    dabs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly radiusX: number;
+      readonly radiusY: number;
+      readonly flow: number;
+      readonly hardness: number;
+      readonly pencil: boolean;
+    }[],
+    restyle: boolean,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+    blendMode?: BlendMode,
+    effect?: PaintCoverageEffect,
+    /** The stroke's selection, when its layer maps to the document by translation alone. */
+    selectionClip?: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
+  ) => boolean;
+  applyGpuCloneDabs?: (
+    layerId: string,
+    backupId: string,
+    strokeKey: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    dabs: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly radiusX: number;
+      readonly radiusY: number;
+      readonly flow: number;
+      readonly hardness: number;
+      readonly pencil: boolean;
+    }[],
+    restyle: boolean,
+    opacity: number,
+    sampleMerged: boolean,
+    sampleOffset: { readonly x: number; readonly y: number },
+    layerGeometry: {
+      readonly offset: { readonly x: number; readonly y: number };
+      readonly rotation: number;
+      readonly size: { readonly w: number; readonly h: number };
+    },
+  ) => boolean;
+  beginCaptureDrawableTilePairAsync?: (
+    layerId: string,
+    kind: DrawableKind,
+    beforeSourceId: string,
+    afterSourceId: string,
+    rects: readonly { x: number; y: number; width: number; height: number }[],
+    options?: CaptureRawTextureTilesOptions,
+  ) => {
+    pollReady: () => boolean;
+    finishSync: () => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
+    cancel: () => void;
+  } | null;
+}

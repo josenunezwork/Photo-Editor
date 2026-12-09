@@ -105,7 +105,7 @@ export const MAX_SAVED_SELECTION_NAME_LENGTH = 64;
 const MAX_RLE_RUN = 255;
 
 export function isSavedSelectionEncoding(value: unknown): value is SavedSelectionEncoding {
-  return value === 'raw8' || value === 'rle8';
+  return (SAVED_SELECTION_ENCODINGS as readonly unknown[]).includes(value);
 }
 
 /**

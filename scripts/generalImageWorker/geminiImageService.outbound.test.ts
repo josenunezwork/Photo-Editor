@@ -76,14 +76,107 @@ describe('Gemini outbound request bytes', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const padded = await outboundDigest(createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }),
+    const padded = await outboundDigest(createGeminiImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }),
       { version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound', intentEpoch: 0, prompt: 'Recolor the panel.', ...fixture(96, 64), maxCostMicros: cap }, sent);
     sent.length = 0;
-    const fullFrameAdapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const fullFrameAdapter = createExperimentalGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const identity = await fullFrameAdapter.status(new AbortController().signal);
     const fullFrame = await outboundDigest(fullFrameAdapter,
       { version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound', intentEpoch: 0, prompt: 'Recolor the panel.', ...fixture(240, 240), maxCostMicros: cap, imageService: identity }, sent);
     expect({ padded, fullFrame }).toEqual({ padded: 'f1038ddd2a584d50ded722f37b7728d3b2ebb8926bb221cc9000b2adba3fc136', fullFrame: '360b7936a3e4e582a9b79f92c59816c9435eb79a240b4cdff3fa0078f1d6239f' });
+  });
+
+  it('pins the regional removal wire: one JPEG q=92 crop, no mask image, place-anchored brief (igwire 2026-12-06; w2-maskgate 2026-12-07)', async () => {
+    // Deliberate pin change: regional removal, clean-plate and harmonise crops moved from RGBA PNG source + black/white mask
+    // PNG to a single JPEG q=92 source with the mask area named in text (live probe: the mask image tripled exterior drift).
+    const width = 400, height = 300;
+    const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([(x * 7 + y * 3) % 256, (x * 2 + y * 11) % 256, (x * 5 + 40) % 256, 255], offset);
+      if (x >= 180 && x < 220 && y >= 130 && y < 160) maskBytes[offset + 3] = 255;
+    }
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    const digest = await outboundDigest(adapter, {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
+      source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(width, height, maskBytes)!, id: 'mask', name: 'Mask', role: 'mask' },
+      imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
+    }, sent);
+    const body = JSON.parse(sent[0]!) as { input: { type: string; mime_type?: string; text?: string }[] };
+    expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
+    expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* On the single defect in the centre of Image 1, leaving every neighbouring object exactly as it is, remove that defect/u);
+    expect(digest).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
+  });
+
+  it('sends Nano Banana 3 the same regional removal wire shape on its own model, with no max_output_tokens', async () => {
+    const width = 400, height = 300;
+    const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([(x * 7 + y * 3) % 256, (x * 2 + y * 11) % 256, (x * 5 + 40) % 256, 255], offset);
+      if (x >= 180 && x < 220 && y >= 130 && y < 160) maskBytes[offset + 3] = 255;
+    }
+    const nb3 = 'gemini-nano-banana-3';
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return new Response(JSON.stringify({ models: [{ name: `models/${nb3}` }] }), { status: 200 });
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ model: nb3, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    expect(imageService.executionRevision).toMatch(/-nb3-v1$/u);
+    await outboundDigest(adapter, {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
+      source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(width, height, maskBytes)!, id: 'mask', name: 'Mask', role: 'mask' },
+      imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
+    }, sent);
+    const body = JSON.parse(sent[0]!) as { model: string; input: { type: string; mime_type?: string; text?: string }[]; generation_config: Record<string, unknown> };
+    expect(body.model).toBe(nb3);
+    expect(body.input.filter(part => part.type === 'image').map(part => part.mime_type)).toEqual(['image/jpeg']);
+    expect(body.input[0]!.text).toMatch(/^Edit Image 1 in place .* remove that defect/u);
+    expect(body.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+  });
+
+  it('a soft zone leaves the regional removal wire byte-identical, and a soft zone off the photo grid is refused before any POST', async () => {
+    const width = 400, height = 300;
+    const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length), zoneBytes = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([(x * 7 + y * 3) % 256, (x * 2 + y * 11) % 256, (x * 5 + 40) % 256, 255], offset);
+      if (x >= 180 && x < 220 && y >= 130 && y < 160) maskBytes[offset + 3] = 255;
+      zoneBytes.set([x >= 190 && x < 210 && y >= 140 && y < 150 ? 255 : 0, 0, 0, 255], offset);
+    }
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return new Response('{}', { status: 500 });
+    });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(new AbortController().signal);
+    const request: GeneralImageServiceRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
+      source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(width, height, maskBytes)!, id: 'mask', name: 'Mask', role: 'mask' },
+      imageService, cropOnly: true, quality: 'low', patchKind: 'remove', maxCostMicros: cap,
+      softZone: encodeGeneralImagePixels(width, height, zoneBytes)!,
+    };
+    expect(await outboundDigest(adapter, request, sent)).toBe('9930726e82ab6c71ab92ee8773050b0574be230d00b62b15bcda3f291b508594');
+    sent.length = 0;
+    const offGrid = { ...request, softZone: encodeGeneralImagePixels(1, 1, new Uint8Array([255, 0, 0, 255]))! };
+    await expect(adapter.imageEdit(offGrid, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    await expect(adapter.imageEdit({ ...request, patchKind: 'surgical-repair' }, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect(sent).toHaveLength(0);
   });
 
   it('admits one host-verified samePhotoReference as Image 3 on cropOnly inside the regional bound and rejects cross-photo or tampered digests fail-closed with 0 network calls', async () => {
@@ -106,7 +199,7 @@ describe('Gemini outbound request bytes', () => {
       sent.push(String(init.body));
       return new Response('{}', { status: 500 });
     });
-    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const adapter = createGeminiFullFrameImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(new AbortController().signal);
     const { ref: validRef, cropBytes } = makeSamePhotoRef(sourceBytes, width, height, { x: 16, y: 16, width: 128, height: 128 });
     const { ref: downsampledRef } = makeSamePhotoRef(sourceBytes, width, height, { x: 16, y: 360, width: 300, height: 260 });

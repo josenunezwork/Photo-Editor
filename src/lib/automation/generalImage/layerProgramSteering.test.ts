@@ -151,7 +151,8 @@ describe('layerProgramSteering', () => {
     const steeredRot = steerProgramParam(straightenBase, { kind: 'reframe-rotation', rotationDegrees: -4.2 });
     expect(steeredRot?.reframe?.kind === 'straighten' && steeredRot.reframe.rotationDegrees).toBe(-4.2);
 
-    // Color param normalization and checkbox param validation.
+    // An op the wire contract does not parse (photo-filter) offers nothing and steers nothing: the steered program
+    // would fail parseLayerProgram before the next follow-up or repair is sent.
     const colorProgram = makeProgram({
       post: [{
         id: 'adj-filter',
@@ -166,14 +167,15 @@ describe('layerProgramSteering', () => {
       paramName: 'color',
       value: ' #ABCDEF ',
     });
-    expect(steeredColor?.post[0]?.kind === 'adjust' && steeredColor.post[0].node.params.color).toBe('#abcdef');
+    expect(steeredColor).toBeNull();
+    expect(listSteerableControls(colorProgram).filter(control => control.kind === 'adjust-param' && control.layerId === 'adj-filter')).toEqual([]);
     const steeredBool = steerProgramParam(colorProgram, {
       kind: 'adjust-param',
       layerId: 'adj-filter',
       paramName: 'preserveLuminosity',
       value: false,
     });
-    expect(steeredBool?.post[0]?.kind === 'adjust' && steeredBool.post[0].node.params.preserveLuminosity).toBe(false);
+    expect(steeredBool).toBeNull();
 
     // Invalid edits return null.
     expect(steerProgramParam(base, { kind: 'adjust-param', layerId: 'missing', paramName: 'exposure', value: 0.2 })).toBeNull();

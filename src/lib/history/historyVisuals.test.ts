@@ -14,6 +14,23 @@ describe('HistoryThumbnailCache', () => {
     vi.useRealTimers();
   });
 
+  it('does not abort a later manual capture of a key whose automatic capture already finished', async () => {
+    vi.useFakeTimers();
+    const cache = new HistoryThumbnailCache();
+    cache.schedule('k', async () => ({ dataUrl: dataUrl(64) }));
+    await vi.runAllTimersAsync();
+    expect(cache.status('k')).toBe('ready');
+    cache.retain(new Set());
+    let manualSignal: AbortSignal | null = null as AbortSignal | null;
+    cache.request('k', (signal) => { manualSignal = signal; return new Promise(() => undefined); });
+    expect(cache.status('k')).toBe('pending');
+
+    cache.cancelScheduledCapture();
+
+    expect(manualSignal?.aborted).toBe(false);
+    expect(cache.status('k')).toBe('pending');
+  });
+
   it('publishes an edit synchronously without starting thumbnail capture', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Idle history source'));
     const cache = useEditorStore.getState().historyThumbnailCache;
@@ -82,6 +99,27 @@ describe('HistoryThumbnailCache', () => {
     expect(first).not.toHaveBeenCalled();
     expect(latest).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(cache.status('latest')).toBe('ready'));
+  });
+
+  it('lets a superseded automatic capture be requested again instead of staying pending', async () => {
+    vi.useFakeTimers();
+    const cache = new HistoryThumbnailCache();
+    const signals: AbortSignal[] = [];
+    const neverSettles = vi.fn((signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<null>(() => undefined);
+    });
+
+    cache.schedule('first', neverSettles);
+    await vi.runAllTimersAsync();
+    expect(cache.status('first')).toBe('pending');
+
+    cache.schedule('second', async () => ({ dataUrl: dataUrl(64) }));
+    expect(signals[0]?.aborted).toBe(true);
+    expect(cache.status('first')).toBe('placeholder');
+
+    cache.request('first', async () => ({ dataUrl: dataUrl(64) }));
+    await vi.waitFor(() => expect(cache.status('first')).toBe('ready'));
   });
 
   it('uses an LRU and accounts retained image-string bytes', async () => {

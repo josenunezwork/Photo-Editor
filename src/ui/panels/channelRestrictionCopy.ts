@@ -31,7 +31,7 @@ const UNRESTRICTED_TOOLS = joinToolLabels(toolsInFamily('channel-unrestricted'))
  * told only what is restricted will assume the rest is too, which is the claim that was false.
  */
 export const CHANNEL_RESTRICTION_SCOPE =
-  `The restriction reaches ${RESTRICTED_TOOLS}. ${UNRESTRICTED_TOOLS} write every colour channel `
+  `The restriction reaches ${RESTRICTED_TOOLS}. ${UNRESTRICTED_TOOLS} write every color channel `
   + 'whatever is targeted here.';
 
 /**

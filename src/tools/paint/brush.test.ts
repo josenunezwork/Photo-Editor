@@ -23,7 +23,10 @@ import {
   coverageToTextureBytesRegion,
   extendBrushStroke,
   forkBrushStroke,
+  selectionClipTexelShift,
   strokeCoverageSource,
+  strokeHasCoverage,
+  strokeSelectionClip,
   strokePendingDirtyRect,
   strokeDirtyRect,
   type BrushOptions,
@@ -269,7 +272,9 @@ describe('beginBrushStroke', () => {
       hash ^= byte;
       hash = Math.imul(hash, 16777619);
     }
-    expect((hash >>> 0).toString(16)).toBe('ad733a1e');
+    // Re-pinned when the pitch began to follow the pressure-sized dab (brush.pressureSpacing.test.ts):
+    // the 0.7 → 1 pressure ramp places its dabs closer together; the dab raster itself is unchanged.
+    expect((hash >>> 0).toString(16)).toBe('36821cf7');
   });
 
   it('stamps an image tip through the unchanged monotonic flow ceiling', () => {
@@ -498,5 +503,73 @@ describe('deferred GPU dab tracking and tight subtile bounds', () => {
     expect(combinedStrokeCoveredGridTileRects([singleTileStroke], 512, 512)).toEqual([
       { x: 0, y: 0, width: 256, height: 256 },
     ]);
+  });
+  it('keeps a deferred stroke under a selection clipped when it falls back to CPU rasterization', () => {
+    const width = 96;
+    const height = 64;
+    const mask = new Float32Array(width * height);
+    for (let y = 10; y < 40; y += 1) {
+      for (let x = 30; x < 70; x += 1) mask[y * width + x] = x < 40 ? (x - 29) / 11 : 1;
+    }
+    const selection = createSelectionFromMask(width, height, mask);
+    const offset = { x: 3, y: -2 };
+    const samples = [{ x: 20, y: 24, pressure: 1 }, { x: 60, y: 30, pressure: 0.6 }, { x: 88, y: 50, pressure: 1 }];
+    const run = (deferCpuRaster: boolean): BrushStroke => {
+      const brush = options({ size: 22, hardness: 40, flow: 70, deferCpuRaster });
+      const stroke = beginBrushStroke(width, height, offset, samples[0]!, brush, selection);
+      for (const sample of samples.slice(1)) extendBrushStroke(stroke, sample, brush, selection);
+      return stroke;
+    };
+    const deferred = run(true);
+    const reference = run(false);
+
+    expect(strokeSelectionClip([deferred])).toEqual({ selection, shiftX: 3, shiftY: -2 });
+    // The GPU flush receives the dab list; nothing has been stamped on the CPU yet.
+    expect(allStrokeDabs([deferred]).length).toBeGreaterThan(3);
+    expect(allStrokeDabs([reference])).toHaveLength(0);
+
+    // Reading coverage is the fallback a refused GPU flush takes.
+    const fallback = deferred.coverage;
+    let painted = 0;
+    let maxDelta = 0;
+    for (let index = 0; index < fallback.length; index += 1) {
+      if (fallback[index]! > 0) painted += 1;
+      maxDelta = Math.max(maxDelta, Math.abs(fallback[index]! - reference.coverage[index]!));
+      const x = index % width;
+      const y = Math.floor(index / width);
+      const selected = mask[(y + offset.y) * width + x + offset.x] ?? 0;
+      if (!(selected > 0)) expect(fallback[index]).toBe(0);
+    }
+    expect(painted).toBeGreaterThan(200);
+    expect(maxDelta).toBeLessThan(1e-6);
+  });
+
+  it('reads a deferred stroke that never reaches the selection as empty', () => {
+    const selection = createSelectionFromMask(64, 64, new Float32Array(64 * 64).fill(0).map((_, i) => (i % 64 >= 48 ? 1 : 0)));
+    const brush = options({ size: 8, deferCpuRaster: true });
+    const stroke = beginBrushStroke(64, 64, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, brush, selection);
+    extendBrushStroke(stroke, { x: 30, y: 40, pressure: 1 }, brush, selection);
+    expect(strokeHasCoverage(stroke)).toBe(false);
+    expect(combinedStrokeTightTileRects([stroke])).toEqual([]);
+
+    extendBrushStroke(stroke, { x: 52, y: 40, pressure: 1 }, brush, selection);
+    expect(strokeHasCoverage(stroke)).toBe(true);
+    expect(combinedStrokeTightTileRects([stroke])?.length).toBeGreaterThan(0);
+  });
+
+  it('offers the GPU selection clip only for a translation-only layer', () => {
+    const base = { offset: { x: 12.4, y: -3.5 }, rotation: 0, size: { w: 100, h: 80 } };
+    expect(selectionClipTexelShift(base, 100, 80)).toEqual({ shiftX: 12, shiftY: -3 });
+    expect(selectionClipTexelShift({ ...base, rotation: 0.2 }, 100, 80)).toBeNull();
+    expect(selectionClipTexelShift({ ...base, size: { w: 200, h: 80 } }, 100, 80)).toBeNull();
+    expect(selectionClipTexelShift({ ...base, quad: [{ x: 0, y: 0 }] }, 100, 80)).toBeNull();
+
+    const selection = createSelectionFromMask(100, 80, new Float32Array(100 * 80).fill(1));
+    const rotated = beginBrushStroke(
+      100, 80, { x: 0, y: 0 }, { x: 50, y: 40, pressure: 1 }, options({ deferCpuRaster: true }), selection, 0.2,
+    );
+    expect(strokeSelectionClip([rotated])).toBeNull();
+    expect(allStrokeDabs([rotated])).toHaveLength(0);
+    expect(strokeHasCoverage(rotated)).toBe(true);
   });
 });

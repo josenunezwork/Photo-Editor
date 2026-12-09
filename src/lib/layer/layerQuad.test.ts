@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerQuad } from '@/model/Layer';
 
 import {
+  layerMovedToPosition,
   layerQuadFromCorners,
   layerTypeSupportsQuad,
   normalizeLayerQuad,
@@ -127,5 +128,14 @@ describe('quad editing helpers', () => {
   it('builds a quad from corners only when they are renderable', () => {
     expect(layerQuadFromCorners(VALID.corners)?.corners).toEqual(VALID.corners);
     expect(layerQuadFromCorners([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }])).toBeNull();
+  });
+});
+
+describe('layerMovedToPosition', () => {
+  it('moves only the named axis and leaves a fractional other axis alone', () => {
+    const layer = createRasterLayer({ name: 'Box', width: 20, height: 20, offset: { x: 7.5, y: 10.5 } });
+
+    expect(layerMovedToPosition(layer, 'x', 30).offset).toEqual({ x: 30, y: 10.5 });
+    expect(layerMovedToPosition(layer, 'y', 30).offset).toEqual({ x: 7.5, y: 30 });
   });
 });

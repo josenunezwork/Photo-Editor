@@ -64,9 +64,9 @@ const PART_NOUN = /^(?:caps?|lids?|tops?|roofs?|domes?|handles?|doors?|drawers?|
 
 const EXCLUSION = '(?:,? (?:but )?keep(?:ing)? (?:the )?(?<exclusion>.+))?';
 /** A recolour verb says the words are a colour change, so its surface may be any word the subject carries. */
-const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:the |this |that |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+const RECOLOR = new RegExp(`^(?:recolou?r|repaint) (?:(?<pointer>this |that )|the |my )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 /** Everyday verbs ("make", "turn", "change") also set a tone or a scene, so their surface must name the subject or a part of it. */
-const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:the |this |that |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
+const EVERYDAY_RECOLOR = new RegExp(`^(?:make|turn|change|switch|paint|colou?r) (?:(?<pointer>this |that )|the |my |our |its |their )?(?<surface>.+?)${EXCLUSION}$`, 'u');
 const NON_SURFACE_WORDS = /\b(?:background|backdrop|sky|except|without|preserve|unchanged|only|and|then|with|into|on|in|of|keep|keeping)\b/u;
 
 /** "change the colour of the mailbox to navy" names the mailbox; "change the colour to navy" names the subject itself. */
@@ -76,15 +76,20 @@ function everydayRecolorWords(text: string): string {
     .replace(/^(?:change|switch|make|turn) (?:the |its |their )?colou?rs? (?:(?:to|into) )?/u, 'make the subject ');
 }
 
-function readSurfaceAndColor(text: string, everyday = false) {
+/**
+ * `pointed` is true when “this” or “that” stood where the surface goes (“make this red”, “recolour this to blue”):
+ * the words then point at what is in front of the person, the marked area or else the subject, and need no noun.
+ */
+function readSurfaceAndColor(text: string, everyday = false, pointed = false) {
   const words = text.split(' ');
-  for (let length = Math.min(words.length - 1, 3); length > 0; length--) {
+  for (let length = Math.min(words.length - (pointed ? 0 : 1), 3); length > 0; length--) {
     const colorText = words.slice(-length).join(' ');
     const rgb = colorRgb(colorText);
     if (!rgb) continue;
     const surface = words.slice(0, -length);
-    if (surface.at(-1) === 'to' || everyday && surface.at(-1) === 'into') surface.pop();
+    if (surface.at(-1) === 'to' || (everyday || pointed) && surface.at(-1) === 'into') surface.pop();
     if (everyday && surface.length > 1 && /^colou?rs?$/u.test(surface.at(-1)!)) surface.pop();
+    if (pointed && surface.length === 0) return { surface: ['subject'], rgb, colorText };
     if (!surface.length || NON_SURFACE_WORDS.test(surface.join(' '))
       || !surface.every(word => /^[\p{L}'’-]+$/u.test(word))) return null;
     return { surface, rgb, colorText };
@@ -135,7 +140,7 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
   const everyday = named ? undefined : EVERYDAY_RECOLOR.exec(everydayRecolorWords(text))?.groups;
   const match = named ?? everyday;
   if (!match?.surface) return null;
-  const edit = readSurfaceAndColor(match.surface, everyday !== undefined);
+  const edit = readSurfaceAndColor(match.surface, everyday !== undefined, match.pointer !== undefined);
   const exclusion = match.exclusion ? readSurfaceAndColor(match.exclusion) : null;
   if (!edit || match.exclusion && !exclusion) return null;
   const { surface } = edit;
@@ -151,6 +156,23 @@ export function readSubjectRecolor(words: string): SubjectRecolorRequest | null 
     || Boolean(everyday && qualifiers && !source && !/^(?:whole|entire)$/u.test(qualifiers));
   return { source: source && colorHsl(source), destination: colorHsl(edit.rgb), destinationRgb: edit.rgb,
     destinationText: edit.colorText, preserve: exclusion ? colorHsl(exclusion.rgb) : null, namesPart };
+}
+
+/** “it”, “these”, “them”: with an object marked, a pronoun can only mean the marked object. */
+const MARKED_PRONOUN = '(?:both of them|these ones|those ones|this one|that one|the whole thing|both|it|these|those|them)';
+const MARKED_RECOLOR = new RegExp(`^(?:(?:make|turn|change|switch|paint|colou?r|recolou?r|repaint|dye|do) ${MARKED_PRONOUN}(?: (?:to|into|in))?|${MARKED_PRONOUN}(?: in)?|in) (?<color>.+)$`, 'u');
+
+/**
+ * With an object marked, “make it green”, “turn them red”, “I want it green” and a bare “green” name the marked object as
+ * plainly as “make this green” does; without a mark “make it blue” is a cooler photo, so callers use this only while an
+ * object is marked. Returns the “make this <colour>” wording that `readSubjectRecolor` reads as a pointed recolour, or
+ * null when the words are not a plain colour for the object (“a bit more green”, “warmer”, “make the background green”).
+ */
+export function readMarkedSubjectRecolorWordingV1(words: string): string | null {
+  const text = stripConversationalEdgesV1(words);
+  if (text.length > 200) return null;
+  const color = MARKED_RECOLOR.exec(text)?.groups?.color ?? text;
+  return colorRgb(color) ? `make this ${color}` : null;
 }
 
 const hueDifference = (to: number, from: number): number => (to - from + 540) % 360 - 180;
@@ -314,6 +336,212 @@ function enclosedByFinish(mask: Uint8Array, width: number, height: number, pixel
   return coverage >= 128 * (2 * radius + 1) ** 2;
 }
 
+/** Paint fades out from this sRGB luma to 250: tones this bright are light on the surface, not the surface's colour. */
+const LIGHT_FADE_START = 220;
+
+/**
+ * Light falling on or inside a marked object (the lit inside of a lamp shade, a specular glint) is too pale to carry the
+ * finish's hue, so the hue match takes only its tinted pixels and the new colour would print as hard islands around
+ * white. Paint fades out across the brightest tones instead, so light keeps its own colour and blends into the finish
+ * the way it does on a real painted surface.
+ */
+function fadePaintFromLight({ data }: FinishSample, mask: Uint8Array): void {
+  const start = LIGHT_FADE_START, end = 250;
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    const luma = lumaAt(data, i * 4);
+    if (luma > start) mask[i] = byte(mask[i]! * Math.max(0, Math.min(1, (end - luma) / (end - start))));
+  }
+}
+
+/** A marked object whose surface is at least this share neutral (white, grey, black) has a neutral finish, not a hue. */
+const NEUTRAL_FINISH_MIN_SHARE = 0.6;
+/** Below this lit tone (sRGB luma) a finish is unlit black: there is no shading left to carry a colour. */
+const NEUTRAL_FINISH_MIN_LIT_LUMA = 14;
+/** The lit tone of a neutral surface: this share of its pixels is darker. */
+const NEUTRAL_FINISH_LIT_PERCENTILE = 0.85;
+/** The bright side of a finish (above it only glints): this share of its pixels is darker. */
+const FINISH_HIGH_PERCENTILE = 0.97;
+/**
+ * Tinted parts of a neutral object, by hue: a part whose mean chroma is at most this is a pale material of the same
+ * product (a pale blue sole, a cream lining) and takes the colour too, by its own luma, so the object reads as one
+ * deliberate recolour; a part above it (plus 12) is a saturated detail (a wooden lid, a logo) and keeps its colour.
+ */
+const PALE_TINT_MEAN_CHROMA = 48;
+/**
+ * How far paint lifts a finish toward a lighter named colour, as a share of the OKLab lightness gap: a black finish
+ * (lit lightness up to 0.4, sRGB ≈ 70) only this share, a light finish (from 0.7, sRGB ≈ 160) all of it.
+ */
+const DARK_FINISH_LIFT = 0.4;
+const darkFinishLift = (litLightness: number): number =>
+  DARK_FINISH_LIFT + (1 - DARK_FINISH_LIFT) * Math.max(0, Math.min(1, (litLightness - 0.4) / 0.3));
+/** OKLab lightness of a lit black finish (sRGB ≈ 50): "make this black" keeps this much light so shading stays visible. */
+const BLACK_FINISH_LIGHTNESS = 0.32;
+/** The lit tone of white paint (sRGB): brighter, every lit shade of the surface would print as the same white. */
+const PAINT_LIT_MAX = 235;
+/** The brightest a painted surface's bright side may print before its highlights flatten into one white (sRGB luma). */
+const PAINT_HIGHLIGHT_LUMA = 245;
+/**
+ * White or near-white asked of a finish darker than this lit tone (sRGB luma) needs more lift than the luma-knot map
+ * has, so it is painted by linear-light ratio to the lit tone instead (see `finishPaint`).
+ */
+const LIGHT_PAINT_MIN_LIT_LUMA = 70;
+
+/**
+ * The colour a finish lit at `litLuma` shows after dyeing or painting it `target`. A light finish shows the named
+ * colour itself. A dark finish cannot turn bright: black asked to be red reads as dark red material, so its lit tone
+ * moves only part of the way toward the colour's lightness, with chroma in proportion. A black target keeps the
+ * light of a lit black finish instead of crushing every shade into one.
+ */
+function finishDestinationRgb(target: Rgb, litLuma: number): Rgb {
+  const { l, a, b } = linearRgbToOklab(...linearRgb(target));
+  const chroma = Math.hypot(a, b);
+  const litLightness = Math.cbrt(SRGB8_TO_LINEAR[byte(litLuma)]!);
+  let lightness = l;
+  if (l > litLightness) lightness = litLightness + (l - litLightness) * darkFinishLift(litLightness);
+  if (chroma < 0.03) lightness = Math.max(lightness, Math.min(litLightness, BLACK_FINISH_LIGHTNESS));
+  if (Math.abs(lightness - l) < 1e-6) return target;
+  // Chroma scales with lightness, as a deeper shade of the same dye; then the largest that fits sRGB.
+  const fits = (s: number) => oklabToLinearRgb({ l: lightness, a: a * s, b: b * s }).every(v => v >= -1e-6 && v <= 1 + 1e-6);
+  let scale = Math.min(1, lightness / Math.max(1e-6, l));
+  if (!fits(scale)) {
+    let low = 0, high = scale;
+    for (let step = 0; step < 20; step++) {
+      const mid = (low + high) / 2;
+      if (fits(mid)) low = mid; else high = mid;
+    }
+    scale = low;
+  }
+  const rgb = oklabToLinearRgb({ l: lightness, a: a * scale, b: b * scale });
+  return [encodeLinear(rgb[0]), encodeLinear(rgb[1]), encodeLinear(rgb[2])];
+}
+
+/** The luma below which this share of a finish's weighted luma histogram lies. */
+function histogramPercentile(histogram: Float64Array, total: number, share: number): number {
+  for (let level = 0, seen = 0; level < histogram.length; level++) {
+    seen += histogram[level]!;
+    if (seen >= total * share) return level;
+  }
+  return histogram.length - 1;
+}
+
+/**
+ * The recolour swatch and reference luma for painting a finish whose `reference` luma lands on `target` and whose
+ * bright side is `highLuma`. The recolour maps luma piecewise through knots at 0, ½ and 1 so that the reference prints
+ * as the swatch. Proportional to luma, a light colour on a mid-tone finish would push the bright side past white and
+ * leave a flat cut-out; then the reference moves to the middle knot, where the map keeps the same slope below it and
+ * rolls the bright side off toward white instead of clipping it.
+ */
+function finishPaint(target: Rgb, reference: number, highLuma: number): Readonly<{ rgb: Rgb; referenceLumaPermille: number; sourceFinishRgb24?: number }> {
+  const lightNeutral = Math.max(...target) - Math.min(...target) <= NEUTRAL_CHROMA && srgbLuma709(...target) >= 200;
+  const permille = (luma: number) => Math.max(1, Math.min(1000, Math.round(luma / 255 * 1000)));
+  if (lightNeutral && reference < LIGHT_PAINT_MIN_LIT_LUMA) {
+    // The luma-knot map can lift a tone at most twice before its midtone clips, which prints black as one flat white.
+    // A neutral source finish switches the shader to a linear-light ratio instead: every shade keeps its ratio to the
+    // lit tone, so the cups, seams and grain of a black object stay visible in white, as they would on white material.
+    const grey = byte(reference), peak = Math.max(...target);
+    const scale = peak > PAINT_LIT_MAX ? PAINT_LIT_MAX / peak : 1;
+    return { rgb: [byte(target[0] * scale), byte(target[1] * scale), byte(target[2] * scale)],
+      referenceLumaPermille: permille(reference), sourceFinishRgb24: (grey << 16) | (grey << 8) | grey };
+  }
+  let rgb = finishDestinationRgb(target, reference);
+  const peak = Math.max(...rgb);
+  if (peak > PAINT_LIT_MAX) rgb = [byte(rgb[0] * PAINT_LIT_MAX / peak), byte(rgb[1] * PAINT_LIT_MAX / peak), byte(rgb[2] * PAINT_LIT_MAX / peak)];
+  if (reference >= 127.5 || srgbLuma709(...rgb) * highLuma / Math.max(1, reference) <= PAINT_HIGHLIGHT_LUMA) {
+    return { rgb, referenceLumaPermille: permille(reference) };
+  }
+  const slope = 127.5 / Math.max(1, reference);
+  return { rgb: [byte(rgb[0] * slope), byte(rgb[1] * slope), byte(rgb[2] * slope)], referenceLumaPermille: 500 };
+}
+
+/**
+ * The colour a neutral finish lit at `reference` (sRGB luma) shows after painting it `target`: the named colour on a
+ * light finish, a deeper shade of it on a dark one (`finishDestinationRgb`), except that white or near-white lifts a
+ * dark finish all the way, as white paint over black does; never brighter than white paint's lit tone.
+ */
+function neutralFinishSwatch(target: Rgb, reference: number): Rgb {
+  const lightNeutral = Math.max(...target) - Math.min(...target) <= NEUTRAL_CHROMA && srgbLuma709(...target) >= 200;
+  const rgb = lightNeutral && reference < LIGHT_PAINT_MIN_LIT_LUMA ? target : finishDestinationRgb(target, reference);
+  const peak = Math.max(...rgb);
+  return peak > PAINT_LIT_MAX ? [byte(rgb[0] * PAINT_LIT_MAX / peak), byte(rgb[1] * PAINT_LIT_MAX / peak), byte(rgb[2] * PAINT_LIT_MAX / peak)] : rgb;
+}
+
+/**
+ * A white, grey or black object has no hue to shift, so a hue-matched recolour would take only its few tinted pixels
+ * (a warm reflection, the floor at its edge). Instead the neutral surface is painted by its luma: the finish's lit
+ * tone lands on the named colour (as that finish would show it, see `neutralFinishSwatch`), the shader's two-layer
+ * branch keeps the shading and holds the gloss at its own level and the light's colour (`finishLayers`), pale tinted
+ * parts take the colour by their own luma and saturated details keep theirs. Returns undefined when the mark is not mostly neutral (the ordinary hue path
+ * decides), and null for an unlit black silhouette, which has no shading to carry a colour.
+ */
+function prepareNeutralFinishRecolor(
+  request: SubjectRecolorRequest,
+  { data: rgba }: FinishSample,
+  subject: Uint8Array,
+): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
+  let total = 0, neutral = 0;
+  const lumaHistogram = new Float64Array(256);
+  const tintWeight = new Float64Array(12), tintChroma = new Float64Array(12);
+  for (let i = 0; i < subject.length; i++) {
+    const weight = subject[i]!;
+    if (!weight || rgba[i * 4 + 3] === 0) continue;
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+    const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+    total += weight;
+    if (chroma > NEUTRAL_CHROMA) {
+      const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % 12;
+      tintWeight[bin] += weight;
+      tintChroma[bin] += weight * chroma;
+      continue;
+    }
+    neutral += weight;
+    lumaHistogram[Math.min(255, Math.round(srgbLuma709(r, g, b)))]! += weight;
+  }
+  if (total < 4 * 255 || neutral < total * NEUTRAL_FINISH_MIN_SHARE) return undefined;
+  // The named colour lands on the surface's lit tone (its upper percentile), not its mean: the mean would map half
+  // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
+  // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
+  const litLuma = histogramPercentile(lumaHistogram, neutral, NEUTRAL_FINISH_LIT_PERCENTILE);
+  if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA) return null;
+  const swatch = neutralFinishSwatch(request.destinationRgb, litLuma);
+  const grey = byte(litLuma);
+  // Each tinted hue is one material: pale ones are painted whole (their stronger patches too), saturated ones kept whole.
+  // A material spans neighbouring hue bins, so each bin is judged with its neighbours; a sliver never outvotes the part.
+  const binCover = Array.from(tintWeight, (weight, bin) => {
+    if (weight <= 0) return -1;
+    let near = 0, nearChroma = 0;
+    for (const k of [bin + 11, bin, bin + 1]) { near += tintWeight[k % 12]!; nearChroma += tintChroma[k % 12]!; }
+    return Math.max(0, Math.min(1, (PALE_TINT_MEAN_CHROMA + 12 - nearChroma / near) / 12));
+  });
+  const paleCover = (hue: number) => {
+    const position = hue / 30, low = Math.floor(position) % 12, high = (low + 1) % 12, along = position - Math.floor(position);
+    const a = binCover[low]! < 0 ? binCover[high]! : binCover[low]!, b = binCover[high]! < 0 ? a : binCover[high]!;
+    return Math.max(0, a * (1 - along) + b * along);
+  };
+  // Deep shadow (contact shadow, gaps) on a light finish fades out between luma 40 and 80; on a dark finish every shade
+  // is the object's own, and the luma map already keeps it dark.
+  const shadowStart = litLuma >= 100 ? Math.min(40, litLuma * 0.2) : 0;
+  const alpha8 = new Uint8Array(subject.length);
+  for (let i = 0; i < subject.length; i++) {
+    const weight = subject[i]!;
+    if (!weight || rgba[i * 4 + 3] === 0) continue;
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+    const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+    const tint = Math.max(0, Math.min(1, (chroma - NEUTRAL_CHROMA) / 12));
+    const tintCover = tint === 0 ? 1 : 1 - tint + tint * paleCover(hueOf(r, g, b, max, chroma));
+    const luma = srgbLuma709(r, g, b);
+    const shadowCover = shadowStart > 0 ? Math.max(0, Math.min(1, (luma - shadowStart) / shadowStart)) : 1;
+    // Glints are painted too: the shader keeps their gloss at the light's level, where leaving them unpainted would
+    // print white flecks on a dark colour (or dark flecks on a light one).
+    alpha8[i] = Math.round(weight * tintCover * shadowCover);
+  }
+  const [redByte, greenByte, blueByte] = swatch;
+  return { alpha8, operation: {
+    kind: 'recolor', redByte, greenByte, blueByte, referenceLumaPermille: Math.max(1, Math.min(1000, Math.round(litLuma / 255 * 1000))),
+    amountPermille: 1000, sourceFinishRgb24: (grey << 16) | (grey << 8) | grey, finishLayers: 1,
+  } };
+}
+
 /** Measures the admitted finish and chooses an editable treatment for that finish. */
 export function prepareSubjectRecolor(
   request: SubjectRecolorRequest,
@@ -329,6 +557,10 @@ export function prepareSubjectRecolor(
   if (request.namesPart && !marked) return null;
   const inMainSubject = marked ? null : mainSubjectCoverage(subject, width, height);
   if (!marked && !inMainSubject) return null;
+  if (marked && !request.source) {
+    const neutral = prepareNeutralFinishRecolor(request, sample, subject);
+    if (neutral !== undefined) return signal.aborted ? null : neutral;
+  }
   let sourceHue = request.source?.[0];
   if (sourceHue === undefined) {
     const hueBins = new Float64Array(12);
@@ -362,6 +594,7 @@ export function prepareSubjectRecolor(
   const editedRanges = new Set<number>();
   let sumWeight = 0, sumHue = 0, sumSat = 0, sumLight = 0, sumChroma = 0;
   let finishWeight = 0, finishLuma = 0;
+  const finishHistogram = new Float64Array(256);
   for (let i = 0; i < subject.length; i++) {
     if (!inScope(i)) continue;
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
@@ -372,6 +605,7 @@ export function prepareSubjectRecolor(
     const membership = subject[i]! * hueCoverage;
     finishWeight += membership;
     finishLuma += membership * srgbLuma709(r, g, b);
+    finishHistogram[Math.min(255, Math.round(srgbLuma709(r, g, b)))]! += membership;
     const weight = Math.round(subject[i]! * chromaCoverage(chroma) * hueCoverage);
     if (!weight) continue;
     alpha8[i] = weight;
@@ -384,13 +618,16 @@ export function prepareSubjectRecolor(
   }
   if (sumWeight < 4 * 255 || signal.aborted) return null;
   const [targetHue, targetSat, targetLight] = request.destination;
+  const pointedMark = marked && !request.source && request.preserve === null;
   const sourceSat = sumSat / sumWeight, sourceLight = sumLight / sumWeight;
   const hue = targetSat === 0 ? 0 : hueDifference(targetHue, (sourceHue + sumHue / sumWeight + 360) % 360) / 180;
   const saturation = targetSat / sourceSat - 1;
   const lightness = (targetLight - sourceLight) / (targetLight < sourceLight ? sourceLight : 1 - sourceLight);
-  // A clipped saturation request, steep lightness reduction, or appreciable loss of paint coverage
-  // from chroma calls for mapping the finish by its luma. Keep hue matching and the subject boundary.
-  const treatment = request.treatment ?? (saturation > 1 || lightness < -0.5 || sumWeight < finishWeight * 0.95
+  // A pointed mark ("make this red": the person chose a whole object, often several tones of one material, and named no
+  // source colour), a clipped saturation request, a steep lightness reduction or lift (black, white), or appreciable
+  // loss of paint coverage from chroma calls for mapping the finish by its luma: every tone takes the same colour, where
+  // shifting hue ranges would leave the paler tones a washed-out tint. Keep hue matching and the subject boundary.
+  const treatment = request.treatment ?? (pointedMark || saturation > 1 || lightness < -0.5 || lightness > 0.5 || sumWeight < finishWeight * 0.95
     ? 'recolor' : 'color-range');
   if (treatment === 'recolor') {
     // The feathered edge of a pale finish carries less chroma than its body. An explicit exclusion
@@ -421,6 +658,9 @@ export function prepareSubjectRecolor(
     }
     const finishReference = finishLuma / finishWeight;
     const target = request.destinationRgb;
+    const highLuma = histogramPercentile(finishHistogram, finishWeight, FINISH_HIGH_PERCENTILE);
+    const paint = finishPaint(target, finishReference, highLuma);
+    if (pointedMark && srgbLuma709(...target) < 200) fadePaintFromLight(sample, mask);
     const bounds = { left, top, right, bottom };
     const reference = hasBlockedFinish(sample, mask, bounds)
       ? diffuseFinishReference(sample, mask, bounds, finishReference) : null;
@@ -429,12 +669,13 @@ export function prepareSubjectRecolor(
     const useRatio = reference !== null && targetLuma >= 23 && targetLuma < finishReference
       && linearReference < 0.95 && linearReference > Math.max(...linearRgb(target));
     if (reference && !protectAmbiguous) restoreBlockedCoverage(sample, mask, subject, bounds, reference, marked);
-    const [redByte, greenByte, blueByte] = useRatio ? bracketSwatch(target, reference, finishReference) : target;
+    const [redByte, greenByte, blueByte] = useRatio ? bracketSwatch(target, reference, finishReference) : paint.rgb;
+    const ratioFinish = useRatio ? (reference[0] << 16) | (reference[1] << 8) | reference[2] : paint.sourceFinishRgb24;
     return { alpha8: mask, operation: {
       kind: 'recolor', redByte, greenByte, blueByte,
-      referenceLumaPermille: Math.max(1, Math.round(finishReference / 255 * 1000)),
+      referenceLumaPermille: useRatio ? Math.max(1, Math.round(finishReference / 255 * 1000)) : paint.referenceLumaPermille,
       amountPermille: 1000,
-      ...(useRatio ? { sourceFinishRgb24: (reference[0] << 16) | (reference[1] << 8) | reference[2] } : {}),
+      ...(ratioFinish !== undefined ? { sourceFinishRgb24: ratioFinish } : {}),
     } };
   }
   const operation = { ...COLOR_NEUTRAL, kind: 'color-range' as const };

@@ -5,7 +5,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { replayContainAssetCrop } from './sources/assetSource';
 import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
-  fitSurfaceArtwork, getSubstrateChromaCounts, measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
+  fitSurfaceArtwork, getSubstrateChromaCounts, measureFlatSurfaceShading, measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
   replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
@@ -93,6 +93,26 @@ describe('substrate light under placed artwork', () => {
     expect(Math.abs(metrics.correlation)).toBeLessThanOrEqual(0.1);
     expect(Math.abs(metrics.slope / trueSlope - 1)).toBeLessThanOrEqual(0.25);
     expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 1 });
+  });
+
+  it('does not bleed a two-colour print (collinear chroma) through an opaque badge', () => {
+    const source = flat(160, 80, [0, 0, 0, 255]);
+    const navy = [20, 50, 140], cream = [245, 240, 225];
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const colour = Math.floor(x / 3) % 2 === 0 ? navy : cream;
+      const light = 0.8 + 0.4 * (x + 0.5) / source.width;
+      for (let c = 0; c < 3; c++) source.data[(y * source.width + x) * 4 + c] = encodeLinear(SRGB8_TO_LINEAR[colour[c]!]! * light);
+    }
+    const panel = { x: 0, y: 0, width: source.width, height: source.height };
+    const output = paintBrandMark(source, flat(40, 20, [211, 47, 47, 255]),
+      { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+        allowed: new Uint8Array(source.width * source.height).fill(255), surface: { finish: 'print', panel },
+      })!;
+    const values: number[] = [];
+    for (let x = 20; x < 74; x++) values.push(output.data[(40 * output.width + x) * 4 + 1]!);
+    values.sort((a, b) => a - b);
+    const spread = values[Math.floor(values.length * 0.95)]! - values[Math.floor(values.length * 0.05)]!;
+    expect(spread).toBeLessThanOrEqual(12);
   });
 
   it('excludes same-chroma dark print contours from substrate light and grain', () => {
@@ -240,6 +260,30 @@ describe('substrate light under placed artwork', () => {
     expect(writes).toBeGreaterThan(3000 * scale ** 2);
     expect({ outside, transparent }).toEqual({ outside: 0, transparent: 0 });
     expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 1 });
+  });
+});
+
+describe('flat surface relief coherence', () => {
+  const size = 96;
+  const build = (luma: (x: number, y: number) => number) => {
+    const source = flat(size, size, [0, 0, 0, 255]);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      source.data.fill(encodeLinear(luma(x, y)), (y * size + x) * 4, (y * size + x) * 4 + 3);
+    }
+    return measureFlatSurfaceShading(source, { x: 0, y: 0, width: size, height: size }, new Uint8Array(size * size).fill(255))!;
+  };
+  const maxDeviation = (field: { reliefMod: Float32Array }, x0: number, y0: number, x1: number, y1: number) => {
+    let max = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) max = Math.max(max, Math.abs(field.reliefMod[y * size + x]! - 1));
+    return max;
+  };
+
+  it('keeps directional brush relief but zeroes it on an isotropic glyph ghost', () => {
+    const brushed = build((x, y) => 0.3 + 0.03 * Math.sin(1.3 * y));
+    const blob = (x: number, y: number, cx: number, cy: number) => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * 3 ** 2));
+    const ghost = build((x, y) => 0.3 - 0.08 * (blob(x, y, 24, 24) + blob(x, y, 72, 24) + blob(x, y, 24, 72) + blob(x, y, 72, 72) + blob(x, y, 48, 48)));
+    expect(maxDeviation(brushed, 16, 16, 80, 80)).toBeGreaterThan(0.012);
+    expect(maxDeviation(ghost, 8, 8, 88, 88)).toBeLessThan(0.005);
   });
 });
 

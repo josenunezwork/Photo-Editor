@@ -14,10 +14,18 @@ export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  /** An empty project's page: the empty box is the drop target, so it says so first. */
+  emptyDropTitle: 'Drop photos or a folder here',
+  emptyDropBody: 'You can also use Add Photos… above. Your original files stay where they are.',
+  /** While files hover the page: which project the drop adds to. */
+  dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
   add: 'Add',
   allProjects: 'All projects',
   sortPrefix: 'Sort:',
+  /** The toolbar controls' accessible names; the visible words are "Sort: Added" and "Cull". */
+  sortName: (photosOnly: boolean) => `Sort ${photosOnly ? 'photos' : 'documents'}`,
+  cullName: (photosOnly: boolean) => `Cull ${photosOnly ? 'photos' : 'documents'}`,
   addFiles: 'Add Files…',
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',
@@ -90,10 +98,15 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionViewNotice: 'View the available versions before making another change.',
 } as const;
 
+/** A project with nothing in it says so; "0 documents" read as an error on an empty card. */
+export function projectItemCount(count: number, allPhotos: boolean): string {
+  return count === 0 ? 'No photos yet' : countNoun(count, allPhotos ? 'photo' : 'document');
+}
+
 export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Details',
-  count: (total: number, allPhotos: boolean) => countNoun(total, allPhotos ? 'photo' : 'document'),
+  count: projectItemCount,
   size: (bytes: string) => `${bytes} of project storage`,
   projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${sentenceFragment(time)}`,

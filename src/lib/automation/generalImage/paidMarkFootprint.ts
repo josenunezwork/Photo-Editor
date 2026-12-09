@@ -1,6 +1,7 @@
 import type { PixelRect, Source } from './layerProgramTypes';
 import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 export const PAID_MARK_MAX_PROTECTED_CLIP_RATIO = 0.15;
 
@@ -165,4 +166,222 @@ export function registerPaidMarkSource(source: Source, scope: ScopedPaidMark): v
 
 export function paidMarkSourceScope(source: Source): ScopedPaidMark | undefined {
   return admittedPaidMarks.get(source);
+}
+
+export const REMOVAL_ZONE_HALO_PX = 16;
+export const REMOVAL_ZONE_PRODUCT_ERODE_NATIVE_PX = 2;
+export const REMOVAL_ZONE_MIN_ANCHOR_PX = 24;
+export const REMOVAL_ZONE_ANCHOR_FRACTION = 0.22;
+/** Below the whole-photo coverage threshold (0.9), so a removal zone never turns a regional call into a whole-photo one. */
+export const REMOVAL_ZONE_MAX_FRAME_FRACTION = 0.8;
+/**
+ * The largest enclosed gap in protection that still belongs to the protected objects, as a share of the frame: about
+ * the speck detector's largest crumb (5% of the long edge across). A crumb on a kept plate is a hole in the plate's
+ * mask; the table seen through a mug handle is a far larger opening and stays outside protection.
+ */
+export const PAID_KEEP_HOLE_FRAME_FRACTION = 0.0035;
+
+export interface RemovalZoneInput {
+  /** Full working-frame grid that every mask below shares. */
+  readonly width: number;
+  readonly height: number;
+  /** The grounded target (stroke, sticker, object matte). */
+  readonly core: Uint8Array;
+  /** A locally measured cast shadow of the target, if any. */
+  readonly castShadow?: Uint8Array | null;
+  /** Halo dilation in working pixels (default 16). */
+  readonly haloPx?: number;
+  /** The solid product; it is eroded by 2 native pixels so its antialiased rim stays repairable. */
+  readonly solidProduct?: Uint8Array | null;
+  /** Native pixels per working pixel; converts the product erosion to the working grid (default 1). */
+  readonly nativeScale?: number;
+  /** On-product plaques, locks and text: never eroded, never written. */
+  readonly plaques?: Uint8Array | null;
+  /** Person marks: never eroded, never written. */
+  readonly people?: Uint8Array | null;
+  /** Textured anchor margin around the zone in the provider crop (default max(24 px, 22% of the zone's long side)). */
+  readonly anchorPx?: number;
+  /**
+   * Relight band beyond the halo, in pixels per 1024 px of the provider crop's long side (default 0). A generated
+   * removal often relights the surround (a removed object's light and shadow); the band lets the soft-zone rule take
+   * those pixels where they really changed. It stays inside the provider crop and never covers protected pixels.
+   */
+  readonly relightPer1024Px?: number;
+  /** Largest protection hole filled, as a share of the frame (default PAID_KEEP_HOLE_FRAME_FRACTION; 0 fills none). */
+  readonly keepHoleFrameFraction?: number;
+}
+
+/**
+ * Small gaps fully enclosed by protected pixels (or by them and the photo's edge) that hold none of the target: what
+ * lies on a kept object (a crumb on a plate) is part of what the person kept, though its segmenter mask leaves it out.
+ * A gap holding target pixels (a sticker on a kept bag) is the target's and stays writable. Marks `protect` in place.
+ */
+function protectEnclosedKeepHoles(protect: Uint8Array, seed: Uint8Array, width: number, height: number, maxArea: number): void {
+  if (maxArea < 1) return;
+  const open = new Uint8Array(protect.length);
+  let any = false;
+  for (let i = 0; i < protect.length; i++) {
+    if (protect[i]) any = true;
+    else open[i] = 1;
+  }
+  if (!any) return;
+  const { labels, components } = labelComponents(open, width, height, 4);
+  const holes = new Set(components.filter(c => c.pixels <= maxArea).map(c => c.id));
+  if (!holes.size) return;
+  for (let i = 0; i < seed.length; i++) if (seed[i] && labels[i]) holes.delete(labels[i]!);
+  if (holes.size) for (let i = 0; i < protect.length; i++) if (holes.has(labels[i]!)) protect[i] = 255;
+}
+
+/**
+ * The soft edit zone of a paid regional edit, cropped to the provider ROI.
+ * `zone = (core ∪ castShadow) ⊕ halo − protect`; `core` and `protect` are ROI-local too.
+ */
+export interface PaidRemovalZone {
+  /** Crop sent to the provider, on the working frame: the whole zone plus the anchor margin. */
+  readonly roi: PixelRect;
+  readonly frameSize: Readonly<{ width: number; height: number }>;
+  readonly core: Uint8Array;
+  readonly zone: Uint8Array;
+  readonly protect: Uint8Array;
+  /** Tight bounds of `zone` on the working frame. */
+  readonly bounds: PixelRect;
+  readonly haloPx: number;
+  /** Relight band width actually added beyond the halo, in working pixels (0 when none). */
+  readonly relightPx?: number;
+}
+
+function erodeSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  if (radius <= 0) return Uint8Array.from(mask, value => value ? 1 : 0);
+  const grown = dilateSquare(Uint8Array.from(mask, value => value ? 0 : 1), width, height, radius);
+  return Uint8Array.from(grown, (value, i) => mask[i] && !value ? 1 : 0);
+}
+
+/** ROI-local chamfer 3-4 distance (3 per pixel step) to the nearest nonzero `mask` pixel on the full frame. */
+function chamferDistance(mask: Uint8Array, width: number, roi: PixelRect): Float32Array {
+  const w = roi.width, h = roi.height, d = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = mask[(roi.y + y) * width + roi.x + x] ? 0 : 1e9;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!d[i]) continue;
+    let v = d[i]!;
+    if (x > 0) v = Math.min(v, d[i - 1]! + 3);
+    if (y > 0) {
+      v = Math.min(v, d[i - w]! + 3);
+      if (x > 0) v = Math.min(v, d[i - w - 1]! + 4);
+      if (x < w - 1) v = Math.min(v, d[i - w + 1]! + 4);
+    }
+    d[i] = v;
+  }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+    const i = y * w + x;
+    if (!d[i]) continue;
+    let v = d[i]!;
+    if (x < w - 1) v = Math.min(v, d[i + 1]! + 3);
+    if (y < h - 1) {
+      v = Math.min(v, d[i + w]! + 3);
+      if (x < w - 1) v = Math.min(v, d[i + w + 1]! + 4);
+      if (x > 0) v = Math.min(v, d[i + w - 1]! + 4);
+    }
+    d[i] = v;
+  }
+  return d;
+}
+
+/** Builds the paid edit zone so the halo ring and cast shadow outside a tight matte are replaced too. */
+export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | null {
+  const { width, height, core, castShadow, solidProduct, plaques, people } = input;
+  const count = width * height;
+  const haloPx = Math.max(0, Math.round(input.haloPx ?? REMOVAL_ZONE_HALO_PX));
+  const nativeScale = Math.max(1, input.nativeScale ?? 1);
+  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1
+    || [core, castShadow, solidProduct, plaques, people].some(mask => mask && mask.length !== count)) {
+    throw new RangeError('Removal zone masks must share the working frame grid.');
+  }
+  const seed = Uint8Array.from(core, (value, i) => value || castShadow?.[i] ? 1 : 0);
+  const grown = dilateSquare(seed, width, height, haloPx);
+  const productCore = solidProduct
+    ? erodeSquare(solidProduct, width, height, Math.round(REMOVAL_ZONE_PRODUCT_ERODE_NATIVE_PX / nativeScale)) : null;
+  const protect = new Uint8Array(count);
+  const zone = new Uint8Array(count);
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let i = 0; i < count; i++) if (productCore?.[i] || plaques?.[i] || people?.[i]) protect[i] = 255;
+  protectEnclosedKeepHoles(protect, seed, width, height,
+    Math.floor(Math.max(0, input.keepHoleFrameFraction ?? PAID_KEEP_HOLE_FRAME_FRACTION) * count));
+  for (let i = 0; i < count; i++) {
+    if (protect[i]) continue;
+    if (grown[i]) {
+      zone[i] = 255;
+      const x = i % width, y = (i - x) / width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  const bounds = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  const anchor = Math.max(0, Math.round(input.anchorPx
+    ?? Math.max(REMOVAL_ZONE_MIN_ANCHOR_PX, REMOVAL_ZONE_ANCHOR_FRACTION * Math.max(bounds.width, bounds.height))));
+  const x0 = Math.max(0, minX - anchor), y0 = Math.max(0, minY - anchor);
+  const roi = { x: x0, y: y0,
+    width: Math.min(width, maxX + 1 + anchor) - x0, height: Math.min(height, maxY + 1 + anchor) - y0 };
+  // The relight band is added after the crop is fixed, so the provider crop does not grow; the band stays inside it.
+  const relightPx = Math.max(0, Math.round((input.relightPer1024Px ?? 0) * Math.max(roi.width, roi.height) / 1024));
+  if (relightPx > 0) {
+    // Round (chamfer) growth, so the band never ends in the straight sides a square kernel draws around a plug or
+    // corner; and a margin from crop sides inside the photo, so the zone never stops exactly on the crop line.
+    const margin = Math.max(4, Math.round(relightPx / 8));
+    const distance = chamferDistance(zone, width, roi);
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const gx = roi.x + x, gy = roi.y + y, i = gy * width + gx;
+      const reach = distance[y * roi.width + x]! / 3;
+      if (reach > relightPx || protect[i] || zone[i]) continue;
+      // Distance to the nearest crop side inside the photo (photo edges do not count). The band may reach no further
+      // than that distance less the margin: near a side its outline follows the zone's own shape inward instead of
+      // being cut along the crop line, so no straight box edge crosses a shadow there (live check 10: the plug's shadow).
+      const side = Math.min(roi.x > 0 ? x : Infinity, roi.y > 0 ? y : Infinity,
+        roi.x + roi.width < width ? roi.width - 1 - x : Infinity, roi.y + roi.height < height ? roi.height - 1 - y : Infinity);
+      if (reach <= side - margin) zone[i] = 255;
+    }
+  }
+  // A regional call stays regional: when the grown zone would cover most of the frame (a large target on a small
+  // photo), the zone falls back to the target and its shadow without halo or relight growth.
+  let zoneCount = 0;
+  for (let i = 0; i < count; i++) if (zone[i]) zoneCount++;
+  let grownPx = relightPx;
+  if (zoneCount > REMOVAL_ZONE_MAX_FRAME_FRACTION * count) {
+    grownPx = 0;
+    for (let i = 0; i < count; i++) zone[i] = seed[i] && !protect[i] ? 255 : 0;
+  }
+  const crop = (mask: Uint8Array, on: (value: number) => boolean) => {
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      for (let x = 0; x < roi.width; x++) {
+        if (on(mask[(roi.y + y) * width + roi.x + x]!)) out[y * roi.width + x] = 255;
+      }
+    }
+    return out;
+  };
+  return Object.freeze({
+    roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(grownPx > 0 ? { relightPx: grownPx } : {}),
+    core: crop(core, value => value > 0),
+    zone: crop(zone, value => value > 0),
+    protect: crop(protect, value => value > 0),
+  });
+}
+
+const admittedRemovalZones = new WeakMap<Source, PaidRemovalZone>();
+
+/**
+ * Admits the zone as the paid write footprint: the pixel lock allows writes in `zone` and, because
+ * `zone` excludes `protect`, never on protected pixels. Keep re-applies both at native size.
+ */
+export function registerPaidRemovalZone(source: Source, zone: PaidRemovalZone): void {
+  registerPaidMarkSource(source, { roi: zone.roi, alpha: zone.zone });
+  admittedRemovalZones.set(source, zone);
+}
+
+/** The zone a paid Source was admitted with; the flow passes it to Keep and to the carrier blend's soft zone. */
+export function paidRemovalZone(source: Source): PaidRemovalZone | undefined {
+  return admittedRemovalZones.get(source);
 }

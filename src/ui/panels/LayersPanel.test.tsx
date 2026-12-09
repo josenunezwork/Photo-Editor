@@ -30,7 +30,6 @@ import { LayersPanel } from './LayersPanel';
 import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_STORAGE_KEY } from './layerFindTools';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
-import { LAYER_MOVE_COPY } from './layerMoveCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
@@ -366,7 +365,8 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      const height = this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
+      // The empty status line between the list and the footer takes no height; the Essentials tail is what follows the list.
+      const height = this.className === 'relative' ? 0 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
@@ -379,7 +379,8 @@ describe('LayersPanel document and row presentation', () => {
     </TooltipProvider></CanvasActionsProvider>);
     const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
     const box = scroll.parentElement!;
-    expect(box.style.maxHeight).toBe(workspace === 'essentials' ? '161px' : '214px');
+    // Essentials now counts what follows the list (footer + status), since its panel fills the dock and has slack below it.
+    expect(box.style.maxHeight).toBe('214px');
     expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
     expect((parseFloat(box.style.maxHeight) - 2) % 53).toBe(0);
@@ -660,26 +661,30 @@ describe('LayersPanel document and row presentation', () => {
     installStandardDocument();
     renderPanel();
     const viewport = document.querySelector('[data-layer-list-scroll]')!;
-    expect(viewport.parentElement?.className).toContain('min-h-[53px]');
+    expect(viewport.parentElement?.className).toContain('min-h-10');
     expect(document.querySelector('[data-layer-search-query]')?.className).toContain('h-full');
   });
 
-  it('disables moves at sibling stack boundaries and explains each refusal on focus', async () => {
+  it('shows a move arrow only where the active layer has somewhere to go', () => {
     const base = createRasterLayer({ id: 'bottom', name: 'Bottom', width: 32, height: 32 });
     const top = createRasterLayer({ id: 'top', name: 'Top', width: 32, height: 32 });
     installDocument(createDocument({ id: 'boundaries', name: 'Boundaries', width: 32, height: 32,
       layers: [base, top], activeLayerId: base.id }));
     renderPanel();
-    const down = screen.getByRole('button', { name: 'Move layer Bottom down' });
-    expect(down.getAttribute('aria-disabled')).toBe('true');
-    expect(down.tabIndex).toBe(0);
-    fireEvent.focus(down);
-    expect(await screen.findByRole('tooltip')).toHaveProperty('textContent', LAYER_MOVE_COPY.atBottom);
-    fireEvent.blur(down);
+    expect(screen.queryByRole('button', { name: 'Move layer Bottom down' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move layer Bottom up' }).getAttribute('aria-disabled')).toBeNull();
     act(() => useEditorStore.getState().setActiveLayer(top.id));
-    const up = screen.getByRole('button', { name: 'Move layer Top up' });
-    expect(up.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Move layer Top up' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Move layer Top down' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('draws no reorder controls for a one-layer stack', () => {
+    const only = createRasterLayer({ id: 'only', name: 'Only', width: 32, height: 32 });
+    installDocument(createDocument({ id: 'single', name: 'Single', width: 32, height: 32,
+      layers: [only], activeLayerId: only.id }));
+    renderPanel();
+    expect(screen.queryByRole('button', { name: /^Move layer Only/u })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Move Layer/u })).toBeNull();
   });
 
   it('refuses the arrange buttons under a filter, with the same sentence the drag path uses', async () => {
@@ -717,7 +722,7 @@ describe('LayersPanel document and row presentation', () => {
     // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
     // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
     // trigger nests its stand-in span around its button and would count twice.
-    const footer = screen.getByRole('button', { name: 'Add raster layer' }).closest('div.justify-between');
+    const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
     expect(footer, 'the footer is still findable from its first button').not.toBeNull();
 
     const groups = Array.from((footer as HTMLElement).children);
@@ -1031,6 +1036,28 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(layerById(hero.id).locked).toBe(false);
     expect(layerById(base.id).locked).toBe(false);
     expect(screen.getByRole('button', { name: 'Lock 2 selected layers' })).toBeTruthy();
+  });
+
+  it('locks and unlocks a layer from its own row without opening the find tools', async () => {
+    const { hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    // The Layer Tools lock sits in the closed find popover (0x0); the row's lock track is reachable as it renders.
+    const unlock = within(row('Hero Glow')).getByRole('button', { name: 'Unlock layer Hero Glow' });
+    expect(unlock.getAttribute('aria-pressed')).toBe('true');
+    expect(unlock.className.split(' ')).not.toContain('hidden');
+    await user.click(unlock);
+    expect(layerById(hero.id).locked).toBe(false);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock layer');
+
+    const lock = within(row('Hero Glow')).getByRole('button', { name: 'Lock layer Hero Glow' });
+    // Unlocked: shown on row hover or focus only, so the collapsed `auto` track keeps the name's width.
+    expect(lock.className.split(' ')).toContain('hidden');
+    expect(lock.className).toContain('group-hover:grid');
+    expect(lock.className).toContain('group-focus-within:grid');
+    await user.click(lock);
+    expect(layerById(hero.id).locked).toBe(true);
   });
 
   it('switches between layer pixels and its mask, while Shift-click toggles mask enablement', async () => {
@@ -1840,7 +1867,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     expect(screen.queryByRole('row', { name: 'Group Child' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Add raster layer' }));
+    await user.click(screen.getByRole('button', { name: /^New layer/ }));
 
     const added = layerById(useEditorStore.getState().document?.activeLayerId ?? '');
     expect(added.parentId).toBe(group.id);
@@ -1858,9 +1885,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     useEditorStore.getState().setActiveLayer(group.id);
     renderPanel();
 
-    fireEvent.pointerMove(screen.getByRole('button', { name: 'Add raster layer' }));
+    fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Add a new raster layer inside Retouch Group');
+    expect(tooltip.textContent).toContain('New layer in Retouch Group');
   });
 
   it('opens a closed destination group when a row is dropped inside it', async () => {

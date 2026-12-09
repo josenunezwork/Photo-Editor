@@ -132,8 +132,9 @@ export function holdProjectRolePhoto(photoId: string, reasons: readonly string[]
 export function projectRoleProgram(value: unknown): RoleProgram | null {
   const program = parseRoleProgram(value, { bindRememberedGeometry: true });
   if (!program || (!program.pre.length && !program.post.length && !program.reframe)) return null;
-  // The catalogue exterior check runs on the source grid. Only pure geometry can bypass that comparison.
-  if (program.post.length || (program.reframe && program.pre.length)) return null;
+  // A framed method is checked per stage (`pre` on the source grid, `post` on the output grid); without a frame,
+  // `post` layers would share the source grid with `pre` and have no stage boundary to check against.
+  if (program.post.length && !program.reframe) return null;
   if (program.policies.toneSync === 'set-median') return null;
   return program;
 }

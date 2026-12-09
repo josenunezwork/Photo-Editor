@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { halftoneCmyk, type HalftoneImage } from './halftoneCmyk';
+import { halftoneCmyk } from './halftoneCmyk';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): HalftoneImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {

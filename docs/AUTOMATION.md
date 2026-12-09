@@ -61,7 +61,7 @@ pack. Choose fresh output children beneath an existing private output parent;
 PNG bytes separately from time/path-bearing reports. These synthetic inputs prove
 CLI operation and repeatability, not photograph quality.
 
-The [measured CLI proof](agents/agent-cli-batch-proof.md) records exact commands,
+The [measured CLI proof](evidence/agent-cli-batch-proof.md) records exact commands,
 wall times, image hashes, metadata differences and verification limits.
 
 The generator checks this checkout's `package.json`: it advertises the
@@ -767,7 +767,7 @@ state, image quality, cost, availability, or deployment.
 
 The legacy mounted-browser evaluator and its billed CLI were retired under
 [ADR 0101](adr/0101-ask-only-ai-surface.md). Earlier runs and their bounded claims
-remain in the [historical playbook](agents/agent-run-live-gemini-evaluation.md).
+remain in the [historical playbook](evidence/agent-run-live-gemini-evaluation.md).
 They do not establish current Ask behavior or provider availability.
 
 Provider/protocol tests prove transport and parsing contracts; synthetic evidence
@@ -1180,7 +1180,7 @@ Recognized spatial goals—including “remove all red logos or text from the ba
 
 The pause transfers no region, mask, treatment, preview, consent, approval, provider output, or execution authority. Optional Gemini region rectangles are individually added as human drafts. The person selects **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**, then reviews and approves the exact local result; Gemini never selects the treatment or executes it. See [ADR 0004](adr/0004-agent-runs.md) for the architecture and recovery decision.
 
-The former keyless Agent Run browser suite used a private local development server and a mocked companion. Its mounted checks exercised reviewed proposals, preview and review pauses, layer authoring, portable looks, receipts, and closed refusals. The suite was removed on 2026-11-21. See [browser verification](agents/e2e-discipline.md) for current UI checks.
+The former keyless Agent Run browser suite used a private local development server and a mocked companion. Its mounted checks exercised reviewed proposals, preview and review pauses, layer authoring, portable looks, receipts, and closed refusals. The suite was removed on 2026-11-21. See browser verification for current UI checks.
 
 Narrow live evidence also exists: a Keychain-backed isolated `gemini-3.6-flash` / `agentic-reasoning-v1` Agent Run completed two TURN POSTs with HTTP 200. Turn one made a document-scoped `inspect_image` request for luminance percentiles and channel means without a mutation; turn two carried one protocol-validated bounded numeric read result and added the exact non-destructive document exposure adjustment `exposure: 0.35`, `blackLevel: 0.02`. It advanced revision 1 → 2 and Undo 0 → 1, then required a fresh unchecked review with no third request. The captured numeric values were intentionally redacted, so this is not a numeric-quality claim. A separate authorized V3 text canary made one provider-backed `gemini-3.6-flash` turn for the exact natural goal `Add a text layer “Fresh” in white at font size 48.` On its 1448 × 1086 document, it produced canonical `#ffffff` at deterministic local `x=116`, `y=413`, revision 1 → 2, and history 0 → 1, then paused at a fresh unchecked review. Native Undo and Redo restored the exact text states; the composite differed at 1,641 pixels and no browser errors were recorded. Its redacted evidence is `ai-treatment-runs/agentic-harness-live/canary-20260729T-live-text-v3-policy/`, report SHA-256 `04d111694288bc306feb4ef94e5092a9252d8a6ca06d4f64991e5d5a6b86f579`. Earlier narrow denoise and layer-properties canaries also recorded local witnessed edits. These do not prove broad text quality, price/cost, availability, deployment, or spatial-removal behavior.
 

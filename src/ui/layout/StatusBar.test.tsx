@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +12,7 @@ vi.mock('@/ui/primitives', () => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => canvasActionsMock.current,
+  useCanvasActionsView: () => canvasActionsMock.current,
 }));
 vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,
@@ -25,21 +26,24 @@ import {
   toolHintText,
 } from '@/lib/shell/toolHints';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
+import { createTextContent, type Layer } from '@/model/Layer';
+import { toolPressBlockCopy } from '@/ui/canvas/hooks/toolPressBlockCopy';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasPointer } from '@/state/canvasPointerStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
 import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
   canvasActionsMock.current = null;
+  publishCanvasPointer(null);
   useEditorStore.setState({
     activeTool: 'move',
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -60,7 +64,6 @@ afterEach(() => {
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -179,7 +182,7 @@ describe('StatusBar', () => {
     expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
-  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', () => {
+  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', async () => {
     const selection = rasterizeRectangle(
       { x: 1, y: 2, w: 4, h: 2 },
       { antialias: false, height: 10, width: 20 },
@@ -192,7 +195,6 @@ describe('StatusBar', () => {
       canvasSize: { dpr: 2, height: 300, width: 500 },
       compareEffectsEnabled: true,
       compareEffectsSplit: 0.25,
-      cursor: { x: 7, y: 8 },
       document,
       experienceMode: 'pro',
       history,
@@ -206,6 +208,7 @@ describe('StatusBar', () => {
       },
       viewport: { panX: 12, panY: 14, zoom: 0.75 },
     });
+    publishCanvasPointer({ x: 7, y: 8 });
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
@@ -227,10 +230,13 @@ describe('StatusBar', () => {
 
     act(() => {
       useEditorStore.setState({
-        cursor: null,
         history: nextHistory,
         viewport: { panX: 12, panY: 14, zoom: 2 },
       });
+    });
+    await act(async () => {
+      publishCanvasPointer(null);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     });
 
     expect(screen.queryByText(initialMemoryLabel)).toBeNull();
@@ -239,29 +245,25 @@ describe('StatusBar', () => {
     expect(footer.textContent).toContain('x -, y -');
   });
 
-  it('spells every status key one way and keeps the Hint anchor off the state hues', () => {
+  it('prints no label: no Hint caption and no Label: keys, only middot-led facts', () => {
     const document = createBlankDocument(20, 10, 'Keys', 300);
     useEditorStore.setState({ document, experienceMode: 'pro' });
     const pro = render(<StatusBar />);
 
     const proFooter = screen.getByRole('contentinfo', { name: 'Editor status' });
-    // The memory key was the one readout in the row without a colon.
-    expect(proFooter.textContent).toContain('Mem:');
-    // The Hint is a sentence, not a value, so it takes the micro-label rather
-    // than a key -- and the same one Essentials uses.
-    expect(proFooter.textContent).not.toContain('Hint:');
-    const proHintKeyClass = within(proFooter).getByText('Hint').className;
+    for (const key of ['Hint', 'State:', 'Mem:', 'Layer:', 'Target:', 'Geom:', 'Selection:']) {
+      expect(proFooter.textContent).not.toContain(key);
+    }
+    // Each fact after the save state leads with a middot that hides with it.
+    expect(proFooter.innerHTML).toContain("before:content-['·']");
     pro.unmount();
 
     useEditorStore.setState({ experienceMode: 'essentials' });
     render(<StatusBar />);
 
     const essentialsFooter = screen.getByRole('contentinfo', { name: 'Editor status' });
-    expect(within(essentialsFooter).getByText('Hint').className).toBe(proHintKeyClass);
-    // A state hue on label text is what AGENTS.md reserves for a border, an
-    // icon or a fill; the Essentials key used to wear the accent.
-    expect(proHintKeyClass).toContain('text-muted');
-    expect(proHintKeyClass).not.toContain('accent');
+    expect(essentialsFooter.textContent).not.toContain('Hint');
+    expect(essentialsFooter.textContent).not.toContain('Selection:');
   });
 
   /*
@@ -278,7 +280,8 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
-    const hint = within(footer).getByText('Hint').parentElement!;
+    const hint = footer.querySelector<HTMLElement>('[class*="min-[1280px]:min-w-[380px]"]')!;
+    expect(hint).not.toBeNull();
 
     // Below 1280 the sentence truncates like every other field...
     expect(hint.className).toContain('min-w-0');
@@ -286,8 +289,10 @@ describe('StatusBar', () => {
     expect(hint.className).toContain('min-[1280px]:min-w-[380px]');
     // An ungated 380 px floor is the defect itself; it must not come back.
     expect(hint.className).not.toMatch(/(?:^| )min-w-\[380px\]/u);
-    // The rest of the field is unchanged: three grow shares and the 640 cap.
-    expect(hint.className).toContain('flex-[3_1_0%]');
+    // The field ends where its sentence ends: a grow share stretched the box and left the next
+    // fact's middot stranded mid-bar, far from the hint it separates.
+    expect(hint.className).toContain('flex-[0_1_auto]');
+    expect(hint.className).not.toContain('flex-[3_1_0%]');
     expect(hint.className).toContain('max-w-[640px]');
   });
 
@@ -362,6 +367,26 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: { type: document.layers[0]!.type, locked: document.layers[0]!.locked, vector: Boolean(document.layers[0]!.vector) }, editingMask: false, hasDocument: true, hasSelection: false }));
+  });
+
+  // The hint used to promise "Drag to paint pixels" over a layer the press
+  // refuses. It now says the same reason the canvas cursor shows.
+  it.each([
+    ['a hidden layer', 'brush', (layer: Layer) => ({ ...layer, visible: false }), null, toolPressBlockCopy.hidden],
+    ['a text layer', 'brush', (layer: Layer) => ({ ...layer, text: createTextContent(20, 10) }), null, toolPressBlockCopy.text],
+    ['a layer mask', 'smudge', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+    ['a layer mask', 'heal', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+  ] as const)('over %s the %s hint says why the press is refused', (_name, activeTool, change, target, reason) => {
+    const base = createBlankDocument(20, 10, 'Refusal', 300);
+    const document = updateLayer(base, base.activeLayerId!, change);
+    useEditorStore.setState({
+      activeTool, document, experienceMode: 'pro', quickMaskActive: false,
+      activeEditTarget: target ? { kind: target, layerId: base.activeLayerId! } : null,
+    });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: ' + reason + '.');
+    expect(screen.queryByText(/Drag/)).toBeNull();
   });
 
   // A shape or path layer is `type: 'raster'` with a sidecar, so the hint's

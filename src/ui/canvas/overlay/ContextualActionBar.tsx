@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Bot, ChevronDown, MoreHorizontal, Sparkles } from 'lucide-react';
+import { Bot, MoreHorizontal, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
@@ -39,12 +39,17 @@ interface ContextualActionBarProps {
 }
 
 /*
-  Where the strip sits, in both disclosure states, is the FOURTH seat of the
-  canvas's bottom-right stack — so the string lives with the other three in
+  Where the strip sits, in both disclosure states, is the canvas's
+  bottom-centre action seat — so the string lives with the other seats in
   `canvasCornerSeats.ts`, which is also where the reasoning for each term of it
   is written down. Fit measures this row in both disclosure states so hiding
   or showing the suggestions leaves the photo in place.
+
+  E2-1: one 36 px floating bar of 28 px ghost buttons, each as wide as its
+  label. The first suggestion carries primary text; "Ask…" is the one coral
+  item; "More" and a ghost close end the row. Shortcuts live in the tooltips.
 */
+const GHOST_BUTTON_CLASS = 'focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
 export function ContextualActionBar({
   ask = null,
@@ -139,8 +144,10 @@ export function ContextualActionBar({
       return;
     }
 
+    // The seat, not the section: the section is as wide as its chips, so
+    // watching it would restart the fit every time it dropped one.
     const observer = new ResizeObserver(() => setFit({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS }));
-    observer.observe(section);
+    observer.observe(section.parentElement ?? section);
     return () => observer.disconnect();
   }, [collapsed, metasKey]);
 
@@ -151,7 +158,7 @@ export function ContextualActionBar({
           <button
             aria-expanded={false}
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+            className="focus-ring floating-material pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-floating px-3 text-[12px] font-medium text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
@@ -169,7 +176,7 @@ export function ContextualActionBar({
     <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true">
       <section
         aria-label="Suggested canvas actions"
-        className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 gap-1 rounded-lg border border-border bg-panel p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
+        className="floating-material pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
         data-contextual-action-bar="true"
         ref={sectionRef}
       >
@@ -178,10 +185,9 @@ export function ContextualActionBar({
             <button
               aria-label={action.ariaLabel}
               className={clsx(
-                'focus-ring group flex min-w-max items-center whitespace-nowrap rounded border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
-                action.emphasis === 'primary'
-                  ? 'flex-[1.35] border-accent-muted bg-accent-surface text-primary hover:bg-accent-muted'
-                  : 'flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary',
+                GHOST_BUTTON_CLASS,
+                'hover:bg-hover hover:text-primary',
+                index === 0 ? 'text-primary' : 'text-secondary',
               )}
               data-contextual-action={action.id}
               data-contextual-action-previews={action.suggestion.preview ? 'true' : undefined}
@@ -197,12 +203,7 @@ export function ContextualActionBar({
               onPointerLeave={endPreview}
               type="button"
             >
-              <span className="flex-1 text-[11px] font-medium">{action.label}</span>
-              {action.shortcut ? (
-                <kbd className="numeric ml-2 hidden shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-[9px] leading-none text-muted xl:inline">
-                  {action.shortcut}
-                </kbd>
-              ) : null}
+              {action.label}
             </button>
           </Tooltip>
         ))}
@@ -211,16 +212,13 @@ export function ContextualActionBar({
           <Tooltip content={ask.tooltip} side="top">
             <button
               aria-label={ask.ariaLabel}
-              className={clsx(
-                'focus-ring ask-focus-ring flex items-center gap-1.5 whitespace-nowrap rounded border border-ask-muted bg-ask-muted px-2.5 py-1.5 text-left text-primary transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-ask hover:bg-ask-muted hover:text-primary',
-                shownMetas.length === 0 ? 'min-w-max flex-1' : 'shrink-0',
-              )}
+              className={clsx(GHOST_BUTTON_CLASS, 'ask-focus-ring text-ask hover:bg-ask-muted hover:text-ask-hover')}
               data-contextual-action-ask="true"
               onClick={onAsk}
               type="button"
             >
               <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              <span className="text-[11px] font-medium">{ask.label}</span>
+              {ask.label}
             </button>
           </Tooltip>
         ) : null}
@@ -228,7 +226,7 @@ export function ContextualActionBar({
         <Tooltip content={moreActionsMeta.tooltip} side="top">
           <button
             aria-label={moreActionsMeta.ariaLabel}
-            className="focus-ring flex shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={clsx(GHOST_BUTTON_CLASS, 'px-2 text-secondary hover:bg-hover hover:text-primary')}
             onClick={onMoreActions}
             type="button"
           >
@@ -241,13 +239,12 @@ export function ContextualActionBar({
           <button
             aria-expanded
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring inline-flex shrink-0 items-center justify-center gap-1 rounded border border-transparent px-2 text-[10px] text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+            className={clsx(GHOST_BUTTON_CLASS, 'w-7 justify-center px-0 text-muted hover:bg-hover hover:text-primary [@media(pointer:coarse)]:w-11')}
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={expandedDisclosureRef}
             type="button"
           >
-            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>{disclosureMeta.label}</span>
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
       </section>

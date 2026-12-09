@@ -1,6 +1,12 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const EFFECT_WORKSPACE_COPY = {
+  /** The Inspector's effect section header: a title, a Meta count, then Solo and Add. */
+  sectionTitle: 'Adjustments',
+  sectionEmpty: 'None yet',
+  /** The one Meta line above the empty stack's quick adds. */
+  emptyLead: 'Start with one of these',
+  add: 'Add',
   actions: 'Effect actions',
   searchLabel: 'Search installed effects',
   searchPlaceholder: 'Search this effect stack…',
@@ -44,6 +50,11 @@ export const EFFECT_WORKSPACE_COPY = {
   solo: 'Solo preview',
   noMatches: 'No installed effects match this search.',
 } as const;
+
+/** "None yet", "1 effect", "2 effects": the Meta beside the section title. */
+export function effectSectionSummary(count: number): string {
+  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : countNoun(count, 'effect');
+}
 
 export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
   if (action === 'up' || action === 'down') return 'Move ' + label + ' ' + action;

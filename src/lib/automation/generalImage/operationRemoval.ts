@@ -31,7 +31,8 @@ export interface GeneralImageRemovalWindow {
 export type GeneralImageRemovalReceipt =
   | Readonly<{ method: 'clean-sample-fill'; reason: 'uniform-surround' }>
   | Readonly<{ method: 'unmix'; reason: 'fitted-opacity'; opacity: number }>
-  | Readonly<{ method: 'lama'; reason: 'occluded-texture' }>;
+  | Readonly<{ method: 'lama'; reason: 'occluded-texture' }>
+  | Readonly<{ method: 'patch-synthesis'; reason: 'occluded-texture' }>;
 
 export interface GeneralImageRemovalMask {
   readonly box: AreaEditRect;
@@ -625,7 +626,8 @@ export function readGeneralImageRemovalReceipt(measurements: Readonly<Record<str
   if (removalMethod === 2 && overlayAlpha !== undefined && overlayAlpha >= 0.15 && overlayAlpha <= 0.85) {
     return { method: 'unmix', reason: 'fitted-opacity', opacity: overlayAlpha };
   }
-  return removalMethod === 3 ? { method: 'lama', reason: 'occluded-texture' } : null;
+  if (removalMethod === 3) return { method: 'lama', reason: 'occluded-texture' };
+  return removalMethod === 4 ? { method: 'patch-synthesis', reason: 'occluded-texture' } : null;
 }
 
 export function checkedGeneralImageRemovalPatch(source: RgbaImage, output: RgbaImage, native: Size,

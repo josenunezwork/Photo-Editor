@@ -292,6 +292,30 @@ const CROP_SUBJECT_CENTER = new RegExp(
   '(?:,\\s*| )(?:and |while )?keep(?:ing)? ' + SUBJECT_PHRASE_V1 + ' (?:cent(?:ered|red)|in the (?:cent(?:er|re)|middle))$', 'u',
 );
 
+/**
+ * “Crop to this”, “crop to the selection”, “crop it to the marked area”: a crop to the marked area's bounding box. The
+ * area's own pointing words may already be gone (“crop to this area” reaches the interpreter as “crop”), so a bare
+ * “crop” counts only when the caller has the area's bounds; without a mark these words need a target.
+ */
+const CROP_TO_AREA = /^crop(?: (?:it|this|the (?:photo|image|picture)))?(?: (?:in|down))?(?<target> (?:to|around|in on) (?:this|that|it|selection|(?:the|my|this) (?:selection|selected (?:area|part)|marked (?:area|part)|area|mark|box))(?: only)?)?$/u;
+export function readCropToAreaIntentV1(wording: string, hasAreaBounds: boolean): boolean {
+  const match = CROP_TO_AREA.exec(cleanClause(wording));
+  return match !== null && (hasAreaBounds || match.groups?.target !== undefined);
+}
+
+/** The crop that keeps exactly the marked area's bounding box, at its own aspect ratio. */
+export function cropToAreaOperationV1(
+  source: Readonly<Pick<CreativeAssignmentSourceV1, 'width' | 'height'>>,
+  bounds: CreativeAssignmentSubjectBoundsV1,
+): CropOperationValueV1 | null {
+  if (source.width < 2 || source.height < 2 || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+    || bounds.width < 1 || bounds.height < 1) return null;
+  const x = Math.max(0, Math.floor(bounds.x)), y = Math.max(0, Math.floor(bounds.y));
+  const right = Math.min(source.width, Math.ceil(bounds.x + bounds.width)), bottom = Math.min(source.height, Math.ceil(bounds.y + bounds.height));
+  if (right - x < 1 || bottom - y < 1) return null;
+  return cropOperationFromRectV1(source, { x, y, w: right - x, h: bottom - y }, 0, 0);
+}
+
 export function readCropIntentV1(wording: string): CropIntentV1 | null {
   const words = cleanClause(wording).replace(REVISION_TAIL, '').replace(LISTING_PURPOSE, '');
   const center = CROP_SUBJECT_CENTER.exec(words);

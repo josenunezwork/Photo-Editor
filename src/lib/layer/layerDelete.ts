@@ -36,10 +36,6 @@ export interface LayerMaskApplySummary {
   title: string;
 }
 
-function layerWord(count: number): string {
-  return count === 1 ? 'layer' : 'layers';
-}
-
 /**
  * Names what the surviving clipped layers lose when `removedIds` goes.
  *
@@ -95,9 +91,7 @@ export function layerDeleteSummary(document: Document | null, layerId: string | 
         'Delete ' +
         quotedName +
         ' and its ' +
-        nestedCount.toString() +
-        ' nested ' +
-        layerWord(nestedCount) +
+        countNoun(nestedCount, 'nested layer') +
         '?' +
         clippingClause +
         ' This can be undone from History.',

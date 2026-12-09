@@ -1,5 +1,5 @@
 {
   "file": "src/lib/automation/generalImage/logoPlacement.ts",
-  "sha256": "fff1b4462a01ac91fa348ed75ad5ae2614011eb77a27c317ad0db0172e211e4b",
-  "reason": "Re-armed after a14e90722: it only adds measureFlatSurfaceShading, called by sources/assetSource renderFlatAssetCrop; no saved-Look file reaches it, and the brand-mark paths methodLocalRunner and methodLocalSubject use are unchanged. The substrate chroma gate also stays outside the saved-Look printed path, which supplies no surface. The section map changes the raw source hash while TypeScript emits the same JavaScript with comments removed."
+  "sha256": "64ee25e9fdc3e070a8d76467737b955ad7551eb18aa8c0f22ca34eedb409212c",
+  "reason": "tl-cylmark: Mark replacement on a detected side-on cylinder (bottle, mug, can) now wraps the artwork on the cylinder projection and, on that curved path only, applies a clamped scene white-balance cast, specular lift and a legibility floor. A saved Look that replaces a mark on a curved part can therefore produce different pixels and must be qualified again. Flat quads, canvas anchors and every placement without a detected cylinder are unchanged: paintBrandMark only takes the new finish when the caller sets surface.sceneLight, which only the curved mark-replace path does."
 }

@@ -108,7 +108,8 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     const hint = /, with (.+?)\. Match/u.exec(prompt)?.[1];
     expect(hint).toBeDefined();
     expect(detail).toContain(`${hint} `);
-    expect(prompt).toMatch(/all unmasked pixels, including locks, labels, and hardware, identical\.$/u);
+    expect(prompt).toMatch(/everything else identical\.$/u);
+    expect(prompt).not.toMatch(/locks|labels|hardware/u);
     expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('with the brushed steel.');
     expect(paidPatchPrompt('Remove the red sticker.')).not.toContain('red sticker');
     expect(paidPatchPrompt('Add dark blue serif lettering "EST. 1998" on wood.', { kind: 'add-integrate' }))
@@ -201,5 +202,26 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
       expect(detectPaidPatchKind(carrierPrompt)).toBe('surgical-repair');
       expect(carrierPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
     }
+  });
+});
+
+describe('frame-edge protection on regional removals', () => {
+  // The longest structured removal brief (PAID_REMOVAL_BRIEF_MAX_CHARS) must survive two named edges whole.
+  const detail = 'the surface continuing unbroken where the cable was, and the bowl left intact';
+  it('names the frame-cut sides once, stays parseable and inside the limit, and re-frames idempotently', () => {
+    const plain = paidPatchPrompt(detail, { kind: 'remove', width: 986, height: 986 });
+    const guarded = paidPatchPrompt(detail, { kind: 'remove', width: 986, height: 986, frameEdges: ['top', 'right'] });
+    expect(guarded).toBe(`${plain} Leave anything cut off by the top and right edges as it is.`);
+    expect(guarded.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+    expect(detectPaidPatchKind(guarded)).toBe('remove');
+    const reframed = paidPatchPrompt(guarded, { kind: 'remove', width: 1024, height: 1024, frameEdges: ['top', 'right'] });
+    expect(reframed.match(/cut off by/gu)).toHaveLength(1);
+    expect(paidPatchPrompt(detail.repeat(12), { kind: 'remove', frameEdges: ['left'] }).length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+  });
+  it('leaves every other brief byte-identical', () => {
+    for (const kind of PAID_PATCH_KINDS.filter(kind => kind !== 'remove' && kind !== 'clean-plate' && kind !== 'add-integrate')) {
+      expect(paidPatchPrompt(detail, { kind, frameEdges: ['top'] })).toBe(paidPatchPrompt(detail, { kind }));
+    }
+    expect(paidPatchPrompt(detail, { kind: 'remove', frameEdges: [] })).toBe(paidPatchPrompt(detail, { kind: 'remove' }));
   });
 });

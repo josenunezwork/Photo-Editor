@@ -1,0 +1,225 @@
+import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedgerCopy';
+import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+
+/**
+ * Where a project's catalogue stands, derived on every render and never stored. The page shows exactly one band
+ * for it: a headline, at most one secondary line, at most one primary action, and the rest behind Details.
+ */
+export type CatalogueStageName =
+  | 'empty'
+  | 'importing'
+  | 'exporting'
+  | 'keeping'
+  | 'running'
+  | 'ready'
+  | 'checking'
+  | 'new-photos'
+  | 'stale-look'
+  | 'export-problem'
+  | 'sorting'
+  | 'changed-since-export'
+  | 'delivered'
+  | 'settled'
+  | 'no-look';
+
+export type CataloguePrimary =
+  /** Opens what the old waiting strip opened: Review, Apply to N, Try again, or a cull filter. */
+  | { readonly kind: 'waiting'; readonly label: string; readonly waiting: ProjectWaiting }
+  /** Keeps every ready result of one finished run, the way Review's Keep All Ready does; Review stays beside it. */
+  | { readonly kind: 'keep-ready'; readonly label: string; readonly count: number; readonly jobId: string; readonly review: ProjectWaiting }
+  | { readonly kind: 'stop-keep'; readonly label: string; readonly disabled: boolean }
+  | { readonly kind: 'stop-import'; readonly label: string; readonly disabled: boolean; readonly title?: string }
+  | { readonly kind: 'stop-export'; readonly label: string; readonly disabled: boolean }
+  | { readonly kind: 'export-changed'; readonly label: string; readonly ariaLabel: string; readonly count: number }
+  | { readonly kind: 'export'; readonly label: string }
+  /** Brings back the look the page suggested after Not Now. */
+  | { readonly kind: 'show-proposal'; readonly label: string };
+
+/** What Details holds, in this order. */
+export type CatalogueDetail = 'secondary-waiting' | 'import' | 'export-run' | 'delivery';
+
+export type CatalogueTone = 'quiet' | 'active' | 'attention';
+
+export interface CatalogueStage {
+  readonly stage: CatalogueStageName;
+  readonly headline: string;
+  readonly tone: CatalogueTone;
+  readonly secondary?: string;
+  readonly primary?: CataloguePrimary;
+  /** The secondary line is photos needing a check: the band makes it a button that opens them on the page. */
+  readonly secondaryChecks?: ProjectWaiting;
+  readonly details: readonly CatalogueDetail[];
+  /**
+   * Set only while on-device or AI work runs here (a Look run, a Keep): the band's dot becomes the energy mark,
+   * filling with this measured share, or travelling while it is null. Absent at rest, so nothing is lit then.
+   */
+  readonly work?: { readonly progress: number | null };
+}
+
+export interface CatalogueStageInputs {
+  readonly photoCount: number;
+  /**
+   * An import adding photos to this project right now, with its progress line. `stopTitle` is set when this page
+   * owns the import and can stop it; a hub drop keeps its own Stop in Details.
+   */
+  readonly importing: { readonly label: string; readonly stopping: boolean; readonly stopTitle?: string } | null;
+  /** The newest import result for this project, while it is still on show. */
+  readonly importResult: { readonly needsLook: boolean } | null;
+  /** The photo export started from this page: pending, or finished and not yet dismissed. */
+  readonly exportRun: { readonly pending: boolean; readonly stopping: boolean; readonly label: string; readonly problem: boolean } | null;
+  /** The resolved waiting pair (`resolveProjectWaitingPair`); its priority rules are kept as they are. */
+  readonly waiting: ProjectWaiting | null;
+  readonly secondaryWaiting: ProjectWaiting | null;
+  /** Rejects to review or photos left to sort; shown only when no look work is waiting, as before. */
+  readonly cullWaiting: ProjectWaiting | null;
+  /** Photos kept with a look. */
+  readonly withLook: number;
+  /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
+  readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null } | null;
+  readonly canChooseLook: boolean;
+  /** The device's one first-run nudge is still armed; the band carries it in the no-look stage. */
+  readonly firstRun?: boolean;
+  /** The page can keep results (it has canvas actions), so a finished run's ready photos get Keep All Ready here. */
+  readonly canKeepReady?: boolean;
+  /** A Keep All Ready started from the band, while it runs. */
+  readonly keeping?: { readonly done: number; readonly total: number; readonly stopping: boolean } | null;
+  /** The page's suggested look: on show under the band, or put away with Not Now. Read only in the no-look stage. */
+  readonly proposal?: 'showing' | 'dismissed' | null;
+}
+
+function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
+  const { destination } = waiting;
+  switch (destination.kind) {
+    case 'review':
+      return destination.section === 'progress' ? 'running' : destination.section === 'checks' ? 'checking' : 'ready';
+    case 'new-photos': return 'new-photos';
+    case 'stale-look': return 'stale-look';
+    case 'cull': return 'sorting';
+  }
+}
+
+/** The same per-state action names the old waiting strip used. */
+export function catalogueWaitingAction(waiting: ProjectWaiting): string {
+  const { destination } = waiting;
+  if (destination.kind === 'new-photos') return PROJECT_CARD_COPY.applyToPhotos(destination.photoIds.length);
+  if (destination.kind === 'stale-look') return PROJECT_CARD_COPY.retryStaleLook;
+  if (waiting.resumable) return PROJECT_CARD_COPY.resumeOrReview;
+  if (destination.kind === 'review' && destination.section === 'progress') return PROJECT_CARD_COPY.viewWaiting;
+  return PROJECT_CARD_COPY.reviewWaiting;
+}
+
+function waitingTone(waiting: ProjectWaiting): CatalogueTone {
+  const { destination } = waiting;
+  if (destination.kind === 'stale-look') return 'attention';
+  if (destination.kind !== 'review') return 'quiet';
+  return destination.section === 'checks' || destination.section === 'stopped' ? 'attention' : 'active';
+}
+
+function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | undefined {
+  if (!delivery || delivery.changed === null) return undefined;
+  return delivery.changed > 0 ? COPY.changedSince(delivery.changed) : undefined;
+}
+
+export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
+  const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery } = inputs;
+  const details: CatalogueDetail[] = [];
+  if (waiting && secondaryWaiting) details.push('secondary-waiting');
+  if (importResult) details.push('import');
+  if (exportRun && !exportRun.pending) details.push('export-run');
+  if (delivery) details.push('delivery');
+  const importNote = importResult?.needsLook ? COPY.importNeedsLook : undefined;
+  const result = (stage: CatalogueStageName, headline: string, tone: CatalogueTone,
+    primary?: CataloguePrimary, secondary?: string, secondaryChecks?: ProjectWaiting): CatalogueStage => ({
+    stage, headline, tone, details,
+    ...(secondary ? { secondary } : {}),
+    ...(primary ? { primary } : {}),
+    ...(secondaryChecks ? { secondaryChecks } : {}),
+  });
+
+  if (importing) {
+    return result('importing', importing.label, 'active', importing.stopTitle === undefined ? undefined
+      : { kind: 'stop-import', label: COPY.stopImport, disabled: importing.stopping, title: importing.stopTitle }, importNote);
+  }
+  if (exportRun?.pending) {
+    return result('exporting', exportRun.label, 'active',
+      { kind: 'stop-export', label: COPY.stopExport, disabled: exportRun.stopping });
+  }
+  if (inputs.keeping) {
+    const { done, total, stopping } = inputs.keeping;
+    return { ...result('keeping', stopping ? COPY.stoppingKeep : COPY.keeping(done, total), 'active',
+      { kind: 'stop-keep', label: COPY.stopKeep, disabled: stopping }), work: { progress: done / Math.max(1, total) } };
+  }
+  if (waiting) {
+    const left = waiting.leftToProcess ? PROJECT_CARD_COPY.leftToProcess(waiting.leftToProcess) : undefined;
+    const { destination } = waiting;
+    // Only a finished, unpaused run carries a ready count, so this never offers Keep over a run Review can resume.
+    const keepReady: CataloguePrimary | null = inputs.canKeepReady && destination.kind === 'review' && destination.section === 'ready'
+      && waiting.readyCount ? { kind: 'keep-ready', label: COPY.keepAllReady(waiting.readyCount), count: waiting.readyCount,
+        jobId: destination.jobId, review: waiting } : null;
+    const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
+      ? secondaryWaiting : undefined;
+    const stage = result(waitingStage(waiting), waiting.label, waitingTone(waiting),
+      keepReady ?? { kind: 'waiting', label: catalogueWaitingAction(waiting), waiting },
+      secondaryWaiting?.label ?? left ?? importNote ?? deliveryNote(delivery), checks);
+    return stage.stage === 'running' ? { ...stage, work: { progress: waiting.progress ?? null } } : stage;
+  }
+  if (exportRun?.problem) {
+    return result('export-problem', COPY.exportProblem, 'attention', { kind: 'export', label: COPY.exportPhotos },
+      exportRun.label);
+  }
+  if (cullWaiting) {
+    return result('sorting', cullWaiting.label, 'quiet', { kind: 'waiting', label: catalogueWaitingAction(cullWaiting), waiting: cullWaiting },
+      importNote ?? deliveryNote(delivery));
+  }
+  if (delivery) {
+    const last = COPY.lastExport(delivery.when, delivery.summary);
+    if (delivery.changed !== null && delivery.changed > 0) {
+      return result('changed-since-export', COPY.changedSince(delivery.changed), 'quiet', {
+        kind: 'export-changed', count: delivery.changed,
+        label: PROJECT_DELIVERY_LEDGER_COPY.exportChanged(delivery.changed),
+        ariaLabel: PROJECT_DELIVERY_LEDGER_COPY.exportChangedLabel(delivery.changed),
+      }, importNote ?? last);
+    }
+    return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
+      importNote ?? (delivery.changed === 0 ? COPY.upToDate : undefined));
+  }
+  if (photoCount > 0 && withLook > 0) {
+    return result('settled', COPY.settled(photoCount), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
+  }
+  if (photoCount > 0) {
+    // The header's Looks… is the one way in, so the band points at it instead of repeating it.
+    if (inputs.canChooseLook && inputs.proposal === 'showing') {
+      return result('no-look', COPY.proposalShowing, 'active', undefined, importNote);
+    }
+    if (inputs.canChooseLook && inputs.proposal === 'dismissed') {
+      return result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
+    }
+    if (inputs.canChooseLook) {
+      return result('no-look', COPY.noLookNext, inputs.firstRun === true ? 'active' : 'quiet', undefined, importNote ?? COPY.noLookDetail);
+    }
+    return result('no-look', COPY.noLook(photoCount), 'quiet', undefined, importNote);
+  }
+  return result('empty', importNote ?? '', importNote ? 'attention' : 'quiet');
+}
+
+/** The band shows for every stage except an empty project with nothing to report. */
+export function catalogueBandShown(stage: CatalogueStage): boolean {
+  return stage.headline.length > 0;
+}
+
+/** The band's action is an export: the header's own Export Photos… would be a second way in. */
+export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
+  return catalogueBandShown(stage) && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed');
+}
+
+/**
+ * The band owns the page's one filled primary when its action is an export, Keep All Ready, or Review of photos
+ * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
+ * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
+ */
+export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
+  return catalogueBandOffersExport(stage)
+    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
+}

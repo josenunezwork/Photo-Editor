@@ -20,6 +20,7 @@ import {
   parseProjectBlendMode,
   parseTextContent,
   projectAssetBlob,
+  projectDownloadName,
   projectFileNamePreview,
 } from './gimpshop';
 
@@ -1411,6 +1412,15 @@ describe('parseTextContent', () => {
       fontWeight: 1,
     });
     expect(parseTextContent({ content: 'Legacy bold', bold: true, fontWeight: 'bold' })?.fontWeight).toBe(700);
+  });
+});
+
+describe('projectDownloadName', () => {
+  it('does not double the extension when the document name already ends in .gimpshop', () => {
+    expect(projectDownloadName({ name: 'Retouch.gimpshop' } as never)).toBe('Retouch.gimpshop');
+    expect(projectDownloadName({ name: 'Retouch.GIMPSHOP' } as never)).toBe('Retouch.gimpshop');
+    expect(projectDownloadName({ name: 'Retouch' } as never)).toBe('Retouch.gimpshop');
+    expect(projectDownloadName({ name: '' } as never)).toBe('Untitled.gimpshop');
   });
 });
 

@@ -3,6 +3,8 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
+/** Linearised source rows kept for one resize; beyond this each row is converted per use. */
+const LINEAR_ROW_CACHE_BYTES = 48 * 1024 * 1024;
 const encodeLinear = (linear: number) => Math.round(linearToSrgbChannel(linear) * 255);
 
 interface Weights {
@@ -53,21 +55,50 @@ export function resizeExportPixels(source: PixelBuffer, width: number, height: n
   const row = new Float64Array(source.width * 4);
   const verticalBounds = height < source.height ? { low: new Float64Array(row.length), high: new Float64Array(row.length) } : null;
   const horizontalBounds = width < source.width;
+  // Each source row feeds about six output rows when shrinking. Linearise it once and keep the
+  // rows the kernel still needs; past the byte cap, fall back to one scratch row per use.
+  const rowBytes = row.length * 8;
+  const kernelRows = yWeights.reduce((most, w) => Math.max(most, w.values.length), 0);
+  const cacheRows = kernelRows * rowBytes <= LINEAR_ROW_CACHE_BYTES ? kernelRows : 0;
+  const cached = new Map<number, Float64Array>();
+  const spare: Float64Array[] = [];
+  const scratch = cacheRows === 0 ? new Float64Array(row.length) : null;
+  const linearRow = (sourceY: number): Float64Array => {
+    let lin = cached.get(sourceY);
+    if (lin) return lin;
+    if (scratch) lin = scratch;
+    else {
+      lin = spare.pop() ?? new Float64Array(row.length);
+      cached.set(sourceY, lin);
+    }
+    const offset = sourceY * row.length;
+    for (let p = 0; p < row.length; p += 4) {
+      const at = offset + p;
+      lin[p] = SRGB8_TO_LINEAR[source.data[at]!]!;
+      lin[p + 1] = SRGB8_TO_LINEAR[source.data[at + 1]!]!;
+      lin[p + 2] = SRGB8_TO_LINEAR[source.data[at + 2]!]!;
+      lin[p + 3] = source.data[at + 3]! / 255;
+    }
+    return lin;
+  };
   for (let y = 0; y < height; y++) {
+    if (!scratch) {
+      for (const [sourceY, lin] of cached) {
+        if (sourceY >= yWeights[y]!.start) break;
+        cached.delete(sourceY); spare.push(lin);
+      }
+    }
     row.fill(0);
     verticalBounds?.low.fill(1);
     verticalBounds?.high.fill(0);
     const yw = yWeights[y]!;
     for (let k = 0; k < yw.values.length; k++) {
       const sourceY = yw.start + k;
-      const weight = yw.values[k]!, offset = sourceY * row.length;
+      const weight = yw.values[k]!;
+      const lin = linearRow(sourceY);
       const bounds = sourceY >= yw.coreStart && sourceY < yw.coreEnd ? verticalBounds : null;
-      for (let x = 0; x < source.width; x++) {
-        const p = x * 4, at = offset + p;
-        const a = source.data[at + 3]! / 255;
-        const r = SRGB8_TO_LINEAR[source.data[at]!]!;
-        const g = SRGB8_TO_LINEAR[source.data[at + 1]!]!;
-        const b = SRGB8_TO_LINEAR[source.data[at + 2]!]!;
+      for (let p = 0; p < row.length; p += 4) {
+        const r = lin[p]!, g = lin[p + 1]!, b = lin[p + 2]!, a = lin[p + 3]!;
         const weightedAlpha = a * weight;
         row[p]! += r * weightedAlpha;
         row[p + 1]! += g * weightedAlpha;

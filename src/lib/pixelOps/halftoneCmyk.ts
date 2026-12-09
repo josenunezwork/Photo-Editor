@@ -11,11 +11,7 @@
  * four-colour newspaper/comic look. Pure, deterministic, no GPU. Alpha preserved.
  */
 
-export interface HalftoneImage {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
+import type { RgbaImage } from './rgbaImage';
 
 export interface HalftoneOptions {
   /** Halftone cell size in px (dot spacing). Clamped >= 2. Default 6. */
@@ -59,9 +55,9 @@ function screenCoverage(x: number, y: number, ink: number, angle: number, cell: 
  * Apply a CMYK halftone screen. Returns a new image; the input is not mutated and
  * alpha is preserved (fully-transparent pixels keep their original RGB).
  */
-export function halftoneCmyk(img: HalftoneImage, options: HalftoneOptions = {}): HalftoneImage {
+export function halftoneCmyk(img: RgbaImage, options: HalftoneOptions = {}): RgbaImage {
   const { width, height, data } = img;
-  const out: HalftoneImage = { width, height, data: new Uint8ClampedArray(data) };
+  const out: RgbaImage = { width, height, data: new Uint8ClampedArray(data) };
   if (width < 2 || height < 2) return out;
 
   const cell = Math.max(2, Math.floor(options.cellSize ?? 6));

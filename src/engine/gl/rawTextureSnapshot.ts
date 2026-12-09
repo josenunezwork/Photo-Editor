@@ -45,11 +45,50 @@ export interface RawByteTextureSnapshot extends RawTextureSnapshotBase {
 
 export type RawTextureSnapshot = RawFloatTextureSnapshot | RawHalfTextureSnapshot | RawByteTextureSnapshot;
 
-type SnapshotTexture = Pick<Texture, 'format' | 'handle' | 'height' | 'internalFormat' | 'type' | 'width'>;
+/** The mutation witness is optional so plain test doubles stay valid; without it async capture never yields mid-submission. */
+type SnapshotTexture = Pick<Texture, 'format' | 'handle' | 'height' | 'internalFormat' | 'type' | 'width'>
+  & Partial<Pick<Texture, 'storageMutationGeneration'>>;
 type SnapshotUploadTarget = Pick<Texture, 'height' | 'internalFormat' | 'uploadPixels' | 'width'>;
 
 const RGBA_CHANNELS = 4;
-const FLOAT32_BYTES_PER_VALUE = 4;
+
+/** Every native layout a snapshot or a history tile holds; 'rgba16f-half' is tile-only. */
+type RawStorage = RawTextureSnapshotStorage | 'rgba16f-half';
+
+export function isSingleChannelStorage(storage: RawStorage): storage is 'r16f-half' | 'r8' {
+  return storage === 'r16f-half' || storage === 'r8';
+}
+
+export function rawStorageChannels(storage: RawStorage): number {
+  return isSingleChannelStorage(storage) ? 1 : RGBA_CHANNELS;
+}
+
+export function rawStorageBytesPerValue(storage: RawStorage): number {
+  return storage === 'rgba16f-float32' ? 4 : storage === 'rgba16f-half' || storage === 'r16f-half' ? 2 : 1;
+}
+
+export function rawStorageReadFormat(gl: Pick<WebGL2RenderingContext, 'RED' | 'RGBA'>, storage: RawStorage): number {
+  return isSingleChannelStorage(storage) ? gl.RED : gl.RGBA;
+}
+
+export function rawStoragePixelType(
+  gl: Pick<WebGL2RenderingContext, 'FLOAT' | 'HALF_FLOAT' | 'UNSIGNED_BYTE'>,
+  storage: RawStorage,
+): number {
+  return storage === 'rgba16f-float32'
+    ? gl.FLOAT
+    : storage === 'rgba16f-half' || storage === 'r16f-half'
+      ? gl.HALF_FLOAT
+      : gl.UNSIGNED_BYTE;
+}
+
+export function allocateRawStorage(storage: RawStorage, values: number): Float32Array | Uint16Array | Uint8Array {
+  return storage === 'rgba16f-float32'
+    ? new Float32Array(values)
+    : storage === 'rgba16f-half' || storage === 'r16f-half'
+      ? new Uint16Array(values)
+      : new Uint8Array(values);
+}
 
 function validatePositiveInteger(value: number, label: string): number {
   if (!Number.isFinite(value) || !Number.isSafeInteger(value) || value <= 0) {
@@ -83,9 +122,7 @@ export function checkedRawTextureSnapshotByteLength(
   const checkedWidth = validatePositiveInteger(width, label + ' width');
   const checkedHeight = validatePositiveInteger(height, label + ' height');
   const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-  const channels = storage.startsWith('r') && !storage.startsWith('rgba') ? 1 : RGBA_CHANNELS;
-  const bytesPerValue = storage === 'rgba16f-float32' ? FLOAT32_BYTES_PER_VALUE : storage === 'r16f-half' ? 2 : 1;
-  const byteLength = checkedWidth * checkedHeight * channels * bytesPerValue;
+  const byteLength = checkedWidth * checkedHeight * rawStorageChannels(storage) * rawStorageBytesPerValue(storage);
 
   if (!Number.isSafeInteger(byteLength) || byteLength > checkedLimit) {
     throw new Error(
@@ -115,7 +152,7 @@ export function rawTextureStorageForInternalFormat(
   if (internalFormat === gl.R16F) return 'r16f-half';
   if (internalFormat === gl.R8) return 'r8';
 
-  throw new Error('Raw recovery snapshots only support RGBA16F and RGBA8 textures.');
+  throw new Error('Raw recovery snapshots only support RGBA16F, RGBA8, R16F and R8 textures.');
 }
 
 export function assertValidRawTextureSnapshot(
@@ -148,7 +185,7 @@ export function assertValidRawTextureSnapshot(
     snapshot.storage,
     maxBytes,
   );
-  const expectedValues = snapshot.width * snapshot.height * (isSingleChannelStorage(snapshot.storage) ? 1 : RGBA_CHANNELS);
+  const expectedValues = snapshot.width * snapshot.height * rawStorageChannels(snapshot.storage);
 
   if (snapshot.storage === 'rgba16f-float32') {
     if (!(snapshot.data instanceof Float32Array)) {
@@ -185,6 +222,48 @@ function throwOnGlError(gl: WebGL2RenderingContext, operation: string): void {
   }
 }
 
+/** Resolves the texture's storage and refuses a texture whose channels or format cannot carry `role`. */
+function captureStorageFor(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  role: RawTextureSnapshotRole,
+): RawTextureSnapshotStorage {
+  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
+  const singleChannel = isSingleChannelStorage(storage);
+  if (role === 'resource-mask' && singleChannel) {
+    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
+  }
+  if (role === 'selection-mask' && !singleChannel && storage !== 'rgba8') {
+    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
+  }
+  if (texture.format !== rawStorageReadFormat(gl, storage)) {
+    throw new Error('Raw recovery snapshot texture format does not match its storage.');
+  }
+  return storage;
+}
+
+/** Wraps captured data and validates it, so a capture can never return a snapshot restore would refuse. */
+function capturedSnapshot(
+  texture: SnapshotTexture,
+  role: RawTextureSnapshotRole,
+  storage: RawTextureSnapshotStorage,
+  data: Float32Array | Uint16Array | Uint8Array,
+  maxBytes: number,
+): RawTextureSnapshot {
+  const snapshot = {
+    version: RAW_TEXTURE_SNAPSHOT_VERSION,
+    role,
+    width: texture.width,
+    height: texture.height,
+    origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
+    storage,
+    data,
+  } as RawTextureSnapshot;
+  // Checks that `data`'s array type matches `storage`, which is what makes the cast above sound.
+  assertValidRawTextureSnapshot(snapshot, role, maxBytes);
+  return snapshot;
+}
+
 /**
  * Reads the native texture attachment directly. No shader, color conversion,
  * alpha premultiplication, resampling, canvas, or row flip is involved.
@@ -196,31 +275,9 @@ export function captureRawTextureSnapshot(
   maxBytes = MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
 ): RawTextureSnapshot {
   throwIfContextLost(gl, 'capture a raw texture snapshot');
-  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
-
-  const singleChannel = isSingleChannelStorage(storage);
-  if (role === 'resource-mask' && singleChannel) {
-    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
-  }
-  if (role === 'selection-mask' && !singleChannel && storage !== 'rgba8') {
-    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
-  }
-  if (texture.format !== (singleChannel ? gl.RED : gl.RGBA)) {
-    throw new Error('Raw recovery snapshot texture format does not match its storage.');
-  }
-
-  const byteLength = checkedRawTextureSnapshotByteLength(
-    texture.width,
-    texture.height,
-    storage,
-    maxBytes,
-  );
-  const valueLength = texture.width * texture.height * (singleChannel ? 1 : RGBA_CHANNELS);
-  const data = storage === 'rgba16f-float32'
-    ? new Float32Array(valueLength)
-    : storage === 'r16f-half'
-      ? new Uint16Array(valueLength)
-      : new Uint8Array(byteLength);
+  const storage = captureStorageFor(gl, texture, role);
+  checkedRawTextureSnapshotByteLength(texture.width, texture.height, storage, maxBytes);
+  const data = allocateRawStorage(storage, texture.width * texture.height * rawStorageChannels(storage));
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
   const previousViewport: readonly [number, number, number, number] = [
@@ -260,8 +317,8 @@ export function captureRawTextureSnapshot(
       0,
       texture.width,
       texture.height,
-      singleChannel ? gl.RED : gl.RGBA,
-      storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
+      rawStorageReadFormat(gl, storage),
+      rawStoragePixelType(gl, storage),
       data,
     );
     throwOnGlError(gl, 'Raw texture readback');
@@ -272,46 +329,7 @@ export function captureRawTextureSnapshot(
     gl.deleteFramebuffer(framebuffer);
   }
 
-  let snapshot: RawTextureSnapshot;
-
-  if (storage === 'rgba16f-float32') {
-    if (!(data instanceof Float32Array)) {
-      throw new Error('Internal error while capturing RGBA16F texture data.');
-    }
-
-    snapshot = {
-        version: RAW_TEXTURE_SNAPSHOT_VERSION,
-        role,
-        width: texture.width,
-        height: texture.height,
-        origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
-        storage,
-        data,
-      };
-  } else if (storage === 'r16f-half') {
-    if (!(data instanceof Uint16Array)) throw new Error('Internal error while capturing R16F texture data.');
-    snapshot = {
-      version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height,
-      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data,
-    };
-  } else {
-    if (!(data instanceof Uint8Array)) {
-      throw new Error('Internal error while capturing RGBA8 texture data.');
-    }
-
-    snapshot = {
-        version: RAW_TEXTURE_SNAPSHOT_VERSION,
-        role,
-        width: texture.width,
-        height: texture.height,
-        origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
-        storage,
-        data,
-      };
-  }
-
-  assertValidRawTextureSnapshot(snapshot, role, maxBytes);
-  return snapshot;
+  return capturedSnapshot(texture, role, storage, data, maxBytes);
 }
 
 /**
@@ -334,30 +352,123 @@ export async function captureRawTextureSnapshotAsync(
   if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
     return captureRawTextureSnapshot(gl, texture, role, maxBytes);
   }
-  const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
-  const singleChannel = isSingleChannelStorage(storage);
-  if (role === 'resource-mask' && singleChannel) {
-    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
-  }
-  if (role === 'selection-mask' && !singleChannel && storage !== 'rgba8') {
-    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
-  }
-  if (texture.format !== (singleChannel ? gl.RED : gl.RGBA)) {
-    throw new Error('Raw recovery snapshot texture format does not match its storage.');
-  }
+  const storage = captureStorageFor(gl, texture, role);
+  checkedRawTextureSnapshotByteLength(texture.width, texture.height, storage, maxBytes);
+  const data = await readRawTextureRectAsync(gl, texture, storage, 0, 0, texture.width, texture.height, signal);
+  return capturedSnapshot(texture, role, storage, data, maxBytes);
+}
 
-  const byteLength = checkedRawTextureSnapshotByteLength(
-    texture.width,
-    texture.height,
-    storage,
-    maxBytes,
-  );
-  const valueLength = texture.width * texture.height * (singleChannel ? 1 : RGBA_CHANNELS);
-  const bytesPerElement = storage === 'rgba16f-float32' ? 4 : storage === 'r16f-half' ? 2 : 1;
-  const bytesPerPixel = bytesPerElement * (singleChannel ? 1 : RGBA_CHANNELS);
-  const rowBytes = texture.width * bytesPerPixel;
-  const maxStripRows = Math.max(1, Math.min(texture.height, Math.floor(8_388_608 / Math.max(1, rowBytes))));
-  const initialGeneration = (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration;
+/**
+ * Re-reads one rectangle of `texture` into a snapshot captured from it earlier,
+ * so the snapshot again equals what a full capture would return when nothing
+ * outside the rectangle changed. `rect` is in top-down source pixels (the space
+ * of the compositor's region edits); snapshot rows are WebGL lower-left, hence
+ * the flip. The snapshot is written only after the whole rectangle was read, so
+ * a failed or invalidated read leaves it untouched. Returns the bytes read.
+ */
+export async function refreshRawTextureSnapshotRegionAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  snapshot: RawTextureSnapshot,
+  role: RawTextureSnapshotRole,
+  rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+  signal?: AbortSignal,
+): Promise<number> {
+  if (signal?.aborted) {
+    throw new Error('Raw texture capture aborted.');
+  }
+  throwIfContextLost(gl, 'capture a raw texture snapshot');
+  const storage = captureStorageFor(gl, texture, role);
+  if (snapshot.role !== role || snapshot.storage !== storage
+    || snapshot.width !== texture.width || snapshot.height !== texture.height) {
+    throw new Error('Raw texture snapshot does not match the texture being refreshed.');
+  }
+  const left = Math.max(0, Math.floor(rect.x));
+  const top = Math.max(0, Math.floor(rect.y));
+  const right = Math.min(texture.width, Math.ceil(rect.x + rect.w));
+  const bottom = Math.min(texture.height, Math.ceil(rect.y + rect.h));
+  if (!(right > left) || !(bottom > top)) return 0;
+  const width = right - left;
+  const height = bottom - top;
+  const glY = texture.height - bottom;
+  let region: Float32Array | Uint16Array | Uint8Array;
+  if (typeof gl.fenceSync !== 'function' || typeof gl.getBufferSubData !== 'function') {
+    region = readRawTextureRect(gl, texture, storage, left, glY, width, height);
+  } else {
+    region = await readRawTextureRectAsync(gl, texture, storage, left, glY, width, height, signal);
+  }
+  const channels = rawStorageChannels(storage);
+  const rowValues = width * channels;
+  const target = snapshot.data as Float32Array | Uint16Array | Uint8Array;
+  for (let row = 0; row < height; row += 1) {
+    (target as Uint8Array).set(
+      region.subarray(row * rowValues, (row + 1) * rowValues) as Uint8Array,
+      ((glY + row) * texture.width + left) * channels,
+    );
+  }
+  return region.byteLength;
+}
+
+/** Blocking rectangle read for contexts without fence sync; `y` is WebGL lower-left. */
+function readRawTextureRect(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  storage: RawTextureSnapshotStorage,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Float32Array | Uint16Array | Uint8Array {
+  const data = allocateRawStorage(storage, width * height * rawStorageChannels(storage));
+  const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const previousPackAlignment = gl.getParameter(gl.PACK_ALIGNMENT) as number;
+  const framebuffer = gl.createFramebuffer();
+  if (!framebuffer) {
+    throw new Error('Unable to create a framebuffer for raw texture capture.');
+  }
+  try {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('Texture is not framebuffer-complete for raw recovery capture.');
+    }
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+    throwOnGlError(gl, 'Preparing raw texture capture');
+    gl.readPixels(x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), data);
+    throwOnGlError(gl, 'Raw texture readback');
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
+    gl.deleteFramebuffer(framebuffer);
+  }
+  return data;
+}
+
+/**
+ * The strip reader behind both async captures: reads the WebGL lower-left
+ * rectangle `(x, y, width, height)` and returns it tightly packed, first row
+ * first. Throws when the texture's storage changes or the context is lost
+ * between slices, so a caller never receives rows from two texture versions.
+ */
+async function readRawTextureRectAsync(
+  gl: WebGL2RenderingContext,
+  texture: SnapshotTexture,
+  storage: RawTextureSnapshotStorage,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  signal?: AbortSignal,
+): Promise<Float32Array | Uint16Array | Uint8Array> {
+  const valueLength = width * height * rawStorageChannels(storage);
+  const bytesPerElement = rawStorageBytesPerValue(storage);
+  const rowBytes = width * rawStorageChannels(storage) * bytesPerElement;
+  const byteLength = rowBytes * height;
+  const maxStripRows = Math.max(1, Math.min(height, Math.floor(8_388_608 / Math.max(1, rowBytes))));
+  const initialGeneration = texture.storageMutationGeneration;
+  const invalidated = () => signal?.aborted
+    || gl.isContextLost()
+    || (initialGeneration !== undefined && texture.storageMutationGeneration !== initialGeneration);
 
   const pbos: Array<{ pbo: WebGLBuffer | null; elementOffset: number; elementLength: number }> = [];
   let sync: WebGLSync | null = null;
@@ -368,7 +479,7 @@ export async function captureRawTextureSnapshotAsync(
     }
     let submissionSliceStart = performance.now();
     try {
-      for (let stripY = 0; stripY < texture.height; stripY += maxStripRows) {
+      for (let stripY = 0; stripY < height; stripY += maxStripRows) {
         const previousFramebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const previousReadFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
         const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
@@ -401,7 +512,7 @@ export async function captureRawTextureSnapshotAsync(
           gl.pixelStorei(gl.PACK_SKIP_ROWS, 0);
           gl.pixelStorei(gl.PACK_SKIP_PIXELS, 0);
           throwOnGlError(gl, 'Preparing async raw texture capture');
-          const rows = Math.min(maxStripRows, texture.height - stripY);
+          const rows = Math.min(maxStripRows, height - stripY);
           const pbo = gl.createBuffer();
           if (!pbo) {
             throw new Error('Unable to create PIXEL_PACK_BUFFER for raw texture capture.');
@@ -413,9 +524,7 @@ export async function captureRawTextureSnapshotAsync(
           });
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
           gl.bufferData(gl.PIXEL_PACK_BUFFER, rows * rowBytes, gl.STREAM_READ);
-          const format = singleChannel ? gl.RED : gl.RGBA;
-          const type = storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
-          gl.readPixels(0, stripY, texture.width, rows, format, type, 0);
+          gl.readPixels(x, y + stripY, width, rows, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), 0);
           // Error queries can wait for GPU work. Check one bounded strip before yielding so no other caller consumes its error.
           throwOnGlError(gl, 'Submitting async raw texture capture strip');
         } finally {
@@ -431,15 +540,11 @@ export async function captureRawTextureSnapshotAsync(
         // Without a mutation witness submission remains atomic; yielding could otherwise mix two texture versions.
         if (
           initialGeneration !== undefined
-          && stripY + maxStripRows < texture.height
+          && stripY + maxStripRows < height
           && performance.now() - submissionSliceStart >= 3.5
         ) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
-          if (
-            signal?.aborted
-            || gl.isContextLost()
-            || (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration
-          ) {
+          if (invalidated()) {
             throw new Error('Raw texture capture invalidated during strip submission.');
           }
           submissionSliceStart = performance.now();
@@ -456,27 +561,14 @@ export async function captureRawTextureSnapshotAsync(
     }
 
     const signaled = await waitGpuFenceAsync(gl, sync, signal);
-    if (
-      !signaled
-      || signal?.aborted
-      || gl.isContextLost()
-      || (initialGeneration !== undefined && (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration)
-    ) {
+    if (!signaled || invalidated()) {
       throw new Error('Raw texture capture invalidated while awaiting GPU fence.');
     }
 
-    const data = storage === 'rgba16f-float32'
-      ? new Float32Array(valueLength)
-      : storage === 'r16f-half'
-        ? new Uint16Array(valueLength)
-        : new Uint8Array(byteLength);
+    const data = allocateRawStorage(storage, valueLength);
     if (byteLength >= 16_777_216) {
       await new Promise<void>(resolve => setTimeout(resolve, 0));
-      if (
-        signal?.aborted
-        || gl.isContextLost()
-        || (initialGeneration !== undefined && (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration)
-      ) {
+      if (invalidated()) {
         throw new Error('Raw texture capture invalidated after buffer allocation.');
       }
     }
@@ -502,11 +594,7 @@ export async function captureRawTextureSnapshotAsync(
       const now = typeof performance !== 'undefined' ? performance.now() : 0;
       if (index + 1 < pbos.length && now - sliceStart >= 3.5) {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
-        if (
-          signal?.aborted
-          || gl.isContextLost()
-          || (initialGeneration !== undefined && (texture as { readonly storageMutationGeneration?: number }).storageMutationGeneration !== initialGeneration)
-        ) {
+        if (invalidated()) {
           throw new Error('Raw texture capture invalidated during strip readback.');
         }
         sliceStart = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -515,20 +603,7 @@ export async function captureRawTextureSnapshotAsync(
 
     throwOnGlError(gl, 'Raw texture async readback');
 
-    let snapshot: RawTextureSnapshot;
-    if (storage === 'rgba16f-float32') {
-      if (!(data instanceof Float32Array)) throw new Error('Internal error while capturing RGBA16F texture data.');
-      snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data };
-    } else if (storage === 'r16f-half') {
-      if (!(data instanceof Uint16Array)) throw new Error('Internal error while capturing R16F texture data.');
-      snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data };
-    } else {
-      if (!(data instanceof Uint8Array)) throw new Error('Internal error while capturing RGBA8 texture data.');
-      snapshot = { version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height, origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data };
-    }
-
-    assertValidRawTextureSnapshot(snapshot, role, maxBytes);
-    return snapshot;
+    return data;
   } finally {
     if (sync) {
       try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
@@ -579,21 +654,13 @@ export function restoreRawTextureSnapshot(
   try {
     throwOnGlError(gl, 'Preparing raw texture restore');
     if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    texture.uploadPixels(
-      snapshot.data,
-      isSingleChannelStorage(snapshot.storage) ? gl.RED : gl.RGBA,
-      snapshot.storage === 'rgba16f-float32' ? gl.FLOAT : snapshot.storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
-    );
+    texture.uploadPixels(snapshot.data, rawStorageReadFormat(gl, snapshot.storage), rawStoragePixelType(gl, snapshot.storage));
     throwOnGlError(gl, 'Raw texture upload');
   } finally {
     if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
     gl.bindTexture(gl.TEXTURE_2D, previousTexture);
     gl.activeTexture(previousActiveTexture);
   }
-}
-
-function isSingleChannelStorage(storage: RawTextureSnapshotStorage): storage is 'r16f-half' | 'r8' {
-  return storage === 'r16f-half' || storage === 'r8';
 }
 
 /** Compare every native texel using one bounded readback buffer. */
@@ -607,14 +674,11 @@ export function rawTextureMatchesSnapshot(
   assertValidRawTextureSnapshot(snapshot, role, maxBytes);
   throwIfContextLost(gl, 'compare a raw texture snapshot');
   const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
-  const singleChannel = isSingleChannelStorage(storage);
   if (texture.width !== snapshot.width || texture.height !== snapshot.height || storage !== snapshot.storage
-    || texture.format !== (singleChannel ? gl.RED : gl.RGBA)) return false;
+    || texture.format !== rawStorageReadFormat(gl, storage)) return false;
   throwOnGlError(gl, 'Preparing raw texture comparison');
-  const channels = singleChannel ? 1 : RGBA_CHANNELS;
-  const scratchValues = Math.min(texture.width, 256) * Math.min(texture.height, 64) * channels;
-  const scratch = storage === 'rgba16f-float32' ? new Float32Array(scratchValues)
-    : storage === 'r16f-half' ? new Uint16Array(scratchValues) : new Uint8Array(scratchValues);
+  const channels = rawStorageChannels(storage);
+  const scratch = allocateRawStorage(storage, Math.min(texture.width, 256) * Math.min(texture.height, 64) * channels);
   const expected = new Uint8Array(snapshot.data.buffer, snapshot.data.byteOffset, snapshot.data.byteLength);
   const bytesPerPixel = channels * scratch.BYTES_PER_ELEMENT;
   const previousRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
@@ -636,8 +700,7 @@ export function rawTextureMatchesSnapshot(
       for (let x = 0; x < texture.width; x += 256) {
         const width = Math.min(256, texture.width - x);
         throwIfContextLost(gl, 'compare a raw texture snapshot');
-        gl.readPixels(x, y, width, height, singleChannel ? gl.RED : gl.RGBA,
-          storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, scratch);
+        gl.readPixels(x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), scratch);
         throwOnGlError(gl, 'Raw texture comparison readback');
         throwIfContextLost(gl, 'compare a raw texture snapshot');
         const actual = new Uint8Array(scratch.buffer, scratch.byteOffset, width * height * bytesPerPixel);

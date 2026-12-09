@@ -6,6 +6,7 @@ import { spliceLayerProgramRepair } from './layerProgramRepair';
 import type { LayerProgram, PartQuery, MatteExpr, PixelRect, Raster, Source } from './layerProgramTypes';
 import { sliceRgbaRect } from './areaEdit';
 import { groundLayerProgramQueries } from './layerProgramGrounding';
+import { containmentFenceOf } from './matteWriteScope';
 import { groundNativeChromaticMark } from './nativeMarkGrounding';
 import { overlayStrokeFootprint } from './overlayStrokeFootprint';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
@@ -412,6 +413,28 @@ it('rebinds a named segmenter part after its near box changes twice', async () =
     const scope = scene.toPartAtlas().getWriteScope?.({ part: 'target' });
     expect(scope?.('working', roi)).toEqual(Uint8Array.of(left === 260 ? 255 : 0, 255));
   }
+});
+
+it('marks a near box as a hint and a within part as the containment fence of a write scope', async () => {
+  const { data, core } = crossingStroke();
+  const hinted = makeScene(data, [core], undefined, doubleSize).scene;
+  await ground(hinted, find({ noun: 'red sticker', near: box(rect(280, 445, 65, 40)) }));
+  const hintOnly = hinted.toPartAtlas().getWriteScope?.({ part: 'overlay' });
+  expect(hintOnly).toBeDefined();
+  expect(containmentFenceOf(hintOnly!), 'a near box alone fences nothing').toBeNull();
+  const fenced = makeScene(data, [core], undefined, doubleSize).scene;
+  await ground(fenced, find({ noun: 'red sticker', near: box(rect(280, 445, 65, 40)), within: { part: 'backdrop' } }));
+  const scope = fenced.toPartAtlas().getWriteScope?.({ part: 'overlay' });
+  if (!scope) throw new Error('The fenced find has no write scope.');
+  const fence = containmentFenceOf(scope)!;
+  // Left of the near box, on the backdrop: outside the hint, inside the fence.
+  const outsideHint = rect(275, 460, 1, 1);
+  expect([scope('working', outsideHint)[0], fence('working', outsideHint)[0]]).toEqual([0, 255]);
+  // Off the backdrop (on the product) the fence holds.
+  const backdrop = fenced.toPartAtlas().getMask({ part: 'backdrop' }, 'working')!;
+  const off = backdrop.findIndex(value => !value);
+  expect(off).toBeGreaterThanOrEqual(0);
+  expect(fence('working', rect(off % size.width, Math.floor(off / size.width), 1, 1))[0]).toBe(0);
 });
 
 it.each(['query box', 'mirrored selection', 'protected part'] as const)(

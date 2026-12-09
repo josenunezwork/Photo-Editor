@@ -1,14 +1,17 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
-import { totalVariationDenoise, type TVImage } from './totalVariation';
+import { totalVariationDenoise } from './totalVariation';
+import type { RgbaImage } from './rgbaImage';
 
 function makeImage(
   width: number,
   height: number,
   fill: (x: number, y: number) => [number, number, number, number],
-): TVImage {
+): RgbaImage {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -24,7 +27,7 @@ function makeImage(
 }
 
 // Total variation of channel 0 (forward differences).
-function tv(img: TVImage): number {
+function tv(img: RgbaImage): number {
   let acc = 0;
   for (let y = 0; y < img.height; y += 1) {
     for (let x = 0; x < img.width; x += 1) {
@@ -107,5 +110,31 @@ describe('totalVariationDenoise', () => {
     const a = totalVariationDenoise(build(), { iterations: 20 });
     const b = totalVariationDenoise(build(), { iterations: 20 });
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
+  });
+});
+
+describe('totalVariation hidden RGB under alpha 0', () => {
+  // Left half: opaque ramp. Right half: alpha 0 carrying arbitrary hidden RGB.
+  const build = (hidden: number): RgbaImage =>
+    makeImage(32, 16, (x, y) => (x < 16 ? [40 + x * 8 + y, 60 + x * 6, 90 + y * 4, 255] : [hidden, hidden, hidden, 0]));
+
+  it('does not let the hidden colour change visible pixels, and leaves it untouched', () => {
+    const a = totalVariationDenoise(build(255));
+    const b = totalVariationDenoise(build(0));
+    for (let p = 0; p < 32 * 16; p += 1) {
+      const i = p * 4;
+      if (a.data[i + 3] === 0) {
+        expect([a.data[i], a.data[i + 1], a.data[i + 2]]).toEqual([255, 255, 255]);
+        expect([b.data[i], b.data[i + 1], b.data[i + 2]]).toEqual([0, 0, 0]);
+      } else {
+        expect(Array.from(a.data.slice(i, i + 4))).toEqual(Array.from(b.data.slice(i, i + 4)));
+      }
+    }
+  });
+
+  it('keeps a fully opaque layer byte-identical to the pre-fix output (sha-256 prefix)', () => {
+    const img = makeImage(32, 16, (x, y) => [(40 + x * 8 + y) % 256, (60 + x * 6) % 256, (90 + y * 4 + x * x) % 256, 255]);
+    const sha = createHash('sha256').update(totalVariationDenoise(img).data).digest('hex').slice(0, 16);
+    expect(sha).toBe('e5a16259b168f9a6');
   });
 });

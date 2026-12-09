@@ -6,7 +6,7 @@
 // class: Tailwind emits no rule for it, so that control shipped with no focus
 // indication at all. `.focus-ring-within` in index.css is defined for exactly
 // this shape.
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
@@ -148,5 +148,26 @@ describe('SizeOnlyDialog change line', () => {
 
     expect(screen.getByText('Canvas change')).toBeTruthy();
     expect(screen.getByText('1600 × 1000 px → 1800 × 1000 px · +200 W, 0 H · Anchor Center')).toBeTruthy();
+  });
+});
+
+describe('SizeOnlyDialog form pattern (E2-6)', () => {
+  it('labels the size fields Width and Height, each with a px unit', () => {
+    renderSizeDialog();
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Width')).toBeTruthy();
+    expect(within(dialog).getByText('Height')).toBeTruthy();
+    expect(within(dialog).getAllByText('px')).toHaveLength(2);
+  });
+
+  it('puts the proportions box at the left of its label and draws no bordered box around it', () => {
+    renderSizeDialog();
+
+    const wrapper = screen.getByRole('checkbox', { name: 'Constrain proportions' }).closest('label');
+
+    expect(wrapper?.firstElementChild?.getAttribute('type')).toBe('checkbox');
+    expect(wrapper?.className).not.toMatch(/\bborder-border\b/);
+    expect(wrapper?.className).not.toMatch(/\bbg-input\b/);
   });
 });

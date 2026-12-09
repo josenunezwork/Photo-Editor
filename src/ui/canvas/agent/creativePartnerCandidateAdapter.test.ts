@@ -3,7 +3,7 @@ import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { parseCreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
@@ -741,6 +741,24 @@ describe('MAGIC1 T a photo with a selection', () => {
     expect(h.adapter.isFrameCurrent(result.frame)).toBe(false);
     expect(h.adapter.preparePublicationReview(r.attempt, r.draft.branchId)).toEqual({ code: 'refused', reason: 'stale-frame' });
     h.adapter.dispose();
+  });
+});
+
+describe('kept transparent background re-admission', () => {
+  // After "make the background transparent" is kept, any change that ends the bound session (a marquee drawn in
+  // the editor) re-admits the photo: an opaque raster under Ask's transparent subject-safe fill. Its composite has
+  // transparent pixels; refusing it left every later request on that photo refused.
+  const layers = (transparent: boolean): Layer[] => [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 }),
+    { ...createAdjustmentLayer({ id: 'cp-fill', name: 'Base', width: 2, height: 2, adjustmentSelection: 'ignore', effects: [{ id: 'fill', type: 'color-fill', enabled: true,
+      params: { color: '#000000', opacity: 1, subjectSafeMask: true, transparent } }] }), hasMask: true }];
+  it('admits the kept transparent backdrop with visible alpha', async () => {
+    const h = await harness({}, { layers: layers(true), alphas: [0, 255, 255, 0], mask: true });
+    expect(h.adapter.getSource().width).toBe(2);
+    h.adapter.dispose();
+  });
+  it('still refuses transparent pixels under any other stack, and an all-transparent result', async () => {
+    await expect(harness({}, { layers: layers(false), alphas: [0, 255, 255, 0], mask: true })).rejects.toThrow('Source admission');
+    await expect(harness({}, { layers: layers(true), alpha: 0, mask: true })).rejects.toThrow('Source admission');
   });
 });
 

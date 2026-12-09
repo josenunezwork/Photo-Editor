@@ -50,18 +50,24 @@ export function layerCanBeClippingBase(layer: Pick<Layer, 'type'>): boolean {
   return layer.type !== 'adjustment';
 }
 
-function previousSibling(layers: readonly Layer[], layerIndex: number): Layer | null {
-  const layer = layers[layerIndex];
-
-  if (!layer) {
-    return null;
-  }
+/**
+ * The layer that would anchor a clip at `layerIndex`: the nearest same-parent
+ * sibling below it that is not itself clipped, or `null` when that sibling
+ * cannot be a base or there is none. Clipped siblings in between belong to the
+ * same run, so they are walked past.
+ */
+function runBaseBelow(layers: readonly Layer[], layerIndex: number): Layer | null {
+  const parentId = layers[layerIndex]?.parentId;
 
   for (let index = layerIndex - 1; index >= 0; index -= 1) {
     const candidate = layers[index];
 
-    if (candidate?.parentId === layer.parentId) {
-      return candidate;
+    if (!candidate || candidate.parentId !== parentId) {
+      continue;
+    }
+
+    if (!candidate.clipToBelow) {
+      return layerCanBeClippingBase(candidate) ? candidate : null;
     }
   }
 
@@ -76,14 +82,7 @@ export function clippingBaseForLayer(layers: readonly Layer[], layerId: string):
     return null;
   }
 
-  let candidate = previousSibling(layers, layerIndex);
-
-  while (candidate?.clipToBelow) {
-    const candidateIndex = layers.indexOf(candidate);
-    candidate = previousSibling(layers, candidateIndex);
-  }
-
-  return candidate && layerCanBeClippingBase(candidate) ? candidate : null;
+  return runBaseBelow(layers, layerIndex);
 }
 
 /**
@@ -117,14 +116,7 @@ export function canLayerClipToBelow(layers: readonly Layer[], layerId: string): 
     return false;
   }
 
-  let candidate = previousSibling(layers, layerIndex);
-
-  while (candidate?.clipToBelow) {
-    const candidateIndex = layers.indexOf(candidate);
-    candidate = previousSibling(layers, candidateIndex);
-  }
-
-  return Boolean(candidate && layerCanBeClippingBase(candidate));
+  return runBaseBelow(layers, layerIndex) !== null;
 }
 
 function normalizedAdjustmentScope(

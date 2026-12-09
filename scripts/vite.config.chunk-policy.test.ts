@@ -240,8 +240,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(191);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(191);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(197);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(197);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -268,7 +268,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(31);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(33);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -448,6 +448,18 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
     expect(emittedChunkFileName('agent-ask-set')).toBe('marketplace-batch-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('agent-ask-set-extra')).toBe('assets/[name]-[hash].js');
+  });
+
+  it('defers the series review screens until a series opens while Activity keeps the controller registry', () => {
+    const series = '/project/src/ui/automation/agentRun/creative/partner/series';
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const file of ['SeriesWorkspace.tsx', 'SeriesReviewPanel.tsx', 'SeriesGroupReview.tsx', 'SeriesComparisonReview.tsx', 'SeriesKeepReview.tsx', 'seriesReviewController.ts']) {
+        expect(manualChunkForPinnedSource(`${series}/${file}`, mode), file).toBe('agent-ask-replay');
+      }
+      for (const file of ['seriesReviewControllers.ts', 'SeriesContactSheet.tsx', 'SeriesResultReview.tsx', 'seriesCopy.ts', 'seriesView.ts']) {
+        expect(manualChunkForPinnedSource(`${series}/${file}`, mode), file).toBe('agent-run');
+      }
+    }
   });
 
   it('keeps shared Agent goal grammar in the existing optional run chunk', () => {
@@ -983,6 +995,16 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(output.manualChunks('/project/node_modules/fflate-extra/index.js', context)).toBe('vendor');
   });
 
+  it('leaves the dynamically imported HEIC decoder out of the boot vendor chunk', () => {
+    if (typeof config !== 'function') throw new Error('Expected a Vite config factory');
+    const resolved = config({ command: 'build', mode: 'production' });
+    if (resolved instanceof Promise) throw new Error('Expected a synchronous Vite config');
+    const output = resolved.build?.rollupOptions?.output;
+    if (!output || Array.isArray(output) || typeof output.manualChunks !== 'function') throw new Error('Missing manual chunk callback');
+    const context = { getModuleInfo: () => null, getModuleIds: () => [][Symbol.iterator]() };
+    expect(output.manualChunks('/project/node_modules/libheif-js/libheif-wasm/libheif-bundle.mjs', context)).toBeUndefined();
+  });
+
   // A resolver-only test cannot prove the inline Vite closure uses it. Keep
   // this source-level assertion independent of the pin registry so a future
   // per-root arm or a second resolver call cannot silently change precedence.
@@ -1008,7 +1030,10 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 });
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
+  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts': ['agent-run', 'agent-image-task'],
+  'src/automationRuntime/generalImage/imageRouteAvailability.ts': ['agent-run', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts': ['agent-ask-draft', 'agent-run'],
   'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-run'],
   'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-run'],
@@ -1041,9 +1066,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/core/canonicalJson.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/automation/core/digest.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/automation/core/exactData.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/automation/generalImage/approvedReferences.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/areaEdit.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/backgroundReviewMeasurements.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/base64Shape.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/blendSpec.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/boundedVerification.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/candidateChangeRects.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/candidateOptions.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityAuthoring.ts': ['project-method-capability', 'agent-image-task'],
@@ -1055,25 +1084,62 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/capability/capabilityScoring.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityStd.ts': ['project-method-capability', 'agent-image-task'],
   'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': ['project-method-capability', 'agent-image-task'],
+  'src/lib/automation/generalImage/capabilityAuthoringLimits.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/catalogueSetSummary.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/collateralFacts.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionExecuteProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionExecuteTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionGuards.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionReceiptProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionReferenceProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionReferenceTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/collection/collectionRepairTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionSelectionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionSelectionTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/collection/collectionTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/compositeGenerativeGrounding.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/compositeProductProtection.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/compositionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/continuationAdmission.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/continuationReviewProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/continuationReviewTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/currentRegionInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/currentRegionInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/cylinderSurface.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/damageDetectors.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/deliveryGateCopy.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/detailTransfer.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/diagnosticCandidateTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/diagnosticRasterProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/diagnosticRasterTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/discovery.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/editScope.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/errors.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/featureCapabilities.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/findingScopedFootprint.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/frameExtensionMatte.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/framing.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/framingRaster.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/generativeHallucination.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/glassContentsIntent.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/groundingConfirmation.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/imageProviderRefusal.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/imageReceipt.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/imageVariantProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/imageVariantTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramAdjustments.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/layerProgramContract.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramCopy.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/localCriticProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/localCriticTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/localFrameSubject.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/localRepairInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/localRepairInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/logoPlacement.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/logoPlacementCopy.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/markCollarRepair.ts': ['agent-pixel-math', 'agent-image-task'],
@@ -1082,16 +1148,18 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/matteEdge.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/matteExpr.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/matteWriteScope.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/measuredVerification.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAuthoringLimits.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodEscalation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodHandBuiltLimits.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodInvocation.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLearning.ts': ['project-methods', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLibrary.ts': ['project-methods', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLearning.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLibrary.ts': ['project-method', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-task'],
@@ -1103,7 +1171,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodQualification.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodQualification.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-catalog', 'agent-image-task'],
   'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-task'],
@@ -1116,15 +1184,21 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/methodTypes.ts': ['project-method-contracts', 'agent-image-task'],
-  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-methods', 'agent-image-task'],
+  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-task'],
   'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/money.ts': ['agent-run', 'agent-image-task'],
+  'src/lib/automation/generalImage/nativeAdjustmentStepProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/nativeAdjustmentStepTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/nativeMarkGrounding.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/nativeMaskReplay.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/nativeRoiExecution.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/neutralOverlayGrounding.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/operationRegistry.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/operationRemoval.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/operationSkillCards.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/originalReferenceProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/originalReferenceTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/overlayBridgeClosure.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/overlayStrokeFootprint.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/paidPatchPrompt.ts': ['agent-image-kernels', 'agent-image-task'],
@@ -1133,19 +1207,35 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/perspectiveStraighten.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/perspectiveStraightenRequest.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/photoPhysicsProfile.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/pixelDigest.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelLock.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelLockCopy.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-task'],
   'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/productReviewCopy.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/productReviewMeasurements.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/productReviewRanking.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/programMemoryStorage.ts': ['library-maintenance', 'agent-image-task'],
+  'src/lib/automation/generalImage/proposalDiagnostic.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/protocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/qualityEvidenceProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/qualityEvidenceTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/recolorMaterial.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/recolorNamedSwatches.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/recolorResidue.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/regionProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/regionTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/repairInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/repairInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/reviewContract.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/roleProgramTypes.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/sceneModelAnalysis.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/sceneModelTypes.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/screenedPoissonBlend.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/seamContourColour.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/selectiveCrop.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/selectiveCropBackdrop.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/sources/fillSource.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/sources/railExtrusion.ts': ['agent-image-kernels', 'agent-image-task'],
@@ -1153,6 +1243,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/sources/seamContinuation.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/sources/silhouetteFacetPartition.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/sources/types.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/spendLedgerProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/structuralLineProtection.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/structuralRemovalFill.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/surfaceQuadDetect.ts': ['agent-image-kernels', 'agent-image-task'],
@@ -1164,6 +1255,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/upscaleLiteRt.ts': ['local-upscale', 'agent-image-task'],
   'src/lib/automation/generalImage/upscaleRaster.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/wholePhotoScale.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
   'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
@@ -1241,6 +1334,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskStrength.tsx': ['agent-ask-draft', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts': ['segmentation-worker-math', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetCompare.ts': ['ask-set-compare', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
@@ -1249,10 +1343,35 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetStorage.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts': ['agent-run-contracts', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectContextHandoffReview.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectContextSelectionControls.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SavedContextDraftAction.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/SavedContextWordsReview.tsx': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/contextSelectionCopy.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/projectContextController.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/projectContextSelectionReviewModel.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/savedContextWordsCopy.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts': ['agent-ask-context', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts': ['agent-ask-context', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/series/SeriesComparisonReview.tsx': ['agent-ask-replay', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/series/SeriesGroupReview.tsx': ['agent-ask-replay', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/series/SeriesKeepReview.tsx': ['agent-ask-replay', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx': ['agent-ask-replay', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx': ['agent-ask-replay', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetController.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/GeneralImageActivityTimeline.tsx': ['agent-image-task', 'agent-run'],
@@ -1356,9 +1475,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageDraftSettle.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageFailureCardCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageFollowupCauseCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodCompatibilityCopy.ts': ['agent-image-task', 'agent-run'],
@@ -1367,15 +1488,17 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageMethodsCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMethodsSelection.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageOriginalReferenceIntake.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.tsx': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePartialMask.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImagePartialProgress.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePerformanceCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImagePerformanceSummary.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImagePlainNotes.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageProjectReferences.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageRecoveryContext.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageRecoveryCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-run', 'agent-image-task'],
@@ -1410,6 +1533,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/dialogs/ColorRangeDialog.tsx': ['native-selection', 'color-range-dialog'],
   'src/ui/dialogs/ColorRangeDialogHost.tsx': ['native-selection', 'color-range-dialog'],
   'src/ui/dialogs/colorRangeSelection.ts': ['native-selection', 'color-range-dialog'],
+  'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
   'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts': ['project-method', 'project-methods'],
@@ -1569,6 +1693,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
 
@@ -1603,6 +1728,8 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
 
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
+  // The subject-cutout worker's point-object job imports it; its imports are all worker math.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/busySceneCutout.ts' },
@@ -1990,4 +2117,35 @@ it('keeps static value imports of installed project screens out of first-use roo
       }
     }
   }
+});
+
+describe('the Ask project Context chunk stays off the Ask-open path', () => {
+  // A static value import of any `agent-ask-context` module from outside the set makes `agent-run` statically
+  // import the chunk, so every Ask open fetches it again and the byte budget it freed is silently spent.
+  const pinned = new Set<string>(MANUAL_CHUNK_SOURCE_PINS
+    .filter((pin) => pin.chunk === 'agent-ask-context' && pin.match === 'exact').map((pin) => pin.path));
+  const staticValueSpecifiers = (source: string): string[] => [
+    ...source.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?!type[\s{])([^;]*?)\s+from\s+['"]([^'"]+)['"]/gu),
+  ].flatMap(([, clause, specifier]) => {
+    const named = /^\{([\s\S]*)\}$/u.exec(clause!.trim());
+    const parts = named ? named[1]!.split(',').map((part) => part.trim()).filter(Boolean) : [];
+    return named && parts.length > 0 && parts.every((part) => part.startsWith('type ')) ? [] : [specifier!];
+  });
+  const resolveSource = (from: string, specifier: string, files: ReadonlySet<string>): string | undefined => {
+    const base = specifier.startsWith('@/') ? `src/${specifier.slice(2)}`
+      : specifier.startsWith('.') ? relative(process.cwd(), resolve(process.cwd(), from, '..', specifier)) : undefined;
+    return base === undefined ? undefined : [base, `${base}.ts`, `${base}.tsx`].find((path) => files.has(path));
+  };
+
+  it('is entered only through the workspace host\'s dynamic import', () => {
+    expect(pinned.size).toBe(19);
+    const files = new Set(sourceFiles(resolve(process.cwd(), 'src')));
+    const leaks = [...files].filter((file) => !pinned.has(file)).flatMap((file) => staticValueSpecifiers(readFileSync(file, 'utf8'))
+      .map((specifier) => resolveSource(file, specifier, files))
+      .filter((target): target is string => target !== undefined && pinned.has(target))
+      .map((target) => `${file} -> ${target}`));
+    expect(leaks).toEqual([]);
+    const host = readFileSync(resolve(process.cwd(), 'src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx'), 'utf8');
+    expect(host).toContain("import('@/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter')");
+  });
 });

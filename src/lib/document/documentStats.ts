@@ -7,6 +7,7 @@ import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
 /**
@@ -46,7 +47,12 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   bytes += embeddedColorProfileRetainedBytes(document.embeddedColorProfile);
   bytes += documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
 
-  return bytes + (history?.estimatedMemoryBytes ?? 0);
+  if (!history) return bytes;
+  // History's union already bills the live mask when a command's Redo endpoint holds it.
+  const sharedSelectionBytes = document.selection
+    ? Math.min(selectionRetainedBytes(document.selection), historyRetainedBufferBytes(history.undoStack, history.redoStack, document.selection.data.buffer))
+    : 0;
+  return bytes + history.estimatedMemoryBytes - Math.min(sharedSelectionBytes, history.estimatedMemoryBytes);
 }
 
 function countLabel(count: number, singular: string, plural = singular + 's'): string {

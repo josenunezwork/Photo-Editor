@@ -86,6 +86,22 @@ export interface SceneNormalizedBox {
   readonly bottom: number;
 }
 
+/** One `[x, y]` click on the shared `0..SCENE_MODEL_GRID` normalized grid. */
+export type SceneNormalizedPoint = readonly [number, number];
+
+/** Most clicks one interactive prompt may carry (foreground plus background); equals SAM 3.1's own prompt cap. */
+export const SCENE_POINT_PROMPT_MAX_POINTS = 16;
+
+/**
+ * Interactive SAM prompt: clicks inside the wanted object (`foreground`), clicks on neighbours to keep out
+ * (`background`), and an optional seed box. At least one foreground click or a box is required.
+ */
+export interface ScenePointPrompt {
+  readonly foreground: readonly SceneNormalizedPoint[];
+  readonly background: readonly SceneNormalizedPoint[];
+  readonly box?: SceneNormalizedBox;
+}
+
 export interface ScenePartBounds {
   readonly native: ScenePixelBox;
   readonly working: ScenePixelBox;
@@ -258,10 +274,14 @@ export interface SceneGlassPaneDetection {
 export interface SceneModelTools {
   readonly segmentText?: (text: string, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly segmentBox?: (box: SceneNormalizedBox, label: string | undefined, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
+  /** Interactive SAM on foreground/background clicks plus an optional box; null means the segmenter failed. */
+  readonly segmentPoints?: (prompt: ScenePointPrompt, label: string | undefined, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly countGlassPanes?: (signal: AbortSignal) => Promise<SceneGlassPaneDetection | null>;
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly resolvePersonSelection?: (regionKey: string, signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
   readonly resolveCapabilityMask?: (capabilityId: string, signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
+  /** The device outline of the object an Ask mark points at for a removal (`GeneralImageRemovalSeed`). */
+  readonly resolveRemovalSeed?: (signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
 }
 
 export type ScenePartQuery =
@@ -367,6 +387,11 @@ export interface SceneModel {
   listGrids(): readonly PartGridIndex[];
   getGridCell(row: number, col: number, gridId?: string): PartGridCell | null;
   getPart(name: ScenePartName): ScenePart | null;
+  /**
+   * The cast shadow measured attached to a removal target (working grid, 0/255), or null when none was found.
+   * It is not part of the target's matte; a removal zone may include it as `castShadow`.
+   */
+  getAttachedShadow?(name: ScenePartName): Uint8Array | null;
   getPartByPick(pick: number): ScenePart | null;
   getPickForPart(name: ScenePartName): number | null;
   getPartsByKind(kind: ScenePartKind): readonly ScenePart[];

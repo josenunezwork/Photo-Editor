@@ -68,6 +68,26 @@ describe('selection geometry materialization', () => {
     expect(Array.from(transformed(source, { kind: 'crop', width: 3, height: 2, offset: { x: 1, y: -1 } })!.data)).toEqual([0, .75, 1, 0, 0, 0]);
   });
 
+  it('translates every overlap, including none, exactly as a per-pixel lookup with zero outside', () => {
+    const source = selection(5, 4, Array.from({ length: 20 }, (_, index) => (index + 1) / 20));
+    for (const [width, height] of [[5, 4], [3, 7], [9, 2], [1, 1]] as const) {
+      for (let offsetY = -6; offsetY <= 8; offsetY += 1) {
+        for (let offsetX = -7; offsetX <= 10; offsetX += 1) {
+          if (width === 5 && height === 4 && offsetX === 0 && offsetY === 0) continue;
+          const expected = new Float32Array(width * height);
+          for (let y = 0; y < height; y += 1) {
+            for (let x = 0; x < width; x += 1) {
+              const sx = x - offsetX, sy = y - offsetY;
+              if (sx >= 0 && sx < 5 && sy >= 0 && sy < 4) expected[y * width + x] = source.data[sy * 5 + sx]!;
+            }
+          }
+          const result = transformed(source, { kind: 'resize', width, height, offset: { x: offsetX, y: offsetY } });
+          expect(result?.data, `${width}x${height} @ ${offsetX},${offsetY}`).toEqual(expected);
+        }
+      }
+    }
+  });
+
   it('uses exact Float32 permutations for flips and nonsquare rotations', () => {
     const source = selection(3, 2, [0, .2, .4, .6, .8, 1]);
     expect(transformed(source, { kind: 'flip-horizontal' })!.data).toEqual(new Float32Array([.4, .2, 0, 1, .8, .6]));

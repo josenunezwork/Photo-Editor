@@ -27,7 +27,16 @@ interface CropActionStripProps {
   onConstrainChange?: (constrain: boolean) => void;
   onDrawHorizon?: () => void;
   onAuto?: () => Promise<boolean | null>;
+  /**
+   * Seated with the Crop tool before any box exists. The row keeps its full
+   * height so drawing the first box cannot resize the canvas under the pointer;
+   * its controls are inert and it does not carry the live-preview marker.
+   */
+  idle?: boolean;
 }
+
+/** React 18 has no typed `inert` prop; the attribute form works in every supported browser. */
+const INERT = { inert: '' } as Record<string, string>;
 
 export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStripProps>(function CropActionStrip({
   rect,
@@ -37,7 +46,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, straightenDisabled = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto,
+  angle = 0, constrain = true, drawing = false, straightenDisabled = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const geometryScrollRef = useRef<HTMLDivElement>(null);
@@ -48,7 +57,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
 
   const applyPreview = (returnFocus: boolean) => {
     const strip = stripRef.current;
-    if (!strip?.isConnected) return false;
+    if (!strip?.isConnected || idle) return false;
     const fields = Array.from(strip.querySelectorAll<HTMLInputElement>('input[type="number"]'));
     const complete = fields.length === 4 && fields.every((field) => (
       field.value.trim() !== '' && !field.validity.badInput && Number.isFinite(field.valueAsNumber)
@@ -64,7 +73,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     return exited;
   };
   const cancelPreview = () => {
-    if (!stripRef.current?.isConnected) return;
+    if (!stripRef.current?.isConnected || idle) return;
     if (onCancel() && canvasFocusRef.current?.isConnected) {
       canvasFocusRef.current.focus({ preventScroll: true });
     }
@@ -79,15 +88,16 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
     },
   }));
 
-  const status = finishFields ? cropActionStripCopy.finishFields
+  const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : straightenDisabled ? cropActionStripCopy.unsupported
       : drawing ? cropActionStripCopy.drawing : autoMessage;
 
   return (
     <div
-      aria-label={cropActionStripCopy.preview}
+      aria-label={idle ? cropActionStripCopy.idleLabel : cropActionStripCopy.preview}
       className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-panel px-2 pt-1"
-      data-crop-preview="true"
+      data-crop-preview={idle ? undefined : 'true'}
+      data-crop-strip-idle={idle ? 'true' : undefined}
       onChangeCapture={() => setFinishFields(false)}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
@@ -113,7 +123,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       ref={stripRef}
       role="group"
     >
-      <div className="flex min-w-0 flex-[1_1_460px] items-center gap-2">
+      <div className={'flex min-w-0 flex-[1_1_460px] items-center gap-2' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
         <div
           className="min-w-0 flex-1 overflow-x-auto"
           data-crop-geometry-scroll="true"
@@ -190,7 +200,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           </Tooltip>
         </div>
       </div>
-      {onAngleChange ? <div className="flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]">
+      {onAngleChange ? <div className={'flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
         <label className="flex min-w-40 flex-1 items-center gap-2">
           {cropActionStripCopy.straighten}
           <input aria-label={cropActionStripCopy.straighten} className="min-w-12 flex-1 accent-accent" disabled={straightenDisabled} max="45" min="-45" onChange={event => onAngleChange(Number(event.target.value) * Math.PI / 180)} step="0.1" type="range" value={angle * 180 / Math.PI} />

@@ -597,24 +597,6 @@ export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskSta
   return selected;
 }
 
-/** Copies display readbacks only; all colour operations remain in the GL sampler. */
-export function splitAskStarterPixels(before: ReadbackPixels, after: ReadbackPixels, crop: AskStarterCrop): ReadbackPixels {
-  const data = new Uint8Array(crop.width * crop.height * 4);
-  const middle = Math.floor(crop.width / 2);
-  for (let y = 0; y < crop.height; y += 1) {
-    for (let x = 0; x < crop.width; x += 1) {
-      const source = x < middle ? before.data : after.data;
-      const offset = ((crop.y + y) * before.width + crop.x + x) * 4;
-      const target = (y * crop.width + x) * 4;
-      data[target] = source[offset]!;
-      data[target + 1] = source[offset + 1]!;
-      data[target + 2] = source[offset + 2]!;
-      data[target + 3] = source[offset + 3]!;
-    }
-  }
-  return { width: crop.width, height: crop.height, data };
-}
-
 export function encodeAskStarterThumbnailUrl(
   pixels: ReadbackPixels,
   scratchCanvas?: HTMLCanvasElement | null,
@@ -753,8 +735,8 @@ async function sampleBackgroundStarterLooks(
       sampler.setMask(compiled.maskLayerId, null);
     }
     if (!lookPixels || !stillCurrent()) return sampled;
-    const crop = chooseAskStarterCrop(plainPixels, lookPixels);
-    const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
+    // The crop only admits a visible change; the tile shows the look on the whole photo.
+    const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? encode(lookPixels) : null;
     if (!stillCurrent()) return sampled;
     if (lookUrl) {
       sampled.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels, bgMask), url: lookUrl });
@@ -901,8 +883,7 @@ export async function renderAskStarterThumbnailsBatchV1(
         if (!(await yieldToMain(input.signal)) || !stillCurrent()) return;
         sliceStart = performance.now();
       }
-      const crop = chooseAskStarterCrop(plainPixels, lookPixels);
-      const lookUrl = crop ? encode(splitAskStarterPixels(plainPixels, lookPixels, crop)) : null;
+      const lookUrl = chooseAskStarterCrop(plainPixels, lookPixels) ? encode(lookPixels) : null;
       if (!stillCurrent()) return;
       if (lookUrl) looks.push({ ...starter, ...measureAskStarterDifference(plainPixels, lookPixels), url: lookUrl });
       else onNullLook(starter.text);

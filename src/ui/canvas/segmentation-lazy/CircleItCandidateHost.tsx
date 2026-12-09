@@ -349,9 +349,8 @@ export function CircleItCandidateHost({
        * under the control the person is pressing. Proven in Chromium on
        * 2026-09-05: the first run of `circle-it.agent-run.browser.spec.ts`
        * pressed the accept control and NOTHING happened — no selection, no
-       * History entry, the panel still open. It is blind-spot 1 in
-       * `docs/agents/e2e-discipline.md` § 3, and this is that section's own
-       * prescribed fix.
+       * History entry, the panel still open: the canvas section's pointer
+       * capture swallowed the press.
        *
        * `stopPropagation` is all it does. It cannot accept, publish, choose, or
        * cancel, and `circleItConsent.contract.test.ts` pins that it stays that

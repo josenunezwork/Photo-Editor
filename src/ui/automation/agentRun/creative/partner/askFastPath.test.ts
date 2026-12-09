@@ -86,6 +86,16 @@ describe('inspectInitialLocalSubmissionV1', () => {
     expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null }).kind).not.toBe('admit-first');
   });
 
+  // A marked area changes what the words mean (“here”, “the face”, “this part”): only the session, which holds the
+  // area, may answer. Without it the same words keep their instant whole-photo reading.
+  it.each([
+    'make this brighter', 'make this part darker', 'more contrast here', 'blur the face', 'fix the glare here', 'move this to the left',
+  ])('leaves "%s" to the session while an Ask area is marked', text => {
+    const document = createBlankDocument(1000, 1000, 'Shop photo');
+    expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null, markedArea: true })).toEqual({ kind: 'admit-first' });
+    expect(inspectInitialLocalSubmissionV1({ text, document, photoStatistics: null }).kind).not.toBe('admit-first');
+  });
+
   it('defers layered documents and statistics-dependent auto-corrections to source admission', () => {
     const base = createBlankDocument(1200, 800, 'Design');
     const layered = {

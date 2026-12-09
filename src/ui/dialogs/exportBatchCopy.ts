@@ -55,6 +55,23 @@ export function exportBatchOutcomeMessage(saved: number, total: number, reason?:
   return reason ? summary + ' ' + reason : summary;
 }
 
+/**
+ * What the alert strip says when files did not export: what happened, what is safe, one action.
+ * One file is named; several are counted. `stalled` says the encoder stopped responding.
+ */
+export function exportBatchFailureMessage(
+  failed: number,
+  total: number,
+  saved: number,
+  fileName: string | null,
+  stalled: boolean,
+): string {
+  const what = stalled ? 'stopped responding while exporting.' : 'could not be exported.';
+  if (total <= 1) return (fileName ?? 'The photo') + ' ' + what + ' Your photo is unchanged. Try again.';
+  const others = saved > 0 ? ' The other ' + saved.toString() + ' ' + (saved === 1 ? 'was' : 'were') + ' requested for download.' : '';
+  return failed.toString() + ' of ' + total.toString() + ' photos ' + what + others + ' Your photos are unchanged. Try again.';
+}
+
 /** Shared tooltip and accessible name for the footer's exit or Stop control. */
 export function exportFooterActionMeta(
   exporting: boolean,

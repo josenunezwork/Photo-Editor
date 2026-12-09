@@ -60,8 +60,8 @@ it('says a run stopped by a closed tab can resume only when Review offers Resume
 
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
-  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
-  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), progress: 0.8, destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+  expect(projectMethodWaiting(application('interrupted'), settled)).toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), readyCount: 1, leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), kept)).toEqual({ label: COPY.stopped(4, 5), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
   const completed = rows('kept', 'kept', 'undone', 'skipped', 'skipped');
@@ -146,7 +146,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
 
   expect(projectMethodWaiting(job, items, undefined, initialProject)).toEqual({
     label: COPY.ready(2),
-    compactLabel: COPY.cardReady(2),
+    compactLabel: COPY.cardReady(2), readyCount: 2,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
@@ -164,7 +164,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
   };
   expect(projectMethodWaiting(job, items, undefined, oneReadyEdited)).toEqual({
     label: COPY.ready(1),
-    compactLabel: COPY.cardReady(1),
+    compactLabel: COPY.cardReady(1), readyCount: 1,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
 
@@ -201,7 +201,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
   const threeReadyItems = rows('changed', 'changed', 'changed');
   expect(projectMethodWaiting(job, threeReadyItems, undefined, initialProject)).toEqual({
     label: COPY.ready(3),
-    compactLabel: COPY.cardReady(3),
+    compactLabel: COPY.cardReady(3), readyCount: 3,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
   const removedOne = {
@@ -209,7 +209,7 @@ it('counts changed photo heads as checks instead of Ready results', () => {
   };
   expect(projectMethodWaiting(job, threeReadyItems, undefined, removedOne)).toEqual({
     label: COPY.ready(2),
-    compactLabel: COPY.cardReady(2),
+    compactLabel: COPY.cardReady(2), readyCount: 2,
     destination: { kind: 'review', jobId: 'run-a', section: 'ready' },
   });
   expect(projectMethodWaiting(job, threeReadyItems, undefined, { documents: [] })).toBeNull();
@@ -231,7 +231,7 @@ it('R7 selects the newest run that still has unkept Ready results ahead of newer
   // Among [run-10 (ready), run-20 (ready), run-30 (checks), run-40 (all kept)], newest Ready run (run-20) wins.
   const picked = selectProjectWaitingReview([oldestReady, middleReady, newestChecks, newestKept], itemsByJobId);
   expect(picked.job?.id).toBe('run-20');
-  expect(picked.waiting).toEqual({ label: COPY.ready(2), compactLabel: COPY.cardReady(2), destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
+  expect(picked.waiting).toEqual({ label: COPY.ready(2), compactLabel: COPY.cardReady(2), readyCount: 2, destination: { kind: 'review', jobId: 'run-20', section: 'ready' } });
 
   // The newest Ready run wins, and ledgers from other runs still contribute checks.
   const loaded: string[] = [];
@@ -502,7 +502,7 @@ it('reports a held draft as held, never as ready to keep', () => {
 
   const twoReady = rows('changed', 'changed', 'kept', 'skipped', 'pending');
   expect(projectMethodWaiting(application('interrupted'), twoReady, undefined, undefined, new Map([[1, '1']])))
-    .toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), leftToProcess: 1,
+    .toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), readyCount: 1, leftToProcess: 1,
       destination: { kind: 'review', jobId: 'a', section: 'ready' } });
   expect(projectMethodWaiting(application('interrupted'), twoReady, undefined, undefined, new Map([[0, '0'], [1, '1']])))
     .toEqual({ label: COPY.held(2), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
@@ -553,4 +553,20 @@ describe('resumable stop or pause with ready photos', () => {
     expect(projectMethodWaiting(resumable('interrupted', { resumeSafety: 'uncertain' }), settled)?.label).toBe(COPY.ready(2));
     expect(projectMethodWaiting({ ...application('succeeded'), id: 'a' }, rows('changed', 'changed', 'kept', 'skipped', 'skipped'))?.label).toBe(COPY.ready(2));
   });
+});
+
+it('stops counting a check the person settled themselves, as its tile already says Fixed', () => {
+  const job = { ...application('succeeded'), id: 'run' };
+  const itemsByJobId = new Map([['run', rows('changed', 'skipped', 'skipped', 'skipped', 'kept')]]);
+  const open = selectProjectWaitingReview([job], itemsByJobId);
+  expect(open.waiting).toMatchObject({ label: COPY.ready(1), readyCount: 1 });
+  expect(open.secondaryWaiting?.label).toBe(COPY.checks(3));
+  const some = selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, undefined, new Set(['1', '3']));
+  expect(some.secondaryWaiting?.label).toBe(COPY.checks(1));
+  const all = selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, undefined, new Set(['1', '2', '3']));
+  expect(all.waiting?.label).toBe(COPY.ready(1));
+  expect(all.secondaryWaiting).toBeNull();
+  // With nothing ready either, no review is waiting at all.
+  const done = new Map([['run', rows('kept', 'skipped', 'skipped', 'skipped', 'kept')]]);
+  expect(selectProjectWaitingReview([job], done, undefined, undefined, undefined, new Set(['1', '2', '3'])).waiting).toBeNull();
 });

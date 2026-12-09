@@ -34,6 +34,8 @@ export interface WorkerMarkRemovalRequest {
   readonly ring: Uint8Array;
   readonly inpaintQualified?: boolean;
   readonly ventGuard?: boolean;
+  /** The competition also runs a separate `inpaint:lama` candidate on this region. */
+  readonly lamaCompetes?: boolean;
 }
 
 export interface WorkerDonorInpaintRequest {
@@ -62,6 +64,17 @@ export interface GenerativeSourceRequest {
   readonly rgbCrop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly ring: Uint8Array;
+  /**
+   * The paid removal's soft zone on the `rgbCrop` grid (one byte per pixel, nonzero = inside): `core` is always
+   * replaced; `alpha` minus `core` is weighted by the carrier composition before its seam blend and pixel lock;
+   * `protect` is never written and is kept out of the drift fit.
+   */
+  readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+  /**
+   * A graphic print (`graphicPrintSource.ts`): `refs[0]` names the person's graphic, `alpha` is the outline to fill and
+   * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.
+   */
+  readonly graphicPrint?: true;
 }
 
 export interface AssetMarkReplaceContext {
@@ -104,6 +117,8 @@ export interface SourceExecutionContext {
   readonly sceneModel?: SceneModel;
   readonly nativeSize?: Size;
   readonly fullPhoto?: RgbaImage;
+  /** Reads native-photo RGBA for a native-grid rect; given only on an unframed stage whose working grid is `fullPhoto`. */
+  readonly readNativeRoi?: (roi: PixelRect) => Promise<Uint8Array | null>;
   readonly signal?: AbortSignal;
   readonly strictAssetPlacement?: boolean;
   readonly markReplace?: AssetMarkReplaceContext;
@@ -115,6 +130,10 @@ export interface SourceExecutionContext {
   readonly runWorkerGroundComposite?: (req: WorkerGroundCompositeRequest) => Promise<RgbCrop>;
   readonly runUpscale?: (rgbCrop: RgbCrop, params: unknown) => Promise<RgbCrop>;
   readonly runGenerative?: (req: GenerativeSourceRequest) => Promise<RgbCrop>;
+  /** The paid graphic print is switched on for this task (`paidGraphicPrint`); absent means off. */
+  readonly allowGraphicPrint?: true;
+  /** Receives the plain sentence that says whether a paid graphic print was shown or the on-device placement was kept. */
+  readonly noteGraphicPrint?: (note: string) => void;
 }
 
 /**
@@ -166,7 +185,7 @@ export function clampCropToMatte(
   baseCrop: RgbCrop,
   produced: RgbCrop,
   alpha: Uint8Array,
-  options: { readonly preserveAlpha?: boolean; readonly linearBlend?: boolean } = {},
+  options: { readonly preserveAlpha?: boolean; readonly linearBlend?: boolean; readonly fullReplace?: boolean } = {},
 ): RgbCrop {
   const { width, height, roi } = baseCrop;
   const pixelCount = width * height;
@@ -181,7 +200,7 @@ export function clampCropToMatte(
   const out = baseCrop.data.slice();
 
   for (let i = 0; i < pixelCount; i++) {
-    const a = alpha[i]!;
+    const a = options.fullReplace ? (alpha[i]! > 0 ? 255 : 0) : alpha[i]!;
     if (a === 0) continue;
     const o = i * 4;
     if (a === 255) {
@@ -213,5 +232,8 @@ export function clampCropToMatte(
     ...(produced.flatAsset ? { flatAsset: produced.flatAsset } : {}),
     ...(produced.placedAssetBox ? { placedAssetBox: produced.placedAssetBox } : {}),
     ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}),
-    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}) };
+    ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}),
+    ...(produced.compressionRepairReplay ? { compressionRepairReplay: produced.compressionRepairReplay } : {}),
+    // Grown coverage is a proposal the compositor bounds by its write zone; the clamped bytes above stay inside alpha.
+    ...(produced.grownCoverage ? { grownCoverage: produced.grownCoverage } : {}) };
 }

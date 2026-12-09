@@ -1,7 +1,8 @@
 import {
-  analyzePhotoForBrandMarks, buildLocalMethodMarkEvidence, createBrandMarkLearner, detectOverlayText, downscaleForBrandMarkLearning,
-  type BrandMarkSet,
+  analyzePhotoForBrandMarks, buildLocalMethodMarkEvidence, createBrandMarkLearner, deserializeBrandMarkSet, detectOverlayText,
+  downscaleForBrandMarkLearning, serializeBrandMarkSet, type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { applyCapabilityExclusionMask, validateLocalMethodMarkEvidence, type ValidatedLocalMethodMark } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { proposeDetachedCornerMarks, type BrandMarkBox, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
@@ -33,6 +34,21 @@ export interface CleanSourceResult {
 }
 
 const NOTHING_TO_CLEAN: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
+
+/**
+ * A resume reuses the learned set and each "nothing to clean" answer only under the same revision, set of source
+ * hashes and source hash. The saved-Look digest moves whenever mark learning or detection is declared to behave
+ * differently (both are covered files); bump the prefix for a change to this file's own decisions.
+ */
+export const PREPARE_MARK_GUARD_CACHE_REVISION = `prepare-mark-guard-cache-v1:${PREPARE_MARK_CLEAN_REVISION}:${LOCAL_METHOD_IMPLEMENTATION_DIGEST}`;
+
+const NOTHING_TO_CLEAN_RECORD = '{"finding":null,"findings":[]}\n';
+
+/** Resume storage for the guard; a missing or unreadable entry is a miss, never an error. */
+export interface PrepareMarkGuardCache {
+  read(name: string): Promise<string | null>;
+  write(name: string, text: string): Promise<void>;
+}
 
 export function isPrepareMarkFinding(entry: { stage: string; reason: string }): boolean {
   return (entry.stage === 'mark' && (entry.reason === 'vendor-mark-present' || entry.reason === 'vendor-mark-removed'))
@@ -93,10 +109,12 @@ function verifyTemplateFallbackPixels(photo: BrandMarkRaster, mark: ValidatedLoc
   return { ok: true, changedPixels: indices.length };
 }
 
-export function createPrepareMarkGuard(photoCount: number) {
+export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGuardCache) {
   const learner = photoCount >= 3 ? createBrandMarkLearner({ maxEdge: null }) : null;
   let decoder: ReturnType<typeof startBrowserColorDecoder> | undefined;
   let marks: BrandMarkSet | null = null;
+  // Set when the learned set is keyed by its sources, so per-photo answers can be cached against it.
+  let setKey: string | null = null;
   let fallbackReached = 0, fallbackApplied = 0;
   const fallbackRefusals: Record<string, number> = {};
   async function decode(bytes: Uint8Array) {
@@ -124,13 +142,19 @@ export function createPrepareMarkGuard(photoCount: number) {
   }
   return {
     stats() { return { reached: fallbackReached, applied: fallbackApplied, refusals: { ...fallbackRefusals } }; },
-    async learn(loadSources: AsyncIterable<Uint8Array>) {
+    /** `sourceSha256s` (every source `loadSources` would yield) lets a resume reuse the set without decoding. */
+    async learn(loadSources: AsyncIterable<Uint8Array>, sourceSha256s?: readonly string[]) {
       if (!learner) return;
+      const key = cache && sourceSha256s ? hash(PREPARE_MARK_GUARD_CACHE_REVISION + '\n' + [...sourceSha256s].sort().join('\n')) : null;
+      const saved = key ? await cache!.read(`set-${key}.json`).catch(() => null) : null;
+      const restored = saved ? deserializeBrandMarkSet(saved) : null;
+      if (restored) { marks = restored; setKey = key; return; }
       for await (const bytes of loadSources) {
         const result = await decode(bytes);
         if (result.ok) learner.add(downscaleForBrandMarkLearning(result.source));
       }
       marks = learner.finish();
+      if (key) { await cache!.write(`set-${key}.json`, serializeBrandMarkSet(marks)); setKey = key; }
     },
     async inspect(bytes: Uint8Array): Promise<PrepareMarkFinding[]> {
       const result = await decode(bytes);
@@ -143,6 +167,17 @@ export function createPrepareMarkGuard(photoCount: number) {
      * or overlay mark at all. Anything else returns the blocking findings the photo is held for.
      */
     async cleanSource(bytes: Uint8Array): Promise<CleanSourceResult> {
+      const name = setKey && cache ? `source-${hash(setKey + '\n' + hash(bytes))}.json` : null;
+      if (name && await cache!.read(name).catch(() => null) === NOTHING_TO_CLEAN_RECORD) return NOTHING_TO_CLEAN;
+      const answer = await cleanSourceUncached(bytes);
+      // Only "nothing to clean" is kept. A held or cleaned source is checked again from the restored set, so a resume
+      // after a fix can still clean it, and a cleaned source never needs its pixels stored.
+      if (name && answer.bytes === null && !answer.finding && !answer.findings.length) await cache!.write(name, NOTHING_TO_CLEAN_RECORD);
+      return answer;
+    },
+    close: async () => { await decoder?.then(value => value.close(), () => undefined); },
+  };
+  async function cleanSourceUncached(bytes: Uint8Array): Promise<CleanSourceResult> {
       const result = await decode(bytes);
       if (!result.ok) {
         const finding: PrepareMarkFinding = { stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: result.reason };
@@ -216,9 +251,5 @@ export function createPrepareMarkGuard(photoCount: number) {
         evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: outcome.maskedPixels, guardOutcome: 'applied', cleanedSha256 },
       };
       return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: outcome.grownMask };
-    },
-    async close() {
-      await decoder?.then(value => value.close(), () => undefined);
-    },
-  };
+  }
 }

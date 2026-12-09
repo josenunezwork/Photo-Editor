@@ -85,9 +85,9 @@ it('reuses grounding detections and batches only the remaining delivery prompts'
   expect((await f.call('sam/scene-query', query)).status).toBe(200);
   expect((await f.call('delivery-gate/prepare', { ...prepare, layerProgram: true })).status).toBe(200);
   expect(f.sam31.segmentTextBatch).toHaveBeenCalledOnce();
-  expect(f.sam31.segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['text', 'face', 'hand']);
-  expect((await f.call('sam/scene-query', { ...query, text: 'face' })).status).toBe(200);
-  expect(f.sam31.segment.mock.calls.map(([input]) => input.mode === 'text' ? input.text : '')).toEqual(['person', 'text', 'face', 'hand']);
+  expect(f.sam31.segmentTextBatch.mock.calls[0]![0].map(input => input.text)).toEqual(['text', 'human face', 'human hand']);
+  expect((await f.call('sam/scene-query', { ...query, text: 'human face' })).status).toBe(200);
+  expect(f.sam31.segment.mock.calls.map(([input]) => input.mode === 'text' ? input.text : '')).toEqual(['person', 'text', 'human face', 'human hand']);
 });
 
 describe('engine wire parity', () => {

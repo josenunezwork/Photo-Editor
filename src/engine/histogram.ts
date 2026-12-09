@@ -1,17 +1,4 @@
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
-import type { BlendMode } from '@/model/types';
-
-export function paintBlendModeIndex(mode: BlendMode): number {
-  if (mode === 'multiply') {
-    return 1;
-  }
-
-  if (mode === 'screen') {
-    return 2;
-  }
-
-  return 0;
-}
 
 export function histogramFromPixels(pixels: Uint8Array, bins: number): HistogramData {
   const histogram = emptyHistogramData(bins);

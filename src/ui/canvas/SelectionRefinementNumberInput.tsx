@@ -33,7 +33,8 @@ export function SelectionRefinementNumberInput({ inputRef, onCommit, value }: {
     }
   };
   return (
-    <NumberInput inputRef={inputRef} label={COPY.radius} min={0} max={1024} step={1}
+    // Radius is preview state, not History (Apply is the one step), so a label drag may re-preview on every move.
+    <NumberInput inputRef={inputRef} label={COPY.radius} min={0} max={1024} step={1} scrub
       data-draft-active={draft === null ? undefined : 'true'} value={draft ?? value}
       onChange={(event) => {
         const text = event.currentTarget.value;

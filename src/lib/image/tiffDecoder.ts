@@ -460,7 +460,7 @@ function decodeTiffUnchecked(bytes: Uint8Array): DecodedTiff {
   const rgba = toRgba(values, layout, photometric, colourSamples, hasAlpha, associated,
     photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : []);
   const warnings = (entries.get(TAG.iccProfile)?.count ?? 0) > 0
-    ? ['The embedded colour profile was not applied; the colours were read as sRGB.']
+    ? ['The embedded color profile was not applied; the colors were read as sRGB.']
     : [];
   return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, warnings };
 }

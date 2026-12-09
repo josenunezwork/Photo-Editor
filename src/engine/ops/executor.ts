@@ -104,12 +104,89 @@ interface Lut3dCacheEntry {
   texture: Texture3D;
 }
 
+/** A full-document GL coordinate frame for a pass that renders only a window of the document. */
+interface DocumentCoordFrame {
+  readonly glOriginX: number;
+  readonly glOriginY: number;
+  readonly fullWidth: number;
+  readonly fullHeight: number;
+}
+
 /** Keep optional document-local LUT textures bounded even on long-lived tabs. */
 const MAX_3D_LUT_TEXTURES = 16;
 
 // The compositor flips layer textures on upload, so shader Y starts at the bottom.
 function bottomUpY(topDownY: number): number {
   return 1 - topDownY;
+}
+
+/**
+ * Leases one pool target for a single pass. A pass that faults (a program that
+ * will not compile, a lookup texture that will not allocate, a lost context)
+ * hands the target back, or the pool counts it in use for the rest of the session.
+ */
+function leasePass(pool: FboPool, width: number, height: number, draw: (target: Framebuffer) => void): Framebuffer {
+  const target = pool.acquire(width, height);
+  try {
+    draw(target);
+  } catch (error) {
+    pool.release(target);
+    throw error;
+  }
+  return target;
+}
+
+/**
+ * Copies into a retained cache framebuffer, reusing `existing` when there is
+ * one. A framebuffer created for this copy is destroyed when the copy faults:
+ * no cache entry references it yet, so nothing else ever would.
+ */
+function fillCacheFramebuffer(
+  existing: Framebuffer | null | undefined,
+  width: number,
+  height: number,
+  create: () => Framebuffer,
+  fill: (target: Framebuffer) => void,
+): Framebuffer {
+  const target = existing ?? create();
+  try {
+    if (target.texture.width !== width || target.texture.height !== height) {
+      target.setSize(width, height);
+    }
+    fill(target);
+  } catch (error) {
+    if (!existing) target.destroy();
+    throw error;
+  }
+  return target;
+}
+
+/**
+ * Everything a layer's cached effect result depends on apart from the effect
+ * stack itself. `head` precedes the stack hash in a cache key and `tail`
+ * follows it; joined without a hash they are the stack-independent base key.
+ */
+function layerEffectKeyParts(
+  sourceRevision: number | string,
+  source: { readonly width: number; readonly height: number },
+  selectionClip: SelectionClip | null,
+  samplingMask: Texture | null,
+  frame: DocumentCoordFrame | null | undefined,
+  exactSpatialOps: boolean | undefined,
+): { head: string; tail: string } {
+  const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
+  const coordKey = frame ? `:doc:${frame.glOriginX},${frame.glOriginY},${frame.fullWidth},${frame.fullHeight}` : '';
+  const exactKey = exactSpatialOps ? ':exact' : '';
+  const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
+  return {
+    head: String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height),
+    tail: selectionKey + coordKey + exactKey + maskKey,
+  };
+}
+
+/** The identity of one enabled node inside a layer's effect stack: any change to it recomputes that node and all above it. */
+function effectNodeHash(effect: AdjustmentNode): string {
+  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
 }
 
 // ── 2. Execution Result Contracts ───────────────────────────────────────────────
@@ -172,12 +249,7 @@ export class OpExecutor {
   private readonly lut3dCache = new Map<string, Lut3dCacheEntry>();
   private lutAssets: DocumentLutAssets = {};
   /** Optional full-document GL coordinate frame when rendering a windowed Ask draft region. */
-  private docCoordFrame: {
-    readonly glOriginX: number;
-    readonly glOriginY: number;
-    readonly fullWidth: number;
-    readonly fullHeight: number;
-  } | null = null;
+  private docCoordFrame: DocumentCoordFrame | null = null;
   /** Reused column-major upload buffer for the optional quad clip homography. */
   private readonly homographyScratch = new Float32Array(9);
   /** Forces full-resolution direct separable FIR kernels for export readbacks. */
@@ -205,14 +277,7 @@ export class OpExecutor {
     }
   }
 
-  setDocumentCoordFrame(
-    frame: {
-      readonly glOriginX: number;
-      readonly glOriginY: number;
-      readonly fullWidth: number;
-      readonly fullHeight: number;
-    } | null,
-  ): void {
+  setDocumentCoordFrame(frame: DocumentCoordFrame | null): void {
     this.docCoordFrame = frame;
   }
 
@@ -258,13 +323,8 @@ export class OpExecutor {
     if (enabled.length === 0) {
       return source;
     }
-    const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
-    const coordKey = this.docCoordFrame
-      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
-      : '';
-    const exactKey = this.exactSpatialOps ? ':exact' : '';
-    const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
-    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey + maskKey;
+    const { head, tail } = layerEffectKeyParts(sourceRevision, source, selectionClip, samplingMask, this.docCoordFrame, this.exactSpatialOps);
+    const key = head + ':' + effectsHash(enabled) + tail;
     const cached = this.layerCache.get(layerId);
     return cached && cached.key === key ? cached.framebuffer.texture : null;
   }
@@ -284,14 +344,9 @@ export class OpExecutor {
       return source;
     }
 
-    const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
-    const coordKey = this.docCoordFrame
-      ? `:doc:${this.docCoordFrame.glOriginX},${this.docCoordFrame.glOriginY},${this.docCoordFrame.fullWidth},${this.docCoordFrame.fullHeight}`
-      : '';
-    const exactKey = this.exactSpatialOps ? ':exact' : '';
-    const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
-    const baseKey = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + selectionKey + coordKey + exactKey + maskKey;
-    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey + coordKey + exactKey + maskKey;
+    const { head, tail } = layerEffectKeyParts(sourceRevision, source, selectionClip, samplingMask, this.docCoordFrame, this.exactSpatialOps);
+    const baseKey = head + tail;
+    const key = head + ':' + effectsHash(enabled) + tail;
     const cached = this.layerCache.get(layerId);
 
     if (cached && cached.key === key) {
@@ -301,9 +356,7 @@ export class OpExecutor {
       return cached.framebuffer.texture;
     }
 
-    const nodeHashes = enabled.map(
-      (effect) => `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`,
-    );
+    const nodeHashes = enabled.map(effectNodeHash);
     const bytes = layerEffectCacheEntryBytes(source.width, source.height, this.formats.type !== this.gl.UNSIGNED_BYTE);
 
     // Keep the upstream prefix checkpoint bounded to the single multi-effect layer being edited.
@@ -330,12 +383,13 @@ export class OpExecutor {
       && cached.nodeHashes.length < enabled.length
       && cached.nodeHashes.every((hash, idx) => hash === nodeHashes[idx])
     ) {
-      const existingPrefix = this.prefixCache.get(layerId);
-      const prefixFb = existingPrefix?.framebuffer ?? this.createFramebuffer(source.width, source.height);
-      if (prefixFb.texture.width !== source.width || prefixFb.texture.height !== source.height) {
-        prefixFb.setSize(source.width, source.height);
-      }
-      this.copyInto(cached.framebuffer.texture, prefixFb);
+      const prefixFb = fillCacheFramebuffer(
+        this.prefixCache.get(layerId)?.framebuffer,
+        source.width,
+        source.height,
+        () => this.createFramebuffer(source.width, source.height),
+        (target) => this.copyInto(cached.framebuffer.texture, target),
+      );
       this.prefixCache.set(layerId, {
         baseKey,
         nodeHashes: cached.nodeHashes,
@@ -378,14 +432,22 @@ export class OpExecutor {
       this.activeEffectInputContext = previousInputContext ?? null;
     }
 
-    const framebuffer = cached?.framebuffer ?? recycled ?? this.createFramebuffer(source.width, source.height);
+    let framebuffer: Framebuffer;
 
-    if (framebuffer.texture.width !== source.width || framebuffer.texture.height !== source.height) {
-      framebuffer.setSize(source.width, source.height);
+    try {
+      framebuffer = this.retainPassResult(result.texture, result.framebuffer, cached?.framebuffer ?? recycled, source.width, source.height);
+    } catch (error) {
+      // The stack ran but its result never reached the cache. A recycled victim
+      // already left the map, and the resident entry may have been resized or
+      // half written, so it must miss rather than answer for its old key.
+      recycled?.destroy();
+      if (cached) {
+        cached.key = '';
+        cached.baseKey = '';
+      }
+      throw error;
     }
 
-    this.copyInto(result.texture, framebuffer);
-    this.release(result);
     this.layerCache.delete(layerId);
     this.layerCache.set(layerId, { key, baseKey, nodeHashes, framebuffer, bytes });
 
@@ -439,23 +501,18 @@ export class OpExecutor {
             selectionClip,
             samplingMask,
           );
-          try {
-            const nextFb = this.createFramebuffer(source.width, source.height);
-            this.copyInto(midResult.texture, nextFb);
-            prefixEntry.framebuffer.destroy();
-            this.prefixCache.set(layerId, {
-              baseKey,
-              nodeHashes: nodeHashes.slice(0, targetPrefixLen),
-              framebuffer: nextFb,
-              bytes,
-            });
-            if (this.activeEffectInputContext) {
-              this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
-            }
-            return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
-          } finally {
-            this.release(midResult);
+          // The extended checkpoint was rendered from the old one, which is no longer read.
+          const nextFb = this.retainPassResult(midResult.texture, midResult.framebuffer, prefixEntry.framebuffer, source.width, source.height);
+          this.prefixCache.set(layerId, {
+            baseKey,
+            nodeHashes: nodeHashes.slice(0, targetPrefixLen),
+            framebuffer: nextFb,
+            bytes,
+          });
+          if (this.activeEffectInputContext) {
+            this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
           }
+          return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
         }
       }
       if (this.activeEffectInputContext) {
@@ -501,21 +558,13 @@ export class OpExecutor {
       selectionClip,
       samplingMask,
     );
-    try {
-      const prefixFb = prefixEntry?.framebuffer ?? this.createFramebuffer(source.width, source.height);
-      if (prefixFb.texture.width !== source.width || prefixFb.texture.height !== source.height) {
-        prefixFb.setSize(source.width, source.height);
-      }
-      this.copyInto(prefixResult.texture, prefixFb);
-      this.prefixCache.set(layerId, {
-        baseKey,
-        nodeHashes: nodeHashes.slice(0, splitIdx),
-        framebuffer: prefixFb,
-        bytes,
-      });
-    } finally {
-      this.release(prefixResult);
-    }
+    const prefixFb = this.retainPassResult(prefixResult.texture, prefixResult.framebuffer, prefixEntry?.framebuffer, source.width, source.height);
+    this.prefixCache.set(layerId, {
+      baseKey,
+      nodeHashes: nodeHashes.slice(0, splitIdx),
+      framebuffer: prefixFb,
+      bytes,
+    });
 
     const savedPrefix = this.prefixCache.get(layerId)!;
     if (this.activeEffectInputContext) {
@@ -529,6 +578,49 @@ export class OpExecutor {
       selectionClip,
       samplingMask,
     );
+  }
+
+  /**
+   * Makes a finished pass result the retained framebuffer of a cache slot and
+   * consumes the lease. A pool lease of the right size is kept as it is, with
+   * no copy: the pool forgets it, and takes the slot's previous framebuffer
+   * (`existing`) in exchange, so neither side grows. Copying it instead cost
+   * one more full-layer RGBA16F pass per recompute (96 MB written at 4000x3000).
+   * A result that is not a lease (the untouched source) is still copied.
+   *
+   * The pool and `createFramebuffer` build identical storage (same formats,
+   * NEAREST, CLAMP_TO_EDGE); keep them identical or this exchange is wrong.
+   */
+  private retainPassResult(
+    texture: Texture,
+    lease: Framebuffer | null,
+    existing: Framebuffer | null | undefined,
+    width: number,
+    height: number,
+  ): Framebuffer {
+    if (lease && lease.texture === texture && texture.width === width && texture.height === height) {
+      this.pool.detach(lease);
+      if (existing) {
+        if (existing.texture.width === width && existing.texture.height === height) {
+          this.pool.adopt(existing);
+        } else {
+          existing.destroy();
+        }
+      }
+      return lease;
+    }
+
+    try {
+      return fillCacheFramebuffer(
+        existing,
+        width,
+        height,
+        () => this.createFramebuffer(width, height),
+        (target) => this.copyInto(texture, target),
+      );
+    } finally {
+      if (lease) this.pool.release(lease);
+    }
   }
 
   /**
@@ -636,46 +728,55 @@ export class OpExecutor {
     const ctx = this.activeEffectInputContext ?? null;
     let upstreamHash = ctx ? ctx.upstreamHash : '';
 
-    for (const effect of effects) {
-      if (!effect.enabled) {
-        continue;
-      }
-      if (ctx) {
-        ctx.upstreamHash = upstreamHash;
-      }
+    // `pending` is the current node's pool framebuffer until it becomes `owned`; a faulting pass
+    // must hand both back, or the pool counts them in use for the rest of the session.
+    let pending: Framebuffer | null = null;
 
-      const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
-      let adjusted = samplingMask && effect.type === 'gaussian-blur' && effect.params.subjectSafeMask === true
-        ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
-        : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
-          ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
-          : this.applyNode(effect, current, width, height);
+    try {
+      for (const effect of effects) {
+        if (!effect.enabled) {
+          continue;
+        }
+        if (ctx) {
+          ctx.upstreamHash = upstreamHash;
+        }
 
-      if (opacity < 1) {
-        const faded = this.mixTextures(current, adjusted.texture, width, height, opacity);
-        this.pool.release(adjusted);
-        adjusted = faded;
+        const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
+        pending = samplingMask && effect.type === 'gaussian-blur' && effect.params.subjectSafeMask === true
+          ? this.applyMaskedGaussianBlur(current, samplingMask, width, height, numberParam(effect, 'stdDevX', 1.5), numberParam(effect, 'stdDevY', 1.5))
+          : samplingMask && effect.type === 'color-fill' && effect.params.subjectSafeMask === true
+            ? this.applyMaskedColorFill(effect, current, samplingMask, width, height)
+            : this.applyNode(effect, current, width, height);
+
+        if (opacity < 1) {
+          const faded = this.mixTextures(current, pending.texture, width, height, opacity);
+          this.pool.release(pending);
+          pending = faded;
+        }
+
+        if (selectionClip) {
+          const clipped = this.applySelectionClip(current, pending.texture, width, height, selectionClip);
+          this.pool.release(pending);
+          pending = clipped;
+        }
+
+        if (owned) {
+          this.pool.release(owned);
+        }
+
+        owned = pending;
+        pending = null;
+        current = owned.texture;
+        if (ctx) {
+          const effectHash = effectNodeHash(effect);
+          upstreamHash = upstreamHash ? `${upstreamHash}|${effectHash}` : effectHash;
+          ctx.upstreamHash = upstreamHash;
+        }
       }
-
-      const next = selectionClip
-        ? this.applySelectionClip(current, adjusted.texture, width, height, selectionClip)
-        : adjusted;
-
-      if (selectionClip) {
-        this.pool.release(adjusted);
-      }
-
-      if (owned) {
-        this.pool.release(owned);
-      }
-
-      owned = next;
-      current = next.texture;
-      if (ctx) {
-        const effectHash = `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
-        upstreamHash = upstreamHash ? `${upstreamHash}|${effectHash}` : effectHash;
-        ctx.upstreamHash = upstreamHash;
-      }
+    } catch (error) {
+      if (pending) this.pool.release(pending);
+      if (owned) this.pool.release(owned);
+      throw error;
     }
 
     return { texture: current, framebuffer: owned };
@@ -992,155 +1093,155 @@ export class OpExecutor {
   }
 
   private applyStudioLightField(node: AdjustmentNode, source: Texture, width: number, height: number, field: StudioLightField): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('studio-light-field', studioLightFieldFragmentShader);
-    const frame = this.docCoordFrame;
-    const black = numberParam(node, 'blackLevel', 0);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
-    program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
-    program.setUniform('uBounds', studioLightFieldBounds(node.params.studioLightFieldBounds));
-    program.setUniform('uCentre', [field[0], field[1], field[2]]);
-    program.setUniform('uHorizontal', [field[3], field[4], field[5]]);
-    program.setUniform('uVertical', [field[6], field[7], field[8]]);
-    program.setUniform('uBlack', black);
-    program.setUniform('uExposureGain', 1 / Math.max(2 ** -numberParam(node, 'exposure', 0) - black, 1e-6));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('studio-light-field', studioLightFieldFragmentShader);
+      const frame = this.docCoordFrame;
+      const black = numberParam(node, 'blackLevel', 0);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+      program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+      program.setUniform('uBounds', studioLightFieldBounds(node.params.studioLightFieldBounds));
+      program.setUniform('uCentre', [field[0], field[1], field[2]]);
+      program.setUniform('uHorizontal', [field[3], field[4], field[5]]);
+      program.setUniform('uVertical', [field[6], field[7], field[8]]);
+      program.setUniform('uBlack', black);
+      program.setUniform('uExposureGain', 1 / Math.max(2 ** -numberParam(node, 'exposure', 0) - black, 1e-6));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyPoint(node: AdjustmentNode, source: Texture, width: number, height: number, op: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('point', pointFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uOp', { kind: 'int', value: op });
-    program.setUniform('uBrightness', numberParam(node, 'brightness', 0));
-    program.setUniform('uContrast', numberParam(node, 'contrast', 0));
-    program.setUniform('uBlackLevel', numberParam(node, 'blackLevel', 0));
-    program.setUniform('uExposure', numberParam(node, 'exposure', 0));
-    program.setUniform('uLow', numberParam(node, 'low', 0.5));
-    program.setUniform('uHigh', numberParam(node, 'high', 1));
-    program.setUniform('uLevels', numberParam(node, 'levels', 8));
-    program.setUniform('uMode', { kind: 'int', value: desaturateMode(node.params.mode) });
-    program.setUniform('uSeed', numberParam(node, 'seed', 0));
-    program.setUniform('uHueDistance', numberParam(node, 'hueDistance', 3));
-    program.setUniform('uSaturationDistance', numberParam(node, 'saturationDistance', 0.04));
-    program.setUniform('uValueDistance', numberParam(node, 'valueDistance', 0.04));
-    program.setUniform('uHoldness', numberParam(node, 'holdness', 2));
-    program.setUniform('uAmounts', [
-      numberParam(node, 'red', 0.2),
-      numberParam(node, 'green', 0.2),
-      numberParam(node, 'blue', 0.2),
-      numberParam(node, 'alpha', 0),
-    ]);
-    program.setUniform('uFlags', [
-      booleanParam(node, 'gaussian', true) ? 1 : 0,
-      booleanParam(node, 'independent', true) ? 1 : 0,
-      booleanParam(node, 'correlated', false) ? 1 : 0,
-      booleanParam(node, 'linear', true) ? 1 : 0,
-    ]);
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('point', pointFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uOp', { kind: 'int', value: op });
+      program.setUniform('uBrightness', numberParam(node, 'brightness', 0));
+      program.setUniform('uContrast', numberParam(node, 'contrast', 0));
+      program.setUniform('uBlackLevel', numberParam(node, 'blackLevel', 0));
+      program.setUniform('uExposure', numberParam(node, 'exposure', 0));
+      program.setUniform('uLow', numberParam(node, 'low', 0.5));
+      program.setUniform('uHigh', numberParam(node, 'high', 1));
+      program.setUniform('uLevels', numberParam(node, 'levels', 8));
+      program.setUniform('uMode', { kind: 'int', value: desaturateMode(node.params.mode) });
+      program.setUniform('uSeed', numberParam(node, 'seed', 0));
+      program.setUniform('uHueDistance', numberParam(node, 'hueDistance', 3));
+      program.setUniform('uSaturationDistance', numberParam(node, 'saturationDistance', 0.04));
+      program.setUniform('uValueDistance', numberParam(node, 'valueDistance', 0.04));
+      program.setUniform('uHoldness', numberParam(node, 'holdness', 2));
+      program.setUniform('uAmounts', [
+        numberParam(node, 'red', 0.2),
+        numberParam(node, 'green', 0.2),
+        numberParam(node, 'blue', 0.2),
+        numberParam(node, 'alpha', 0),
+      ]);
+      program.setUniform('uFlags', [
+        booleanParam(node, 'gaussian', true) ? 1 : 0,
+        booleanParam(node, 'independent', true) ? 1 : 0,
+        booleanParam(node, 'correlated', false) ? 1 : 0,
+        booleanParam(node, 'linear', true) ? 1 : 0,
+      ]);
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyLevels(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const levels = levelsParam(node.params.levels);
-    const values = new Float32Array(25);
-    const clampIn = new Float32Array(5);
-    const clampOut = new Float32Array(5);
-    const channels = ['value', 'red', 'green', 'blue', 'alpha'] as const;
+    return leasePass(this.pool, width, height, (target) => {
+      const levels = levelsParam(node.params.levels);
+      const values = new Float32Array(25);
+      const clampIn = new Float32Array(5);
+      const clampOut = new Float32Array(5);
+      const channels = ['value', 'red', 'green', 'blue', 'alpha'] as const;
 
-    channels.forEach((channel, index) => {
-      const level = levels[channel];
-      const offset = index * 5;
-      values[offset] = level.lowInput;
-      values[offset + 1] = level.highInput;
-      values[offset + 2] = 1 / Math.max(level.gamma, 1e-6);
-      values[offset + 3] = level.lowOutput;
-      values[offset + 4] = level.highOutput;
-      clampIn[index] = level.clampInput ? 1 : 0;
-      clampOut[index] = level.clampOutput ? 1 : 0;
+      channels.forEach((channel, index) => {
+        const level = levels[channel];
+        const offset = index * 5;
+        values[offset] = level.lowInput;
+        values[offset + 1] = level.highInput;
+        values[offset + 2] = 1 / Math.max(level.gamma, 1e-6);
+        values[offset + 3] = level.lowOutput;
+        values[offset + 4] = level.highOutput;
+        clampIn[index] = level.clampInput ? 1 : 0;
+        clampOut[index] = level.clampOutput ? 1 : 0;
+      });
+
+      target.bind();
+      const program = this.program('levels', levelsFragmentShader);
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uPerceptual', { kind: 'int', value: stringParam(node, 'space', 'perceptual') === 'linear' ? 0 : 1 });
+      program.setUniform('uLevels', { kind: 'floatArray', value: values });
+      program.setUniform('uClampIn', { kind: 'floatArray', value: clampIn });
+      program.setUniform('uClampOut', { kind: 'floatArray', value: clampOut });
+      this.quad.drawFullscreen(program);
     });
-
-    target.bind();
-    const program = this.program('levels', levelsFragmentShader);
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uPerceptual', { kind: 'int', value: stringParam(node, 'space', 'perceptual') === 'linear' ? 0 : 1 });
-    program.setUniform('uLevels', { kind: 'floatArray', value: values });
-    program.setUniform('uClampIn', { kind: 'floatArray', value: clampIn });
-    program.setUniform('uClampOut', { kind: 'floatArray', value: clampOut });
-    this.quad.drawFullscreen(program);
-    return target;
   }
 
   private applyCurves(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const lut = this.curveLut(node);
-    target.bind();
-    const program = this.program('curves', curvesFragmentShader);
-    program.use();
-    source.bind(0);
-    lut.bind(1);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uCurveLut', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uPerceptual', { kind: 'int', value: stringParam(node, 'space', 'perceptual') === 'linear' ? 0 : 1 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const lut = this.curveLut(node);
+      target.bind();
+      const program = this.program('curves', curvesFragmentShader);
+      program.use();
+      source.bind(0);
+      lut.bind(1);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uCurveLut', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uPerceptual', { kind: 'int', value: stringParam(node, 'space', 'perceptual') === 'linear' ? 0 : 1 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyHueSaturation(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    target.bind();
-    const program = this.program('hue-saturation', hueSaturationFragmentShader);
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uHue', { kind: 'floatArray', value: floatArrayParam(node, 'hue', 7) });
-    program.setUniform('uSaturation', { kind: 'floatArray', value: floatArrayParam(node, 'saturation', 7) });
-    program.setUniform('uLightness', { kind: 'floatArray', value: floatArrayParam(node, 'lightness', 7) });
-    program.setUniform('uOverlap', numberParam(node, 'overlap', 0));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      target.bind();
+      const program = this.program('hue-saturation', hueSaturationFragmentShader);
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uHue', { kind: 'floatArray', value: floatArrayParam(node, 'hue', 7) });
+      program.setUniform('uSaturation', { kind: 'floatArray', value: floatArrayParam(node, 'saturation', 7) });
+      program.setUniform('uLightness', { kind: 'floatArray', value: floatArrayParam(node, 'lightness', 7) });
+      program.setUniform('uOverlap', numberParam(node, 'overlap', 0));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyColorBalance(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    target.bind();
-    const program = this.program('color-balance', colorBalanceFragmentShader);
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uCyanRed', tuple3Param(node, 'cyanRed'));
-    program.setUniform('uMagentaGreen', tuple3Param(node, 'magentaGreen'));
-    program.setUniform('uYellowBlue', tuple3Param(node, 'yellowBlue'));
-    program.setUniform('uPreserveLuminosity', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      target.bind();
+      const program = this.program('color-balance', colorBalanceFragmentShader);
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uCyanRed', tuple3Param(node, 'cyanRed'));
+      program.setUniform('uMagentaGreen', tuple3Param(node, 'magentaGreen'));
+      program.setUniform('uYellowBlue', tuple3Param(node, 'yellowBlue'));
+      program.setUniform('uPreserveLuminosity', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applySelectiveColor(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    target.bind();
-    const program = this.program('selective-color', selectiveColorFragmentShader);
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uCyan', { kind: 'floatArray', value: floatArrayParam(node, 'cyan', 9) });
-    program.setUniform('uMagenta', { kind: 'floatArray', value: floatArrayParam(node, 'magenta', 9) });
-    program.setUniform('uYellow', { kind: 'floatArray', value: floatArrayParam(node, 'yellow', 9) });
-    program.setUniform('uBlack', { kind: 'floatArray', value: floatArrayParam(node, 'black', 9) });
-    program.setUniform('uRelative', { kind: 'int', value: stringParam(node, 'mode', 'relative') === 'absolute' ? 0 : 1 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      target.bind();
+      const program = this.program('selective-color', selectiveColorFragmentShader);
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uCyan', { kind: 'floatArray', value: floatArrayParam(node, 'cyan', 9) });
+      program.setUniform('uMagenta', { kind: 'floatArray', value: floatArrayParam(node, 'magenta', 9) });
+      program.setUniform('uYellow', { kind: 'floatArray', value: floatArrayParam(node, 'yellow', 9) });
+      program.setUniform('uBlack', { kind: 'floatArray', value: floatArrayParam(node, 'black', 9) });
+      program.setUniform('uRelative', { kind: 'int', value: stringParam(node, 'mode', 'relative') === 'absolute' ? 0 : 1 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   blurTexture(source: Texture, width: number, height: number, sigma: number): Framebuffer {
@@ -1305,8 +1406,7 @@ export class OpExecutor {
     dstHeight: number,
     premultiply: boolean,
   ): Framebuffer {
-    const target = this.pool.acquire(dstWidth, dstHeight);
-    try {
+    return leasePass(this.pool, dstWidth, dstHeight, (target) => {
       const program = this.program('gaussian-downsample', downsampleFragmentShader);
       target.bind();
       program.use();
@@ -1317,11 +1417,7 @@ export class OpExecutor {
       program.setUniform('uReduceY', { kind: 'int', value: dstHeight < srcHeight ? 1 : 0 });
       program.setUniform('uPremultiply', { kind: 'int', value: premultiply ? 1 : 0 });
       this.quad.drawFullscreen(program);
-      return target;
-    } catch (error) {
-      this.pool.release(target);
-      throw error;
-    }
+    });
   }
 
   private applyUpsample(
@@ -1332,8 +1428,7 @@ export class OpExecutor {
     dstHeight: number,
     unpremultiply: boolean,
   ): Framebuffer {
-    const target = this.pool.acquire(dstWidth, dstHeight);
-    try {
+    return leasePass(this.pool, dstWidth, dstHeight, (target) => {
       const program = this.program('gaussian-upsample', upsampleFragmentShader);
       target.bind();
       program.use();
@@ -1344,11 +1439,7 @@ export class OpExecutor {
       program.setUniform('uExpandY', { kind: 'int', value: dstHeight > srcHeight ? 1 : 0 });
       program.setUniform('uUnpremultiply', { kind: 'int', value: unpremultiply ? 1 : 0 });
       this.quad.drawFullscreen(program);
-      return target;
-    } catch (error) {
-      this.pool.release(target);
-      throw error;
-    }
+    });
   }
 
   private applyGaussianPass(
@@ -1362,8 +1453,7 @@ export class OpExecutor {
     unboundedKernel = false,
   ): Framebuffer {
     const half = unboundedKernel ? gaussianHalfUnbounded(sigma) : gaussianHalf(sigma);
-    const target = this.pool.acquire(width, height);
-    try {
+    return leasePass(this.pool, width, height, (target) => {
       const program = this.program('gaussian-pass', gaussianFragmentShader);
       target.bind();
       program.use();
@@ -1376,11 +1466,7 @@ export class OpExecutor {
       program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
       program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
       this.quad.drawFullscreen(program);
-      return target;
-    } catch (error) {
-      this.pool.release(target);
-      throw error;
-    }
+    });
   }
 
   private withIntermediateBlur<T>(
@@ -1413,22 +1499,24 @@ export class OpExecutor {
     }
 
     const blurred = compute();
+    let cacheFb: Framebuffer;
     try {
-      const cacheFb = existing?.framebuffer ?? this.createFramebuffer(width, height);
-      if (cacheFb.texture.width !== width || cacheFb.texture.height !== height) {
-        cacheFb.setSize(width, height);
+      cacheFb = this.retainPassResult(blurred.texture, blurred, existing?.framebuffer, width, height);
+    } catch (error) {
+      // The resident framebuffer may be half written; it must miss rather than answer for its old key.
+      if (existing) {
+        existing.baseKey = '';
+        existing.blurKey = '';
       }
-      this.copyInto(blurred.texture, cacheFb);
-      this.cachedIntermediateBlur = {
-        layerId: ctx.layerId,
-        baseKey: ctx.baseKey,
-        blurKey: fullBlurKey,
-        framebuffer: cacheFb,
-      };
-    } finally {
-      this.pool.release(blurred);
+      throw error;
     }
-    return consume(this.cachedIntermediateBlur.framebuffer.texture);
+    this.cachedIntermediateBlur = {
+      layerId: ctx.layerId,
+      baseKey: ctx.baseKey,
+      blurKey: fullBlurKey,
+      framebuffer: cacheFb,
+    };
+    return consume(cacheFb.texture);
   }
 
   private applyUnsharp(source: Texture, width: number, height: number, stdDev: number, scale: number, threshold: number): Framebuffer {
@@ -1438,18 +1526,18 @@ export class OpExecutor {
       height,
       () => this.applyGaussianBlur(source, width, height, stdDev, stdDev),
       (blurredTexture) => {
-        const target = this.pool.acquire(width, height);
-        const program = this.program('unsharp', unsharpFragmentShader);
-        target.bind();
-        program.use();
-        source.bind(0);
-        blurredTexture.bind(1);
-        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-        program.setUniform('uScale', scale);
-        program.setUniform('uThreshold', threshold);
-        this.quad.drawFullscreen(program);
-        return target;
+        return leasePass(this.pool, width, height, (target) => {
+          const program = this.program('unsharp', unsharpFragmentShader);
+          target.bind();
+          program.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uScale', scale);
+          program.setUniform('uThreshold', threshold);
+          this.quad.drawFullscreen(program);
+        });
       },
     );
   }
@@ -1527,9 +1615,9 @@ export class OpExecutor {
   }
 
   private copyToTemp(source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    this.copyInto(source, target);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      this.copyInto(source, target);
+    });
   }
 
   private copyInto(source: Texture, target: Framebuffer): void {
@@ -1542,78 +1630,78 @@ export class OpExecutor {
   }
 
   private applyVibrance(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('vibrance', vibranceFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uVibrance', numberParam(node, 'vibrance', 0));
-    program.setUniform('uSaturation', numberParam(node, 'saturation', 0));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('vibrance', vibranceFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uVibrance', numberParam(node, 'vibrance', 0));
+      program.setUniform('uSaturation', numberParam(node, 'saturation', 0));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyColorTemperature(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('color-temperature', colorTemperatureFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTemperature', numberParam(node, 'temperature', 0));
-    program.setUniform('uTint', numberParam(node, 'tint', 0));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('color-temperature', colorTemperatureFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTemperature', numberParam(node, 'temperature', 0));
+      program.setUniform('uTint', numberParam(node, 'tint', 0));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyBlackWhite(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('black-white', blackWhiteFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uWeights', {
-      kind: 'floatArray',
-      value: new Float32Array([
-        numberParam(node, 'red', 0.4),
-        numberParam(node, 'yellow', 0.6),
-        numberParam(node, 'green', 0.4),
-        numberParam(node, 'cyan', 0.6),
-        numberParam(node, 'blue', 0.2),
-        numberParam(node, 'magenta', 0.8),
-      ]),
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('black-white', blackWhiteFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uWeights', {
+        kind: 'floatArray',
+        value: new Float32Array([
+          numberParam(node, 'red', 0.4),
+          numberParam(node, 'yellow', 0.6),
+          numberParam(node, 'green', 0.4),
+          numberParam(node, 'cyan', 0.6),
+          numberParam(node, 'blue', 0.2),
+          numberParam(node, 'magenta', 0.8),
+        ]),
+      });
+      this.quad.drawFullscreen(program);
     });
-    this.quad.drawFullscreen(program);
-    return target;
   }
 
   private applyChannelMixer(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('channel-mixer', channelMixerFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uRowR', [numberParam(node, 'rr', 1), numberParam(node, 'rg', 0), numberParam(node, 'rb', 0)]);
-    program.setUniform('uRowG', [numberParam(node, 'gr', 0), numberParam(node, 'gg', 1), numberParam(node, 'gb', 0)]);
-    program.setUniform('uRowB', [numberParam(node, 'br', 0), numberParam(node, 'bg', 0), numberParam(node, 'bb', 1)]);
-    program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', false) ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('channel-mixer', channelMixerFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uRowR', [numberParam(node, 'rr', 1), numberParam(node, 'rg', 0), numberParam(node, 'rb', 0)]);
+      program.setUniform('uRowG', [numberParam(node, 'gr', 0), numberParam(node, 'gg', 1), numberParam(node, 'gb', 0)]);
+      program.setUniform('uRowB', [numberParam(node, 'br', 0), numberParam(node, 'bg', 0), numberParam(node, 'bb', 1)]);
+      program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', false) ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applySolarize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('solarize', solarizeFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uThreshold', numberParam(node, 'threshold', 0.5));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('solarize', solarizeFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uThreshold', numberParam(node, 'threshold', 0.5));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyBoxBlur(source: Texture, width: number, height: number, radiusX: number, radiusY: number): Framebuffer {
@@ -1627,22 +1715,27 @@ export class OpExecutor {
     let current: Texture = source;
     let owned: Framebuffer | null = null;
 
-    if (rx > 0) {
-      owned = this.applyBoxPass(current, width, height, rx, [1, 0], true, ry <= 0);
-      current = owned.texture;
-    }
-
-    if (ry > 0) {
-      const pass = this.applyBoxPass(current, width, height, ry, [0, 1], owned === null, true);
-
-      if (owned) {
-        this.pool.release(owned);
+    try {
+      if (rx > 0) {
+        owned = this.applyBoxPass(current, width, height, rx, [1, 0], true, ry <= 0);
+        current = owned.texture;
       }
 
-      owned = pass;
-    }
+      if (ry > 0) {
+        const pass = this.applyBoxPass(current, width, height, ry, [0, 1], owned === null, true);
 
-    return owned ?? this.copyToTemp(source, width, height);
+        if (owned) {
+          this.pool.release(owned);
+        }
+
+        owned = pass;
+      }
+
+      return owned ?? this.copyToTemp(source, width, height);
+    } catch (error) {
+      if (owned) this.pool.release(owned);
+      throw error;
+    }
   }
 
   private applyBoxPass(
@@ -1658,8 +1751,7 @@ export class OpExecutor {
     const axisExtent = dir[0] > 0.5 ? width : height;
 
     if (r < BOX_STRIDED_MIN_RADIUS || this.exactSpatialOps || axisExtent <= 2 * r) {
-      const target = this.pool.acquire(width, height);
-      try {
+      return leasePass(this.pool, width, height, (target) => {
         const program = this.program('box-blur', boxBlurFragmentShader);
         target.bind();
         program.use();
@@ -1671,11 +1763,7 @@ export class OpExecutor {
         program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
         program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
         this.quad.drawFullscreen(program);
-        return target;
-      } catch (error) {
-        this.pool.release(target);
-        throw error;
-      }
+      });
     }
 
     const totalLen = 2 * r + 1;
@@ -1738,8 +1826,7 @@ export class OpExecutor {
     const delta: readonly [number, number] = [(Math.cos(rad) * stepPx) / width, (Math.sin(rad) * stepPx) / height];
 
     if (taps < MOTION_STRIDED_MIN_TAPS || this.exactSpatialOps || Math.min(width, height) < 8) {
-      const target = this.pool.acquire(width, height);
-      try {
+      return leasePass(this.pool, width, height, (target) => {
         const program = this.program('motion-blur', motionBlurFragmentShader);
         target.bind();
         program.use();
@@ -1751,11 +1838,7 @@ export class OpExecutor {
         program.setUniform('uPremultiplyInput', { kind: 'int', value: 1 });
         program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: 1 });
         this.quad.drawFullscreen(program);
-        return target;
-      } catch (error) {
-        this.pool.release(target);
-        throw error;
-      }
+      });
     }
 
     const subHalf = Math.max(1, Math.round((Math.sqrt(taps) - 1) / 2));
@@ -1814,80 +1897,80 @@ export class OpExecutor {
     // Map the 0..100 slider to a per-tap span: spin sweeps up to ~34° total arc,
     // zoom up to ±30% scale across the tap range.
     const scaled = (amount / 100) * 0.6;
-    const target = this.pool.acquire(width, height);
-    const program = this.program('radial-blur', radialBlurFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uCenter', this.centerInPassUv(node, width, height));
-    program.setUniform('uAmount', scaled);
-    program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
-    program.setUniform('uAspect', width / height);
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('radial-blur', radialBlurFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uCenter', this.centerInPassUv(node, width, height));
+      program.setUniform('uAmount', scaled);
+      program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
+      program.setUniform('uAspect', width / height);
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyVignette(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('vignette', vignetteFragmentShader);
-    const frame = this.docCoordFrame;
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
-    program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
-    program.setUniform('uAmount', numberParam(node, 'amount', -0.5));
-    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), bottomUpY(numberParam(node, 'centerY', 0.5))]);
-    program.setUniform('uRadius', [numberParam(node, 'radiusX', 1), numberParam(node, 'radiusY', 1)]);
-    program.setUniform('uMidpoint', numberParam(node, 'midpoint', 0.5));
-    program.setUniform('uRoundness', numberParam(node, 'roundness', 0.5));
-    program.setUniform('uFeather', numberParam(node, 'feather', 0.4));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('vignette', vignetteFragmentShader);
+      const frame = this.docCoordFrame;
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+      program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+      program.setUniform('uAmount', numberParam(node, 'amount', -0.5));
+      program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), bottomUpY(numberParam(node, 'centerY', 0.5))]);
+      program.setUniform('uRadius', [numberParam(node, 'radiusX', 1), numberParam(node, 'radiusY', 1)]);
+      program.setUniform('uMidpoint', numberParam(node, 'midpoint', 0.5));
+      program.setUniform('uRoundness', numberParam(node, 'roundness', 0.5));
+      program.setUniform('uFeather', numberParam(node, 'feather', 0.4));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyEmboss(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('emboss', embossFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uAzimuth', numberParam(node, 'azimuth', 135));
-    program.setUniform('uElevation', numberParam(node, 'elevation', 45));
-    program.setUniform('uDepth', numberParam(node, 'depth', 2));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('emboss', embossFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uAzimuth', numberParam(node, 'azimuth', 135));
+      program.setUniform('uElevation', numberParam(node, 'elevation', 45));
+      program.setUniform('uDepth', numberParam(node, 'depth', 2));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyEdgeDetect(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('edge-detect', edgeDetectFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uAmount', numberParam(node, 'amount', 1.5));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('edge-detect', edgeDetectFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uAmount', numberParam(node, 'amount', 1.5));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyHalftone(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('halftone', halftoneFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uDotSize', Math.max(2, numberParam(node, 'dotSize', 8)));
-    program.setUniform('uAngle', numberParam(node, 'angle', 45));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('halftone', halftoneFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uDotSize', Math.max(2, numberParam(node, 'dotSize', 8)));
+      program.setUniform('uAngle', numberParam(node, 'angle', 45));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyGlow(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -1915,17 +1998,17 @@ export class OpExecutor {
         }
       },
       (blurredTexture) => {
-        const target = this.pool.acquire(width, height);
-        const compositeProgram = this.program('glow-composite', glowCompositeFragmentShader);
-        target.bind();
-        compositeProgram.use();
-        source.bind(0);
-        blurredTexture.bind(1);
-        compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-        compositeProgram.setUniform('uGlow', { kind: 'sampler2D', value: 1 });
-        compositeProgram.setUniform('uStrength', strength);
-        this.quad.drawFullscreen(compositeProgram);
-        return target;
+        return leasePass(this.pool, width, height, (target) => {
+          const compositeProgram = this.program('glow-composite', glowCompositeFragmentShader);
+          target.bind();
+          compositeProgram.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+          compositeProgram.setUniform('uGlow', { kind: 'sampler2D', value: 1 });
+          compositeProgram.setUniform('uStrength', strength);
+          this.quad.drawFullscreen(compositeProgram);
+        });
       },
     );
   }
@@ -1938,30 +2021,30 @@ export class OpExecutor {
     key: string,
     shader: string,
   ): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program(key, shader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uAngle', numberParam(node, 'angle', 180));
-    program.setUniform('uRadius', numberParam(node, 'radius', 0.6));
-    program.setUniform('uAmplitude', numberParam(node, 'amplitude', 10));
-    program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
-    program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
-    program.setUniform('uPhase', numberParam(node, 'phase', 0));
-    if (node.type === 'waves') {
-      program.setUniform('uCenter', this.centerInPassUv(node, width, height));
-    }
-    program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
-    program.setUniform('uMain', numberParam(node, 'main', 0));
-    program.setUniform('uEdge', numberParam(node, 'edge', 0));
-    program.setUniform('uZoom', numberParam(node, 'zoom', 0));
-    program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program(key, shader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uAngle', numberParam(node, 'angle', 180));
+      program.setUniform('uRadius', numberParam(node, 'radius', 0.6));
+      program.setUniform('uAmplitude', numberParam(node, 'amplitude', 10));
+      program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
+      program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
+      program.setUniform('uPhase', numberParam(node, 'phase', 0));
+      if (node.type === 'waves') {
+        program.setUniform('uCenter', this.centerInPassUv(node, width, height));
+      }
+      program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
+      program.setUniform('uMain', numberParam(node, 'main', 0));
+      program.setUniform('uEdge', numberParam(node, 'edge', 0));
+      program.setUniform('uZoom', numberParam(node, 'zoom', 0));
+      program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   /**
@@ -1983,135 +2066,136 @@ export class OpExecutor {
     const identity = main === 0 && edge === 0 && zoom === 0 && xShift === 0
       && yShift === 0 && brighten === 0 && caRed === 0 && caBlue === 0;
 
-    const target = this.pool.acquire(width, height);
-    const program = this.program('lens-correction', lensCorrectionFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uMain', main);
-    program.setUniform('uEdge', edge);
-    program.setUniform('uZoom', zoom);
-    program.setUniform('uXShift', xShift);
-    program.setUniform('uYShift', yShift);
-    program.setUniform('uBrighten', brighten);
-    program.setUniform('uCaRed', caRed);
-    program.setUniform('uCaBlue', caBlue);
-    program.setUniform('uIdentity', { kind: 'int', value: identity ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('lens-correction', lensCorrectionFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uMain', main);
+      program.setUniform('uEdge', edge);
+      program.setUniform('uZoom', zoom);
+      program.setUniform('uXShift', xShift);
+      program.setUniform('uYShift', yShift);
+      program.setUniform('uBrighten', brighten);
+      program.setUniform('uCaRed', caRed);
+      program.setUniform('uCaBlue', caBlue);
+      program.setUniform('uIdentity', { kind: 'int', value: identity ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applySpread(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('spread', spreadFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uAmountX', Math.max(0, numberParam(node, 'amountX', 5)));
-    program.setUniform('uAmountY', Math.max(0, numberParam(node, 'amountY', 5)));
-    program.setUniform('uSeed', numberParam(node, 'seed', 0));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('spread', spreadFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uAmountX', Math.max(0, numberParam(node, 'amountX', 5)));
+      program.setUniform('uAmountY', Math.max(0, numberParam(node, 'amountY', 5)));
+      program.setUniform('uSeed', numberParam(node, 'seed', 0));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyGradientMap(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     // LUT uploads bind unit zero, so finish them before assigning the photo sampler.
     const ramp = this.gradientRampLut(node);
-    const target = this.pool.acquire(width, height);
-    const program = this.program('gradient-map', gradientMapFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    ramp.bind(1);
-    program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('gradient-map', gradientMapFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      ramp.bind(1);
+      program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyTritone(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('tritone', tritoneFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uShadow', colorParam(node, 'shadow', '#241a33'));
-    program.setUniform('uMidtone', colorParam(node, 'midtone', '#9c5f86'));
-    program.setUniform('uHighlight', colorParam(node, 'highlight', '#f4dbaa'));
-    program.setUniform('uAmount', numberParam(node, 'amount', 1));
-    const sourceFinish = node.params.sourceFinish;
-    const hasSourceFinish = typeof sourceFinish === 'string' && /^#[\da-f]{6}$/iu.test(sourceFinish) && sourceFinish !== '#000000';
-    program.setUniform('uSourceFinish', hasSourceFinish ? colorParam(node, 'sourceFinish', '#808080') : [0, 0, 0]);
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('tritone', tritoneFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uShadow', colorParam(node, 'shadow', '#241a33'));
+      program.setUniform('uMidtone', colorParam(node, 'midtone', '#9c5f86'));
+      program.setUniform('uHighlight', colorParam(node, 'highlight', '#f4dbaa'));
+      program.setUniform('uAmount', numberParam(node, 'amount', 1));
+      const sourceFinish = node.params.sourceFinish;
+      const hasSourceFinish = typeof sourceFinish === 'string' && /^#[\da-f]{6}$/iu.test(sourceFinish) && sourceFinish !== '#000000';
+      program.setUniform('uSourceFinish', hasSourceFinish ? colorParam(node, 'sourceFinish', '#808080') : [0, 0, 0]);
+      program.setUniform('uFinishLayers', hasSourceFinish && node.params.finishLayers === 1 ? 1 : 0);
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applySepia(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('sepia', sepiaFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uAmount', numberParam(node, 'amount', 1));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('sepia', sepiaFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uAmount', numberParam(node, 'amount', 1));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyPhotoFilter(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('photo-filter', photoFilterFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uColor', colorParam(node, 'color', '#ec8a00'));
-    program.setUniform('uDensity', numberParam(node, 'density', 0.25));
-    program.setUniform('uPreserve', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('photo-filter', photoFilterFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uColor', colorParam(node, 'color', '#ec8a00'));
+      program.setUniform('uDensity', numberParam(node, 'density', 0.25));
+      program.setUniform('uPreserve', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyColorFill(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('color-fill', colorFillFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uColor', colorParam(node, 'color', '#3b82f6'));
-    program.setUniform('uOpacity', numberParam(node, 'opacity', 0.5));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('color-fill', colorFillFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uColor', colorParam(node, 'color', '#3b82f6'));
+      program.setUniform('uOpacity', numberParam(node, 'opacity', 0.5));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyMaskedColorFill(node: AdjustmentNode, source: Texture, mask: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('masked-color-fill', maskedColorFillFragmentShader());
-    const refMin = this.docCoordFrame
-      ? Math.min(this.docCoordFrame.fullWidth, this.docCoordFrame.fullHeight)
-      : Math.min(width, height);
-    const searchRadius = Math.max(3.5, Math.min(28, Math.round(refMin * 0.007)));
-    target.bind();
-    program.use();
-    source.bind(0);
-    mask.bind(1);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uMask', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uTexelSize', [1 / Math.max(1, width), 1 / Math.max(1, height)]);
-    program.setUniform('uSearchRadius', searchRadius);
-    program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
-    program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
-    program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('masked-color-fill', maskedColorFillFragmentShader());
+      const refMin = this.docCoordFrame
+        ? Math.min(this.docCoordFrame.fullWidth, this.docCoordFrame.fullHeight)
+        : Math.min(width, height);
+      const searchRadius = Math.max(3.5, Math.min(28, Math.round(refMin * 0.007)));
+      target.bind();
+      program.use();
+      source.bind(0);
+      mask.bind(1);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uMask', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uTexelSize', [1 / Math.max(1, width), 1 / Math.max(1, height)]);
+      program.setUniform('uSearchRadius', searchRadius);
+      program.setUniform('uColor', colorParam(node, 'color', '#ffffff'));
+      program.setUniform('uOpacity', numberParam(node, 'opacity', 1));
+      program.setUniform('uTransparent', { kind: 'int', value: booleanParam(node, 'transparent', false) ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyShadowsHighlights(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -2124,26 +2208,18 @@ export class OpExecutor {
       width,
       height,
       () => this.applyGaussianBlur(source, width, height, radius, radius),
-      (blurredTexture) => {
-        let target: Framebuffer | null = null;
-        try {
-          target = this.pool.acquire(width, height);
-          const program = this.program('shadows-highlights', shadowsHighlightsFragmentShader);
-          target.bind();
-          program.use();
-          source.bind(0);
-          blurredTexture.bind(1);
-          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-          program.setUniform('uShadows', shadows);
-          program.setUniform('uHighlights', highlights);
-          this.quad.drawFullscreen(program);
-          return target;
-        } catch (error) {
-          if (target) this.pool.release(target);
-          throw error;
-        }
-      },
+      (blurredTexture) => leasePass(this.pool, width, height, (target) => {
+        const program = this.program('shadows-highlights', shadowsHighlightsFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        blurredTexture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+        program.setUniform('uShadows', shadows);
+        program.setUniform('uHighlights', highlights);
+        this.quad.drawFullscreen(program);
+      }),
     );
   }
 
@@ -2156,82 +2232,82 @@ export class OpExecutor {
       height,
       () => this.applyGaussianBlur(source, width, height, radius, radius),
       (blurredTexture) => {
-        const target = this.pool.acquire(width, height);
-        const program = this.program('clarity', clarityFragmentShader);
-        target.bind();
-        program.use();
-        source.bind(0);
-        blurredTexture.bind(1);
-        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-        program.setUniform('uAmount', amount);
-        this.quad.drawFullscreen(program);
-        return target;
+        return leasePass(this.pool, width, height, (target) => {
+          const program = this.program('clarity', clarityFragmentShader);
+          target.bind();
+          program.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uAmount', amount);
+          this.quad.drawFullscreen(program);
+        });
       },
     );
   }
 
   private applySplitToning(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('split-toning', splitToningFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uShadow', colorParam(node, 'shadowColor', '#1f3a5f'));
-    program.setUniform('uHighlight', colorParam(node, 'highlightColor', '#f0c060'));
-    program.setUniform('uBalance', numberParam(node, 'balance', 0));
-    program.setUniform('uAmount', numberParam(node, 'amount', 0.4));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('split-toning', splitToningFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uShadow', colorParam(node, 'shadowColor', '#1f3a5f'));
+      program.setUniform('uHighlight', colorParam(node, 'highlightColor', '#f0c060'));
+      program.setUniform('uBalance', numberParam(node, 'balance', 0));
+      program.setUniform('uAmount', numberParam(node, 'amount', 0.4));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyChromaticAberration(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('chromatic-aberration', chromaticAberrationFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uAmount', numberParam(node, 'amount', 6));
-    program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'radial') === 'linear' ? 1 : 0 });
-    program.setUniform('uAngle', numberParam(node, 'angle', 0));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('chromatic-aberration', chromaticAberrationFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uAmount', numberParam(node, 'amount', 6));
+      program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'radial') === 'linear' ? 1 : 0 });
+      program.setUniform('uAngle', numberParam(node, 'angle', 0));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyFilmGrain(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('film-grain', filmGrainFragmentShader);
-    const frame = this.docCoordFrame;
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
-    program.setUniform('uIntensity', numberParam(node, 'intensity', 0.15));
-    program.setUniform('uSize', Math.max(0.001, numberParam(node, 'size', 1)));
-    program.setUniform('uSeed', numberParam(node, 'seed', 0));
-    program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', true) ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('film-grain', filmGrainFragmentShader);
+      const frame = this.docCoordFrame;
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+      program.setUniform('uIntensity', numberParam(node, 'intensity', 0.15));
+      program.setUniform('uSize', Math.max(0.001, numberParam(node, 'size', 1)));
+      program.setUniform('uSeed', numberParam(node, 'seed', 0));
+      program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', true) ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyKaleidoscope(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('kaleidoscope', kaleidoscopeFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uSegments', Math.max(3, numberParam(node, 'segments', 6)));
-    program.setUniform('uAngle', numberParam(node, 'angle', 0));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('kaleidoscope', kaleidoscopeFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uSegments', Math.max(3, numberParam(node, 'segments', 6)));
+      program.setUniform('uAngle', numberParam(node, 'angle', 0));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyOilPaint(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
@@ -2296,207 +2372,210 @@ export class OpExecutor {
       height,
       () => this.applyGaussianBlur(source, width, height, blur, blur),
       (blurredTexture) => {
-        const target = this.pool.acquire(width, height);
-        const program = this.program('tilt-shift', tiltShiftCompositeFragmentShader);
-        const frame = this.docCoordFrame;
-        target.bind();
-        program.use();
-        source.bind(0);
-        blurredTexture.bind(1);
-        program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
-        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-        program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
-        program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
-        const vertical = stringParam(node, 'orientation', 'horizontal') === 'vertical';
-        const center = numberParam(node, 'center', 0.5);
-        program.setUniform('uCenter', vertical ? center : bottomUpY(center));
-        program.setUniform('uWidth', numberParam(node, 'width', 0.22));
-        program.setUniform('uOrient', { kind: 'int', value: vertical ? 1 : 0 });
-        this.quad.drawFullscreen(program);
-        return target;
+        return leasePass(this.pool, width, height, (target) => {
+          const program = this.program('tilt-shift', tiltShiftCompositeFragmentShader);
+          const frame = this.docCoordFrame;
+          target.bind();
+          program.use();
+          source.bind(0);
+          blurredTexture.bind(1);
+          program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uGlOrigin', frame ? [frame.glOriginX, frame.glOriginY] : [0, 0]);
+          program.setUniform('uDocSize', frame ? [frame.fullWidth, frame.fullHeight] : [width, height]);
+          const vertical = stringParam(node, 'orientation', 'horizontal') === 'vertical';
+          const center = numberParam(node, 'center', 0.5);
+          program.setUniform('uCenter', vertical ? center : bottomUpY(center));
+          program.setUniform('uWidth', numberParam(node, 'width', 0.22));
+          program.setUniform('uOrient', { kind: 'int', value: vertical ? 1 : 0 });
+          this.quad.drawFullscreen(program);
+        });
       },
     );
   }
 
   private applyScanlines(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('scanlines', scanlinesFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uIntensity', numberParam(node, 'intensity', 0.4));
-    program.setUniform('uLineSize', Math.max(1, numberParam(node, 'lineSize', 2)));
-    program.setUniform('uRgbOffset', numberParam(node, 'rgbOffset', 1.5));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('scanlines', scanlinesFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uIntensity', numberParam(node, 'intensity', 0.4));
+      program.setUniform('uLineSize', Math.max(1, numberParam(node, 'lineSize', 2)));
+      program.setUniform('uRgbOffset', numberParam(node, 'rgbOffset', 1.5));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyHighPass(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const radius = Math.max(0.5, numberParam(node, 'radius', 10));
     const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
-    const target = this.pool.acquire(width, height);
-    const program = this.program('high-pass', highPassFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    blurred.texture.bind(1);
-    program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
-    this.quad.drawFullscreen(program);
-    this.pool.release(blurred);
-    return target;
+    try {
+      return leasePass(this.pool, width, height, (target) => {
+        const program = this.program('high-pass', highPassFragmentShader);
+        target.bind();
+        program.use();
+        source.bind(0);
+        blurred.texture.bind(1);
+        program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+        program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+        this.quad.drawFullscreen(program);
+      });
+    } finally {
+      this.pool.release(blurred);
+    }
   }
 
   private applyComic(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('comic', comicFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 4)));
-    program.setUniform('uEdge', Math.max(0, numberParam(node, 'edge', 2)));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('comic', comicFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 4)));
+      program.setUniform('uEdge', Math.max(0, numberParam(node, 'edge', 2)));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applySketch(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('sketch', sketchFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uStrength', Math.max(0.01, numberParam(node, 'strength', 2)));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('sketch', sketchFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uStrength', Math.max(0.01, numberParam(node, 'strength', 2)));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyDither(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('dither', ditherFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('dither', ditherFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyGlitch(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('glitch', glitchFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uAmount', Math.min(1, Math.max(0, numberParam(node, 'amount', 0.5))));
-    program.setUniform('uBlock', Math.max(2, numberParam(node, 'blockSize', 24)));
-    program.setUniform('uShift', Math.max(0, numberParam(node, 'rgbShift', 8)));
-    program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('glitch', glitchFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uAmount', Math.min(1, Math.max(0, numberParam(node, 'amount', 0.5))));
+      program.setUniform('uBlock', Math.max(2, numberParam(node, 'blockSize', 24)));
+      program.setUniform('uShift', Math.max(0, numberParam(node, 'rgbShift', 8)));
+      program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyClouds(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('clouds', cloudsFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uScale', Math.max(0.1, numberParam(node, 'scale', 8)));
-    program.setUniform('uDetail', Math.max(1, numberParam(node, 'detail', 6)));
-    program.setUniform('uAmount', Math.min(1, Math.max(0, numberParam(node, 'amount', 1))));
-    program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
-    program.setUniform('uColor1', colorParam(node, 'color1', '#10131c'));
-    program.setUniform('uColor2', colorParam(node, 'color2', '#e8eefc'));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('clouds', cloudsFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uScale', Math.max(0.1, numberParam(node, 'scale', 8)));
+      program.setUniform('uDetail', Math.max(1, numberParam(node, 'detail', 6)));
+      program.setUniform('uAmount', Math.min(1, Math.max(0, numberParam(node, 'amount', 1))));
+      program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
+      program.setUniform('uColor1', colorParam(node, 'color1', '#10131c'));
+      program.setUniform('uColor2', colorParam(node, 'color2', '#e8eefc'));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private mixTextures(input: Texture, adjusted: Texture, width: number, height: number, mix: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('effect-fade', effectFadeFragmentShader);
-    target.bind();
-    program.use();
-    input.bind(0);
-    adjusted.bind(1);
-    program.setUniform('uInput', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uMix', mix);
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('effect-fade', effectFadeFragmentShader);
+      target.bind();
+      program.use();
+      input.bind(0);
+      adjusted.bind(1);
+      program.setUniform('uInput', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uMix', mix);
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyLensFlare(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('lens-flare', lensFlareFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uResolution', [width, height]);
-    program.setUniform('uPos', [
-      Math.min(1, Math.max(0, numberParam(node, 'posX', 0.7))),
-      Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3))),
-    ]);
-    program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
-    program.setUniform('uSize', Math.max(0.05, numberParam(node, 'size', 1)));
-    program.setUniform('uColor', colorParam(node, 'color', '#fff0cc'));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('lens-flare', lensFlareFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uResolution', [width, height]);
+      program.setUniform('uPos', [
+        Math.min(1, Math.max(0, numberParam(node, 'posX', 0.7))),
+        Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3))),
+      ]);
+      program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
+      program.setUniform('uSize', Math.max(0.05, numberParam(node, 'size', 1)));
+      program.setUniform('uColor', colorParam(node, 'color', '#fff0cc'));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applyLightLeak(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('light-leak', lightLeakFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uAngle', numberParam(node, 'angle', 45));
-    program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
-    program.setUniform('uCoverage', Math.min(1, Math.max(0.05, numberParam(node, 'coverage', 0.5))));
-    program.setUniform('uColor', colorParam(node, 'color', '#ff7a3c'));
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('light-leak', lightLeakFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uAngle', numberParam(node, 'angle', 45));
+      program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
+      program.setUniform('uCoverage', Math.min(1, Math.max(0.05, numberParam(node, 'coverage', 0.5))));
+      program.setUniform('uColor', colorParam(node, 'color', '#ff7a3c'));
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private applySelectionClip(original: Texture, adjusted: Texture, width: number, height: number, selectionClip: SelectionClip): Framebuffer {
-    const target = this.pool.acquire(width, height);
-    const program = this.program('selection-clip', selectionClipFragmentShader);
-    target.bind();
-    program.use();
-    original.bind(0);
-    adjusted.bind(1);
-    selectionClip.texture.bind(2);
-    program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uSelection', { kind: 'sampler2D', value: 2 });
-    program.setUniform('uSourceSize', [width, height]);
-    program.setUniform('uDocumentSize', selectionClip.documentSize);
-    program.setUniform('uLayerOffset', selectionClip.layerOffset);
-    program.setUniform('uLayerSize', selectionClip.layerSize);
-    program.setUniform('uLayerRotation', selectionClip.layerRotation);
-    program.setUniform('uLayerIsDocument', { kind: 'int', value: selectionClip.layerIsDocument ? 1 : 0 });
-    program.setUniform('uUseHomography', { kind: 'int', value: selectionClip.layerHomography ? 1 : 0 });
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('selection-clip', selectionClipFragmentShader);
+      target.bind();
+      program.use();
+      original.bind(0);
+      adjusted.bind(1);
+      selectionClip.texture.bind(2);
+      program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uSelection', { kind: 'sampler2D', value: 2 });
+      program.setUniform('uSourceSize', [width, height]);
+      program.setUniform('uDocumentSize', selectionClip.documentSize);
+      program.setUniform('uLayerOffset', selectionClip.layerOffset);
+      program.setUniform('uLayerSize', selectionClip.layerSize);
+      program.setUniform('uLayerRotation', selectionClip.layerRotation);
+      program.setUniform('uLayerIsDocument', { kind: 'int', value: selectionClip.layerIsDocument ? 1 : 0 });
+      program.setUniform('uUseHomography', { kind: 'int', value: selectionClip.layerHomography ? 1 : 0 });
 
-    if (selectionClip.layerHomography) {
-      program.setUniform('uLayerHomography', homographyToColumnMajor(selectionClip.layerHomography, this.homographyScratch));
-    }
+      if (selectionClip.layerHomography) {
+        program.setUniform('uLayerHomography', homographyToColumnMajor(selectionClip.layerHomography, this.homographyScratch));
+      }
 
-    this.quad.drawFullscreen(program);
-    return target;
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private curveLut(node: AdjustmentNode): Texture {
@@ -2507,7 +2586,8 @@ export class OpExecutor {
     const cached = this.lutCache.get(node.id);
 
     const data = buildCurveLut(curves);
-    const texture = cached?.kind === 'curve' ? cached.texture : new Texture(this.gl, {
+    const reused = cached?.kind === 'curve' ? cached.texture : null;
+    const texture = reused ?? new Texture(this.gl, {
       width: 256,
       height: 2,
       internalFormat: this.gl.RGBA32F,
@@ -2516,7 +2596,14 @@ export class OpExecutor {
       filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
+    try {
+      texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
+    } catch (error) {
+      // A reused texture may now hold a partial upload under its old key; a fresh one has no owner yet.
+      if (reused) this.invalidateEffectCache(node.id);
+      else texture.destroy();
+      throw error;
+    }
     this.rememberLut(node.id, { kind: 'curve', key, texture });
 
     return texture;
@@ -2546,11 +2633,19 @@ export class OpExecutor {
       data[offset + 2] = Math.round(linearToSrgbChannel(sample.b) * 255);
       data[offset + 3] = Math.round(sample.a * 255);
     }
-    const texture = cached?.kind === 'gradient-ramp' ? cached.texture : new Texture(this.gl, {
+    const reused = cached?.kind === 'gradient-ramp' ? cached.texture : null;
+    const texture = reused ?? new Texture(this.gl, {
       width: 256, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
       type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
     });
-    texture.uploadPixels(data, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    try {
+      texture.uploadPixels(data, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    } catch (error) {
+      // Same ownership rule as the curve LUT above.
+      if (reused) this.invalidateEffectCache(node.id);
+      else texture.destroy();
+      throw error;
+    }
     this.rememberLut(node.id, { kind: 'gradient-ramp', key, texture });
     return texture;
   }
@@ -2588,19 +2683,19 @@ export class OpExecutor {
     // A stale/missing/corrupt reference is deliberately an identity pass. It
     // must not guess a replacement color grade or make the document unloadable.
     if (!asset || asset.digest !== digest) return this.copyToTemp(source, width, height);
-    const target = this.pool.acquire(width, height);
-    const program = this.program('3d-lut', lut3dFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    this.lut3d(asset).bind(1);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uLut', { kind: 'sampler3D', value: 1 });
-    program.setUniform('uDomainMin', asset.domainMin);
-    program.setUniform('uDomainMax', asset.domainMax);
-    program.setUniform('uLutSize', asset.size);
-    this.quad.drawFullscreen(program);
-    return target;
+    return leasePass(this.pool, width, height, (target) => {
+      const program = this.program('3d-lut', lut3dFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      this.lut3d(asset).bind(1);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uLut', { kind: 'sampler3D', value: 1 });
+      program.setUniform('uDomainMin', asset.domainMin);
+      program.setUniform('uDomainMax', asset.domainMax);
+      program.setUniform('uLutSize', asset.size);
+      this.quad.drawFullscreen(program);
+    });
   }
 
   private lut3d(asset: LutAsset): Texture3D {

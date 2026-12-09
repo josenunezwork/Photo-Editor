@@ -346,6 +346,35 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(manager.getMaskGeneration('layer')).toBe(generation);
   });
 
+  it('keeps the previous mask alive when an empty replacement cannot be allocated', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.createLayerTexture('layer', 3, 2);
+    const previous = manager.createMaskTexture('layer', 3, 2);
+    const generation = manager.getMaskGeneration('layer');
+    harness.createTexture.mockReturnValueOnce(null);
+
+    expect(() => manager.createMaskTexture('layer', 3, 2)).toThrow('Unable to create WebGL texture');
+    // The layer must not be left pointing at a deleted mask handle.
+    expect(harness.gl.deleteTexture).not.toHaveBeenCalled();
+    expect(manager.getMask('layer')).toBe(previous);
+    expect(manager.getMaskGeneration('layer')).toBe(generation);
+  });
+
+  it('keeps the previous selection alive when a resized replacement cannot be allocated', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.updateSelectionTexture(2, 1, new Float32Array([1, 0]));
+    const previous = manager.getSelectionTexture();
+    harness.createTexture.mockReturnValueOnce(null);
+
+    expect(() => manager.updateSelectionTexture(3, 1, new Float32Array([1, 0, 1]))).toThrow('Unable to create WebGL texture');
+    // The compositor keeps sampling this texture; it must not be a deleted handle.
+    expect(harness.gl.deleteTexture).not.toHaveBeenCalled();
+    expect(manager.getSelectionTexture()).toBe(previous);
+    expect(manager.allocationStats().selectionBytes).toBe(4);
+  });
+
   it('cleans up a failed staged mask upload before replacing the old resource', () => {
     const harness = fakeGlHarness();
     const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
@@ -859,6 +888,34 @@ describe('lossless local photo paging', () => {
       resources.createLayerTexture('photo', 3, 2);
       resources.createMaskTexture('photo', 3, 2);
       expect(resources.historyResourceIdentityMatches('photo', edited)).toBe(false);
+    } finally {
+      resources.disposeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('refuses a snapshot restore onto a paged photo instead of leaving it both resident and paged', async () => {
+    await localStorage();
+    const harness = fakeGlHarness();
+    const { gl } = harness;
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    try {
+      resources.createLayerTexture('photo', 3, 2);
+      const snapshot = resources.captureLayerResourceSnapshot('photo', 1024)!;
+      expect(await resources.pageLayerResource('photo')).toBe(true);
+      const created = harness.createTexture.mock.calls.length;
+
+      // Installing a texture beside the page made `getTexture` refuse a resident photo, and the
+      // next hydration then overwrote the restored texture without deleting it.
+      expect(() => resources.restoreLayerResourceSnapshot(snapshot, 1024)).toThrow(/local photo page/);
+      expect(() => resources.restoreLayerResourceSnapshotChecked(snapshot, 1024)).toThrow(/local photo page/);
+      expect(harness.createTexture.mock.calls.length).toBe(created);
+      expect(resources.isLayerResourcePaged('photo')).toBe(true);
+
+      await resources.hydrateLayerResource('photo');
+      expect(resources.captureLayerResourceSnapshot('photo', 1024)).toEqual(snapshot);
+      expect(resources.allocationStats().textures).toBe(1);
+      expect(harness.createTexture.mock.calls.length - vi.mocked(gl.deleteTexture).mock.calls.length).toBe(1);
     } finally {
       resources.disposeAll();
       vi.unstubAllGlobals();

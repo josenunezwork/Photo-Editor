@@ -1,6 +1,5 @@
 import { appendFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import { assertDevPath, calibrationCorpusReceipt, digest, loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
@@ -13,6 +12,7 @@ import {
 } from './clarifiedRubric';
 import { checkType, CONTESTED_LIMIT, indexVotes, majoritiesFor } from './labelPack';
 import type { CalibrationVote } from './rejudge';
+import { isEntryModule } from '../lib/isEntryModule';
 
 export const CONSENSUS_FAMILIES = ['codex-cli', 'agy-cli'] as const;
 const REPEATS = [1, 2, 3] as const;
@@ -297,6 +297,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryModule(import.meta.url)) {
   void main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
 }

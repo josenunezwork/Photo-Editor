@@ -23,7 +23,7 @@ export function RetainedDirectionDeck({ offers, state, previewReadyCandidateId, 
     eligible.findIndex(other => other.candidateId === direction.candidateId || other.directionId === direction.directionId) === index)
     .slice(0, CREATIVE_MAX_CANDIDATES_V1);
   const ready = [...choices, ...retained].find(direction => direction.candidateId === previewReadyCandidateId) ?? null;
-  const button = 'focus-ring min-h-11 rounded border border-border px-3 py-2 text-left text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45';
+  const button = 'focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 rounded border border-border px-3 py-1 text-left text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45';
   return <section aria-label={copy.title} className="space-y-3 rounded border border-border bg-panel p-3 text-[12px] text-primary">
     <h3 className="font-medium">{copy.title}</h3>
     <p className="text-secondary">{copy.scope}</p>

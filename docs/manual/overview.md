@@ -25,7 +25,7 @@ Two things it is not:
 - It is not a cloud service. See the next section.
 
 The **Help ▸ About GIMPshop Web** dialog shows the running version and build SHA, and describes the
-app as a "Client-side, WebGL2 photo editor".
+app as a "A photo editor that runs in your browser".
 
 ## Everything happens on your device
 
@@ -297,7 +297,7 @@ content, so placing, moving, editing, or deleting one is an ordinary undoable ed
   pin, and that toggle is a pure view preference. Annotations save inside `.gimpshop` projects, but
   they are never image content: they do not appear in exports, copied composites, flattened images,
   snapshots, history thumbnails, or Ask drafts.
-- **Pixel provenance.** **View ▸ Inspect Pixel Provenance…**, then click one pixel. The read-only
+- **Pixel provenance.** **View ▸ Inspect Pixel Provenance**, then click one pixel. The read-only
   **Pixel Provenance Inspector** lists the actual GPU-rendered source, adjustment, layer-style,
   mask, opacity, and blend checkpoints that produced that final color, in pipeline order. A ΔE
   contribution bar ranks them and names the largest evaluated change; consecutive changes below

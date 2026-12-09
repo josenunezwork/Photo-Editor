@@ -31,4 +31,6 @@ export const CREATIVE_PARTNER_OPERATION_COPY: Readonly<Record<CreativeAssignment
   'frame-subject': 'Frame Subject', 'floor-shadow': 'Floor Shadow',
   'color-fill': 'Background Fill',
   'mark-removal': 'Mark Removal',
+  pixelate: 'Pixelize',
+  'layer-from-area': 'New Layer from Area',
 });

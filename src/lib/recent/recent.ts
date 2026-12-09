@@ -71,15 +71,18 @@ export function loadRecentFiles(): RecentFileEntry[] {
     // Migrate v1 entries in place: older entries were persisted without a stable
     // `id`. Since the dedupe identity has always been (name, kind), we can derive
     // the id deterministically without a new storage key or version bump.
-    return parsed
-      .filter(isPersistedRecentFileEntry)
-      .slice(0, MAX_RECENT_FILES)
-      .map((entry) => ({
-        id: recentEntryId(entry.name, entry.kind),
-        name: entry.name,
-        kind: entry.kind,
-        timestamp: entry.timestamp,
-      }));
+    // Dedupe on the derived id (first occurrence wins, the list is newest first):
+    // a hand-edited or interleaved-tab write can persist the same (name, kind)
+    // twice, which would repeat a Home tile and collide on its React key.
+    const seen = new Set<string>();
+    const entries: RecentFileEntry[] = [];
+    for (const entry of parsed.filter(isPersistedRecentFileEntry)) {
+      const id = recentEntryId(entry.name, entry.kind);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      entries.push({ id, name: entry.name, kind: entry.kind, timestamp: entry.timestamp });
+    }
+    return entries.slice(0, MAX_RECENT_FILES);
   } catch {
     return [];
   }
@@ -91,7 +94,7 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
     id: recentEntryId(entry.name, entry.kind),
     timestamp: Date.now(),
   };
-  const deduped = loadRecentFiles().filter((candidate) => candidate.name !== entry.name || candidate.kind !== entry.kind);
+  const deduped = loadRecentFiles().filter((candidate) => candidate.id !== nextEntry.id);
   const next = [nextEntry, ...deduped].slice(0, MAX_RECENT_FILES);
   // MRU persistence is only a convenience. In particular, callers may invoke
   // this after a browser download has already been initiated; quota/privacy
@@ -155,14 +158,7 @@ export function recentFilesOverviewMeta(entries: RecentFileEntry[]): RecentFiles
     return null;
   }
 
-  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
-  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
-  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
-  const kindParts = [
-    imageCount > 0 ? countLabel(imageCount, 'image') : null,
-    projectCount > 0 ? countLabel(projectCount, 'project') : null,
-    exportCount > 0 ? countLabel(exportCount, 'export') : null,
-  ].filter((part): part is string => part !== null);
+  const { kindParts } = recentFileKindCounts(entries);
   const newest = entries.reduce((latest, entry) => (entry.timestamp > latest.timestamp ? entry : latest), entries[0]);
   const countText = countLabel(entries.length, 'recent item');
   const kindBreakdown = formatList(kindParts);
@@ -212,6 +208,25 @@ function countLabel(count: number, singular: string, plural = singular + 's'): s
   return count.toString() + ' ' + (count === 1 ? singular : plural);
 }
 
+/** Per-kind counts plus their non-zero labels, in image, project, export order. */
+function recentFileKindCounts(entries: readonly RecentFileEntry[]): {
+  exportCount: number;
+  imageCount: number;
+  kindParts: string[];
+  projectCount: number;
+} {
+  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
+  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
+  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
+  const kindParts = [
+    imageCount > 0 ? countLabel(imageCount, 'image') : null,
+    projectCount > 0 ? countLabel(projectCount, 'project') : null,
+    exportCount > 0 ? countLabel(exportCount, 'export') : null,
+  ].filter((part): part is string => part !== null);
+
+  return { exportCount, imageCount, kindParts, projectCount };
+}
+
 function formatList(items: string[]): string {
   if (items.length === 0) {
     return '';
@@ -233,14 +248,7 @@ export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFiles
     return null;
   }
 
-  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
-  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
-  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
-  const kindParts = [
-    imageCount > 0 ? countLabel(imageCount, 'image') : null,
-    projectCount > 0 ? countLabel(projectCount, 'project') : null,
-    exportCount > 0 ? countLabel(exportCount, 'export') : null,
-  ].filter((part): part is string => part !== null);
+  const { exportCount, imageCount, kindParts, projectCount } = recentFileKindCounts(entries);
   const kindSentence = kindParts.length > 0 ? ' (' + formatList(kindParts) + ')' : '';
 
   return {
