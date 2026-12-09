@@ -42,7 +42,7 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
-import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview, type GeneralImageCanvasView, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -253,6 +253,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const discardStop = useRef<(() => void) | null>(null);
   const latestFinishDiscard = useRef<(() => void) | null>(null);
   const refocusAfterUndo = useRef(false);
+  // What the person was looking at on the photo (Compare, split, loupe), so Undo of a Discard brings that back too.
+  const lastCanvasView = useRef<Readonly<{ taskId: string | null; view: GeneralImageCanvasView }> | null>(null);
+  const [restoreCanvasView, setRestoreCanvasView] = useState<GeneralImageCanvasView | null>(null);
   // The first draft made after a direction took effect: the drafts that existed then, and the first one that did not.
   const [directed, setDirected] = useState<Readonly<{ taskId: string; known: ReadonlySet<string>; draftId: string | null }> | null>(null);
   const lastPendingDirection = useRef<Readonly<{ taskId: string | null }> | null>(null);
@@ -487,6 +490,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     ? state.view.candidates.find(entry => entry.id === deferredUpgrade.localId) ?? null
     : null;
   const presentedSelected = deferredLocalCandidate ?? selected;
+  const restoreTaskId = state.view?.taskId ?? null;
+  const restoreSelectedId = selected?.id ?? null;
+  useEffect(() => { setRestoreCanvasView(null); }, [restoreTaskId, restoreSelectedId]);
   // An engine-only request carried from Ask shows the device's own version on the photo as soon as it is sent, dimmed
   // and labelled, so the photo answers within a second; the engine's first partial or result replaces it for good.
   const [quickVersion, setQuickVersion] = useState<Readonly<{ url: string; documentId: string; revision: number }> | null>(null);
@@ -1258,6 +1264,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }
   function finishDiscard() {
     discardStop.current = null;
+    setRestoreCanvasView(null);
     setDiscardPending(false);
     setDismissed(true);
     stopDiscarded(state.controller);
@@ -1274,6 +1281,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!discardPending && !revisionHandoff && !activeCollectionHandoff && controller && controller === currentController.current
       && view && selected && !ACTIVE.has(view.phase) && !view.imageVariantsPending && !view.transitionPending) {
       discardStop.current = () => stopDiscarded(controller);
+      const shownView = lastCanvasView.current;
+      setRestoreCanvasView(shownView && shownView.taskId === view.taskId ? shownView.view : null);
       setDiscardPending(true);
       return;
     }
@@ -2645,6 +2654,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onPresentedChange={setResultLayerId}
         onSwapPendingChange={setResultSwapPending}
         onDraftDecodeFailed={restorePaintedDraft}
+        initialView={restoreCanvasView}
+        onViewChange={canvasView => {
+          lastCanvasView.current = { taskId: view.taskId, view: canvasView };
+          if (restoreCanvasView) setRestoreCanvasView(null);
+        }}
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepPrimary={draftSettle?.keepPrimary ?? true}
