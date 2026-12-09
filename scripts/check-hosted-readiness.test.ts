@@ -126,6 +126,17 @@ describe('hosted CI release requirements', () => {
     expect(validateHostedCiWorkflows(ci, nightly)).toEqual([]);
   });
 
+  it('refuses a continue-on-error step, which no release gate can sit on', () => {
+    const softened = ci.replace(
+      '      - name: Audit dependencies\n',
+      '      - name: Audit dependencies\n        continue-on-error: true\n',
+    );
+    expect(softened).not.toBe(ci);
+    expect(validateHostedCiWorkflows(softened, nightly)).toEqual([
+      'CI must not mark a step continue-on-error: a release gate there can never fail the run.',
+    ]);
+  });
+
   it('requires an actual build and coverage step in automatic workflows', () => {
     const missingChecks = nightly.replaceAll('run: npm run build', 'run: npm run test:e2e:agent-run:shipped')
       .replace('run: npm run test:coverage:ci', '# run: npm run test:coverage:ci');

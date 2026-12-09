@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+import { EXCUSED, auditGateProblems } from './ci-audit-gate.mjs';
+
 // GitHub CI is the full-suite signal for main (the lander and the post-merge gate on the Mac run typechecks
 // and related tests only). These pins keep the per-push workflow able to finish and to run the whole corpus.
 // The repo has no YAML parser, so the checks read the workflow text by job section.
@@ -38,5 +40,36 @@ describe('per-push CI workflow', () => {
     expect(unit).toContain('uses: actions/setup-python@');
     expect(unit).toMatch(/numpy==\S+ scipy==\S+/u);
     expect(unit).toContain('ENGINE_GUARD_PYTHON=');
+  });
+});
+
+describe('dependency audit gate', () => {
+  const report = (entries: Record<string, string>) => ({
+    vulnerabilities: Object.fromEntries(Object.entries(entries).map(([name, severity]) => [name, { severity }])),
+  });
+  const excusedNow = Object.fromEntries(Object.keys(EXCUSED).map(name => [name, 'critical']));
+
+  it('is the step CI runs, and that step can fail the job', () => {
+    expect(ci).toMatch(/- name: Audit dependencies\n\s+run: node scripts\/ci-audit-gate\.mjs\n/u);
+    expect(ci).not.toMatch(/continue-on-error:\s*true/u);
+  });
+
+  it('fails on an unexcused high or critical advisory, dev tooling included', () => {
+    expect(auditGateProblems(report({ ...excusedNow, 'some-dev-tool': 'high' }))).toEqual([
+      'some-dev-tool: high advisory (run npm audit for details)',
+    ]);
+    expect(auditGateProblems(report({ ...excusedNow, other: 'moderate' }))).toEqual([]);
+  });
+
+  it('only shrinks: an excused package without a blocking advisory fails', () => {
+    const [first] = Object.keys(EXCUSED);
+    const rest = Object.fromEntries(Object.entries(excusedNow).filter(([name]) => name !== first));
+    expect(auditGateProblems(report(rest))).toEqual([
+      `${first!}: no longer has a high or critical advisory; remove it from EXCUSED`,
+    ]);
+  });
+
+  it('fails closed when npm audit gives no report', () => {
+    expect(auditGateProblems(null)).toEqual(['npm audit returned no vulnerability report']);
   });
 });

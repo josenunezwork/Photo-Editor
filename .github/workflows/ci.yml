@@ -35,15 +35,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Only production dependencies reach users (the app is a client-side
-      # bundle), so they gate at high. Dev-tool advisories are printed for the
-      # record but do not block: the open ones need a breaking vitest major.
+      # Every installed package is audited, dev tooling included: the deploy
+      # job builds the shipped bundle with it while holding production
+      # credentials. Any high or critical advisory fails, except packages
+      # named with a reason in scripts/ci-audit-gate.mjs (EXCUSED, which can
+      # only shrink).
       - name: Audit dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Report dev-tool advisories (not gating)
-        continue-on-error: true
-        run: npm audit --audit-level=high
+        run: node scripts/ci-audit-gate.mjs
 
       - name: Validate documentation assets and published feature counts
         run: npm run docs:check
