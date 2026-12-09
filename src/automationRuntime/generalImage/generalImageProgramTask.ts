@@ -2743,6 +2743,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         layerSourceConcurrency: options.layerProgramHooks?.runSource ? undefined : status.layerSourceConcurrency,
         rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
+        ...(options.nearMissSecondPaid ? { nearMissSecondPaid: options.nearMissSecondPaid } : {}),
         repairFindingFeasibility: status.layerRepairFindings === true,
         propose: async (lpContext, draftRaster, _signal, evidence) => {
           const groundingParts = lpContext.review?.groundingQuestions?.flatMap(question => question.candidates);

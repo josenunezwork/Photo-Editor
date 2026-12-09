@@ -19,6 +19,12 @@ export interface GeneralImageTaskControllerOptions {
    * image call (the print's single retry); the paid control's image count and hold follow from that limit as before.
    */
   readonly paidGraphicPrint?: boolean;
+  /**
+   * The near-miss second paid call (draft ADR w7-nearmiss): 'auto' (absent) declares one more regional call slot for a
+   * turn begun by Start, shown in the paid control before the person agrees, that a reviewed paid removal with a small
+   * localized leftover may use on that leftover; 'off' declares none and the flow never sends it.
+   */
+  readonly nearMissSecondPaid?: 'auto' | 'off';
   /** Local batch callers retain the same source-bound operation the canvas replays on Keep. */
   readonly onRetainedFrame?: (pixels: GeneralImagePixels, frame: GeneralImageRetainedFrame) => void;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */

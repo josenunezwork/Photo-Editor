@@ -28,12 +28,18 @@ export type PaidTurnSlotKind = 'regional' | 'whole-photo';
 export interface PaidTurnRouteCalls {
   /** The paid graphic print asks once more after a rejected reply (`paidGraphicPrint`); a crop-only call. */
   readonly graphicPrintRetry?: boolean;
+  /**
+   * A reviewed paid removal with a small localized leftover may take ONE focused second regional call on it
+   * (`nearMissSecondPaid`, draft ADR w7-nearmiss); a crop-only call.
+   */
+  readonly nearMissRefine?: boolean;
 }
 
 /** The extra call slots a turn's routes declare, in the order they are planned; the first call is not listed. */
 export function declaredExtraPaidSlots(routes: PaidTurnRouteCalls = {}): readonly PaidTurnSlotKind[] {
   const slots: PaidTurnSlotKind[] = [];
   if (routes.graphicPrintRetry === true) slots.push('regional');
+  if (routes.nearMissRefine === true) slots.push('regional');
   return Object.freeze(slots.slice(0, GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN - 1));
 }
 

@@ -90,12 +90,12 @@ const inZone = (zone: PaidRemovalZone, gx: number, gy: number) => {
 };
 
 describe('locateNearMissResidual', () => {
-  it('returns the paid zone inside the grown finding box, with its own small crop', () => {
+  it('returns the paid zone inside the grown finding box, on the first call\'s crop', () => {
     const residual = residualOf();
     const { zone } = residual;
     expect(residual.zoneShare).toBeLessThan(NEAR_MISS_MAX_ZONE_SHARE);
     expect(residual.frameShare).toBeLessThan(0.03);
-    expect(zone.roi.width * zone.roi.height).toBeLessThan(paidZone.roi.width * paidZone.roi.height);
+    expect(zone.roi).toEqual(paidZone.roi);
     // Every residual pixel is a first-zone pixel inside the plug box grown by the margin; the plug itself is covered.
     for (let gy = 0; gy < H; gy++) for (let gx = 0; gx < W; gx++) {
       if (inZone(zone, gx, gy)) {

@@ -151,8 +151,10 @@ function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMic
   return { controller, worker, heldAtSend, shown, start, input, reserved, reasks };
 }
 
-const ONE = {};
-const RETRY = { paidGraphicPrint: true };
+// The near-miss slot (nearMissSecondPaid, default 'auto') is switched off here so these cases keep the turn shapes
+// they pin; the default's own slot is the near-miss case below.
+const ONE = { nearMissSecondPaid: 'off' as const };
+const RETRY = { paidGraphicPrint: true, nearMissSecondPaid: 'off' as const };
 
 describe('more than one paid image call in a turn', () => {
   it('two paid calls in one turn each reserve their own hold before sending and settle from reported usage', async () => {
@@ -506,6 +508,17 @@ describe('more than one paid image call in a turn', () => {
       expect(refusedTurn.view).toMatchObject({ imageCostMicros: 0, imageHeldMicros: 0, pendingPaidTurn: { remainingImages: 1, pausedProposalImages: null } });
     } finally {
       shownRegional.override = null;
+    }
+  });
+
+  it('by default (nearMissSecondPaid auto) a Start turn declares one regional near-miss slot and shows it before Start', () => {
+    const f = makeFixture({}, 10_000_000);
+    try {
+      expect(f.controller.getSnapshot().paidStartExtraSlots).toEqual(['regional']);
+      expect(describePendingPaidAction({ entry: 'start', allowImageServices: true, perImageMicros: REGIONAL, maxCallHoldMicros: REGIONAL,
+        view: f.controller.getSnapshot(), remainingAllowanceMicros: 10_000_000 })).toMatchObject({ images: 1, tries: 2 });
+    } finally {
+      f.controller.dispose();
     }
   });
 

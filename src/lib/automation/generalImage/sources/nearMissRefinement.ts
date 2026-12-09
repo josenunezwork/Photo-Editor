@@ -10,7 +10,7 @@
 //   chooseNearMissResult     keep the refinement only when the witness says it is cleaner and nothing outside changed.
 // The $0 local refinement (3A) uses the same residual, compose and choose steps with a local fill as the candidate.
 import type { Doubt, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
-import { REMOVAL_ZONE_ANCHOR_FRACTION, REMOVAL_ZONE_MIN_ANCHOR_PX, type PaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import type { PaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { measureRemovalDraftDefects, type RemovalDraftDefectKind } from './removalFloorTrigger';
 
 /** Largest residual, as a share of the first paid write zone, that counts as a near-miss (Neon's 20% of the matte). */
@@ -49,7 +49,7 @@ export type NearMissRefusal =
   | 'too-large';
 
 export interface NearMissResidual {
-  /** The second call's zone: the first paid zone inside the grown finding boxes, no halo or relight growth. */
+  /** The second call's zone: the first paid zone inside the grown finding boxes on the first call's crop, no halo or relight growth. */
   readonly zone: PaidRemovalZone;
   readonly pixels: number;
   /** Residual pixels over the first paid zone's pixels. */
@@ -116,30 +116,26 @@ export function locateNearMissResidual(input: NearMissResidualInput): { residual
   const zoneShare = pixels / Math.max(1, zonePixels), frameShare = pixels / (frameW * frameH);
   if (zoneShare > NEAR_MISS_MAX_ZONE_SHARE || frameShare > NEAR_MISS_MAX_FRAME_SHARE) return { refusal: 'too-large' };
   const bounds = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-  // Same anchor rule as buildRemovalZone, so the focused crop carries context; the crop is clamped to the frame.
-  const anchor = Math.max(REMOVAL_ZONE_MIN_ANCHOR_PX, Math.round(REMOVAL_ZONE_ANCHOR_FRACTION * Math.max(bounds.width, bounds.height)));
-  const x0 = Math.max(0, minX - anchor), y0 = Math.max(0, minY - anchor);
-  const crop = { x: x0, y: y0, width: Math.min(frameW, maxX + 1 + anchor) - x0, height: Math.min(frameH, maxY + 1 + anchor) - y0 };
+  // The second call keeps the first call's crop: the flow sends it as an `over` layer on the paid layer's own grounded
+  // matte, which the runner admits only inside the zone's roi, and the provider sees the same context as the first call.
+  // Only the mask and soft-zone core shrink to the residual.
+  const crop = roi;
   const zone = new Uint8Array(crop.width * crop.height);
   const core = new Uint8Array(zone.length);
-  const protect = new Uint8Array(zone.length);
+  const protect = paidZone.protect.slice();
   let coreCount = 0;
   for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
-    const gx = crop.x + x, gy = crop.y + y;
-    const px = gx - roi.x, py = gy - roi.y;
-    const inRoi = px >= 0 && py >= 0 && px < roi.width && py < roi.height;
-    const at = py * roi.width + px, to = y * crop.width + x;
-    if (inRoi && paidZone.protect[at]) protect[to] = 255;
-    if (!inRoi || !paidZone.zone[at] || !inBox(gx, gy)) continue;
-    zone[to] = 255;
-    if (paidZone.core[at]) { core[to] = 255; coreCount++; }
+    const at = y * crop.width + x;
+    if (!paidZone.zone[at] || !inBox(crop.x + x, crop.y + y)) continue;
+    zone[at] = 255;
+    if (paidZone.core[at]) { core[at] = 255; coreCount++; }
   }
   // A residual beside the removed object (its cast shadow, a relight band smudge) has no core pixel: the residual is
   // the thing to remove.
   if (coreCount === 0) core.set(zone);
   return {
     residual: Object.freeze({
-      zone: Object.freeze({ roi: Object.freeze(crop), frameSize: paidZone.frameSize, core, zone, protect, bounds: Object.freeze(bounds), haloPx: 0 }),
+      zone: Object.freeze({ roi: Object.freeze({ ...crop }), frameSize: paidZone.frameSize, core, zone, protect, bounds: Object.freeze(bounds), haloPx: 0 }),
       pixels, zoneShare, frameShare,
       findingIds: Object.freeze(actionable.map(doubt => doubt.findingId ?? doubt.note)),
     }),

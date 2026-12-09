@@ -116,7 +116,8 @@ export function createGeneralImageTaskController(
   // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
   // call. The paid control shows them before the person agrees (`paidStartExtraSlots` in the view); corrections
   // and repairs are one-call turns.
-  const startTurnExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true });
+  const startTurnExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true,
+    nearMissRefine: options.nearMissSecondPaid !== 'off' });
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();

@@ -23,6 +23,14 @@ import {
 } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import {
+  chooseNearMissResult,
+  locateNearMissResidual,
+  planNearMissSecondPaidCall,
+  resolveNearMissSecondPaidSetting,
+  type NearMissResidual,
+  type NearMissSecondPaidSetting,
+} from '@/lib/automation/generalImage/sources/nearMissRefinement';
+import {
   evaluateRemovalFloorTrigger,
   interiorBlotchDominates,
   measureRemovalDraftDefects,
@@ -834,6 +842,12 @@ export interface LayerProgramFlowInput {
    * draft, send one second draft on a wider zone. The call still takes its own hold and every other gate.
    */
   readonly maySendAnotherPaidCall?: () => boolean;
+  /**
+   * The near-miss second paid call (draft ADR w7-nearmiss): 'auto' (absent) lets a reviewed paid removal whose only
+   * major findings are a small localized leftover take ONE focused second regional call on that leftover, through the
+   * same admission, hold and ceiling as the first and only when maySendAnotherPaidCall admits it; 'off' never.
+   */
+  readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
 }
@@ -1343,6 +1357,8 @@ export function removalHighPassStd(raster: Raster, roi: PixelRect, alpha: Uint8A
 export const POST_PAID_REFINE_MAX_FRAME_FRACTION = 0.06;
 /** The defect box must also cover less than this share of the paid patch's written zone: beyond it, it is the target. */
 export const POST_PAID_REFINE_MAX_ZONE_FRACTION = 0.4;
+/** The attempt rung of the near-miss second paid call (draft ADR w7-nearmiss). */
+export const NEAR_MISS_PAID_RUNG = 'host:near-miss-paid';
 
 export interface PostPaidRefinement {
   readonly doubt: Doubt;
@@ -2481,8 +2497,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly attempt: Attempt;
     readonly touchLayerId: string | null;
     started: boolean;
+    /** Set when this pass is the near-miss second paid call rather than the $0 local touch-up. */
+    readonly nearMiss?: Readonly<{ source: PaidSource; residual: NearMissResidual }>;
   } | null;
   let postPaidRefineSpent = false;
+  const nearMissSetting = resolveNearMissSecondPaidSetting(input.nearMissSecondPaid);
+  /** Paid layers that made their near-miss call: at most one per removal layer per task, and never a loop. */
+  const nearMissRefined = new Set<string>();
   const postPaidFallback = (): LayerProgramFlowOutcome => {
     const { outcome, attempt } = postPaid!;
     postPaid = null;
@@ -3272,6 +3293,102 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     evaluatingRepair = wasEvaluating;
     return true;
   };
+  /**
+   * The near-miss second paid call (draft ADR w7-nearmiss, owner 2026-11-20 "refine near-miss results"): after a
+   * reviewed paid removal whose only major findings are a small localized leftover inside its paid zone, and when no $0
+   * local touch-up cleared it, ONE focused regional call on that leftover. It is an `over` layer on the paid layer's own
+   * grounded matte, written only inside the residual (registerPaidRemovalZone: the runner's pixel lock), admitted through
+   * guardSource exactly like the first call (consent, service, capacity, per-call hold, ceiling), and judged as the
+   * post-paid touch-up pass: containment, the critic comparison, then chooseNearMissResult by the witness. Every other
+   * exit delivers the reviewed paid draft. Returns true when the pass is set up and the loop should run it.
+   */
+  const startNearMissPaid = async (
+    outcome: Extract<LayerProgramFlowOutcome, { status: 'completed' }>, current: LayerProgram,
+  ): Promise<boolean> => {
+    const { verdict, execution } = outcome;
+    if (!verdict || !execution || verdict.state === 'clean' || current.reframe || execution.reframeFrame) return false;
+    const paidLayers = current.pre.filter((layer): layer is Extract<Layer, { kind: 'patch' }> =>
+      layer.kind === 'patch' && 'generative' in layer.source && paidMarkSourceScope(layer.source) !== undefined);
+    // One paid removal on the photo: a union or several paid layers are not one leftover.
+    const paid = paidLayers.length === 1 ? paidLayers[0]! : null;
+    if (!paid || !('generative' in paid.source)) return false;
+    const patch = execution.retainedPatches.find(item => item.layerId === paid.id && item.section === 'pre');
+    if (!patch || patch.sourceSize.width !== workingSource.width || patch.sourceSize.height !== workingSource.height) return false;
+    const scope = paidMarkSourceScope(paid.source)!;
+    const paidZone: PaidRemovalZone = paidRemovalZone(paid.source) ?? Object.freeze({
+      roi: scope.roi, frameSize: atlas.workingSize, core: scope.alpha, zone: scope.alpha,
+      protect: new Uint8Array(scope.alpha.length), bounds: scope.roi, haloPx: 0,
+    });
+    if (paidZone.frameSize.width !== workingSource.width || paidZone.frameSize.height !== workingSource.height) return false;
+    // Review findings on the paid layer's lineage, read as findings on the paid layer.
+    const doubts = verdict.doubts.filter(doubt => repairLayerLineage(current, doubt.layerId).has(paid.id) || doubt.layerId === paid.id)
+      .map(doubt => doubt.layerId === paid.id ? doubt : Object.freeze({ ...doubt, layerId: paid.id }));
+    const planned = planNearMissSecondPaidCall({
+      setting: nearMissSetting,
+      firstCallAccepted: true,
+      alreadyRefined: nearMissRefined.has(paid.id),
+      localRefinementCleared: false,
+      // The same admission the first regional call had, and the host's word that one more paid call fits this turn.
+      hasImageServiceCapacity: imageServicesAllowed && scene.generativeEditAvailable === true
+        && input.hasImageServiceCapacity?.() !== false && input.maySendAnotherPaidCall?.() === true,
+      residual: locateNearMissResidual({ layerId: paid.id, doubts, paidZone }),
+    });
+    if (!planned.dispatch) {
+      if (planned.reason !== 'no-finding' && planned.reason !== 'setting-off') {
+        input.onJournal?.('experiment', `Near-miss second paid call not sent: ${planned.reason}.`, 'observation');
+      }
+      return false;
+    }
+    const doubt = doubts.find(item => item.from === 'review' && item.severity !== 'minor' && item.box !== null);
+    if (!doubt || !(await input.checkPaidPatchPeople?.()) || !isLive()) return false;
+    const { residual } = planned;
+    nearMissRefined.add(paid.id);
+    const source: PaidSource = { generative: { kind: 'remove', prompt: paid.source.generative.prompt, refs: [] } };
+    registerPaidRemovalZone(source, residual.zone);
+    const seq = current.attempts.length + 1;
+    const touchLayerId = `${paid.id}_nearmiss_${seq}`;
+    const touchLayer: Layer = Object.freeze({
+      id: touchLayerId, kind: 'patch' as const, where: paid.where, ...(paid.protect ? { protect: paid.protect } : {}),
+      over: paid.id, source, detail: 'none' as const,
+    });
+    const attempt: Attempt = Object.freeze({
+      attemptId: nextAttemptId(), layerId: paid.id, rung: NEAR_MISS_PAID_RUNG, sourceKind: 'source:generative',
+      replacementLayerIds: Object.freeze([touchLayerId]), outcome: 'applied' as const, costMicros: 0,
+    });
+    const index = current.pre.indexOf(paid);
+    const repaired: LayerProgram = Object.freeze({
+      ...current,
+      pre: Object.freeze([...current.pre.slice(0, index + 1), touchLayer, ...current.pre.slice(index + 1)]),
+      intent: Object.freeze([...current.intent, Object.freeze({ id: `intent-${touchLayerId}`, layerId: touchLayerId,
+        say: (doubt.note.trim() || 'Clean the leftover the paid removal left.').slice(0, 240) })]),
+      attempts: Object.freeze([...current.attempts, attempt]),
+    });
+    if (!parseLayerProgram(repaired)) {
+      paidCache.discard(source);
+      return false;
+    }
+    input.onJournal?.('experiment', `Near-miss second paid call: ${residual.pixels} px leftover `
+      + `(${(residual.zoneShare * 100).toFixed(1)}% of the paid zone, ${(residual.frameShare * 100).toFixed(2)}% of the frame).`, 'observation');
+    admittedPaidSource = source;
+    findings.recordRung(doubt, NEAR_MISS_PAID_RUNG);
+    lastRepairTargetDoubt = doubt;
+    postPaid = {
+      refinement: Object.freeze({ doubt, paidLayerId: paid.id, zone: Object.freeze({ roi: patch.roi, alpha: patch.alpha }),
+        box: residual.zone.bounds }),
+      // The fallback delivers the paid draft with this run's attempt records (a rolled-back touch-up stays recorded).
+      outcome: current === outcome.program ? outcome : Object.freeze({ ...outcome, program: current }),
+      attempt, touchLayerId, started: false, nearMiss: Object.freeze({ source, residual }),
+    };
+    // A rolled-back touch-up re-queues its finding; this pass answers it, so no forced repair diverts the pass.
+    pendingForcedDoubt = null;
+    program = repaired;
+    evaluatingRepair = true;
+    repairAttemptId = attempt.attemptId;
+    repairSteps += 1;
+    input.onRepairStarted?.();
+    onProgram?.(program);
+    return true;
+  };
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
@@ -3324,8 +3441,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (postPaid) {
       // A second pass means the touch-up was rolled back or left its pass by another route (a missing grounding, a
       // forced doubt): the paid draft is delivered as it was reviewed, and no further rung runs.
-      if (postPaid.started) return postPaidFallback();
-      postPaid.started = true;
+      if (postPaid.started) {
+        // A $0 local touch-up that was rolled back did not clear the leftover: the near-miss paid call may try once.
+        const prior = postPaid;
+        const rolledBack = !prior.nearMiss && program?.attempts.some(item => item.attemptId === prior.attempt.attemptId
+          && item.outcome === 'superseded');
+        if (!rolledBack || !program || !(await startNearMissPaid(prior.outcome, program))) return postPaidFallback();
+      }
+      postPaid!.started = true;
     }
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
@@ -4599,6 +4722,24 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             program = rollBackRepair(program, reason);
             continue;
           }
+          if (postPaid.nearMiss) {
+            // Keep the near-miss refinement only when the removal witness says it is cleaner and nothing else moved.
+            const read = paidRemovalComparisonReads.get(refinement.paidLayerId)?.read() ?? null;
+            const choice = chooseNearMissResult({
+              before: workingSource, base: bestExecution.raster, refined: execution.raster,
+              matte: read?.matte ?? { roi: refinement.zone.roi, alpha: refinement.zone.alpha,
+                band: new Uint8Array(refinement.zone.alpha.length), reliable: true },
+              ...(read?.core ? { core: read.core } : {}),
+              residual: postPaid.nearMiss.residual.zone,
+            });
+            input.onJournal?.('experiment', `Near-miss witness: ${choice.reason}; leftover departure `
+              + `${choice.baseDeparture.toFixed(1)} -> ${choice.refinedDeparture.toFixed(1)}; kinds `
+              + `[${choice.baseKinds.join(',')}] -> [${choice.refinedKinds.join(',')}].`, 'observation');
+            if (choice.keep === 'base') {
+              program = rollBackRepair(program, `The near-miss refinement was not kept (${choice.reason}).`, false);
+              continue;
+            }
+          }
           // Keep replays the touch-up at native size from its retained patch: fence that write to the same region.
           execution = { ...execution, retainedPatches: execution.retainedPatches.map(patch => touchPatches.includes(patch)
             ? fenceRetainedPatchNative(patch, fence, workingSource) : patch) };
@@ -5560,6 +5701,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps });
           // The touch-up's draft passed its checks and the review: it is the one refinement this paid draft gets.
           if (postPaid) {
+            if (postPaid.nearMiss) paidCache.accept(postPaid.nearMiss.source);
             postPaid = null;
             return completed;
           }
@@ -5578,7 +5720,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? step.patch.source : undefined;
           const local = touchUpSource !== undefined && 'inpaint' in touchUpSource
             && (touchUpSource.inpaint === 'donor' || touchUpSource.inpaint === 'lama');
-          if (!refinement || step?.kind !== 'host-step' || !local || hostStepSourceUnavailableReason(step, scene)) return completed;
+          if (!refinement || step?.kind !== 'host-step' || !local || hostStepSourceUnavailableReason(step, scene)) {
+            // No $0 touch-up for this draft: a small localized leftover may take the one near-miss paid call instead.
+            if (!postPaidRefineSpent && !input.nextRepair && bestExecution === execution && !measured.fastFailed
+              && await startNearMissPaid(completed, activeProgram)) continue;
+            return completed;
+          }
           postPaidRefineSpent = true;
           const attemptId = nextAttemptId();
           const repaired = applyHostRepairStep(activeProgram, step, refinement.doubt, attemptId);

@@ -58,11 +58,24 @@ still bounds the total.
   to the task photo (`regionalRepairRefusal`: "The layer depends on an earlier pixel edit."), so the residual crop of
   the original is sent instead.
 
-## Status of the code
+## Wiring (lane g-nearmiss, 2026-12-08)
 
-The pure pieces and their tests are on branch `cx/w7-nearmiss`: residual location, spend guard, compose, choose, and
-the serialized-request seam. The flow wiring is not there. While this lane ran, `layerProgramFlow.ts` was leased by
-lane tl-postpaid, which builds the $0 step (3A) in the same spot. The wiring after the paid review:
-`locateNearMissResidual` on the reviewed verdict, then the 3A local candidate, then `planNearMissSecondPaidCall`, then a
-`dispatchRegionalRepair` variant. That variant takes the residual zone, skips the `spentRemovalLayers` refusal once,
-sets `incumbent` to the paid composite, and makes the evaluation go through `chooseNearMissResult`.
+The flow wiring landed in `layerProgramFlow.ts` (`startNearMissPaid`). Three choices differ from the plan above:
+
+- **Crop.** The second call keeps the first call's crop; only the mask and soft-zone core shrink to the residual. The
+  call is an `over` layer on the paid layer's own grounded matte, and the runner admits a paid layer only when its
+  matte lies inside the registered zone's roi. Same context for the provider, same reservation as the first call.
+- **Order.** The $0 local touch-up (`postPaidRefinementFinding`) still goes first when it applies. The paid call runs
+  when no touch-up applies, or after the touch-up was rolled back. A touch-up that was accepted ends the turn.
+- **Judging.** The pass runs as the post-paid touch-up pass: the same containment checks (inside the defect box and
+  the paid zone, no flatter fill), then the critic comparison, then `chooseNearMissResult` on the removal witness.
+  Any other exit delivers the reviewed paid draft. Accepting it also accepts the source into the paid-patch cache.
+- **Consent.** The host admits the call through `maySendAnotherPaidCall`, which asks the spend ledger for a free
+  call slot in the turn. A Start turn now declares one regional near-miss slot (`declaredExtraPaidSlots`,
+  `nearMissRefine`). The paid control shows it before the person agrees ("up to 2 tries", and the sum of the holds).
+  With `nearMissSecondPaid: 'off'` (task option) no slot is declared and the flow never sends the call. Any paid call
+  that fits the hold may use a declared slot, so the existing second-draft route (`sendSecondPaidDraft`) can also use
+  it in a turn where it was eligible.
+
+Default: `'auto'`. The owner's dated words: "refine near-miss results" (2026-11-20) and "one image gen per turn isn't
+needed" (2026-12-08).
