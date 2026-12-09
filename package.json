@@ -52,6 +52,7 @@
     "test:parallel": "vitest run --config vitest.parallel.config.ts --file-parallelism",
     "test:runner:qualify": "node tests/runner/qualify.mjs",
     "comments:check": "vite-node scripts/check-comment-conventions.ts",
+    "import-case:check": "vite-node scripts/check-import-case.ts",
     "docs:check": "vite-node scripts/check-docs.ts",
     "docs:source-pins": "vite-node --script scripts/list-source-pins.ts",
     "docs:check:architecture": "vite-node --script scripts/check-architecture-map.ts",
