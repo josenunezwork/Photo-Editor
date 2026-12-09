@@ -1,0 +1,8 @@
+{
+  "lane": "revert-692504a55",
+  "files": [
+    "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 692504a55 (Merge branch cx/askhandoff) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}

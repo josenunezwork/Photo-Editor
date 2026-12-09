@@ -2,7 +2,6 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
-import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import {
   readBackgroundReplacementRequestV1,
   readFloorShadowRequestV1,
@@ -321,7 +320,5 @@ export function interpretSubjectBackgroundRequestV1(
   });
   const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations, ...(ordered ? { operationOrder: 'request' } : {}) });
   const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
-  if (graph && brief) return { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted };
-  const reason = creativeAssignmentParseRefusalV1({ operations, regions: activeRegions, clauses: consolidatedClauses });
-  return { code: 'refused', reason: recordCreativeAssignmentRefusalV1('subject-background-plan', reason) };
+  return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : { code: 'refused', reason: 'capacity' };
 }

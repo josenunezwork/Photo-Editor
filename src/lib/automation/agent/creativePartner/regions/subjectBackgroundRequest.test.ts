@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';
+import { describe, expect, it } from 'vitest';
 import { COLOR_NEUTRAL } from '@/lib/automation/agent/creativePartner/colorTreatments';
 import { prepareSubjectRecolor } from './subjectRecolor';
 import { readSubjectBackgroundRequest } from './subjectBackgroundRequest';
@@ -238,30 +237,5 @@ describe('private local subject capability', () => {
     expect(readSubjectBackgroundRequest('Make the background pure white without touching its shadow', 'local')).toBeNull();
     expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker or the lettering', 'local')).toBeNull();
     expect(readSubjectBackgroundRequest('Make the background pure white without touching the locker', 'model')).toBeNull();
-  });
-});
-
-describe('a subject or background plan that fails validation', () => {
-  const attempt = creativeAssignmentAttemptFixtureV1(), region = creativeAssignmentRegionFixtureV1();
-  const request = { attempt, brief: { ...creativeAssignmentBriefFixtureV1(), clauses: [] },
-    graph: { ...creativeAssignmentGraphFixtureV1(), regions: [], operations: [] }, currentDraft: null,
-    scope: { kind: 'whole-photo' as const }, text: 'blur the background',
-    subjectBackgroundCapability: issueSubjectBackgroundCapabilityV1(attempt, [region])! };
-  const binding = [{ target: 'background' as const, region }];
-  afterEach(() => clearDiagnostics());
-
-  it('refuses as an invalid plan, not a full draft, and names itself in the diagnostic log', () => {
-    const result = interpretSubjectBackgroundRequestV1({ ...request, graph: { ...request.graph, operationOrder: 'bogus' as 'request' } }, binding);
-    expect(result).toEqual({ code: 'refused', reason: 'invalid-plan' });
-    expect(getDiagnostics().map(entry => [entry.code, entry.detail])).toEqual([['ask-refusal', 'subject-background-plan:invalid-plan']]);
-  });
-
-  it('still refuses for capacity when the graph has more operations than one draft carries', () => {
-    const operations = Array.from({ length: 8 }, (_, index) => ({
-      kind: 'exposure' as const, exposureMilliEv: 100 + index, instanceId: `full-${index}`, scope: { kind: 'whole-photo' as const },
-    }));
-    const result = interpretSubjectBackgroundRequestV1({ ...request, graph: { ...request.graph, operations } }, binding);
-    expect(result).toEqual({ code: 'refused', reason: 'capacity' });
-    expect(getDiagnostics().map(entry => entry.detail)).toEqual(['subject-background-plan:capacity']);
   });
 });

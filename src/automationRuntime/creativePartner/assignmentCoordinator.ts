@@ -1,6 +1,5 @@
 import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { isExactDataRecord } from '@/lib/automation/guards';
-import { recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { useEditorStore } from '@/state/editorStore';
 import type { Selection } from '@/model/Selection';
 import {
@@ -763,8 +762,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (incumbent) await refuseReplacement(proposed.reason); else stageRefused(proposed.reason);
         return;
       }
-      // A stage owes one draft, or two with a revision; any other count is a broken plan, not a full draft.
-      if (proposed.drafts.length < 1 || proposed.drafts.length > 2) { stageRefused(recordCreativeAssignmentRefusalV1('draft-proposal', 'invalid-plan')); return; }
+      if (proposed.drafts.length < 1 || proposed.drafts.length > 2) { stageRefused('capacity'); return; }
       const candidates: RetainedCandidate[] = [];
       const attemptedDigests: string[] = [];
       let selected: RetainedCandidate | null = null;
@@ -790,7 +788,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const evicted = [...retained.values()].find((item) => item.draft.branchId !== selected?.draft.branchId
             && item.draft.branchId !== state.view.currentDraft?.branchId
             && !candidates.some((candidate) => candidate.draft.branchId === item.draft.branchId));
-          if (!evicted) { stageRefused(recordCreativeAssignmentRefusalV1('retained-drafts', 'capacity')); return; }
+          if (!evicted) { stageRefused('capacity'); return; }
           retained.delete(evicted.draft.branchId); release(evicted.attempt);
         }
         const branchRequest = { ...request, attempt: branchAttempt, currentDraft: selected?.draft ?? request.currentDraft };
