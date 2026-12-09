@@ -6,8 +6,8 @@ import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import {
-  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, ProjectMethodWorkerTimeoutError,
-  runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
+  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, projectMethodWorkerRetryNote,
+  ProjectMethodWorkerTimeoutError, runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
 } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
 import { rememberEncodedCandidate } from './projectMethodCandidateCodec';
@@ -29,6 +29,8 @@ const WORKER_TIMED_OUT_JSON = methodJobJson({ failures: ['execution-time-limit']
  */
 const MAX_CONSECUTIVE_WORKER_FAILURES = 3;
 const STORAGE_HOLD_ACTOR = 'prepared-results-storage';
+/** Retry notes stop this many events short of the job's event limit, so later notes (a storage hold, a resume) still fit. */
+const RETRY_NOTE_EVENT_RESERVE = 50;
 /** The prepared-results limit projectMethodStorage enforces, for all runs together and for one run alone. */
 const PREPARED_RESULTS_LIMIT_BYTES = 4 * 1024 ** 3;
 
@@ -103,6 +105,14 @@ export async function applyProjectMethodItems(input: {
   let ended = false;
   const publishInFlight = () => { if (!ended) publishProjectMethodInFlight(job.id, { nextOrdinal, ordinals: inFlight }); };
   const honorControl = () => honorProjectMethodControl(database, job.id, fence);
+  // Saved so Review shows the retry count after a reload or in another tab. A note that cannot be written (a lost
+  // lease, a full event list) costs only that count, never the run.
+  let retryNoteRoom = database.policy.maxEventsPerJob - RETRY_NOTE_EVENT_RESERVE - job.nextEventSequence;
+  const noteRetry = (ordinal: number) => {
+    if (retryNoteRoom-- <= 0) return;
+    void Promise.resolve().then(() => database.appendEvent(job.id, fence, { type: 'info', message: projectMethodWorkerRetryNote(ordinal) }))
+      .catch(() => undefined);
+  };
   const accept = async (result: AutomationJobMutationResult) => {
     if (result.status === 'updated') return true;
     if (result.status === 'invalid-transition' && await honorControl()) { stopped = true; return false; }
@@ -136,7 +146,7 @@ export async function applyProjectMethodItems(input: {
       signal?.throwIfAborted();
       pool.configure({ jobId: job.id, plan: job.plan, markSet: effectiveMarkSet, useBrowserSubject: !scope.offlineOnly,
         reviewDrafts: scope.reviewDrafts,
-        capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start);
+        capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start, noteRetry);
       markProjectMethodTiming('prepare.first-progress');
       const runChunk = (from: number, end: number) => runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
         from, end, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
