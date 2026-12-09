@@ -41,6 +41,7 @@ import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -287,6 +288,16 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
   readonly enabledCapabilityIds?: ReadonlySet<string>;
   readonly turningOffCapabilityId?: string | null;
+  /** What this project's stopped runs hold and could free; the storage-full group offers it first. */
+  readonly storageRelease?: ProjectMethodStorageReleaseOffer;
+}
+
+/** A sized Free… offer. Freeing deletes stored results, so it is only ever a person's click on this exact size. */
+export interface ProjectMethodStorageReleaseOffer {
+  readonly bytes: number;
+  readonly runs: number;
+  readonly pending: boolean;
+  readonly onFree: () => void;
 }
 
 function isRowKeepSizeEligible(
@@ -365,6 +376,7 @@ export function ProjectMethodNeedCheckGroups({
   onTurnOffStep,
   enabledCapabilityIds,
   turningOffCapabilityId = null,
+  storageRelease,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
   const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
@@ -1157,7 +1169,15 @@ export function ProjectMethodNeedCheckGroups({
         const turnOffEffectId = `project-method-step-effect-${group.groupKey}`;
         const canTeachStep = canOfferTeachStep && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         // Every named group action in its usual order. The first two show as buttons; the rest wait in More.
+        const offersStorageRelease = group.kind === 'storage-full' && !!storageRelease && storageRelease.bytes > 0 && storageRelease.runs > 0;
         const actions: GroupAction[] = [
+          // Freeing room is the fix for this group, so it comes before Leave Out and Use the Originals.
+          ...(offersStorageRelease ? [{
+            key: 'free-stopped-runs', action: 'free-stopped-runs', title: RELEASE_COPY.freeHelp,
+            label: storageRelease.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.bytes, storageRelease.runs),
+            disabled: busy || storageRelease.pending,
+            run: () => { if (!storageRelease.pending) storageRelease.onFree(); },
+          }] : []),
           ...(delivery?.scope && offersDelivery ? needCheckDeliveryChoices(group.kind).map((kind): GroupAction => ({
             key: `delivery-${kind}`,
             label: SELECT_COPY.delivery(kind, tickedRows.length, deliveryRows.length),

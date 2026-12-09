@@ -56,6 +56,10 @@ import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
+import { isProjectMethodStorageLimitReason } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { useProjectMethodAutoResumeNote } from './projectMethodAutoResumeNote';
+import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
+import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { decideOnePhoto, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -1322,6 +1326,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
   const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
+  // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
+  const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
+  const storageRelease = useProjectMethodStorageRelease(automationJobsDatabase, project.id,
+    storageHeld || allChecks.some(row => isProjectMethodStorageLimitReason(row.reason)), job?.updatedAt);
+  const autoResumeNote = useProjectMethodAutoResumeNote(automationJobsDatabase, jobId, resumeStopped || Boolean(stopped), job?.updatedAt);
   const resolvedCount = partition.original.length + partition.omit.length;
   // Ready cards resolved through Fix this photo (Use the original) count too, by the export's own ledger checks.
   const ledgerOriginals = scope && fixes.ledger
@@ -1493,9 +1502,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     checking: CONTROL_COPY.checkingSources,
     resume: CONTROL_COPY.resuming,
   }[runControl.pending] : null;
-  const runStatus = pendingRunStatus ?? (showPaused ? CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted)
-    : terminal ? stopped ? resumeStopped ? CONTROL_COPY.stoppedResumable(pausedCompleted, total, total - pausedCompleted)
-      : COPY.runStopped(done, total, leftToProcess) : null
+  const holdNote = storageHeld ? CONTROL_COPY.storageHold : null;
+  const withNotes = (status: string) => [status, holdNote, autoResumeNote].filter(Boolean).join(' ');
+  const runStatus = pendingRunStatus ?? (showPaused ? withNotes(CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted))
+    : terminal ? stopped ? resumeStopped ? withNotes(CONTROL_COPY.stoppedResumable(pausedCompleted, total, total - pausedCompleted))
+      : withNotes(COPY.runStopped(done, total, leftToProcess)) : null
     : total ? COPY.preparing(done, total) : COPY.starting);
   const live = !terminal;
   const runBanner = job && (paused || resumeStopped) ? paused ? 'paused' : 'stopped' : null;
@@ -1711,7 +1722,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {sizeMeta ? <p className="text-[11px] tabular-nums text-secondary" data-project-method-result-size="true">{sizeMeta}</p> : null}
       {!showSmallerToggleInBanner ? smallerResultsToggle : null}
       {runStatus ? <p className={`focus-ring rounded text-[12px] ${runBanner ? 'text-primary' : 'text-secondary'}`} ref={bindRunStatus} role="status" tabIndex={-1}>{runStatus}</p> : null}
+      {storageRelease.message ? <p className="text-[12px] text-secondary" data-project-method-storage-release-status="true" role="status">{storageRelease.message}</p> : null}
       {runBanner ? <div className="ml-auto flex flex-wrap items-center gap-2">
+        {storageHeld && storageRelease.offer ? <button className={BUTTON} data-project-method-free-stopped-runs="true"
+          disabled={busy || storageRelease.offer.pending} onClick={storageRelease.offer.onFree} title={RELEASE_COPY.freeHelp} type="button">
+          {storageRelease.offer.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)}
+        </button> : null}
         {runControlMode ? <button className={PRIMARY} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
           {pendingRunStatus ?? CONTROL_COPY.resume}
@@ -1843,6 +1859,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         resolvedId="method-review-resolved"
         rows={allChecks}
         scanMarginMarks={scanReviewMarginMarks}
+        storageRelease={storageRelease.offer}
         terminal={terminal}
         turningOffCapabilityId={turningOffCapabilityId}
       />

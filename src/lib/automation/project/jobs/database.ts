@@ -1,6 +1,6 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
-import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult } from './projectMethodStorage';
+import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult, ProjectMethodStoppedRunRelease } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
@@ -1573,6 +1573,11 @@ export class AutomationJobsDatabase {
 
   async recordMethodRasterFailure(...args: Parameters<ReturnType<typeof import('./projectMethodStorage')['createProjectMethodStorage']>['recordMethodRasterFailure']>): Promise<AutomationJobMutationResult> {
     return (await this.loadMethodStorage()).recordMethodRasterFailure(...args);
+  }
+
+  /** Frees the prepared results of this project's stopped Look runs; `dryRun` only measures them. See the storage module. */
+  async releaseStoppedRunCandidates(projectId: string, options?: { readonly dryRun?: boolean }): Promise<ProjectMethodStoppedRunRelease> {
+    return (await this.loadMethodStorage()).releaseStoppedRunCandidates(projectId, options);
   }
 
   async readMethodCandidate(jobId: string, ordinal: number): Promise<ProjectMethodCandidateRecord | null> {

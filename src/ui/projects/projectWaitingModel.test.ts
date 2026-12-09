@@ -544,9 +544,19 @@ describe('resumable stop or pause with ready photos', () => {
       destination: { section: 'stopped' } });
   });
 
+  const storageHold = { kind: 'storage-full', ordinal: 4, heldByOtherJobs: 1, neededBytes: 1, at: 1 };
   it('names a recorded storage-full hold in the stopped label', () => {
-    const job = resumable('interrupted', { holdReason: 'storage-full' });
+    const job = { ...resumable('interrupted'), methodHold: storageHold } as AutomationJobRecord;
     expect(projectMethodWaiting(job, settled)?.label).toBe('Stopped at 4 of 5 · storage full · 2 ready');
+  });
+
+  it('names the storage-full hold on a run that paused itself, and not on a person’s own pause', () => {
+    const held = { ...resumable('paused'), methodHold: storageHold } as AutomationJobRecord;
+    expect(projectMethodWaiting(held, settled)?.label).toBe('Paused at 4 of 5 · storage full · 2 ready');
+    expect(projectMethodWaiting(resumable('paused'), settled)?.label).toBe('Paused at 4 of 5 · 2 ready');
+    // Nothing ready yet: the plain paused line still says why.
+    const nothingReady = rows('kept', 'kept', 'kept', 'kept', 'pending');
+    expect(projectMethodWaiting(held, nothingReady)?.label).toBe('Paused at 4 of 5 · storage full');
   });
 
   it('leaves a stop Review cannot resume, and finished runs, as before', () => {
