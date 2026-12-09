@@ -1,0 +1,10 @@
+{
+  "lane": "compat-r3",
+  "files": [
+    "src/lib/image/decodeImageSurface.ts",
+    "src/lib/image/colorProfile.ts",
+    "src/lib/image/tiffIcc.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "One additive condition: an animated PNG (acTL before IDAT, isAnimatedPng) joins AVIF on the straight getImageData readback of the same sRGB canvas instead of its premultiplied bitmap; values are identical for opaque pixels and partial-alpha pixels are no longer darkened (compat bench apng-animated.png dE 39.9 -> pass on the handle surface). Still PNGs, JPEG, WebP, TIFF and AVIF take the unchanged path (isAnimatedPng unit test; the bench reports every previously passing file passing on both surfaces). The TIFF profile and float changes live in tiffDecoder.ts (not covered) and tiffIcc.ts (newly listed because colorProfile.ts now imports it), and change only TIFFs with a non-sRGB embedded profile or float samples (float TIFFs were refused before). colorProfile.ts (also edited by compat-r1's review fix 0bd90f951, which added extractTiffProfileSummary): only TIFF inputs (container 'unknown' with a TIFF header and tag 34675) change, and only their document colour summary and kept profile bytes, never pixels. A profile the TIFF decoder applies is summarised as embedded; a fallback keeps compat-r1's 'Embedded profile not applied (treated as sRGB)'. PNG, JPEG and WebP extraction is unchanged."
+}

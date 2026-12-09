@@ -109,6 +109,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/image/pngDecoder.ts',
   'src/lib/image/plainPng.ts',
   'src/lib/image/srgbSource.ts',
+  'src/lib/image/tiffIcc.ts',
   'scripts/catalogue/localMethod.ts',
   'scripts/catalogue/methodRun.ts',
   'scripts/catalogue/methodRecurringCaptions.ts',
