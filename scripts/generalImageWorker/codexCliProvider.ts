@@ -6,6 +6,7 @@ import { runWorkerRaster } from './computePool';
  */
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -116,6 +117,11 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
   const activeExec = new Set<ReturnType<typeof runCodexCliProcess>>();
   let execCleanupUncertain = false;
   let inFlight = 0, halted = false;
+  // Codex halts are permanent for the life of the engine, so the advisory halted state has no end time.
+  let haltedSince = 0;
+  const halt = () => { if (!halted) haltedSince = Date.now(); halted = true; };
+  // Advisory only: why the provider refused the last turn (quota, rate limit, sign-in); a clean turn clears it.
+  let providerState = null as GeneralImageProviderState | null;
   let reported = '';
   const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError && error.message !== reported) { reported = error.message; options.onUnavailable?.(error.message); } };
   let verified: { identity: VerifiedClaudeExecutable; appServer: boolean } | null = null;
@@ -140,9 +146,10 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
     async status(signal) {
       if (signal.aborted) throw aborted();
       let providerReady = false;
-      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halted = true; verified = null; reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halt(); verified = null; reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
-      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CODEX_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null };
+      const state: GeneralImageProviderState | null = halted ? { kind: 'halted', since: haltedSince } : providerState = currentGeneralImageProviderState(providerState, Date.now());
+      return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CODEX_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null, ...(state ? { providerState: state } : {}) };
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
@@ -173,7 +180,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         let admitted: Awaited<ReturnType<typeof executable>>;
         try { admitted = await executable(signal, deadline - 5000); }
         catch (error) {
-          if (error instanceof CodexCliCleanupUncertainError) halted = true;
+          if (error instanceof CodexCliCleanupUncertainError) halt();
           if (signal.aborted) throw aborted();
           // A turn whose deadline left no room for the digest is this turn's refusal, not a backend outage; keep any cached identity.
           if (performance.now() >= deadline - 5000) throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:verify-deadline');
@@ -231,7 +238,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           catch (error) { if (signal.aborted) throw aborted(); if (error instanceof GeneralImageModelTurnError) throw error; throw new GeneralImageModelTurnError('provider-refused', dispatched ? hold : null, 'codex-cli:process:setup'); }
           process = result.receipt;
           dispatched ||= 'transport' in process ? process.dispatched : process.pid !== null;
-          if (process.groupAbsent === false || process.workspaceRemoved === false) halted = true;
+          if (process.groupAbsent === false || process.workspaceRemoved === false) halt();
           if (process.failure === 'spawn-error' && process.pid === null) verified = null;
           if (signal.aborted) throw aborted();
           if (process.failure !== null || (!('transport' in process) && process.exitCode !== 0)) {
@@ -243,6 +250,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
             }
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
             const cause = 'transport' in process ? codexAppServerRefusalCause({ ...result, receipt: process }) : codexProcessRefusalCause({ ...result, receipt: process });
+            const stateKind = generalImageProviderStateKindForCause(cause);
+            if (stateKind) providerState = { kind: stateKind, since: Date.now() };
             const detail = 'transport' in process ? process.protocolFailure : null;
             const execSchemaRejected = !('transport' in process) && 'schemaRejected' in result && result.schemaRejected === true;
             const execHttpStatus = !('transport' in process) && 'providerHttpStatus' in result ? result.providerHttpStatus : undefined;
@@ -276,7 +285,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:usage');
           if (signal.aborted) throw aborted();
           if (performance.now() >= deadline) throw new GeneralImageModelTurnError('provider-refused', receipt, 'codex-cli:deadline', 'turn-deadline');
-          delivered = true; stage = 'validated';
+          delivered = true; providerState = null; stage = 'validated';
           turnResult = { proposal: admission.proposal, receipt };
           break;
         }
@@ -290,7 +299,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       return turnResult;
     },
     async close() {
-      halted = true;
+      halt();
       closing.abort();
       const [warmClose] = await Promise.allSettled([warm.close(), ...activeExec]);
       if (warmClose.status === 'rejected') throw warmClose.reason;

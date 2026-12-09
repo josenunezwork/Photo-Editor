@@ -217,4 +217,35 @@ describe('hybrid planner + critic model backend', () => {
       },
     });
   });
+
+  it('reports the critic\'s provider state when the planner has none, and the planner\'s first when both do', async () => {
+    const plannerPolicy = createCodexCliRoutingPolicy();
+    const criticPolicy = createAgyCliRoutingPolicy();
+    const status = (provider: string, modelRouting: typeof plannerPolicy, providerState?: GeneralImageWorkerStatus['providerState']): GeneralImageWorkerStatus => ({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker-hybrid', runtime: 'ready', provider, model: modelRouting.routine.model,
+      providerReady: true, modelRouting, imageService: null, ...(providerState ? { providerState } : {}),
+    });
+    const backendOf = (value: GeneralImageWorkerStatus): GeneralImageProviderBackend => ({
+      status: vi.fn<GeneralImageProviderBackend['status']>(async () => value),
+      propose: vi.fn(async () => { throw new Error('unused'); }),
+      imageEdit: vi.fn(async () => { throw new Error('unused'); }),
+    });
+    const quota = { kind: 'quota' as const, since: 1_000 };
+    const criticOnly = await createGeneralImageHybridBackend({
+      planner: backendOf(status('codex-cli', plannerPolicy)),
+      critic: backendOf(status('agy-cli', criticPolicy, quota)),
+    }).status(new AbortController().signal);
+    expect(criticOnly.providerState).toEqual(quota);
+    expect(criticOnly.providerReady).toBe(true);
+    const both = await createGeneralImageHybridBackend({
+      planner: backendOf(status('codex-cli', plannerPolicy, { kind: 'signed-out', since: 5 })),
+      critic: backendOf(status('agy-cli', criticPolicy, quota)),
+    }).status(new AbortController().signal);
+    expect(both.providerState).toEqual({ kind: 'signed-out', since: 5 });
+    const neither = await createGeneralImageHybridBackend({
+      planner: backendOf(status('codex-cli', plannerPolicy)),
+      critic: backendOf(status('agy-cli', criticPolicy)),
+    }).status(new AbortController().signal);
+    expect(neither).not.toHaveProperty('providerState');
+  });
 });

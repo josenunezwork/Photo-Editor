@@ -268,6 +268,59 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(said.mock.calls).toEqual([[AGY_CLI_USAGE_LIMIT]]);
   });
 
+  it('reports a used-up quota in status until a clean turn, without changing readiness', async () => {
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true, quotaExhausted: true })
+      .mockResolvedValueOnce(success(stream()));
+    const provider = backend();
+    expect(await provider.status(signal())).not.toHaveProperty('providerState');
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-quota' });
+    const limited = await provider.status(signal());
+    expect(limited.providerState?.kind).toBe('quota');
+    expect(limited.providerReady).toBe(true);
+    await provider.propose(request, signal());
+    expect(await provider.status(signal())).not.toHaveProperty('providerState');
+  });
+
+  it('reports sign-out and lets a rate limit lapse after two minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(runAgyCliProcess)
+        .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, notSignedIn: true })
+        .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true });
+      const provider = backend();
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-auth' });
+      expect((await provider.status(signal())).providerState?.kind).toBe('signed-out');
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-rate-limited' });
+      expect((await provider.status(signal())).providerState?.kind).toBe('rate-limited');
+      vi.advanceTimersByTime(119_000);
+      expect((await provider.status(signal())).providerState?.kind).toBe('rate-limited');
+      vi.advanceTimersByTime(1_000);
+      expect(await provider.status(signal())).not.toHaveProperty('providerState');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports an uncertain-cleanup halt with its end time while halted', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(runAgyCliProcess).mockResolvedValueOnce({ stdout: stream(), receipt: { ...processReceipt, groupAbsent: false } });
+      const provider = backend({ haltCooldownMs: 60_000 });
+      const before = Date.now();
+      await provider.propose(request, signal());
+      vi.advanceTimersByTime(10_000);
+      const halted = await provider.status(signal());
+      expect(halted.providerReady).toBe(false);
+      expect(halted.providerState).toEqual({ kind: 'halted', since: before, until: before + 60_000 });
+      expect(halted.providerState!.until! - halted.providerState!.since).toBe(60_000);
+      vi.advanceTimersByTime(50_000);
+      expect(await provider.status(signal())).not.toHaveProperty('providerState');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('latches uncertain cleanup and refuses later turns or readiness', async () => {
     vi.mocked(verifyAgyExecutable).mockRejectedValueOnce(new AgyCliCleanupUncertainError());
     const provider = backend();

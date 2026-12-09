@@ -423,6 +423,26 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     for (const refusalCause of ['provider-quota', 'provider-quota', null]) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause });
     expect(said.mock.calls).toEqual([[CODEX_CLI_USAGE_LIMIT]]);
   });
+  it('reports a used-up quota in status without changing readiness, and clears it after a clean turn', async () => {
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, usageLimited: true as const });
+    const provider = backend();
+    expect(await provider.status(signal())).not.toHaveProperty('providerState');
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-quota' });
+    const limited = await provider.status(signal());
+    expect(limited.providerState?.kind).toBe('quota');
+    expect(limited.providerReady).toBe(true);
+    await provider.propose(request, signal());
+    expect(await provider.status(signal())).not.toHaveProperty('providerState');
+  });
+  it('reports a permanent halt with no end time', async () => {
+    vi.mocked(verifyCodexExecutable).mockRejectedValueOnce(new CodexCliCleanupUncertainError());
+    const before = Date.now();
+    const status = await backend().status(signal());
+    expect(status.providerReady).toBe(false);
+    expect(status.providerState).toMatchObject({ kind: 'halted' });
+    expect(status.providerState).not.toHaveProperty('until');
+    expect(status.providerState!.since).toBeGreaterThanOrEqual(before);
+  });
   it('maps a nonzero exit to a provider refusal', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 } });
     await expect(backend().propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });

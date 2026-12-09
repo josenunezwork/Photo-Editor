@@ -2,6 +2,7 @@ import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECI
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
 import { generalImageMoney } from './generalImageMoney';
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
 
@@ -46,6 +47,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   proofRequired: 'Open the editor link shown by the engine in Terminal to connect.',
   interrupted: 'The connection to the image engine was interrupted.',
   modelMissing: 'The engine is connected and needs a model provider sign-in.',
+  providerLimited: 'The engine’s model is unavailable right now. Restart the engine to carry on.',
   runtimeUnavailable: 'The engine is connected. Check its Terminal output to finish setup.',
   providerSetup: 'Sign in to a model provider for the engine, then check the connection.',
   imageServiceOff: 'The engine can plan edits. Image generation and fill are off.',
@@ -93,7 +95,7 @@ export const ENGINE_SPENDING_COPY = Object.freeze({
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */
-export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'model-missing' | 'runtime-unavailable' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
+export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'model-missing' | 'provider-limited' | 'runtime-unavailable' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
 export type EngineNextStep = 'connect' | 'setup' | 'check' | null;
 export const REPLAY_ENGINE_WORKER_ID = 'replay-engine';
 
@@ -106,7 +108,9 @@ export function engineConnectionState(connection: EngineConnection, working: boo
   if (connection.phase === 'interrupted' || connection.phase === 'capacity') return connection.phase;
   if (connection.phase !== 'connected') return connection.phase;
   if (connection.worker?.workerId === REPLAY_ENGINE_WORKER_ID) return 'replay';
-  if (connection.worker !== null && !connection.worker.providerReady) return 'model-missing';
+  // A known provider state (halt, sign-out) explains a model that isn't ready better than the generic sign-in line.
+  // It never replaces 'connected' or 'working': a ready engine keeps every check that depends on those.
+  if (connection.worker !== null && !connection.worker.providerReady) return connection.worker.providerState ? 'provider-limited' : 'model-missing';
   if (connection.worker?.runtime === 'unavailable') return 'runtime-unavailable';
   return working ? 'working' : 'connected';
 }
@@ -118,6 +122,7 @@ export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Re
   'proof-required': { label: 'Engine Link Required', sentence: ENGINE_CONNECTION_COPY.proofRequired, next: null, live: false },
   found: { label: 'Engine Found', sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
   'model-missing': { label: 'Engine Sign-In', sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
+  'provider-limited': { label: 'Model Unavailable', sentence: ENGINE_CONNECTION_COPY.providerLimited, next: 'setup', live: false },
   'runtime-unavailable': { label: 'Engine Setup', sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },
   connected: { label: 'Engine Ready', sentence: ENGINE_CONNECTION_COPY.connected, next: null, live: true },
   working: { label: 'Engine Working…', sentence: ENGINE_CONNECTION_COPY.working, next: null, live: true },
@@ -134,6 +139,7 @@ export const ENGINE_FIX_COMMANDS: Readonly<Partial<Record<EngineConnectionState,
   'proof-required': 'restart',
   found: 'doctor',
   'model-missing': 'doctor',
+  'provider-limited': 'restart',
   'runtime-unavailable': 'doctor',
   interrupted: 'restart',
   capacity: 'restart',
@@ -148,3 +154,32 @@ export const ENGINE_RECHECK_PHASES: ReadonlySet<EngineConnection['phase']> = new
 /** How long after Copy Command the indicator re-checks, and the shortest gap between two automatic re-checks. */
 export const ENGINE_RECHECK_AFTER_COPY_MS = 4_000;
 export const ENGINE_RECHECK_DEBOUNCE_MS = 2_000;
+
+/** Planner providers in the words generalImageDisplayNames uses for them. */
+const PROVIDER_STATE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', 'claude-cli': 'Claude', 'codex-cli': 'Codex', 'agy-cli': 'Antigravity',
+});
+
+/**
+ * What the engine's provider state means for the person, naming the provider when the planner and critic share one.
+ * Null when the engine reports no provider state. This module stays free of runtime imports from the engine's
+ * routing and display-name modules: either one put this connection copy in a cyclic production chunk.
+ */
+export function engineProviderStateSentence(
+  worker: Pick<GeneralImageWorkerStatus, 'provider' | 'modelRouting' | 'providerState'> | null | undefined,
+  locale?: string,
+): string | null {
+  const state = worker?.providerState;
+  if (!worker || !state) return null;
+  const planner = worker.modelRouting ? worker.modelRouting.plannerProvider : worker.provider;
+  const shared = !worker.modelRouting || (worker.modelRouting.critic.provider ?? planner) === planner;
+  const name = (shared && Object.hasOwn(PROVIDER_STATE_NAMES, planner) ? PROVIDER_STATE_NAMES[planner] : null) ?? 'The model';
+  switch (state.kind) {
+    case 'quota': return `${name} has used up its usage quota. Restart the engine with a different model to carry on now.`;
+    case 'rate-limited': return `${name} is busy. Try again in a few minutes.`;
+    case 'signed-out': return `${name} is signed out. Sign in, then restart the engine.`;
+    case 'halted': return state.until === undefined
+      ? `${name} paused after a cleanup problem. Restart the engine to carry on.`
+      : `${name} paused after a cleanup problem until ${new Date(state.until).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}.`;
+  }
+}

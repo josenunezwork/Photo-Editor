@@ -58,15 +58,18 @@ export function createGeneralImageHybridBackend(
 
   return {
     async status(signal) {
-      const { plannerStatus, resolved } = await resolvePolicies(signal);
+      const { plannerStatus, criticStatus, resolved } = await resolvePolicies(signal);
       // Collection sample selection and variant selection assume one homogeneous model policy; disable them in hybrid mode.
-      const { collectionSelection: _collectionSelection, ...baseStatus } = plannerStatus;
+      const { collectionSelection: _collectionSelection, providerState: _plannerProviderState, ...baseStatus } = plannerStatus;
+      // A limited critic stops review turns as surely as a limited planner stops planning; report whichever is set.
+      const providerState = plannerStatus.providerState ?? criticStatus.providerState;
       return {
         ...baseStatus,
         provider: resolved.hybridPolicy.plannerProvider,
         model: resolved.hybridPolicy.routine.model,
         providerReady: resolved.ready,
         modelRouting: resolved.hybridPolicy,
+        ...(providerState ? { providerState } : {}),
       };
     },
     async propose(request, signal, deadlineAt) {
