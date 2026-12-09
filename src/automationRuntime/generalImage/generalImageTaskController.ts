@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -115,9 +115,11 @@ export function createGeneralImageTaskController(
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
   // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
   // call. The paid control shows them before the person agrees (`paidStartExtraSlots` in the view); corrections
-  // and repairs are one-call turns.
+  // and repairs are one-call turns. The near-miss slot is planned only when the caller asked for it ('auto'), and
+  // only for a Start turn: a continuation (Send on a stopped task shows one image) never gets it.
   const startTurnExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true,
-    nearMissRefine: options.nearMissSecondPaid !== 'off' });
+    nearMissRefine: options.nearMissSecondPaid === 'auto' });
+  const continuationExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true });
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -348,6 +350,9 @@ export function createGeneralImageTaskController(
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
     && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
+  /** Whether the near-miss second call may be sent now: the service is available and the turn's own near-miss slot is free. */
+  const nearMissCapacity = () => !isLocalFrameTask() && serviceAvailability(true, false) === 'available' && status?.imageService != null
+    && nearMissSlotFits(spend.turnSlots(), regionalImageCallCeilingMicros(status.imageService));
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
     const blocker = readImageRouteBlocker({
@@ -1009,7 +1014,7 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
-      spend.startTask(startTurnExtraSlots);
+      spend.startTask(continuationExtraSlots);
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -1118,6 +1123,7 @@ export function createGeneralImageTaskController(
     fail,
     setWholePhotoHoldStop: end => { wholePhotoHoldStop = end; },
     imageServiceCapacity: regional => imageServiceCapacity(regional),
+    nearMissCapacity,
     imageRouteBlocker: () => imageRouteBlocker(),
     waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,

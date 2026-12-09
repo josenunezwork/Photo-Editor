@@ -32,6 +32,15 @@ const NORM_GRID = 10_000;
  * 'auto' (default): one focused second paid call when a near-miss residual is under the size bounds above; 'off': never.
  * There is no 'always': a residual above the bounds is not a near-miss and never gets a second call.
  */
+/**
+ * The paid Sources the flow admitted as the near-miss second call. The paid port lets such a Source take only the
+ * turn's own near-miss slot (`nearMissSlotFits`), so the slot can never pay for a second draft, an empty-reply retry
+ * or another generative layer, and the near-miss call can never take a slot shown for those.
+ */
+const nearMissSecondPaidSources = new WeakSet<object>();
+export function markNearMissSecondPaidSource(source: object): void { nearMissSecondPaidSources.add(source); }
+export function isNearMissSecondPaidSource(source: object): boolean { return nearMissSecondPaidSources.has(source); }
+
 export type NearMissSecondPaidSetting = 'auto' | 'off';
 export const DEFAULT_NEAR_MISS_SECOND_PAID: NearMissSecondPaidSetting = 'auto';
 

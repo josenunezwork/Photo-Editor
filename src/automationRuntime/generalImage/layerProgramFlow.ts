@@ -25,6 +25,7 @@ import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@
 import {
   chooseNearMissResult,
   locateNearMissResidual,
+  markNearMissSecondPaidSource,
   planNearMissSecondPaidCall,
   resolveNearMissSecondPaidSetting,
   type NearMissResidual,
@@ -845,9 +846,15 @@ export interface LayerProgramFlowInput {
   /**
    * The near-miss second paid call (draft ADR w7-nearmiss): 'auto' (absent) lets a reviewed paid removal whose only
    * major findings are a small localized leftover take ONE focused second regional call on that leftover, through the
-   * same admission, hold and ceiling as the first and only when maySendAnotherPaidCall admits it; 'off' never.
+   * same admission, hold and ceiling as the first and only when mayRefineNearMiss admits it; 'off' never.
    */
   readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
+  /**
+   * Whether the host has a slot shown for the near-miss second call free in this turn. That slot is the near-miss
+   * call's own: `maySendAnotherPaidCall` never sees it, so it can never turn on the second draft. Absent or false
+   * keeps every removal to the calls it had before.
+   */
+  readonly mayRefineNearMiss?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict, execution?: LayerProgramExecutionResult) => void;
 }
@@ -3330,7 +3337,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       localRefinementCleared: false,
       // The same admission the first regional call had, and the host's word that one more paid call fits this turn.
       hasImageServiceCapacity: imageServicesAllowed && scene.generativeEditAvailable === true
-        && input.hasImageServiceCapacity?.() !== false && input.maySendAnotherPaidCall?.() === true,
+        && input.hasImageServiceCapacity?.() !== false && input.mayRefineNearMiss?.() === true,
       residual: locateNearMissResidual({ layerId: paid.id, doubts, paidZone }),
     });
     if (!planned.dispatch) {
@@ -3345,6 +3352,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     nearMissRefined.add(paid.id);
     const source: PaidSource = { generative: { kind: 'remove', prompt: paid.source.generative.prompt, refs: [] } };
     registerPaidRemovalZone(source, residual.zone);
+    markNearMissSecondPaidSource(source);
     const seq = current.attempts.length + 1;
     const touchLayerId = `${paid.id}_nearmiss_${seq}`;
     const touchLayer: Layer = Object.freeze({

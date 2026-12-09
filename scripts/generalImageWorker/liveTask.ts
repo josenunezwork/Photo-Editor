@@ -392,6 +392,8 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
       createTaskId: () => 'live-task',
       ...(options.paidGraphicPrint ? { paidGraphicPrint: true } : {}),
+      // The near-miss second call is on here (its own slot, within --max-image-cost); the product UI leaves it off.
+      nearMissSecondPaid: 'auto',
       ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
     });
     let firstCandidateSeconds: number | null = null;

@@ -20,9 +20,11 @@ export interface GeneralImageTaskControllerOptions {
    */
   readonly paidGraphicPrint?: boolean;
   /**
-   * The near-miss second paid call (draft ADR w7-nearmiss): 'auto' (absent) declares one more regional call slot for a
-   * turn begun by Start, shown in the paid control before the person agrees, that a reviewed paid removal with a small
-   * localized leftover may use on that leftover; 'off' declares none and the flow never sends it.
+   * The near-miss second paid call (draft ADR w7-nearmiss). 'auto' declares one more regional call slot for a turn
+   * begun by Start, shown in the Start control ("up to 2 tries") before the person agrees, that only the near-miss call
+   * on a reviewed paid removal's small localized leftover can take. Absent or 'off' declares none, and the flow never
+   * sends it. Set it only where every control that starts a turn reads the Start tries: a follow-up pass started by
+   * the follow-up chips shows one image, so the product UI leaves it absent (the CLI live task sets it).
    */
   readonly nearMissSecondPaid?: 'auto' | 'off';
   /** Local batch callers retain the same source-bound operation the canvas replays on Keep. */

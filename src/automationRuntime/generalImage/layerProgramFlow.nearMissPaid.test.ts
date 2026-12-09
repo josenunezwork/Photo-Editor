@@ -87,7 +87,7 @@ function run(options: RunOptions = {}) {
     onJournal: (_stage, text) => { journal.push(text); },
     hasImageServiceCapacity: () => !options.ceilingAfterFirst || dispatches.length === 0,
     hasPaidComparisonCapacity: () => true,
-    maySendAnotherPaidCall: () => true,
+    mayRefineNearMiss: () => true,
     propose: async context => context.mode === 'plan' ? plan
       : { kind: 'layer-program-cannot-meet', layerId: 's1', reason: 'Retain the local result.', deliverBestDraft: true, summary: 'Retain result.' },
     review: async ({ after }) => {
@@ -197,14 +197,31 @@ it("the 'off' setting makes no second call and the paid draft stands as reviewed
   expect(executionOf(outcome)!.raster.data[smudgeProbe * 4]).toBe(SMUDGE_TONE);
 });
 
-it('no host admission for another paid call means no second call; the first result is kept', async () => {
-  for (const maySendAnotherPaidCall of [undefined, () => false]) {
-    const { outcome: pending, dispatches } = run({ overrides: { maySendAnotherPaidCall } });
+it('no near-miss slot from the host means no second call; the first result is kept', async () => {
+  // The second-draft port saying yes does not stand in for the near-miss slot.
+  for (const mayRefineNearMiss of [undefined, () => false]) {
+    const { outcome: pending, dispatches } = run({ overrides: { mayRefineNearMiss, maySendAnotherPaidCall: () => true } });
     const outcome = await pending;
     expect(dispatches, attemptsOf(outcome)).toHaveLength(1);
     expect(nearMissAttempts(outcome)).toEqual([]);
     expect(executionOf(outcome)!.raster.data[smudgeProbe * 4]).toBe(SMUDGE_TONE);
   }
+});
+
+it('a paid draft that loses its comparison (not a near-miss) makes exactly one paid call while the near-miss slot is free', async () => {
+  // The host has the near-miss slot free and no ordinary slot (a Start turn with the near-miss call on): the second
+  // draft asks the ordinary port, which says no, so the loss stays at one call, as on main.
+  const asks: string[] = [];
+  const { outcome: pending, dispatches } = run({ overrides: {
+    mayRefineNearMiss: () => { asks.push('near-miss'); return true; },
+    maySendAnotherPaidCall: () => { asks.push('second-draft'); return false; },
+  } });
+  vi.mocked(paidPatchCompetition.paidPatchWins).mockResolvedValue({ winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' });
+  const outcome = await pending;
+  expect(dispatches, attemptsOf(outcome)).toHaveLength(1);
+  expect(nearMissAttempts(outcome)).toEqual([]);
+  // The loss reached the second-draft gate, which asked only the ordinary port.
+  expect(asks).toEqual(['second-draft']);
 });
 
 it('a second call over the task ceiling is refused before it is sent; the first result is kept', async () => {

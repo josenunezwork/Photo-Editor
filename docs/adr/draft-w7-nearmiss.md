@@ -26,10 +26,10 @@ leftover. That spends money at a new point, so it needs this record.
   (`locateNearMissResidual`, `src/lib/automation/generalImage/sources/nearMissRefinement.ts`).
 - First the $0 local refinement on that residual. Only if it does not clear the residual may the flow make **one**
   focused second regional call (`planNearMissSecondPaidCall`):
-  - The setting `nearMissSecondPaid` takes `'auto'` (the default) or `'off'`. `'auto'` only ever acts on a residual
-    under the bounds above. There is no "always".
-  - At most one such call per removal layer per task, and only after a first paid candidate that passed its hard
-    checks.
+  - The setting `nearMissSecondPaid` takes `'auto'` or `'off'`; absent is off at the task controller (see Consent).
+    `'auto'` only ever acts on a residual under the bounds above. There is no "always".
+  - At most one such call per removal layer per run of the flow, and only after a first paid candidate that passed
+    its hard checks. A later correction or repair turn has no near-miss slot (one-call turns), so it cannot send one.
   - The call is refused when the task's own image-call capacity says no (`hasImageServiceCapacity`). The per-task
     spend ceiling, the per-call reservation (`maxCostMicros`), consent defaults and the ledger are unchanged: the second
     call reserves exactly like the first and is refused when it cannot.
@@ -70,12 +70,19 @@ The flow wiring landed in `layerProgramFlow.ts` (`startNearMissPaid`). Three cho
 - **Judging.** The pass runs as the post-paid touch-up pass: the same containment checks (inside the defect box and
   the paid zone, no flatter fill), then the critic comparison, then `chooseNearMissResult` on the removal witness.
   Any other exit delivers the reviewed paid draft. Accepting it also accepts the source into the paid-patch cache.
-- **Consent.** The host admits the call through `maySendAnotherPaidCall`, which asks the spend ledger for a free
-  call slot in the turn. A Start turn now declares one regional near-miss slot (`declaredExtraPaidSlots`,
-  `nearMissRefine`). The paid control shows it before the person agrees ("up to 2 tries", and the sum of the holds).
-  With `nearMissSecondPaid: 'off'` (task option) no slot is declared and the flow never sends the call. Any paid call
-  that fits the hold may use a declared slot, so the existing second-draft route (`sendSecondPaidDraft`) can also use
-  it in a turn where it was eligible.
+- **Consent.** The call has its own slot kind, `near-miss` (`paidTurnCalls.ts`), declared only for a Start turn of a
+  controller built with `nearMissSecondPaid: 'auto'`. The Start control shows it before the person agrees ("up to 2
+  tries", and the sum of the holds). Only the near-miss call can take it: the flow marks its Source
+  (`markNearMissSecondPaidSource`), the generative source passes `nearMiss` to the paid port, the flow asks
+  `mayRefineNearMiss` (the near-miss slot) and never `maySendAnotherPaidCall`, and the ledger lets a marked call take
+  only that slot and an unmarked call never see it. So the second draft (`sendSecondPaidDraft`), the empty-reply retry
+  and another generative layer behave exactly as in a one-call turn, and an empty near-miss reply is not retried.
+  Continuations (Send on a stopped task) and corrections are one-call turns. A follow-up pass started by the follow-up
+  chips shows one image, so the product UI does not set the option; the CLI live task does.
+
+  Review round 1 (2026-12-08) found the first wiring declared a shared regional slot by default: follow-up passes
+  showed one image but could send two, the slot turned on `sendSecondPaidDraft`, and it broke the owner-approved
+  empty-reply retry. Pinned by `generalImageNearMissSlot.policy.test.ts`.
 
 - **Found by the $0 real-flow replay** (`layerProgramFlow.nearMissReplay.test.ts`, synthetic, plus a saved live
   watch response through `NEAR_MISS_REPLAY_DIR`). Each was proven by break-and-restore.
@@ -87,5 +94,7 @@ The flow wiring landed in `layerProgramFlow.ts` (`startNearMissPaid`). Three cho
      The finding boxes are grown by 8 px, so a leftover often covers under half of the residual, and the median
      alone missed it ("no-measurable-gain").
 
-Default: `'auto'`. The owner's dated words: "refine near-miss results" (2026-11-20) and "one image gen per turn isn't
+Default: the flow's setting resolves to `'auto'`, but the task controller plans the near-miss slot only when the
+caller passes `'auto'`, so in the product UI the call is not made (no slot) until every paid control that can start
+such a turn shows it. The CLI live task passes `'auto'`. The owner's dated words behind `'auto'`: "refine near-miss results" (2026-11-20) and "one image gen per turn isn't
 needed" (2026-12-08).

@@ -664,8 +664,6 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     };
     const controller = createGeneralImageTaskController(worker, canvas, {
       createTaskId: () => `slow-plan-${++taskSeq}`,
-      // This case pins a one-call Send turn; the default near-miss slot would add a second try.
-      nearMissSecondPaid: 'off',
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
 

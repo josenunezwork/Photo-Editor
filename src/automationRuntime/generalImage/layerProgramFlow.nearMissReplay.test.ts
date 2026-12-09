@@ -6,7 +6,7 @@ import { generativeSourcePlugin } from '@/lib/automation/generalImage/sources/ge
 import type { Doubt, Layer, PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
-import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -20,8 +20,9 @@ import { initialGeneralImageTaskView } from './generalImageTaskView';
 // (`imageEdit`). Between the flow and that stub run the real pieces a live call goes through: generativeSourcePlugin
 // (paid prompt, crop-only), the service request on the wire (parseGeneralImageServiceRequest), and the real spend ledger
 // (`dispatchImageEdit`: the per-call reservation, the turn's call slots and the task allowance). The slots are the ones a
-// Start turn declares by default (`declaredExtraPaidSlots({ nearMissRefine: true })`), and the flow's
-// hasImageServiceCapacity / maySendAnotherPaidCall read that ledger as the program task's do.
+// Start turn declares when the near-miss call is on (`declaredExtraPaidSlots({ nearMissRefine: true })`: the near-miss
+// call's own slot), and the flow's hasImageServiceCapacity / maySendAnotherPaidCall / mayRefineNearMiss read that ledger
+// as the program task's do: the second-draft port never sees the near-miss slot.
 //
 // The service is sent the ORIGINAL photo with the call's mask (the worker's service is bound to the task photo); the
 // paid composite is the base, because the runner writes the reply only inside the residual zone.
@@ -127,11 +128,15 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'near-miss-replay' }; },
     disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: () => undefined,
   });
-  // A Start turn as the controller begins it by default: the near-miss slot declared, then planned against the allowance.
+  // A Start turn as the controller begins it with the near-miss call on: its own slot declared, then planned against the allowance.
   spend.startAssignment(allowance, false, declaredExtraPaidSlots({ nearMissRefine: true }));
   spend.planTurn(REGIONAL, allowance);
-  const slotFree = () => mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null }, REGIONAL)
-    && spend.state.taskImageCeilings + REGIONAL <= allowance;
+  const headroom = () => spend.state.taskImageCeilings + REGIONAL <= allowance;
+  // The program task's ports: the regional route (consent and ceiling, no slot), the second-draft port (an ordinary
+  // slot), and the near-miss port (the near-miss slot only).
+  const ordinarySlotFree = () => mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null }, REGIONAL) && headroom();
+  const nearMissSlotFree = () => nearMissSlotFits(spend.turnSlots(), REGIONAL) && headroom();
+  const secondDraftAsks: boolean[] = [];
 
   const atlas: PartAtlas = {
     workingSize: size, nativeSize: size,
@@ -167,8 +172,9 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
     competitionConfig: { enabledKinds: { removal: false } }, checkPaidPatchPeople: async () => true,
     onJournal: (_stage, text) => { journal.push(text); },
-    hasImageServiceCapacity: slotFree,
-    maySendAnotherPaidCall: () => spend.state.turnPaidImageCalls > 0 && slotFree(),
+    hasImageServiceCapacity: () => headroom(),
+    maySendAnotherPaidCall: () => { const open = ordinarySlotFree(); secondDraftAsks.push(open); return open; },
+    mayRefineNearMiss: nearMissSlotFree,
     hasPaidComparisonCapacity: () => true,
     propose: async context => context.mode === 'plan'
       ? { kind: 'layer-program-plan' as const, queries: [], reframe: null, post: [], pre: [removal],
@@ -203,7 +209,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
           })));
           if (!wire) throw new Error('The paid request does not parse on the worker side.');
           const reply = await spend.dispatchImageEdit(wire, { signal: new AbortController().signal, live: () => true,
-            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels });
+            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels, ...(req.nearMiss ? { nearMiss: true } : {}) });
           const pixels = decodeGeneralImagePixels(reply)!;
           const data = new Uint8Array(req.rgbCrop.width * req.rgbCrop.height * 4);
           for (let y = 0; y < req.rgbCrop.height; y++) {
@@ -216,7 +222,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     },
   });
   spend.dispose();
-  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend };
+  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks };
 }
 
 const nearMissAttempts = (outcome: LayerProgramFlowOutcome) => outcome.program?.attempts.filter(a => a.rung === NEAR_MISS_PAID_RUNG) ?? [];
@@ -235,8 +241,11 @@ describe.each([
 ] as const)('near-miss replay on the real flow (%s)', (_name, load) => {
   it('locates the leftover, sends ONE second call on the original through the ledger, keeps it by the witness, never a third', async () => {
     const scene = await load();
-    const { outcome, requests, heldAtSend, journal, imageEdit, firstReply } = await replay(scene);
+    const { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks } = await replay(scene);
     const attempts = attemptsOf(outcome);
+    // The near-miss slot was the near-miss call's own: taken by it, and never offered to the second-draft port.
+    expect(spend.state.turnNearMissHold).toBeNull();
+    expect(secondDraftAsks.every(open => !open)).toBe(true);
     // ONE second call, then none: the ledger saw exactly two dispatches, each reserved before it was sent.
     expect(imageEdit, attempts).toHaveBeenCalledTimes(2);
     expect(nearMissAttempts(outcome).map(a => a.outcome), attempts).toEqual(['applied']);
@@ -292,6 +301,7 @@ describe.each([
     const { outcome, imageEdit, spend } = await replay(scene, { allowance: REGIONAL + 50_000 });
     expect(imageEdit, attemptsOf(outcome)).toHaveBeenCalledTimes(1);
     expect(spend.state.turnFreeExtraHolds).toEqual([]);
+    expect(spend.state.turnNearMissHold).toBeNull();
     expect(nearMissAttempts(outcome)).toEqual([]);
   }, 120_000);
 });

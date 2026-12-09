@@ -346,6 +346,8 @@ interface ProgramTaskPorts<RequestToken> {
   /** Hands the controller the way to end a turn paused at the whole-photo stop without sending. */
   readonly setWholePhotoHoldStop: (end: () => Promise<void>) => void;
   readonly imageServiceCapacity: (regional?: boolean) => boolean;
+  /** Whether the near-miss second call may be sent now, on the turn's own near-miss slot; absent means never. */
+  readonly nearMissCapacity?: () => boolean;
   /** The one decision for a regional image call (consent, service, full per-call ceiling); null when open. */
   readonly imageRouteBlocker?: () => import('@/lib/automation/generalImage/types').GeneralImageImageRouteBlocker | null;
   readonly waitBeforeReview: (run: number, current: () => boolean) => Promise<boolean>;
@@ -1402,11 +1404,15 @@ export function createGeneralImageProgramTask<RequestToken>(
         ring: Uint8Array;
         softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
         graphicPrint?: true;
+        nearMiss?: true;
       }>,
       frame: GeneralImageRetainedFrame | null,
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
+      // The near-miss second call: crop-only, and it may only take the turn's near-miss slot (generalImageSpendLedger).
+      const nearMiss = req.nearMiss === true;
+      if (nearMiss && !cropOnly) throw new SourceUnavailableError('source:generative', 'The near-miss second call must run crop-only.');
       const isRemovalRepairKind = patchKind === 'remove' || patchKind === 'clean-plate' || patchKind === 'surgical-repair';
       const activeGoal = steerDirection ?? personInstruction(ports.view().goal);
       // An explicit request to use the image model is the person's authority for a whole-frame call; host-typed
@@ -1443,7 +1449,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         && serviceCeiling > shownFirstHold.firstHoldMicros && ports.imageServiceCapacity(true)) {
         throw new WholePhotoHoldConsentRequiredError();
       }
-      if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
+      if (!activeImageService || serviceCeiling <= 0
+        || (nearMiss ? ports.nearMissCapacity?.() !== true : !ports.imageServiceCapacity(cropOnly))) {
         throw new SourceUnavailableError(
           'source:generative',
           'Generative image service is not allowed within the current consent or spending limit.',
@@ -1545,6 +1552,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             return request;
           },
           end: ports.endRequest,
+          ...(nearMiss ? { nearMiss: true } : {}),
           onDelivered: service => {
             if (current()) ports.journal('experiment', PAID_JOURNAL.settled(service.chargedMicros, service.costStatus, serviceCeiling), undefined, undefined, 'observation');
             lastGenerativeApprovedDigests = approvedReferenceDigests;
@@ -1630,7 +1638,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           && (classified.receipt?.upstreamFailure?.httpStatus === undefined || classified.receipt.upstreamFailure.httpStatus >= 500)
           && budgetAllowsRetry
           && ports.live(runEpoch);
-        const canRetryEmpty = verifiedEmpty && !isPolicyBlock && emptyLedgerReady
+        // An empty near-miss reply is not retried: the near-miss call has one slot and no third call follows it.
+        const canRetryEmpty = verifiedEmpty && !nearMiss && !isPolicyBlock && emptyLedgerReady
           && budgetAllowsRetry && ports.live(runEpoch);
         if (!canRetryTransient && !canRetryEmpty) {
           if (classified !== null) {
@@ -2674,6 +2683,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         hasImageServiceCapacity: regionalRouteOpen,
         // The same route check after a paid call has gone: open only while the turn still admits another paid image.
         maySendAnotherPaidCall: () => regionalRouteOpen() && ports.imageServiceCapacity(true),
+        // The near-miss second call asks only about its own slot; no other paid call can take that slot.
+        mayRefineNearMiss: () => regionalRouteOpen() && ports.nearMissCapacity?.() === true,
         hasPaidComparisonCapacity: () => {
           const budget = ports.modelTurns.budgetFields(false);
           return ports.remainingTaskMs() >= REGIONAL_PAID_HEADROOM_MS
