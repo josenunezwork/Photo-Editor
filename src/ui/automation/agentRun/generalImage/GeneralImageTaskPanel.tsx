@@ -11,7 +11,7 @@ import { generalImageConnection } from './generalImageConnection';
 import { expectedEngineDurationLabel, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
-import { regionalImageDisclosedHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
+import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
@@ -89,7 +89,7 @@ import {
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
-import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
+import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { generalImageDraftSettle } from './generalImageDraftSettle';
 import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
@@ -544,6 +544,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     container: panelElement,
   });
   const question = state.view?.question ?? null;
+  /** The whole-photo stop takes one of its own choices only: no typed answer, and the cost sits with the send. */
+  const wholePhotoStop = question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline;
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
@@ -1867,7 +1869,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && view.terminalReason === 'provider-unavailable' && !view.modelRefusalCause;
   const canRetry = !lostWorkerConnection && generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
-  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices }) : null;
+  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices,
+    wholePhotoBlocked: generalImageWholePhotoBlock(allowImageServices ? imageService : null, imageService ? wholePhotoMinimumHoldMicros(imageService) : null, maxCostMicros) }) : null;
   const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   // One element, mounted in exactly one of two places below depending on whether the draft has a layer program.
@@ -2205,30 +2208,36 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       ) : null}
                     </div>
                   ) : null}
-                  <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>
+                  {wholePhotoStop ? null : <label className={`${ASK_CONTROL_CLASS} focus-ring-within w-fit`}><span>{SETUP_COPY.addReference}</span><input type="file" accept="image/*" className="sr-only" disabled={view.transitionPending || starting || pairing || loadingAsset} onChange={event => void addFile('reference', event)} /></label>}
                   {questionReferences?.taskId === view.taskId && questionReferences.revision === view.intentRevision && questionReferences.assets.length ? <div className="grid gap-1">
                     <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.referenceSharing}</p>
                     {questionReferences.assets.map(asset => <div key={asset.id} className="flex items-center gap-2"><span className="min-w-0 flex-1 break-words text-[12px]">{asset.name}</span><button type="button" className={ASK_CONTROL_CLASS} disabled={loadingAsset || view.transitionPending} onClick={() => setQuestionReferences(previous => previous ? { ...previous, assets: previous.assets.filter(item => item.id !== asset.id) } : null)}>{SETUP_COPY.remove}</button></div>)}
                   </div> : null}
-                  <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>
-                  <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
+                  {wholePhotoStop ? null : <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>}
+                  {wholePhotoStop ? null : <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
                     const current = state.controller?.getSnapshot();
                     if (current?.taskId === view.taskId && current.phase === 'needs-input' && !current.transitionPending
                       && current.intentRevision === view.intentRevision && current.question?.text === question.text) setDirection(current.goal);
-                  }}>{RECOVERY_COPY.useOriginal}</button>
+                  }}>{RECOVERY_COPY.useOriginal}</button>}
                   {/* MAGIC1 E3, from facts only: this request was sent without previews and the model is asking. */}
                   {!sharePreviews && !sourceSeed && !revisionHandoff ? <div data-general-image-blind="true" className="flex flex-wrap items-center gap-2 border-t border-accent-muted pt-2">
                     <p className="text-[12px] leading-5 text-primary">{SEND_COPY.blindQuestion}</p>
                     <button type="button" className={`${direction.trim() ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || launching || starting || pairing || loadingAsset || !view.goal.trim()} onClick={letModelSee}>{SEND_COPY.letItSee}</button>
                     <GeneralImagePaidHoldDisclosure entry="let-it-see" summary={letItSeeHoldSummary} inline />
                   </div> : null}
-                  {/* The options' cost ends their row, so it reads as theirs and not as a repeat of the line above. */}
-                  <div className="flex flex-wrap items-center gap-2">
+                  {/* The options' cost ends their row, so it reads as theirs and not as a repeat of the line above. At the
+                      whole-photo stop only the send is paid, so the cost sits in the send's own row. */}
+                  {wholePhotoStop ? question.options.map(option => <div key={option} className="flex flex-wrap items-center gap-2"
+                    data-general-image-whole-photo-stop={option === PIXEL_LOCK_COPY.wholePhotoHoldOption ? 'send' : 'no-send'}>
+                    <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                      onClick={() => void answer(option)}>{option}</button>
+                    {option === PIXEL_LOCK_COPY.wholePhotoHoldOption ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline /> : null}
+                  </div>) : <div className="flex flex-wrap items-center gap-2">
                     {question.options.map(option => <button key={option} type="button"
                       className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
                       onClick={() => void answer(option)}>{option}</button>)}
                     {question.options.length > 0 ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline /> : null}
-                  </div>
+                  </div>}
                 </section>
               ) : null}
               {/* A result reads top to bottom: what changed, at most two things to check, then the actions. */}
@@ -2531,7 +2540,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
         keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}

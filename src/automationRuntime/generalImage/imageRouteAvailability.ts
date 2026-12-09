@@ -40,6 +40,27 @@ export function regionalImageDisclosedHoldMicros(service: ImageServiceDescriptor
   return Math.min(service.maxCostMicrosPerCall, mayReserve2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS);
 }
 
+/** What the Gemini image service must be able to reserve before it accepts a whole-photo or reference request. */
+export const GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS = 1_500_000;
+export const GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS = 300_000;
+
+/**
+ * The least a whole-photo call to this recipient must be able to reserve, or null when the browser does not know it
+ * (another provider, or lite-first routing): the worker then decides, as it always does. A recipient whose per-call
+ * ceiling is below this can run marked-area crops and never a whole photo.
+ */
+export function wholePhotoMinimumHoldMicros(service: ImageServiceDescriptor): number | null {
+  if (service.provider !== 'gemini') return null;
+  const revision = String(service.executionRevision);
+  if (/-route-lite-first-v\d+/u.test(revision)) return null;
+  return /-lite-v\d+/u.test(revision) ? GEMINI_LITE_WHOLE_PHOTO_MIN_HOLD_MICROS : GEMINI_WHOLE_PHOTO_MIN_HOLD_MICROS;
+}
+/** False when this recipient's per-call ceiling can never cover a whole-photo call. */
+export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor): boolean {
+  const minimum = wholePhotoMinimumHoldMicros(service);
+  return minimum === null || service.maxCostMicrosPerCall >= minimum;
+}
+
 export interface ImageRouteAvailabilityInput {
   /** The paired worker's admitted image service, or null when it advertises none. */
   readonly imageService: ImageServiceDescriptor | null;
