@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c9ea569e20e113768326c6557e6b5bb2015a982c",
-  "editorRevision": "c9ea569e20e113768326c6557e6b5bb2015a982c",
+  "qualifiedBase": "c4f1626ae3d126c4b664f0bf317efe041587f5d7",
+  "editorRevision": "c4f1626ae3d126c4b664f0bf317efe041587f5d7",
   "files": [
     {
       "path": "index.html",
@@ -3825,14 +3825,19 @@
       "bytes": 33248
     },
     {
+      "path": "src/lib/automation/agent/creativePartner/glareHonesty.ts",
+      "sha256": "7eb59e54eb82aa4c60ca19ab250f41aff7445bcaec1f042406bccf621d544854",
+      "bytes": 3486
+    },
+    {
       "path": "src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts",
       "sha256": "8ed62257c2e0e26c6d545ca5f7f2cf75fa88577542705d0ba09c11003c97e158",
       "bytes": 6247
     },
     {
       "path": "src/lib/automation/agent/creativePartner/intentCompiler.ts",
-      "sha256": "d40b338c3a84113222f770772bc14814314643e12ee5ae2442cc172119f920af",
-      "bytes": 185254
+      "sha256": "3de0c7b07cf5d3b8fe47b3e7cba14d976d5bbb38d206f0fc9bbb60273acc5eca",
+      "bytes": 185745
     },
     {
       "path": "src/lib/automation/agent/creativePartner/layeredBackdrop.testFixture.ts",
