@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0fa42616b01b8b2494c63df533ff430185bae557",
-  "editorRevision": "0fa42616b01b8b2494c63df533ff430185bae557",
+  "qualifiedBase": "9b17daf44324e34db4d5b2a91ffdf04c6a979fde",
+  "editorRevision": "9b17daf44324e34db4d5b2a91ffdf04c6a979fde",
   "files": [
     {
       "path": "index.html",
@@ -4906,7 +4906,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts",
-      "sha256": "e9ffa6c4641d3db3c946902e10a278a6a2317e07141c2d64a80024f6b0a14734",
+      "sha256": "989db26095544e16c1d30e6fe1c05ba0b2c8f3382e39fd552625761a9d610c7d",
       "bytes": 2467
     },
     {
