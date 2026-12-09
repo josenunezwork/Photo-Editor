@@ -147,12 +147,13 @@ describe('studio shadow reaches mid-tone and tinted sweeps end to end', () => {
    * change to it is seen; grey stays inside the limit.
    */
   it.each([
-    ['noisy vignetted grey #808080', sweep([0x80, 0x80, 0x80], 28, true), HUE_LIMIT_DE00],
-    ['noisy vignetted beige #e6d2aa', sweep([0xe6, 0xd2, 0xaa], 28, true), 2.6],
-  ] as const)('%s: offered, 0 product pixels at preview and native Keep', async (_name, floor, hueLimit) => {
+    // Noisy vignetted beige reads plain through plainBackgroundCutout's warm-paper fallback (mtc-beige), not the mid-tone test.
+    ['noisy vignetted grey #808080', sweep([0x80, 0x80, 0x80], 28, true), HUE_LIMIT_DE00, true],
+    ['noisy vignetted beige #e6d2aa', sweep([0xe6, 0xd2, 0xaa], 28, true), 2.6, undefined],
+  ] as const)('%s: offered, 0 product pixels at preview and native Keep', async (_name, floor, hueLimit, viaMidTone) => {
     const { offered, midToneSweep, outputs } = await reach(floor);
     expect(offered).toBe(true);
-    expect(midToneSweep).toBe(true);
+    expect(midToneSweep).toBe(viaMidTone);
     expect(outputs).toHaveLength(2);
     for (const [before, after, grid] of outputs) {
       const { product, maxDrop, worst } = audit(before, after);
