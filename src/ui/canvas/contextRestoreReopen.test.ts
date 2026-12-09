@@ -138,6 +138,11 @@ function reopenHarness(options: {
   publishTabsThrows?: boolean;
   adoptThrows?: boolean;
   storeBusy?: boolean;
+  /** The store's live active session when the tab list lags it. */
+  activeDocument?: FakeDocument | null;
+  activeHistory?: HistoryState;
+  /** Runs when the store session is captured: a pending raster commit flushing into the store. */
+  captureFlush?: (state: { activeHistory: HistoryState | null }) => void;
 }) {
   const calls: string[] = [];
   const prepared: Prepared[] = [];
@@ -148,7 +153,10 @@ function reopenHarness(options: {
     busy: options.storeBusy ?? false,
     transition: false,
     allowed: true,
-    activeHistory: options.tabs.find((candidate) => candidate.id === activeTabId)?.session?.history ?? null,
+    activeHistory: options.activeHistory ?? options.tabs.find((candidate) => candidate.id === activeTabId)?.session?.history ?? null,
+    activeDocument: options.activeDocument !== undefined
+      ? options.activeDocument
+      : options.tabs.find((candidate) => candidate.id === activeTabId)?.session?.document ?? null,
   };
   const sources = options.sources ?? {};
   const publishedTabs: FakeTab[][] = [];
@@ -160,7 +168,7 @@ function reopenHarness(options: {
       signature: live.signature,
       currentTabs: live.tabs,
       currentActiveTabId: activeTabId,
-      currentActiveDocument: active?.session?.document ?? null,
+      currentActiveDocument: active ? live.activeDocument : null,
       currentActiveHistory: live.activeHistory,
       tabTransitionActive: live.transition,
       storeBusy: live.busy,
@@ -191,6 +199,10 @@ function reopenHarness(options: {
     },
     release: (entry) => { entry.released = true; },
     publishActiveSession: (session) => { calls.push('session'); publishedSessions.push(session); },
+    captureActiveSession: () => {
+      options.captureFlush?.(live);
+      return { document: live.activeDocument, history: live.activeHistory ?? createHistoryState(), label: 'store' };
+    },
     publishTabs: (tabs) => {
       calls.push('tabs');
       publishedTabs.push(tabs);
@@ -204,7 +216,7 @@ describe('reopenContextFromSources', () => {
   it('re-opens a clean tab: installs its source under the live document and publishes nothing', async () => {
     const h = reopenHarness({ tabs: [tab('tab-1', 'doc-1')], sources: { 'doc-1': 1 } });
     const outcome = await reopenContextFromSources(h.request);
-    expect(outcome).toEqual({ kind: 'reopened', reopenedTabIds: ['tab-1'], undoCleared: false });
+    expect(outcome).toEqual({ kind: 'reopened', reopenedTabIds: ['tab-1'], undoCleared: false, resumedAtCheckpoint: false });
     expect(h.calls).toEqual(['prepare:doc-1', 'install:doc-1', 'adopt']);
     expect(h.prepared.every((entry) => entry.released)).toBe(true);
   });
@@ -216,7 +228,7 @@ describe('reopenContextFromSources', () => {
       tabs: [liveA, tab('tab-b', 'doc-b')], activeTabId: 'tab-b', checkpoint: checkpointOf([capturedA], 'tab-a'), sources: { 'doc-b': 1 },
     });
     const outcome = await reopenContextFromSources(h.request);
-    expect(outcome).toEqual({ kind: 'reopened', reopenedTabIds: ['tab-b'], undoCleared: false });
+    expect(outcome).toEqual({ kind: 'reopened', reopenedTabIds: ['tab-b'], undoCleared: false, resumedAtCheckpoint: true });
     expect(h.calls).toEqual(['prepare:doc-b', 'snapshot', 'install:doc-b', 'tabs', 'adopt']);
     expect(h.publishedTabs[0]?.map((entry) => entry.session?.label)).toEqual(['captured', 'live']);
     expect(h.publishedSessions).toEqual([]);
@@ -274,6 +286,64 @@ describe('reopenContextFromSources', () => {
   });
 });
 
+describe('review round 1', () => {
+  const command = (label: string) => ({ label, do: () => {}, undo: () => {} });
+
+  it('finding 1: an active covered tab edited in the store (tab list lagging) is put back from the checkpoint', async () => {
+    const capturedA = tab('tab-a', 'doc-a', { label: 'captured' });
+    // The tab list still holds the captured object; only the store moved on.
+    const h = reopenHarness({
+      tabs: [capturedA, tab('tab-b', 'doc-b')], activeTabId: 'tab-a', checkpoint: checkpointOf([capturedA], 'tab-a'),
+      sources: { 'doc-b': 1 }, activeHistory: edited(capturedA.session!.history),
+    });
+    const outcome = await reopenContextFromSources(h.request);
+    expect(outcome).toMatchObject({ kind: 'reopened', resumedAtCheckpoint: true });
+    expect(h.publishedSessions.map((session) => session.label)).toEqual(['captured']);
+    expect(h.publishedTabs[0]?.map((entry) => entry.session?.label)).toEqual(['captured', 'live']);
+  });
+
+  it('finding 2a: a pending commit flushed on the covered active tab disposes the checkpoint redo, so Undo is cleared', async () => {
+    const capturedHistory = { ...createHistoryState(), redoStack: [command('Redo me')] } as HistoryState;
+    const capturedA = tab('tab-a', 'doc-a', { label: 'captured', history: capturedHistory });
+    const h = reopenHarness({
+      tabs: [capturedA, tab('tab-b', 'doc-b')], activeTabId: 'tab-a', checkpoint: checkpointOf([capturedA], 'tab-a'),
+      sources: { 'doc-b': 1 },
+      captureFlush: (state) => { if (state.activeHistory === capturedHistory) state.activeHistory = pushCommand(capturedHistory, command('Pending stroke')); },
+    });
+    expect(await reopenContextFromSources(h.request)).toMatchObject({ kind: 'reopened', undoCleared: true, resumedAtCheckpoint: true });
+    expect(h.publishedSessions[0]?.history.redoStack).toEqual([]);
+  });
+
+  it('finding 2b: a pending commit flushed on an uncovered tab makes it edited, so it is not re-opened', async () => {
+    const h = reopenHarness({
+      tabs: [tab('tab-1', 'doc-1')], sources: { 'doc-1': 1 },
+      captureFlush: (state) => { if (state.activeHistory?.undoStack.length === 0) state.activeHistory = edited(state.activeHistory); },
+    });
+    expect(await reopenContextFromSources(h.request)).toEqual({ kind: 'none', reason: 'tab-not-reopenable' });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('finding 4: a captured tab that is now empty refuses the mixed path', () => {
+    const a = tab('tab-a', 'doc-a');
+    expect(planContextReopen(input({
+      checkpoint: checkpointOf([a, tab('tab-c', 'doc-c')], 'tab-a'),
+      currentTabs: [a, tab('tab-b', 'doc-b'), tab('tab-c', null)],
+      currentActiveTabId: 'tab-a',
+      sources: { 'doc-b': 1 },
+    }))).toEqual({ kind: 'none', reason: 'document-replaced' });
+  });
+
+  it('finding 4: an empty current tab with no captured photo is still fine', () => {
+    const a = tab('tab-a', 'doc-a');
+    expect(planContextReopen(input({
+      checkpoint: checkpointOf([a, tab('tab-c', null)], 'tab-a'),
+      currentTabs: [a, tab('tab-b', 'doc-b'), tab('tab-c', null)],
+      currentActiveTabId: 'tab-a',
+      sources: { 'doc-b': 1 },
+    }))).toMatchObject({ kind: 'reopen', restoreSnapshot: true });
+  });
+});
+
 describe('re-open wiring', async () => {
   const { readFileSync } = await import('node:fs');
   const canvasView = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
@@ -295,6 +365,17 @@ describe('re-open wiring', async () => {
     expect(request).toContain('signature: resourceCheckpointSignature(documentTabsRef.current),');
     expect(request).toContain('storeBusy: contextRestoreStoreBusy(editor, useDocumentTabsStore.getState()),');
     expect(request).toContain('tabTransitionActive: tabTransitionRef.current,');
+  });
+
+  it('finding 3: a second loss during a pending re-open keeps the first lost context as the page owner', () => {
+    const lost = canvasView.slice(canvasView.indexOf('const handleContextLost ='), canvasView.indexOf('const handleContextRestored ='));
+    expect(lost).toContain('if (!contextRestorePendingRef.current) {\n        contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;');
+    expect(lost.indexOf('contextRestorePendingRef.current = true;')).toBeGreaterThan(lost.indexOf('contextResourceOwnerRef.current = compositorRef'));
+  });
+
+  it('finding 5: a re-open that put covered tabs back at the checkpoint tells the person, Undo included', () => {
+    const settle = canvasView.slice(canvasView.indexOf('const settleReopen'), canvasView.indexOf('} catch (error) {', canvasView.indexOf('const settleReopen')));
+    expect(settle).toContain('if (outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));');
   });
 
   it('drops open sources once a checkpoint covers their documents', () => {

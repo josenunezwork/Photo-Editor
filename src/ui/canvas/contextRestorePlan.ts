@@ -396,6 +396,8 @@ export type ContextReopenPlan<Tab extends ContextRestoreTab> =
     readonly publish: boolean;
     /** Covered tabs as checkpointed, re-opened and empty tabs as they are now, in the current order. */
     readonly tabs: readonly Tab[];
+    /** The tabs the checkpoint restores (every covered tab), whether or not they moved since. */
+    readonly coveredTabIds: readonly string[];
     readonly activeTabId: string;
     readonly freshHistoryTabIds: readonly string[];
   }
@@ -429,9 +431,14 @@ export function planContextReopen<Tab extends ContextRestoreTab>(input: ContextR
     const isActive = current.id === input.currentActiveTabId;
     const document = (isActive ? input.currentActiveDocument : current.session?.document ?? null) as ContextReopenDocument | null;
     const history = isActive ? input.currentActiveHistory ?? current.session?.history : current.session?.history;
-    if (!document) continue;
     const captured = capturedById.get(current.id);
     const capturedDocumentId = captured?.session?.document?.id ?? null;
+    if (!document) {
+      // A captured photo whose tab is now empty was closed or cleared: its
+      // resources would come back with the snapshot under no live document.
+      if (capturedDocumentId !== null) replacedCapturedTab = true;
+      continue;
+    }
     if (captured && capturedDocumentId === document.id) {
       covered.push({ current, captured });
       continue;
@@ -482,5 +489,9 @@ export function planContextReopen<Tab extends ContextRestoreTab>(input: ContextR
 
   const capturedFor = new Map(covered.map(({ current, captured }) => [current.id, captured]));
   const tabs = input.currentTabs.map((tab) => capturedFor.get(tab.id) ?? tab);
-  return { kind: 'reopen', reopen, restoreSnapshot, publish, tabs, activeTabId: input.currentActiveTabId, freshHistoryTabIds };
+  return {
+    kind: 'reopen', reopen, restoreSnapshot, publish, tabs,
+    coveredTabIds: covered.map(({ current }) => current.id),
+    activeTabId: input.currentActiveTabId, freshHistoryTabIds,
+  };
 }

@@ -103,7 +103,7 @@ import {
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
-import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenRequest } from './contextRestoreApply';
+import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -3019,9 +3019,14 @@ export function CanvasView() {
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
+      // A loss while a restore is still pending (an async re-open) keeps the
+      // first lost context as the owner of the cold pages: the new compositor
+      // holds none of them, and the stale re-open sees the halt and writes nothing.
+      if (!contextRestorePendingRef.current) {
+        contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;
+        contextResourceOwnerRef.current?.suspendPaging();
+      }
       contextRestorePendingRef.current = true;
-      contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;
-      contextResourceOwnerRef.current?.suspendPaging();
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
@@ -3270,22 +3275,23 @@ export function CanvasView() {
       if (reopening && contextReopen) {
         // Only this restore may settle it: a later loss, teardown or new context
         // replaces compositorRef and the late result is dropped.
-        const settleReopen = (reopened: boolean) => {
+        const settleReopen = (outcome: ContextReopenOutcome) => {
           if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;
           contextRestorePendingRef.current = false;
-          if (reopened && !compositor.isContextLost()) {
+          if (outcome.kind === 'reopened' && !compositor.isContextLost()) {
             contextResourceOwnerRef.current = null;
             renderHaltedRef.current = false;
             dirtyRef.current = true;
             setEngineError(null);
+            if (outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
           } else {
             renderHaltedRef.current = true;
             setEngineError(engineDegradedState());
           }
         };
         void reopenContextFromSources(contextReopen).then(
-          (outcome) => settleReopen(outcome.kind === 'reopened'),
-          () => settleReopen(false),
+          settleReopen,
+          () => settleReopen({ kind: 'none', reason: 'reopen-failed' }),
         );
       }
     } catch (error) {
