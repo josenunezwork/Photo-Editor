@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "320f50e04d2f3ace2e3e848f293f78553a236b25",
-  "editorRevision": "320f50e04d2f3ace2e3e848f293f78553a236b25",
+  "qualifiedBase": "7c1d702f76216324f00a22c8364a8ebeca50f39a",
+  "editorRevision": "7c1d702f76216324f00a22c8364a8ebeca50f39a",
   "files": [
     {
       "path": "index.html",
@@ -2986,8 +2986,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "44c3cd77d8f15bda9bb581840d292b15f7f2b1c022e26ba4cb6bedd99fd4fa3f",
-      "bytes": 64769
+      "sha256": "6f223965c8330d83eba5f81eebf6880cf73432908bb952e2162e97e94d1db797",
+      "bytes": 66549
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
@@ -3121,8 +3121,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "e20c2ce4098ff108e30b19dec042e82c12b720ac56a2ceab0f4bc604a8e5c575",
-      "bytes": 30736
+      "sha256": "4ce930627d4ce5da5d8aabae9ac68c1ee51ae71c7052e5a94ba6d97bd7e3622c",
+      "bytes": 41181
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
@@ -3171,8 +3171,8 @@
     },
     {
       "path": "src/engine/incrementalResourceCheckpoint.ts",
-      "sha256": "a2539b0c5e3ae8b5ab1cea0744bf25074536103665f4bb91e73c7df4bed52a68",
-      "bytes": 10426
+      "sha256": "03da2c760500ca36f1de7e26babf00617697892cad20b61012ca7bd3246fce47",
+      "bytes": 10930
     },
     {
       "path": "src/engine/layerStylePresets.ts",
@@ -5851,7 +5851,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "860fdf7de4d154fb0dad080ccc248e535cc4fba09d05545e9e8c151eb34eaeb6",
+      "sha256": "e8342760c21a68d4cf198174af30e1e21ee73af512fc0e393590ea35832fb3d7",
       "bytes": 14643
     },
     {
@@ -5896,13 +5896,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "fa5afb1702f627c3f9e78c46ab48d48f6463783b7144827abdfcc876bcd7409e",
-      "bytes": 30695
+      "sha256": "98f67221e8b71535cd8d4384a36170e286a6188fea90e1bb4aefeba7e371968c",
+      "bytes": 34201
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
-      "sha256": "d02336483d6639c4df940ea45ceb5500fa5115b7f04bb47ad3ace84dd26c9cf0",
-      "bytes": 4477
+      "sha256": "349c418d32cd0f3efaaac24dfb7292695b2f0de9c4ea74d1ff03a5f5b2c7058a",
+      "bytes": 5727
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -14456,8 +14456,8 @@
     },
     {
       "path": "src/ui/canvas/snapshot/snapshotEncode.ts",
-      "sha256": "8dc3b28bec465d14bc9c7cfb661a509208bdb8ac1c4587b332ec84ce9109648a",
-      "bytes": 6601
+      "sha256": "97d6e246b656d27ae73dd0aff51bdf896f080cc818f679fb65e601b4d10c2799",
+      "bytes": 6867
     },
     {
       "path": "src/ui/canvas/snapshot/snapshotLayerHydration.ts",
@@ -17211,8 +17211,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckStripCopy.ts",
-      "sha256": "2086aecfcb5062c178046feade93454709eb69905b7cd573d14d89b9ea48765d",
-      "bytes": 4399
+      "sha256": "5d56c5a9b159c288defc4d8edf5e4a7aa4af1a1c21f1d556a45075f6870dae11",
+      "bytes": 4513
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueKeepAllReady.ts",
@@ -17831,8 +17831,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodNeedCheckModel.ts",
-      "sha256": "b2826218a2842003fdf8f9409df58ab3eebf7ca165a47466a545415e9e55f1fe",
-      "bytes": 39183
+      "sha256": "a7b136035bcbf8f15b1235980df002311063b879e477716d85d124577a64afa8",
+      "bytes": 39512
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodPreviewThumb.ts",
@@ -17971,13 +17971,13 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodTeachStepFlow.ts",
-      "sha256": "fba84f47ca8dfaa21fa00569f5f3daf25710e794d200121a3ec0b13c63301045",
-      "bytes": 44174
+      "sha256": "75dd2c9a3f63f86a697d8b86d9255433a8eca2ccb6a37fe53b8de5fca965b7b4",
+      "bytes": 44206
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "82feacbcb405ff33c796fe65d51dc19bc2329ae5321cd6e34d31a71c5b7ade99",
-      "bytes": 67751
+      "sha256": "5e8c226db2f3ef65973c7c793741d6cf767d11cc80905de6e2f9782eb73e4a36",
+      "bytes": 68123
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsRunScopeCopy.ts",

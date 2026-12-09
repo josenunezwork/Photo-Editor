@@ -1,6 +1,0 @@
-{
-  "lane": "mtc-person",
-  "files": ["src/lib/automation/generalImage/methodLocalSam.ts"],
-  "kind": "identity-change",
-  "reason": "Subject holds change: the object-model route now sets aside a bundled person-model mask lying on the product when SAM 3.1 confidently finds no person or animal (a product photo held as person-or-animal is admitted), and a SAM hasMore answer for person/animal refuses only when its returned detections are confident."
-}

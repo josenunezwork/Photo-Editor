@@ -1,4 +1,4 @@
-# Draft ADR: the context-loss checkpoint keeps RGBA16F colour as half bits
+# ADR 0246 — Draft ADR: the context-loss checkpoint keeps RGBA16F colour as half bits
 
 Status: draft (lane r-ckpthalf, 2026-12-08)
 
