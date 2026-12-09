@@ -18,32 +18,28 @@ export {
 };
 export type { GeneralImagePaidEntryPointId, PendingPaidActionDescription, PendingPaidActionState };
 
-/** Computes and formats the disclosure copy for a paid entry point strictly from `describePendingPaidAction`. */
-export function pendingPaidActionSummary(state: PendingPaidActionState): string | null {
-  return formatPendingPaidActionDisclosure(describePendingPaidAction(state));
+/**
+ * Computes and formats the disclosure copy for a paid entry point strictly from `describePendingPaidAction`, worded by
+ * the one paid-cost formatter ("About $0.13 · never more than $1.50"); the typical cost is display only.
+ */
+export function pendingPaidActionSummary(state: PendingPaidActionState, typicalImageMicros: number | null = null): string | null {
+  return formatPendingPaidActionDisclosure(describePendingPaidAction(state), typicalImageMicros);
 }
 
 /**
- * Formats the single money line next to the Send card's Send button from the shared `describePendingPaidAction`
- * images-and-hold summary, appending the remaining allowance ("of $2.00") and settled typical cost when known.
+ * Formats the single money line next to the Send card's Send button: the shared paid-cost line, followed by the
+ * remaining allowance ("· $2.00 left") when known. The typical cost already sits in the shared line.
  */
 export function formatSendCardPaidHoldDisclosure(
   baseSummary: string | null | undefined,
   remainingAllowanceMicros: number | null | undefined,
-  typicalImageMicros: number | null | undefined = null,
 ): string | null {
   if (!baseSummary) return null;
   const remaining = remainingAllowanceMicros !== null && remainingAllowanceMicros !== undefined
     && Number.isSafeInteger(remainingAllowanceMicros) && remainingAllowanceMicros >= 0
-    ? ` of ${generalImageMoney(remainingAllowanceMicros, 'left')}`
+    ? ` · ${generalImageMoney(remainingAllowanceMicros, 'left')} left`
     : '';
-  const typical = typicalImageMicros !== null && typicalImageMicros !== undefined
-    && Number.isSafeInteger(typicalImageMicros) && typicalImageMicros > 0
-    ? ` · usually about ${generalImageMoney(typicalImageMicros)}`
-    : '';
-  // "Held" read as already charged: say it is a reservation and that only the reported use is paid.
-  const reserved = baseSummary.replace(/ held( in total)?$/u, ' reserved$1, you pay only what is used');
-  return `${reserved}${remaining.replace(/ of (.+)$/u, ' · $1 left')}${typical}`;
+  return `${baseSummary}${remaining}`;
 }
 
 /** Shared adjacent hold disclosure rendered beside every control that can start paid image work. */

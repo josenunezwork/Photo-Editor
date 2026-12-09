@@ -74,9 +74,15 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   stop: 'Stop',
   draftVersionGroup: 'Draft version',
   localDraftToggle: 'Local ($0)',
-  enhancedDraftToggle: (amount: string) => `Enhanced (${amount})`,
+  /** The Enhanced toggle carries its own cost: the settled charge, or the usual charge while it settles. */
+  enhancedDraftToggle: (amount: string) => `Enhanced · ${amount}`,
+  enhancedDraftToggleAbout: (amount: string) => `Enhanced · about ${amount}`,
   enhancedDraftReady: 'Enhanced',
   settledSpendOfCap: (spent: string, cap: string) => `${spent} of ${cap}`,
+  /** The spend pill names what was paid for and how many paid tries it took; the panel hides it at $0. */
+  settledImageSpend: (spent: string, tries: number) => tries > 0
+    ? `${spent} image generation · ${tries === 1 ? '1 try used' : `${String(tries)} tries used`}`
+    : `${spent} image generation`,
   zeroOutsideBadge: '0 pixels changed outside',
   loupeOpen: 'Inspect at 1:1',
   loupeShort: '1:1',
@@ -155,4 +161,17 @@ export function generalImagePhotoWorkStep(
   if (phase === 'experimenting') return 'painting';
   if (phase === 'planning') return hasRequirements ? 'planning' : 'reading';
   return 'painting';
+}
+
+/** The spend pill under a paid draft: what was paid for and the tries used ("$0.13 image generation · 1 try used"); none at $0. */
+export function generalImageSettledSpendPill(settledMicros: number, triesUsed: number): string | null {
+  if (!Number.isSafeInteger(settledMicros) || settledMicros <= 0) return null;
+  return GENERAL_IMAGE_CANVAS_RESULT_COPY.settledImageSpend(generalImageMoney(settledMicros), Math.max(0, Math.floor(triesUsed)));
+}
+
+/** The Enhanced toggle with its own cost: the settled charge, else the usual charge while the charge settles. */
+export function generalImageEnhancedToggleLabel(settledMicros: number, typicalMicros: number | null): string {
+  if (Number.isSafeInteger(settledMicros) && settledMicros > 0) return GENERAL_IMAGE_CANVAS_RESULT_COPY.enhancedDraftToggle(generalImageMoney(settledMicros));
+  if (typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0) return GENERAL_IMAGE_CANVAS_RESULT_COPY.enhancedDraftToggleAbout(generalImageMoney(typicalMicros));
+  return GENERAL_IMAGE_CANVAS_RESULT_COPY.enhancedDraftReady;
 }

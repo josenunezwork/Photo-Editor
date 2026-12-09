@@ -210,7 +210,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(accentButtons()[0]!.textContent).toContain(COPY.keep);
 
     // Ruling 4: the one way to continue states 1 image and the held amount before click, once in the view.
-    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('Never more than $1.50');
     expect(document.querySelectorAll('[data-general-image-paid-hold]')).toHaveLength(1);
 
     fireEvent.click(continueRequest);
@@ -234,7 +234,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     await waitFor(() => expect(screen.getByText(SETUP_COPY.workerReady)).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
     expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
-    await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held'));
+    await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('Never more than $1.50'));
 
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
@@ -260,7 +260,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
 
     // ASKTOUR2: the failure card's Try Again is the one retry after a failure; it discloses the same hold.
     expect(screen.queryByRole('button', { name: COPY.startAgain })).toBeNull();
-    expect(document.querySelector('[data-general-image-paid-hold="failure-retry"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(document.querySelector('[data-general-image-paid-hold="failure-retry"]')?.textContent).toBe('Never more than $1.50');
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     expect(vi.mocked(task.controller.start).mock.calls[1]![0].candidateCount).toBe(1);
@@ -329,7 +329,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     // $0.50 left of $2.00 -> Continue Request disabled!
     const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
     expect(continueRequest.disabled).toBe(true);
-    expect(card.textContent).toContain('$0.50 left of $2.00; one image needs $1.50 held.');
+    expect(card.textContent).toContain('$0.50 left of $2.00; one image needs room for up to $1.50.');
 
     // Clear control lives inside Details, states the amount, and calls clearUnconfirmedHold only on explicit click.
     const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
@@ -367,7 +367,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     });
 
     const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]')!;
-    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(document.querySelector('[data-general-image-paid-hold="continue"]')?.textContent).toBe('Never more than $1.50');
     // The paid best-of-three path was retired; even a controller that still exposes the method gets no button or 3-image hold.
     expect(card.querySelector('[data-general-image-make-three-options="true"]')).toBeNull();
     expect(card.querySelector('[data-general-image-paid-hold="make-three"]')).toBeNull();
@@ -402,7 +402,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     const continueRequest = screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement;
     expect(continueRequest.disabled).toBe(true);
     expect(document.querySelector('[data-general-image-terminal-summary="true"]')?.textContent).toContain(
-      '$0.21 left of $2.00; one image needs $1.50 held.',
+      '$0.21 left of $2.00; one image needs room for up to $1.50.',
     );
   });
 
@@ -655,8 +655,8 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     });
 
     const actionBar = document.querySelector<HTMLElement>('[data-general-image-action-bar="true"]')!;
-    expect(actionBar.querySelector('[data-general-image-paid-hold="proceed"]')?.textContent).toBe('1 image · up to $1.50 held');
-    expect(actionBar.querySelector('[data-general-image-paid-hold="send"]')?.textContent).toBe('1 image · up to $1.50 held');
+    expect(actionBar.querySelector('[data-general-image-paid-hold="proceed"]')?.textContent).toBe('Never more than $1.50');
+    expect(actionBar.querySelector('[data-general-image-paid-hold="send"]')?.textContent).toBe('Never more than $1.50');
     expect(document.querySelector('[data-general-image-result-headline]')?.textContent).toContain('(2 of 3 sent)');
   });
 
@@ -802,7 +802,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     const retries = screen.getAllByRole('button', { name: /^(Start Again|Try Again)$/u }) as HTMLButtonElement[];
     expect(retries).toHaveLength(1);
     expect(retries[0]!.disabled).toBe(true);
-    expect(document.body.textContent).toContain('$0.70 left of $2.00; one image needs $1.50 held.');
+    expect(document.body.textContent).toContain('$0.70 left of $2.00; one image needs room for up to $1.50.');
     void card;
 
     // Even attempting clicks must never create a fresh $2.00 assignment or dispatch another $1.50 hold.
@@ -932,7 +932,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
         expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
 
         // Disclosed Start at $2.00 must NOT be disabled by the launch lock refusal.
-        await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held'));
+        await waitFor(() => expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('Never more than $1.50'));
         const startButton = screen.getByRole('button', { name: COPY.start }) as HTMLButtonElement;
         expect(startButton.disabled).toBe(false);
 
@@ -1030,7 +1030,8 @@ describe('ENGINEPANEL: one obvious next step per engine state', () => {
     expect(sentence).toMatch(/limit/u);
     expect(sentence).toMatch(/empty reply may retry once/u);
     // The image hold is the line above, said once.
-    expect(consent.textContent!.split('$1.50 held')).toHaveLength(2);
+    expect(consent.textContent!.split(/never more than \$1\.50/iu)).toHaveLength(2);
+    expect(consent.textContent).not.toMatch(/ held/u);
     expect(sentence).not.toContain('held for each image');
   });
 });
