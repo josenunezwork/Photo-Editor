@@ -142,3 +142,39 @@ it('saves one note per retried photo on the job, which a reload reads back as th
   expect(noted).toEqual([3, 5]);
   expect(noted).toEqual(retriedInRun);
 });
+
+it('saves no second note for a photo the job already has one for, as after a reload or in another tab', async () => {
+  // A reload starts with no memory of the earlier run's retries.
+  vi.resetModules();
+  const { applyProjectMethodItems } = await import('./projectMethodApplyParallel');
+  const [sample] = await sampleTestSources(1);
+  const extra = Array.from({ length: 5 }, (_, index) => ({ ...sample!, identity: `catalogue-photo-${index + 3}` }));
+  const s = await methodJobTestSetup(() => 1_000, false, extra);
+  const claim = await s.database.claim('method-job', 'tab', 10_000);
+  if (claim.status !== 'claimed') throw new Error('Expected a claim.');
+  const parsed = await readProjectMethodPlan(claim.job.plan);
+  const candidate = async (ordinal: number): Promise<ProjectMethodWorkerOutcome> => {
+    const target = parsed.scope.targets[ordinal]!;
+    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
+      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
+    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+    return { kind: 'candidate', record: await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
+  };
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+  // Photo 3 passes on its second worker; photo 5 fails on both and is skipped. Both needed another worker.
+  await s.database.appendEvent(claim.job.id, claim.fence, { type: 'info', message: projectMethodWorkerRetryNote(3) });
+  stubWorkers((ordinal, attempt) => (ordinal === 3 && attempt === 0) || ordinal === 5 ? 'throw' : candidate(ordinal));
+  const append = vi.spyOn(s.database, 'appendEvent');
+
+  expect(await applyProjectMethodItems({
+    parsed, job: (await s.database.load(claim.job.id)).job!, fence: claim.fence, database: s.database, readProject: async () => s.project,
+    browserWorker: { ensureReadPermission: async () => false }, capabilitySessions: new Map(), effectiveMarkSet: null,
+    photoSetDigest: '0'.repeat(64), markCheckError: null, guard: { assertActive: () => undefined },
+  })).toEqual({ stopped: false, markCheckError: null });
+
+  await vi.waitFor(() => expect(append).toHaveBeenCalledTimes(1));
+  await Promise.allSettled(append.mock.results.map(result => result.value));
+  const { events } = await s.database.listEvents(claim.job.id);
+  const noted = events.flatMap(event => event.payload.type === 'info' ? [projectMethodWorkerRetryOrdinal(event.payload.message)] : []);
+  expect(noted.sort()).toEqual([3, 5]);
+});

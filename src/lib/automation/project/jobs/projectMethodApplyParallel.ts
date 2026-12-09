@@ -6,7 +6,7 @@ import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import {
-  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, projectMethodWorkerRetryNote,
+  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, projectMethodWorkerRetryNote, projectMethodWorkerRetryOrdinal,
   ProjectMethodWorkerTimeoutError, runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
 } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
@@ -108,10 +108,21 @@ export async function applyProjectMethodItems(input: {
   // Saved so Review shows the retry count after a reload or in another tab. A note that cannot be written (a lost
   // lease, a full event list) costs only that count, never the run.
   let retryNoteRoom = database.policy.maxEventsPerJob - RETRY_NOTE_EVENT_RESERVE - job.nextEventSequence;
+  // The pool's own once-per-photo memory is per tab and evicted after 8 jobs, so the job's saved notes decide.
+  let savedNotes: Promise<Set<number>> | undefined;
+  const loadSavedNotes = () => savedNotes ??= database.listEvents(job.id).then(({ events }) => new Set(
+    events.flatMap(event => {
+      const noted = event.payload.type === 'info' ? projectMethodWorkerRetryOrdinal(event.payload.message) : null;
+      return noted === null ? [] : [noted];
+    })), () => new Set<number>());
   const noteRetry = (ordinal: number) => {
-    if (retryNoteRoom-- <= 0) return;
-    void Promise.resolve().then(() => database.appendEvent(job.id, fence, { type: 'info', message: projectMethodWorkerRetryNote(ordinal) }))
-      .catch(() => undefined);
+    void (async () => {
+      const saved = await loadSavedNotes();
+      if (saved.has(ordinal) || retryNoteRoom <= 0) return;
+      saved.add(ordinal);
+      retryNoteRoom--;
+      await database.appendEvent(job.id, fence, { type: 'info', message: projectMethodWorkerRetryNote(ordinal) });
+    })().catch(() => undefined);
   };
   const accept = async (result: AutomationJobMutationResult) => {
     if (result.status === 'updated') return true;
