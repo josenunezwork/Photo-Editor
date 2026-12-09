@@ -1,0 +1,6 @@
+{
+  "lane": "p-modeldl",
+  "files": ["src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"],
+  "kind": "equivalent",
+  "reason": "Adds an optional onProgress to loadSalientObjectModelBytes and onDownloadProgress to the runtime for first-use download progress. Without a listener the body is still read with arrayBuffer(); with one it is streamed and concatenated to the same bytes, and the unchanged length and SHA-256 check still decides acceptance. Cache lookup, inference, parity check and outputs are untouched, so no saved Look can produce different output or holds."
+}

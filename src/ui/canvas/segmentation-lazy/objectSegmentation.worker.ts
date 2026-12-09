@@ -3,6 +3,7 @@ import { readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { ObjectSegmentationRuntime } from './objectSegmentationRuntime';
 import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from '@/lib/segmentation/objectSegmentationPort';
+import type { ObjectModelDownloadMessage } from '@/lib/segmentation/objectModelDownload';
 
 let objectModel: ObjectSegmentationRuntime | null = null;
 let peopleModel: LocalSegmentationRuntime | null = null;
@@ -38,7 +39,9 @@ self.onmessage = ({ data }: MessageEvent<ObjectSegmentationControl>) => {
     const environment = self as typeof self & { Module?: { locateFile?: (path: string) => string } };
     environment.Module = { locateFile: path => new URL(path, wasmUrl).href };
   }
-  objectModel ??= new ObjectSegmentationRuntime({ wasmUrl });
+  // The page hears about a first-use download whichever connection (the page's own, or a batch worker's) caused it.
+  objectModel ??= new ObjectSegmentationRuntime({ wasmUrl,
+    onDownloadProgress: progress => self.postMessage({ kind: 'model-download', progress } satisfies ObjectModelDownloadMessage) });
   peopleModel ??= new LocalSegmentationRuntime({ wasmUrl });
   const controller = new AbortController();
   connections.set(id, { port, controller });

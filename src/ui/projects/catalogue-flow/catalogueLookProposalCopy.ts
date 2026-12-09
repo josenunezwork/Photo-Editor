@@ -22,6 +22,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   otherSizes: (count: number) => count === 1 ? '1 photo is a different size. It stays at its own size and waits for your check.'
     : `${count} photos are a different size. They stay at their own size and wait for your check.`,
   choosingSamples: 'Choosing three sample photos…',
+  /** The first look on this device fetches its model once; the size is the download's own total, in decimal MB. */
+  downloadingModel: ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
+    `Downloading the look model (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`,
   trying: (done: number, total: number) => `Trying the look on sample ${Math.min(done + 1, total)} of ${total}…`,
   replacing: (from: string, to: string) => `${from} did not suit the look, so ${to} is tried instead.`,
   wideningMargin: 'Making room so no product is enlarged…',
