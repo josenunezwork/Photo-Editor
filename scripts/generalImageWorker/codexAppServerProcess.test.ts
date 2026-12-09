@@ -195,6 +195,7 @@ describe('Codex app-server lifecycle', () => {
     const { run, events } = await fixture('usage-limit');
     const result = await run();
     expect(result.usageLimited).toBe(true);
+    expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.receipt).toMatchObject({ failure: 'protocol-error', protocolFailure: { category: 'error', serverError: 'usageLimitExceeded', serverWillRetry: true } });
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
@@ -204,7 +205,7 @@ describe('Codex app-server lifecycle', () => {
     const { run, events } = await fixture('billing');
     const result = await run();
     expect(result.receipt.protocolFailure).toMatchObject({ httpStatus: 402, serverWillRetry: true });
-    expect(codexAppServerRefusalCause(result)).toBe('provider-rate-limited');
+    expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });

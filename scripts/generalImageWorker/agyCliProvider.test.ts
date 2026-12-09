@@ -257,6 +257,17 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(said.mock.calls).toEqual([[AGY_CLI_NOT_SIGNED_IN], [AGY_CLI_USAGE_LIMIT]]);
   });
 
+  it('names a used-up quota apart from a rate limit and still reports the usage limit once', async () => {
+    const said = vi.fn();
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true, quotaExhausted: true })
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true });
+    const provider = backend({ onUnavailable: said });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-quota' });
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-rate-limited' });
+    expect(said.mock.calls).toEqual([[AGY_CLI_USAGE_LIMIT]]);
+  });
+
   it('latches uncertain cleanup and refuses later turns or readiness', async () => {
     vi.mocked(verifyAgyExecutable).mockRejectedValueOnce(new AgyCliCleanupUncertainError());
     const provider = backend();

@@ -389,11 +389,13 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             }
             const refusalCause = result.notSignedIn
               ? 'provider-auth'
-              : result.usageLimited
-                ? 'provider-rate-limited'
-                : processReceipt.failure === 'deadline'
-                  ? 'turn-deadline'
-                  : null;
+              : result.quotaExhausted
+                ? 'provider-quota'
+                : result.usageLimited
+                  ? 'provider-rate-limited'
+                  : processReceipt.failure === 'deadline'
+                    ? 'turn-deadline'
+                    : null;
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
             const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, detail, refusalCause);

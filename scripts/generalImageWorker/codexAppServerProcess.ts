@@ -92,7 +92,7 @@ export interface CodexAppServerResult {
 
 export function codexAppServerRefusalCause(result: CodexAppServerResult): GeneralImageModelRefusalCause | null {
   const { receipt } = result;
-  if (result.usageLimited) return 'provider-rate-limited';
+  if (result.usageLimited) return 'provider-quota';
   if (receipt.groupAbsent !== true || receipt.workspaceRemoved !== true) return null;
   if (receipt.failure === 'deadline') return 'turn-deadline';
   if (receipt.failure === 'inactivity' || receipt.failure === 'stdin-error') return 'provider-unavailable';

@@ -24,7 +24,7 @@ export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): bo
 }
 
 /** Refusal causes a repeat of the same Start cannot cure: the request, the limit or the key has to change first. */
-const UNCURED_BY_RETRY = new Set<GeneralImageModelRefusalCause>(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth']);
+const UNCURED_BY_RETRY = new Set<GeneralImageModelRefusalCause>(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-quota']);
 
 /**
  * A `partial` request that holds no result: the controller ends a refused model turn as `partial` even before any

@@ -59,14 +59,14 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
       'schema-rejected': 'This looks like a compatibility issue in GIMPshop Web rather than your sign-in or setup. Download a diagnostic to share when reporting it.',
       'provider-rejected': 'Change the request before trying again. You can download a diagnostic to share when asking for help.',
       'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Request.',
-      // One cause covers a busy service and a used-up quota until the engine reports them apart; waiting fixes only the first.
-      'provider-rate-limited': 'Wait a few minutes, then choose Try Again. If it keeps happening, the model’s usage quota may be used up until it resets; restart the engine with a different model to carry on now.',
+      'provider-rate-limited': 'Wait a few minutes, then choose Try Again.',
+      'provider-quota': 'Restart the engine with a different model to carry on now, or wait until the quota resets and choose New Request.',
       'provider-unavailable': 'Choose Try Again in a moment; if it keeps happening, check that the engine is still running.',
       'turn-deadline': 'Choose Try Again in a moment. If it keeps happening, start a new request with fewer changes.',
     },
     /** The retryable causes when Try Again is not on offer (a partial result, or choices changed since Start). */
     modelRefusalFresh: {
-      'provider-rate-limited': 'Wait a few minutes, then choose New Request. If it keeps happening, the model’s usage quota may be used up until it resets; restart the engine with a different model to carry on now.',
+      'provider-rate-limited': 'Wait a few minutes, then choose New Request.',
       'provider-unavailable': 'Choose New Request in a moment; if it keeps happening, check that the engine is still running.',
       'turn-deadline': 'Choose New Request in a moment, or narrow the request.',
     },

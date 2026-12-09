@@ -119,11 +119,11 @@ export interface CodexProcessReceipt { readonly pid: number | null; readonly exi
 export interface CodexProcessResult { readonly stdout: Uint8Array; readonly lastMessage: Uint8Array; readonly receipt: CodexProcessReceipt; /** Closed diagnostics from failed events. The failed stream itself is not returned. */ readonly usageLimited?: true; readonly providerHttpStatus?: number; readonly schemaRejected?: true }
 
 export function codexProviderStatusCause(status: number | undefined): GeneralImageModelRefusalCause | null {
-  return status === 402 ? 'provider-rate-limited' : status === undefined ? null : generalImageModelRefusalCauseForStatus(status);
+  return status === 402 ? 'provider-quota' : status === undefined ? null : generalImageModelRefusalCauseForStatus(status);
 }
 
 export function codexProcessRefusalCause(result: CodexProcessResult): GeneralImageModelRefusalCause | null {
-  if (result.usageLimited) return 'provider-rate-limited';
+  if (result.usageLimited) return 'provider-quota';
   if (result.schemaRejected) return 'schema-rejected';
   if (!result.receipt.groupAbsent || !result.receipt.workspaceRemoved) return null;
   if (result.receipt.failure === 'deadline') return 'turn-deadline';
