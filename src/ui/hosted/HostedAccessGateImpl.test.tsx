@@ -535,8 +535,8 @@ describe('HostedAccessGateImpl admission states', () => {
     hostedMocks.accessSession.mockResolvedValue(accessGrant());
     const showToast = vi.fn();
     function Seat() {
-      const registry = useCanvasActionsRegistry();
-      useEffect(() => { registry.setActions({ showToast } as unknown as CanvasActions); }, [registry.setActions]);
+      const { setActions } = useCanvasActionsRegistry();
+      useEffect(() => { setActions({ showToast } as unknown as CanvasActions); }, [setActions]);
       return <EditorNoticeContentContext.Consumer>{notice => <section aria-label="Notice seat">{notice}</section>}</EditorNoticeContentContext.Consumer>;
     }
     renderGate(<CanvasActionsProvider><Seat /></CanvasActionsProvider>);
