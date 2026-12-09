@@ -1,14 +1,15 @@
 {
-  "base": "4ab9ca71ddbe11e863e359ea779e15e45bd964807e2050a015d0934c4ca987ef",
-  "accepted": "1a650080d75cb3d7648d91ce50558e969b87d8879e6c13e092eec6fda4e73dd0",
+  "base": "1a650080d75cb3d7648d91ce50558e969b87d8879e6c13e092eec6fda4e73dd0",
+  "accepted": "0b0b36920e74f10412231547b315d34e82bbbc1aab581ba46278aaa333752094",
   "declarations": [
     {
-      "lane": "mtc-beige2",
+      "lane": "mtc-lowsam",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/automation/project/jobs/projectMethodTypes.ts"
       ],
       "kind": "identity-change",
-      "reason": "The plain-backdrop studio-sweep arm falls back to the mid-tone sweep field for warm paper (beige, kraft) when the default field refuses the border, and holds the photo when the matte encloses paper-coloured pixels (closed handle, tone-on-tone product). A beige-paper photo a saved Look held can now produce a matte. Photos where the default field fits are byte-identical (pinned pale-sweep hash in plainBackgroundCutoutWarmPaper.test.ts)."
+      "reason": "A smooth-backdrop hold on a quiet studio backdrop whose product is too close in tone to it now records low-contrast instead of not-separated (smoothBackdropRefusalReason). projectMethodTypes.ts adds low-contrast to POINT_CUTOUT_FAILURES so that hold keeps the point-repair offer it had (strict parity with not-separated, tested). Admitted mattes and every other hold are unchanged; saved Looks whose proofs held such a photo record a different reason."
     }
   ],
   "legacyIdentity": []

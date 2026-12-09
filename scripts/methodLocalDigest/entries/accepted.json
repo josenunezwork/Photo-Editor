@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 14,
+  "epoch": 15,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -19,8 +19,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "row": "98f67221e8b71535cd8d4384a36170e286a6188fea90e1bb4aefeba7e371968c",
-      "accepted": "98f67221e8b71535cd8d4384a36170e286a6188fea90e1bb4aefeba7e371968c"
+      "row": "fd555db0146579ecbecdb2e4fe79f01ce6d2ea1902ed6680c56c43146589d471",
+      "accepted": "fd555db0146579ecbecdb2e4fe79f01ce6d2ea1902ed6680c56c43146589d471"
     },
     {
       "file": "src/lib/automation/generalImage/methodSamProtocol.ts",
@@ -259,8 +259,8 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",
-      "row": "28b7719c4e0bf131eefcfaf706044abeb0f4f2b9eb4247fe2087c330af3d36c7",
-      "accepted": "28b7719c4e0bf131eefcfaf706044abeb0f4f2b9eb4247fe2087c330af3d36c7"
+      "row": "a66ff833b15845934ab2fbea3f3fdf332b869376772652ce0721d4f72e00295f",
+      "accepted": "a66ff833b15845934ab2fbea3f3fdf332b869376772652ce0721d4f72e00295f"
     },
     {
       "file": "src/lib/automation/project/jobs/types.ts",
