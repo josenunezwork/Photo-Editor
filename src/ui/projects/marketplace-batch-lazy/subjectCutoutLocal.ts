@@ -1,6 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { assessCutout, chooseMarketplaceCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { assessCutout, chooseMarketplaceCutout, plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import {
   guidedMaskIsolatesSingleProduct,
@@ -19,7 +19,7 @@ import {
   refineSubjectCutout,
   subjectCutoutGrid,
 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
-import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { faceGridIsProductMarkV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 export type { SubjectCutoutHint, SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
@@ -216,6 +216,12 @@ export async function computeSubjectCutout(
     unavailable = true;
   }
   signal.throwIfAborted();
+  // A weak face-skin speck on a plain-backdrop product (a watch dial, jewellery) is not a person: it must not mark
+  // the photo as a portrait or switch the cutout to person safety.
+  if (faceGrid?.portraitEvidence === false) {
+    const product = plainBackgroundCutout({ width: pixels.width, height: pixels.height, data: pixels.rgba });
+    if (product && faceGridIsProductMarkV1(faceGrid, pixels.width, pixels.height, product, alpha)) faceGrid = null;
+  }
   options?.onFaceGrid?.(faceGrid);
 
   const finish = (outcome: SubjectCutoutOutcome): SubjectCutoutOutcome => {
