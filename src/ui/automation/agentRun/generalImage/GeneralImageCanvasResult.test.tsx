@@ -16,7 +16,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASO
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
 
 /** The words the tooltip on `element` shows once it takes focus. */
-async function tipOf(element: Element): Promise<string> {
+async function tipOf(element: Element, via: 'focus' | 'pointer' = 'focus'): Promise<string> {
   const closeAll = async () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
@@ -24,7 +24,7 @@ async function tipOf(element: Element): Promise<string> {
   await closeAll();
   // A button takes focus; a plain label or dot is reached by the pointer (no pointerLeave: jsdom has no layout, which
   // Radix's exit-side maths needs).
-  if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
+  if (element.tagName === 'BUTTON' && via === 'focus') act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
   const text = (await screen.findByRole('tooltip')).textContent ?? '';
   await closeAll();
   if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).blur(); });
@@ -176,14 +176,26 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     const controls = [
       [COPY.holdBefore, COPY.holdBefore, ASK_ARIA_KEYS.before, ASK_ARIA_KEYS.before],
       [props.keepLabel!, COPY.keep, ASK_ARIA_KEYS.keep, ASK_ARIA_KEYS.keep],
-      [COPY.discard, COPY.discard, ASK_ARIA_KEYS.discard, 'Esc'],
     ] as const;
     for (const [name, label, ariaKey, hint] of controls) {
       const button = within(layer).getByRole('button', { name });
       expect(button.getAttribute('title')).toBeNull();
-      expect(await tipOf(button)).toBe(askKeyTitle(label, hint));
+      expect(await tipOf(button, 'focus')).toBe(askKeyTitle(label, hint));
       expect(button.getAttribute('aria-keyshortcuts')).toBe(ariaKey);
     }
+    // Discard has no tooltip (one would spend the first Esc on closing itself): its key is shown beside the button, and
+    // the button's text and name stay exactly its label.
+    const discard = within(layer).getByRole('button', { name: COPY.discard });
+    expect(discard.getAttribute('title')).toBeNull();
+    expect(discard.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.discard);
+    expect(discard.textContent).toBe(COPY.discard);
+    expect(discard.querySelector('kbd')).toBeNull();
+    expect(discard.parentElement!.querySelector('kbd[aria-hidden="true"]')?.textContent).toBe('Esc');
+    fireEvent.pointerMove(discard, { pointerType: 'mouse' });
+    act(() => discard.focus());
+    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => discard.blur());
     const before = within(layer).getByRole('button', { name: COPY.holdBefore });
     const hold = reviewRef.current!.holdBefore;
     act(() => hold(true));
@@ -799,7 +811,8 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
     try {
       view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
       expect(onViewChange).not.toHaveBeenCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: true }));
-      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-1', comparing: true, split: 35 }));
+      // What is on the photo meanwhile: the split is hidden, so Compare reads off, under the draft an Undo would remount.
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: false, split: 0 }));
       await act(async () => finishDecode());
       expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: false, split: 0 }));
     } finally {
@@ -891,22 +904,18 @@ describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () =
     expect(discard).toHaveProperty('disabled', true);
     const described = (heldKeep.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
     expect(described).toContain(reason);
-    // The tooltip trigger is a wrapper that still takes pointer events, never the disabled button itself.
+    // The tooltip trigger is a wrapper that still takes pointer events, never the disabled button itself. Discard has
+    // no tooltip, so nothing needs a wrapper there.
     expect(heldKeep.parentElement?.tagName).toBe('SPAN');
-    expect(discard.parentElement?.tagName).toBe('SPAN');
     expect(heldKeep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
   });
 
   it('gives each tooltip trigger a real box, so the tooltip sits over its button (never display: contents)', async () => {
     const { props } = show();
     const keep = screen.getByRole('button', { name: props.keepLabel! });
-    const discard = screen.getByRole('button', { name: COPY.discard });
-    for (const button of [keep, discard]) {
-      const classes = (button.parentElement?.className ?? '').split(/\s+/);
-      expect(classes).not.toContain('contents');
-      expect(classes).toContain('inline-flex');
-    }
-    expect(await tipOf(discard)).toBe(askKeyTitle(COPY.discard, 'Esc'));
+    const classes = (keep.parentElement?.className ?? '').split(/\s+/);
+    expect(classes).not.toContain('contents');
+    expect(classes).toContain('inline-flex');
     expect(await tipOf(keep)).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
   });
 });

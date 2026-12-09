@@ -744,6 +744,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const barRowRef = useRef<HTMLDivElement>(null);
   const closeLoupeRef = useRef<(() => boolean) | null>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const discardButtonRef = useRef<HTMLButtonElement>(null);
   const keepHoverRef = useRef(false);
   const keepFocusRef = useRef(false);
   const keepInteractionCallbackRef = useRef(onKeepInteractionChange);
@@ -788,19 +789,29 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     : { seedFor: null, ...CLOSED_LOUPE });
   // The one record of what is on the photo (Compare, split, loupe, and the draft they belong to). Every change writes it
   // inside the event or layout pass that makes it and tells the host at once, so a Discard in the next event snapshots
-  // the view as shown. While a swap decodes it is still the shown draft's; before the first paint, the seed's or defaults.
+  // the view as shown. Before the first paint it is the seed's or the defaults.
+  // While a new picture decodes over a shown one, the host is told what is visible instead: the incoming draft (the one
+  // an Undo remounts), Compare off (its split is hidden, and the paint resets it), and the loupe, which stays on screen.
   const viewChange = useRef(onViewChange);
   viewChange.current = onViewChange;
   const viewRef = useRef<GeneralImageCanvasView>(seed ?? defaultCanvasView(candidateId));
-  const updateView = (patch: Partial<GeneralImageCanvasView>) => {
-    const next = { ...viewRef.current, ...patch };
-    const previous = viewRef.current;
+  const swapIncomingRef = useRef<string | null>(null);
+  const reportedRef = useRef<GeneralImageCanvasView>(viewRef.current);
+  // Kept in a ref: it reads refs only, so the first closure is the only one any effect needs.
+  const reportViewRef = useRef(() => {
+    const incoming = swapIncomingRef.current;
+    const next = incoming === null ? viewRef.current : { ...viewRef.current, candidateId: incoming, comparing: false, split: 0 };
+    const previous = reportedRef.current;
     if (next.candidateId === previous.candidateId && next.comparing === previous.comparing && next.split === previous.split
       && next.loupeOpen === previous.loupeOpen && next.loupeMode === previous.loupeMode) return;
-    viewRef.current = next;
+    reportedRef.current = next;
     viewChange.current?.(next);
+  });
+  const updateView = (patch: Partial<GeneralImageCanvasView>) => {
+    viewRef.current = { ...viewRef.current, ...patch };
+    reportViewRef.current();
   };
-  useLayoutEffect(() => { viewChange.current?.(viewRef.current); }, []);
+  useLayoutEffect(() => { viewChange.current?.(reportedRef.current); }, []);
   const changeLoupe = (next: LoupeState) => {
     setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : { seedFor: previous.seedFor, ...next });
     updateView({ loupeOpen: next.open, loupeMode: next.mode });
@@ -903,6 +914,12 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   useLayoutEffect(() => {
     if (presented && swapPending) setRevealState('settled');
   }, [presented, swapPending]);
+  // Declared after the paint effect above, so a finished swap reports the reset view, not the masked one, last.
+  const swapIncoming = presented && swapPending ? requested.candidateId : null;
+  useLayoutEffect(() => {
+    swapIncomingRef.current = swapIncoming;
+    reportViewRef.current();
+  }, [swapIncoming]);
   const showControls = presented && controlsOnPhoto;
   const canReview = showControls && !swapPending;
   // A loupe taken off the photo (narrow window, no source) is forgotten, as it always was: it comes back closed.
@@ -968,8 +985,16 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   if (checkedAlternative) checks.push({ key: 'alternative', node: <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> });
   if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
   if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
-  const discardButton = <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-    aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>;
+  // Discard has no tooltip: an open (or still animating out) Radix tooltip spends the first Escape on closing itself,
+  // which is the very key its hint names. The key is shown beside the button instead, and described for a screen reader.
+  // The key sits next to the button, not in it, so the button's text stays exactly its label for anything that reads it.
+  // A click on the key is a click on Discard: it keeps focus on the button (inside the result) and never lands on nothing.
+  const discardButton = <span className="inline-flex items-center gap-1">
+    <button ref={discardButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+      aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>
+    <kbd aria-hidden="true" data-general-image-discard-key="true" className={`rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted ${busy ? '' : 'cursor-pointer'}`}
+      onMouseDown={event => { event.preventDefault(); if (!busy) discardButtonRef.current?.focus(); }}
+      onClick={() => { if (!busy) discardButtonRef.current?.click(); }}>Esc</kbd></span>;
   // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
   const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
   const keepButton = keepLabel ? <button type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
@@ -1099,11 +1124,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
-        {/* A disabled button takes no pointer or focus, so a span carries each tooltip and the button never remounts when
-            it greys out; the reason Keep is held also rides its description (the check line under the row), and Discard is
-            described by a hidden copy of its tooltip, since the tooltip describes the span, not the focused button. The span is
-            inline-flex, not display: contents, so it has a box the tooltip can be placed against. */}
-        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><span className="inline-flex">{discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span></span></Tooltip>
+        {/* A disabled button takes no pointer or focus, so a span carries Keep's tooltip and the button never remounts when
+            it greys out; the reason Keep is held also rides its description (the check line under the row). The span is
+            inline-flex, not display: contents, so it has a box the tooltip can be placed against. Discard shows its key
+            beside itself, and a hidden line describes it. */}
+        {discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
