@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "197d86c2f6f7ada8e46c5d39c9a12f223a0fd050",
-  "editorRevision": "197d86c2f6f7ada8e46c5d39c9a12f223a0fd050",
+  "qualifiedBase": "30c5cd16a93888979224f4dbd0922cc7b4397e22",
+  "editorRevision": "30c5cd16a93888979224f4dbd0922cc7b4397e22",
   "files": [
     {
       "path": "index.html",
@@ -11246,8 +11246,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx",
-      "sha256": "ef38cf268e83efac139d7c60b5735f54e1dd355567f88fb94c92002458ebe604",
-      "bytes": 8930
+      "sha256": "c66ed22c3971c9c3a1aee7547284a03094b8e26cbb71ff91b1497bda322010dc",
+      "bytes": 11504
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx",
@@ -11511,8 +11511,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts",
-      "sha256": "43375a753e1218968173d5c2d4efa9036588f12ef380aec0e82fc82039107500",
-      "bytes": 1031
+      "sha256": "0bd22515aee19a0cd0d7799c7d0c652f0b4a1f868a62c5eaa582e3183ebcfb9b",
+      "bytes": 1345
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts",
@@ -11546,8 +11546,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts",
-      "sha256": "d47ffaa31eff6400a7ab90a49ccee21ce5d8876a154748256b06d2948815d54b",
-      "bytes": 3608
+      "sha256": "81bb60fbaddff6a8c653ebd7d0cc42ee8f475b1ef03602cd17463ac73eb7850f",
+      "bytes": 5248
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSpotHealHandoff.ts",
@@ -11991,8 +11991,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
-      "sha256": "a19990d5ebddc004cf61870c82b4690b798aaf6f29ab89a9ca14374f3600c5cb",
-      "bytes": 163551
+      "sha256": "702d73a9a5143dcd76ec05e66a084b63e298aaa093b47bea68838d0acf55eb97",
+      "bytes": 163669
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useDeferredAskSet.tsx",
