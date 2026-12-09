@@ -13,3 +13,10 @@ it('skips the production deploy job unless HOSTED_AUTO_DEPLOY is true', () => {
   // Exactly one job-level condition: a second `if:` cannot reopen the deploy around the pause.
   expect(deploy.match(/^ {4}if:/gmu)).toHaveLength(1);
 });
+
+it('builds production with the Node version CI tested', () => {
+  const runtime = JSON.parse(readFileSync(new URL('./featureProjects/workingSet/entry-runtime.json', import.meta.url), 'utf8'));
+  const versions = [...deploy.matchAll(/^\s+node-version:\s*(\S+)\s*$/gmu)].map(match => match[1]);
+  expect(versions.length).toBeGreaterThan(0);
+  for (const version of versions) expect(version).toBe(String(runtime.node).replace(/^v/u, ''));
+});
