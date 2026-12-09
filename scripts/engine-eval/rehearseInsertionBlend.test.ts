@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +14,10 @@ import {
   estimateOracleQuantMidMae,
   evaluateMarkReplaceGate,
   getExecutionCounters,
+  openPacket,
+  peakDropRows,
+  readManifest,
+  replay,
   MARK_REPLACE_GATE_THRESHOLDS,
   renderRehearsalKeep,
   replayDefaultRoute,
@@ -670,5 +675,109 @@ describe('studio-shadow shape score', () => {
     expect('shadowShape' in without).toBe(false);
     const { shadowShape: _omit, ...rest } = withShape;
     expect(JSON.stringify(rest)).toBe(JSON.stringify(without));
+  });
+});
+
+describe('gap bank (opt-in families)', () => {
+  const families = ['layer-paste-crossscene', 'studio-softedge', 'studio-softbase'] as const;
+  const variants = [4, 3, 3, 4, 3, 3, 4, 3, 3, 4, 3, 3];
+  const layoutOf = () => Object.fromEntries(['source', 'truth', 'studio', 'foreground', 'plate', 'inside', 'subject', 'floor', 'shadow', 'authorized']
+    .map(name => [name, [0, 1]]));
+  const manifestOf = (mutate?: (cases: Record<string, unknown>[]) => void) => {
+    const cases: Record<string, unknown>[] = [];
+    variants.forEach((count, photo) => {
+      const split = photo % 6 < 3 ? 'fit' : 'test', regime = photo < 6 ? 'vendor' : 'native';
+      for (const family of families) for (let k = 0; k < count; k++) {
+        const id = `${String(photo).padStart(2, '0')}-${family}-${k}`;
+        cases.push({ id, family, split, regime, file: `${id}.bin`, sha256: '0'.repeat(64), layout: layoutOf(), parameters: {},
+          sourceSha256: createHash('sha256').update(`photo${photo}`).digest('hex') });
+      }
+    });
+    mutate?.(cases);
+    return Buffer.from(JSON.stringify({
+      schema: 3, bank: 'bank-gaps-v1', width: 320, height: 256, assetWidth: 96, assetHeight: 48, cases,
+    }));
+  };
+
+  it('accepts a balanced 120-case gap manifest and rejects incomplete, unbalanced and cross-split ones', () => {
+    expect(readManifest(manifestOf()).cases).toHaveLength(120);
+    expect(() => readManifest(manifestOf(cases => { cases.pop(); }))).toThrow(/120-case gap bank/u);
+    expect(() => readManifest(manifestOf(cases => { cases[0]!.split = 'test'; }))).toThrow(/crossed splits|balanced/u);
+    expect(() => readManifest(manifestOf(cases => { cases[1]!.regime = 'native'; }))).toThrow(/balanced/u);
+    expect(() => readManifest(manifestOf(cases => { delete (cases[2]!.layout as Record<string, unknown>).studio; cases[2]!.family = 'studio-softedge'; })))
+      .toThrow(/Invalid gap bank case registration/u);
+  });
+
+  it('scores the contact-row error of a shadow that starts on the wrong row', () => {
+    const width = 20, height = 30;
+    const make = (row: number): RgbaImage => {
+      const data = new Uint8Array(width * height * 4).fill(250);
+      for (let y = row; y < row + 3; y++) for (let x = 0; x < width; x++) data.set([180, 180, 180, 255], 4 * (y * width + x));
+      return { width, height, data } as RgbaImage;
+    };
+    const input = { width, height, data: new Uint8Array(width * height * 4).fill(250) } as RgbaImage;
+    const region = new Uint8Array(width * height).fill(255);
+    expect(peakDropRows(input, make(12), make(9), region)).toEqual({ renderRow: 12, truthRow: 9, rowError: 3 });
+    expect(peakDropRows(input, input, make(9), region)).toEqual({ renderRow: null, truthRow: 9, rowError: null });
+  });
+
+  function buildStudioCase(family: 'studio-softedge' | 'cutout-composite-blend') {
+    const size = { width: 320, height: 256 };
+    const n = size.width * size.height;
+    const input = new Uint8Array(n * 4);
+    const truth = new Uint8Array(n * 4);
+    const subject = new Uint8Array(n);
+    const floor = new Uint8Array(n);
+    const shadow = new Uint8Array(n);
+    const authorized = new Uint8Array(n);
+    for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+      const i = y * size.width + x;
+      // Product x 100..219, y 60..159 with a 3 px soft side/base edge; light floor.
+      const dx = Math.min(x + 0.5 - 100, 220 - (x + 0.5)), dy = 160 - (y + 0.5), d = Math.min(dx, dy);
+      const alpha = Math.round(255 * Math.min(1, Math.max(0, 0.5 + d / 3)));
+      const inFloor = y >= 148 && y < 230 && alpha < 255;
+      subject[i] = y >= 60 ? alpha : 0;
+      floor[i] = inFloor ? 255 : 0;
+      authorized[i] = alpha > 0 || inFloor ? 255 : 0;
+      const a = subject[i]! / 255;
+      const shade = inFloor ? 1 - 0.35 * Math.exp(-((Math.max(0, y + 0.5 - 160) / 14) ** 2)) : 1;
+      const lin = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+      const enc = (v: number) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+      for (let c = 0; c < 3; c++) {
+        const fg = lin(40), plate = lin(235);
+        input[4 * i + c] = enc(fg * a + plate * (1 - a));
+        truth[4 * i + c] = enc(fg * a + plate * shade * (1 - a));
+      }
+      input[4 * i + 3] = truth[4 * i + 3] = 255;
+      shadow[i] = inFloor && input[4 * i]! - truth[4 * i]! > 2 ? 255 : 0;
+    }
+    const fields: Record<string, Uint8Array> = { source: input, truth, studio: input, subject, floor, shadow, authorized, inside: shadow,
+      halo: subject.map(v => v > 0 && v < 255 ? 255 : 0), grain: new Uint8Array(n) };
+    const layout: Record<string, [number, number]> = {};
+    let offset = 0;
+    for (const [name, data] of Object.entries(fields)) { layout[name] = [offset, data.length]; offset += data.length; }
+    const bytes = Buffer.concat(Object.values(fields));
+    const item = {
+      id: `00-${family}-0`, family, split: 'fit', regime: 'vendor', file: '00.bin',
+      sha256: createHash('sha256').update(bytes).digest('hex'), sourceSha256: '1'.repeat(64), layout, parameters: {},
+    } as unknown as Parameters<typeof openPacket>[1];
+    return { size, item, packet: openPacket(bytes, item, size) };
+  }
+
+  it('measures the soft matte band on studio-softedge, which the legacy studio-shadow mask excludes', async () => {
+    const before = getExecutionCounters().routeCalls.studioShadow;
+    const soft = buildStudioCase('studio-softedge');
+    const legacy = buildStudioCase('cutout-composite-blend');
+    const softResult = await replay(soft.item, soft.packet, soft.size, { width: 96, height: 48 }, 'studio-shadow');
+    const legacyResult = await replay(legacy.item, legacy.packet, legacy.size, { width: 96, height: 48 }, 'studio-shadow');
+    expect(getExecutionCounters().routeCalls.studioShadow - before).toBe(2);
+    if (softResult.status !== 'rendered' || legacyResult.status !== 'rendered') throw new Error('Expected both rows to render.');
+    // The soft family may write the band (partial coverage); the legacy mask never does.
+    expect(softResult.previewChangedPixels).toBeGreaterThan(legacyResult.previewChangedPixels);
+    expect(softResult.native.outsideAuthorizedMaxDelta).toBe(0);
+    expect(softResult.native.protectedMaxDelta).toBe(0);
+    expect(softResult.native.shadowShape).toBeDefined();
+    expect(softResult.native.haloRms).not.toBeNull();
+    expect(legacyResult.native.haloRms).toBeNull();
   });
 });
