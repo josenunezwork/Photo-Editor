@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c1b89488a01ebdbbf4177fb73892e0d36378dc33",
-  "editorRevision": "c1b89488a01ebdbbf4177fb73892e0d36378dc33",
+  "qualifiedBase": "6262782f8f949ffad6d315187117bf9338f6e626",
+  "editorRevision": "6262782f8f949ffad6d315187117bf9338f6e626",
   "files": [
     {
       "path": "index.html",
@@ -15196,8 +15196,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "de18fd5f30330197a26da3ef30ec6102d64f5fde00172f41f238df1612c4d7ab",
-      "bytes": 52542
+      "sha256": "d51a61cd13d6b89360c633eb02f9ebb5f3768642bf8e67cfb8102ce2b5a2c494",
+      "bytes": 49929
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -15206,8 +15206,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "5ee2aa49ddf45efb8f1840c949d9791c95cc011f046d7ad2b44430f332d9d194",
-      "bytes": 77911
+      "sha256": "bbd059b5890d00e1a5d64053961660c616f47252cd00eb6896780a7028692160",
+      "bytes": 78161
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -15256,8 +15256,8 @@
     },
     {
       "path": "src/ui/hub/hubModel.ts",
-      "sha256": "e00ac5d26900f1eebedca1b3b5b33b6a730ef0c12f38d9285a2890c22ad0b5a5",
-      "bytes": 5742
+      "sha256": "acccbcc55bba9068e02e5285db2ab88cffcd10f95a499e23c250a9ce14a2d301",
+      "bytes": 5327
     },
     {
       "path": "src/ui/hub/hubProjectStatus.tsx",
@@ -16866,8 +16866,8 @@
     },
     {
       "path": "src/ui/projects/CullMode.tsx",
-      "sha256": "f45603dcd92316921d63bfd6f234d8557e471a17841392104c5768b7b31c1c6b",
-      "bytes": 51190
+      "sha256": "332e5c2beb33307b04704e95ec069b10c76dbf256725822a2fcb2383176986dc",
+      "bytes": 51367
     },
     {
       "path": "src/ui/projects/CullPreviewCanvas.tsx",
@@ -16916,8 +16916,8 @@
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
-      "sha256": "c1c28a8a1c29b9fc8219a6c672bcf173ba57960a5be654ff52a337854eb535bf",
-      "bytes": 23455
+      "sha256": "3be7dfa7141d3660b625c57426a03e080a0ccf995c7538e3dcd67d5304498917",
+      "bytes": 22865
     },
     {
       "path": "src/ui/projects/ProjectCleanupNotice.tsx",
@@ -16941,8 +16941,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "a6ba18d7f12ea8e4ab51caf0933d6ecbd2751c60428a7f2874eacfc5e5526f5a",
-      "bytes": 218266
+      "sha256": "1c857c66dda61587e0944f038d175f14ac3100e1760c2bfc5525c3d8fead18cd",
+      "bytes": 218262
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -16961,8 +16961,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDocumentSelectionToolbar.tsx",
-      "sha256": "d92710586ac9bdf53a40014efc5f580ab8b7fb28121ac881380ac3a806f2f28f",
-      "bytes": 13212
+      "sha256": "9469c738b320d68e0910b79ad3b0c8676350d00d1bc9934d8a7e13cf2581c276",
+      "bytes": 13239
     },
     {
       "path": "src/ui/projects/ProjectDuplicateDialog.tsx",
@@ -16991,8 +16991,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
-      "sha256": "ccd9233e4ef8c4ec2bea4ac59d04a9eed73e242d7c1991a5d3b9e1f3dced5c3e",
-      "bytes": 3643
+      "sha256": "c343fbc33e6bf1774a9c5c6e90e25e9ad1b574fbddf4d235654b7145478e4abc",
+      "bytes": 3265
     },
     {
       "path": "src/ui/projects/ProjectImportResultNotice.tsx",
@@ -17026,13 +17026,13 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoContextMenu.tsx",
-      "sha256": "b93361094a33d17f966a2fe27091e4d324a6083021b0d14172c7e4dac98288c6",
-      "bytes": 1021
+      "sha256": "fa832e067742a66fed5d1166395ba74ef29f065ca6607163305b2ad8e46da716",
+      "bytes": 1150
     },
     {
       "path": "src/ui/projects/ProjectPhotoFilterBar.tsx",
-      "sha256": "76737d942794d352dbee7f22cdcc21b8461bfb882ff2c2ce556cdb04a277cd39",
-      "bytes": 12883
+      "sha256": "e2a422e54e558da9624ee3a6c1875d93db9445971751fe2c4b407dd3108ee2cd",
+      "bytes": 12879
     },
     {
       "path": "src/ui/projects/ProjectPhotoQuickFilters.tsx",
@@ -18156,8 +18156,8 @@
     },
     {
       "path": "src/ui/projects/projectDetailCopy.ts",
-      "sha256": "fd2d3214fed858079f8c92e5a3e846deca05a25b4b50525b5db199be4d9220c6",
-      "bytes": 13401
+      "sha256": "1c67fa14c003cf10ad76ebee9ad7977c0521a7bf599591217933ec0592e4cdb0",
+      "bytes": 13471
     },
     {
       "path": "src/ui/projects/projectDetailEscape.ts",
