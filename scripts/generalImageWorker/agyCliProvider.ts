@@ -6,6 +6,7 @@ import { runWorkerRaster } from './computePool';
  */
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -233,6 +234,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   // refusing every later request for the life of the engine.
   let halted = false;
   let haltedAt = 0;
+  // Epoch time of the latest halt, for the advisory provider state (haltedAt is a monotonic clock).
+  let haltedAtEpoch = 0;
+  // Advisory only: why the provider refused the last turn (quota, rate limit, sign-in); a clean turn clears it.
+  let providerState = null as GeneralImageProviderState | null;
   // Each consecutive halt doubles the cooling-off (capped at one hour); only a turn that ends clean resets it,
   // so a persistently stuck process is re-spawned logarithmically often, not once per period forever.
   let consecutiveHalts = 0;
@@ -240,6 +245,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const halt = () => {
     if (!halted) consecutiveHalts += 1;
     haltedAt = performance.now();
+    haltedAtEpoch = Date.now();
     halted = true;
   };
   const stillHalted = () => {
@@ -259,6 +265,11 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   let verified: VerifiedClaudeExecutable | null = null;
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
   const warmRunner = createAgyAcpWarmRunner();
+  const reportedProviderState = (): GeneralImageProviderState | null => {
+    if (halted) return { kind: 'halted', since: haltedAtEpoch, until: haltedAtEpoch + cooldownNow() };
+    providerState = currentGeneralImageProviderState(providerState, Date.now());
+    return providerState;
+  };
 
   return {
     async status(signal) {
@@ -275,6 +286,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         }
       }
       if (signal.aborted) throw aborted();
+      // A failed executable check is the doctor's problem; a remembered quota or rate limit would hide it.
+      const state = providerReady || halted ? reportedProviderState() : null;
       return {
         version: GENERAL_IMAGE_PROTOCOL,
         workerId: options.workerId,
@@ -284,6 +297,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         modelRouting: policy,
         providerReady,
         imageService: null,
+        ...(state ? { providerState: state } : {}),
       };
     },
     async propose(request, signal, deadlineAt) {
@@ -396,6 +410,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
                   : processReceipt.failure === 'deadline'
                     ? 'turn-deadline'
                     : null;
+            const stateKind = generalImageProviderStateKindForCause(refusalCause);
+            if (stateKind) providerState = { kind: stateKind, since: Date.now() };
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
             const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, detail, refusalCause);
@@ -446,6 +462,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline', 'turn-deadline');
           }
           delivered = true;
+          providerState = null;
           stage = 'validated';
           turnResult = { proposal: admission.proposal, receipt };
           break;
