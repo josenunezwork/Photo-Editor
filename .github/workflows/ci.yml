@@ -57,6 +57,12 @@ jobs:
       - name: Validate comment conventions
         run: npm run comments:check
 
+      # macOS resolves import paths case-insensitively and this runner does not, so a wrong-case
+      # import passes every Mac check and fails here deep inside the type-check or a unit shard.
+      # This names the import in a few seconds, before the slow steps.
+      - name: Validate import path case
+        run: npm run import-case:check
+
       - name: Validate agent-command parity
         run: npm run agent:parity:check
 
