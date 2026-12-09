@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "00f7eedf5d24bcbe29635d856287615ea3a9c05d",
-  "editorRevision": "00f7eedf5d24bcbe29635d856287615ea3a9c05d",
+  "qualifiedBase": "0d8fdf2df5a7019094d4772a2ab01e462babceb0",
+  "editorRevision": "0d8fdf2df5a7019094d4772a2ab01e462babceb0",
   "files": [
     {
       "path": "index.html",
@@ -16336,8 +16336,8 @@
     },
     {
       "path": "src/ui/panels/properties/EffectDraftRecovery.tsx",
-      "sha256": "07e9c6e92484529952daf1f800c9b67c1821520fce5379e2be991e85029892cc",
-      "bytes": 7827
+      "sha256": "e3ffc2357cfb0d61b3a3567bee30d5ff6957db47a73214c0a34288ccd922e31e",
+      "bytes": 8199
     },
     {
       "path": "src/ui/panels/properties/EffectSettingsReuseLauncher.tsx",
