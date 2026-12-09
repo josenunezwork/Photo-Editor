@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "86c3c1c87200ebc1572933e74c55e48917167741",
-  "editorRevision": "86c3c1c87200ebc1572933e74c55e48917167741",
+  "qualifiedBase": "a6bb0eb904cca815c63c1e685ee667c62105b8f2",
+  "editorRevision": "a6bb0eb904cca815c63c1e685ee667c62105b8f2",
   "files": [
     {
       "path": "index.html",
@@ -11266,8 +11266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "b27f052d7aac86afe4ea3f6f8d4cbd2cde65bbb6c34bec1af80fd0a0dda605df",
-      "bytes": 130118
+      "sha256": "bdd6641546020b1ceefa4bb391429787decf854840f283f1832a5ce3e0659f7d",
+      "bytes": 130445
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -11451,8 +11451,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCopy.ts",
-      "sha256": "f427fbfa830a2fc9bf8c6295b07edf697750ecc6db524d89a36afdfc7079b977",
-      "bytes": 37386
+      "sha256": "24db794deab503f72253f12a3184029b30739aaf667b7af7f9465f3eea1adea8",
+      "bytes": 37678
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCropDraftCopy.ts",
