@@ -21,6 +21,15 @@ interface FakeGlHarness {
   readbackBuffers: Array<Float32Array | Uint16Array | Uint8Array>;
 }
 
+function fakeHalfBitsToFloat(bits: number): number {
+  const sign = (bits & 0x8000) === 0 ? 1 : -1;
+  const exponent = (bits >>> 10) & 0x1f;
+  const mantissa = bits & 0x3ff;
+  if (exponent === 0) return sign * mantissa * 2 ** -24;
+  if (exponent === 0x1f) return mantissa === 0 ? sign * Infinity : Number.NaN;
+  return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
 function fakeGlHarness(): FakeGlHarness {
   const constants = {
     ACTIVE_TEXTURE: 0x84e0,
@@ -146,7 +155,9 @@ function fakeGlHarness(): FakeGlHarness {
       const valueLength = width * height * channels;
 
       if (internalFormat === constants.RGBA16F) {
-        texturePixels.set(texture, data instanceof Float32Array ? data.slice() : new Float32Array(valueLength));
+        // RGBA16F accepts FLOAT values or native HALF_FLOAT bits (a checkpoint restore uploads the latter).
+        texturePixels.set(texture, data instanceof Float32Array ? data.slice()
+          : data instanceof Uint16Array ? Float32Array.from(data, fakeHalfBitsToFloat) : new Float32Array(valueLength));
       } else if (internalFormat === constants.R16F) {
         texturePixels.set(texture, data instanceof Uint16Array ? data.slice() : new Uint16Array(valueLength));
       } else {
@@ -727,7 +738,9 @@ describe('ResourceManager raw recovery snapshots', () => {
     const snapshot = manager.captureSnapshot(1024);
 
     expect(snapshot.resources.map((resource) => resource.id)).toEqual(['live-layer', 'history-backup:1']);
-    expect(snapshot.byteLength).toBe(60);
+    // Stored bytes: RGBA16F colour as half bits (8 B/px x 3 px), RGBA8 mask (4 B/px x 2), R16F selection (2 B/px x 2).
+    expect(snapshot.byteLength).toBe(36);
+    expect(snapshot.resources.map((resource) => resource.source.storage)).toEqual(['rgba16f-half', 'rgba16f-half']);
     expect(snapshot.selection?.role).toBe('selection-mask');
     expect(snapshot.selection?.storage).toBe('r16f-half');
     if (!snapshot.selection || !(snapshot.selection.data instanceof Uint16Array)) throw new Error('Expected R16F selection bits.');
@@ -752,7 +765,8 @@ describe('ResourceManager raw recovery snapshots', () => {
     manager.createLayerTexture('layer', 2, 1);
     manager.createMaskTexture('layer', 2, 1);
 
-    expect(() => manager.captureSnapshot(39)).toThrow(/configured limit/);
+    // 2 px of half-bit colour (16 B) + 2 px of RGBA8 mask (8 B) = 24 stored bytes.
+    expect(() => manager.captureSnapshot(23)).toThrow(/configured limit/);
     expect(harness.readPixels).not.toHaveBeenCalled();
   });
 
