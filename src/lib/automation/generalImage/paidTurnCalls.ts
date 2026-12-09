@@ -1,12 +1,15 @@
 /**
  * How many paid image calls one turn may make, what each may hold, and whether the next one may be sent.
  *
- * The rule: a turn has call slots. The first is the turn's own call, shown and held exactly as a one-call turn
- * always was. A route with a reason to ask again (a retry after a rejected reply, a second draft) declares an
- * extra slot with the worst-case hold of that call. Before a person agrees they are shown "up to N images" and
- * the SUM of the slot holds, for the slots the remaining allowance covers. Every call still reserves its own hold
- * before it is sent and settles from reported usage; a call after the first must fit a free extra slot, so a turn
- * never sends more calls, or holds more, than was shown.
+ * The rule: a turn has call slots. The first is the turn's own call, shown and held as a one-call turn is; a
+ * regional first call may not reserve more than the regional hold shown for it. A route with a reason to ask again (a retry after a rejected reply, a
+ * second draft) declares an extra slot with the worst-case hold of that call. Before a person agrees they are
+ * shown one image, "up to N tries" and the SUM of the slot holds, for the slots the remaining allowance covers.
+ * Every call still reserves its own hold before it is sent and settles from reported usage; a call after the first
+ * must fit a free extra slot, so a turn never sends more calls, or holds more, than was shown.
+ *
+ * A slot promises a count and an amount of money, nothing else: its kind only fixes how much it may hold, and any
+ * paid call of the turn that fits the hold may take it.
  */
 
 /** Runaway stop: no turn has more paid image call slots than this, whatever its routes declare. */
@@ -15,7 +18,7 @@ export const GENERAL_IMAGE_MAX_PAID_CALLS_PER_TURN = 3;
 /** The most one regional (crop-only) call reserves: the 2K regional reservation. */
 export const PAID_REGIONAL_SLOT_HOLD_MICROS = 200_000;
 
-/** What an extra call slot is for; it fixes the slot's worst-case hold. A whole-photo call never fits a regional slot. */
+/** The size of an extra call slot: it fixes the slot's worst-case hold and nothing else. A whole-photo call never fits a regional slot. */
 export type PaidTurnSlotKind = 'regional' | 'whole-photo';
 
 /**
@@ -74,15 +77,17 @@ export interface PaidTurnSlots {
   readonly firstFree: boolean;
   /** Holds of the planned extra slots not yet taken. */
   readonly freeExtraHolds: readonly number[];
+  /** The hold shown for a first call of this kind; it may not reserve more. Null when the service's own per-call hold is the only bound, or before the turn is planned. */
+  readonly firstHoldMicros?: number | null;
 }
 
 /**
- * The slot a call reserving `holdMicros` would take: the first call takes the turn's own slot; any later call
- * takes the smallest free extra slot that covers its hold. Null when there is none, and then it must not be sent.
+ * The slot a call reserving `holdMicros` would take: the first call takes the turn's own slot, when it holds no
+ * more than was shown for it; any later call takes the smallest free extra slot that covers its hold. Null when there is none, and then it must not be sent.
  */
 export function paidTurnSlotFor(turn: PaidTurnSlots, holdMicros: number): 'first' | number | null {
   if (!(holdMicros > 0)) return null;
-  if (turn.firstFree) return 'first';
+  if (turn.firstFree) return turn.firstHoldMicros === null || turn.firstHoldMicros === undefined || holdMicros <= turn.firstHoldMicros ? 'first' : null;
   let best = -1;
   turn.freeExtraHolds.forEach((hold, index) => {
     if (hold >= holdMicros && (best < 0 || hold < turn.freeExtraHolds[best]!)) best = index;

@@ -83,8 +83,11 @@ export const GENERAL_IMAGE_PAID_CONTROLLER_METHODS = Object.freeze([
 export interface PendingPaidActionDescription {
   readonly images: number;
   readonly heldMicros: number;
-  /** True when `images` is a turn's maximum rather than an exact count: the turn may send fewer, never more. */
-  readonly upTo?: true;
+  /**
+   * Present for a turn whose routes may ask the service more than once for its one image: the most paid calls the
+   * turn may make (1 when the allowance covers no second one). `heldMicros` is then the most all of them hold.
+   */
+  readonly tries?: number;
 }
 
 export interface PendingPaidActionState {
@@ -128,7 +131,7 @@ function startTurnExtraHolds(state: PendingPaidActionState, perImage: number): r
 
 /**
  * Computes the paid image count and combined hold that a paid control will send: exact for one image and for a
- * chosen batch, the turn's maximum (`upTo`) when a turn may make more than one paid call.
+ * chosen batch; one image, its `tries` and their total hold when a turn's routes may make more than one paid call.
  * Reads directly from the paused scope-replay proposal or the active turn's remaining paid calls
  * rather than falling back to a hardcoded single-image default.
  */
@@ -142,13 +145,19 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   let images = 0;
   // Holds of extra call slots counted in `images`; every other image is held at `perImage`.
   let extraHolds: readonly number[] = [];
+  // A turn whose routes declare extra calls is always worded in tries, also when the allowance covers only one,
+  // so the same control does not change form without saying why.
+  const declaresTries = (view?.paidStartExtraSlots?.length ?? 0) > 0;
+  let countsTries = false;
   const startTurn = () => {
     extraHolds = startTurnExtraHolds(state, perImage);
+    countsTries = declaresTries;
     return 1 + extraHolds.length;
   };
   const activeTurn = () => {
     const remaining = remainingTurnImages(view);
     extraHolds = (pendingTurn?.remainingExtraHolds ?? []).slice(0, remaining);
+    countsTries = pendingTurn !== null && !view?.humanCandidates && (declaresTries || extraHolds.length > 0);
     return remaining;
   };
 
@@ -195,12 +204,11 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   }
 
   const normalizedImages = Math.max(0, Math.floor(images));
-  // Images that come from extra call slots are held at the sum of the slot holds; more than one is a maximum. Every other count
-  // (one image, a chosen batch, a paused proposal) stays exact at `perImage` each, with the same fields as before.
+  // Calls that come from extra call slots are held at the sum of the slot holds, and the turn still makes one image.
+  // Every other count (one image, a chosen batch, a paused proposal) stays exact at `perImage` each, with the same fields as before.
   const extras = extraHolds.slice(0, normalizedImages);
-  return Object.freeze({
-    images: normalizedImages,
-    heldMicros: (normalizedImages - extras.length) * perImage + extras.reduce((sum, hold) => sum + hold, 0),
-    ...(extras.length > 0 && normalizedImages > 1 ? { upTo: true as const } : {}),
-  });
+  const heldMicros = (normalizedImages - extras.length) * perImage + extras.reduce((sum, hold) => sum + hold, 0);
+  return Object.freeze(countsTries && normalizedImages > 0
+    ? { images: 1, heldMicros, tries: normalizedImages }
+    : { images: normalizedImages, heldMicros });
 }

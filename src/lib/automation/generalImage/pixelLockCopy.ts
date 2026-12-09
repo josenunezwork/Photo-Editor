@@ -4,6 +4,10 @@ export const PIXEL_LOCK_COPY = /*#__PURE__*/ Object.freeze({
   markedAreaAnswer: 'Use the area I marked.',
   markedAreaUnavailable: 'The marked area could not be used for this request.',
   showAreaHeadline: 'Show me the area to edit',
+  /** A marked-area turn whose edit must send the whole photo, which holds more than the marked-area line showed. */
+  wholePhotoHoldHeadline: 'This edit needs the whole photo',
+  wholePhotoHoldBody: 'The image service needs the whole photo to make this change in your marked area. Changes stay inside the area. More is held than for a marked-area edit.',
+  wholePhotoHoldOption: 'Send the whole photo',
   showAreaBody: 'I couldn’t isolate that area cleanly on my own. Click or brush the area you want changed — everything outside stays untouched.',
   showAreaWholePhotoOption: 'Let the image model change the whole photo',
   zeroOutsideSentence: 'Only the marked area was changed. 0 pixels changed outside it.',

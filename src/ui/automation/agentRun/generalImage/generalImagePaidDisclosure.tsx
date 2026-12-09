@@ -42,7 +42,7 @@ export function formatSendCardPaidHoldDisclosure(
     ? ` · usually about ${generalImageMoney(typicalImageMicros)}`
     : '';
   // "Held" read as already charged: say it is a reservation and that only the reported use is paid.
-  const reserved = baseSummary.replace(/ held$/u, ' reserved, you pay only what is used');
+  const reserved = baseSummary.replace(/ held( in total)?$/u, ' reserved$1, you pay only what is used');
   return `${reserved}${remaining.replace(/ of (.+)$/u, ' · $1 left')}${typical}`;
 }
 

@@ -68,4 +68,16 @@ describe('paid image call slots per turn', () => {
     expect(mayDispatchPaidCallThisTurn({ firstFree: true, freeExtraHolds: [] }, 0)).toBe(false);
     expect(mayDispatchPaidCallThisTurn({ firstFree: true, freeExtraHolds: [] }, Number.NaN)).toBe(false);
   });
+
+  it('holds the first call to the amount shown for it, and never lets it take an extra slot instead', () => {
+    const turn = { firstFree: true, freeExtraHolds: [1_500_000], firstHoldMicros: 200_000 };
+    expect(paidTurnSlotFor(turn, 200_000)).toBe('first');
+    expect(paidTurnSlotFor(turn, 200_001)).toBeNull();
+    expect(mayDispatchPaidCallThisTurn(turn, 1_500_000)).toBe(false);
+    // Before a turn is planned nothing was shown to hold the first call to.
+    expect(paidTurnSlotFor({ ...turn, firstHoldMicros: null }, 1_500_000)).toBe('first');
+    expect(paidTurnSlotFor({ firstFree: true, freeExtraHolds: [] }, 1_500_000)).toBe('first');
+    // Once the first call is out the limit is the extra slot's own hold.
+    expect(paidTurnSlotFor({ ...turn, firstFree: false }, 1_500_000)).toBe(0);
+  });
 });

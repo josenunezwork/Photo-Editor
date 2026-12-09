@@ -68,6 +68,8 @@ export function createGeneralImageSpendLedger(
     /** The current turn's free slots (paidTurnCalls.ts); `turnPaidImageCallLimit` counts every planned slot. */
     turnFirstFree: true,
     turnFreeExtraHolds: [] as number[],
+    /** The hold the person was shown for the turn's first call (`planTurn`, `agreeFirstCallHold`); null until the turn is planned. */
+    turnFirstHoldMicros: null as number | null,
   };
   let turnDeclaredExtras: readonly PaidTurnSlotKind[] = [];
   let turnPlanned = false;
@@ -549,7 +551,7 @@ export function createGeneralImageSpendLedger(
     const reserved = request.maxCostMicros;
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
-    // even if a route did not ask first. After the first call, a call must fit an extra slot's hold.
+    // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
     const freeSlot = state.turnPaidImageCalls < state.turnPaidImageCallLimit ? paidTurnSlotFor(turnSlots(), reserved) : null;
     if (freeSlot === null) {
       throw new SourceUnavailableError('source:generative', 'Generative image service is not allowed within the current consent or spending limit.');
@@ -1012,6 +1014,7 @@ export function createGeneralImageSpendLedger(
     state.turnPaidImageCallLimit = 1;
     state.turnFirstFree = true;
     state.turnFreeExtraHolds = [];
+    state.turnFirstHoldMicros = null;
   }
 
   /**
@@ -1019,21 +1022,32 @@ export function createGeneralImageSpendLedger(
    * hold. The first plan fixes the turn; a later one can only drop slots, and nothing changes once a call is
    * reserved: what a person was shown never grows because an earlier call settled below its hold.
    */
-  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number) {
+  function planTurn(maxCallHoldMicros: number | null, headroomMicros: number, firstCallHoldMicros: number | null = maxCallHoldMicros) {
     if (state.turnPaidImageCalls > 0 || maxCallHoldMicros === null) return;
+    // The first call is held to what was shown for it; a later plan can only lower that (`agreeFirstCallHold` raises it).
+    const firstHold = Math.min(firstCallHoldMicros ?? maxCallHoldMicros, maxCallHoldMicros);
+    state.turnFirstHoldMicros = turnPlanned && state.turnFirstHoldMicros !== null ? Math.min(state.turnFirstHoldMicros, firstHold) : firstHold;
     const holds = plannedExtraSlotHolds({ declared: turnDeclaredExtras, firstCallHoldMicros: maxCallHoldMicros, maxCallHoldMicros, headroomMicros });
     state.turnFreeExtraHolds = turnPlanned ? holds.slice(0, state.turnFreeExtraHolds.length) : [...holds];
     turnPlanned = true;
     state.turnPaidImageCallLimit = 1 + state.turnFreeExtraHolds.length;
   }
 
+  /**
+   * The person agreed to a control that showed this hold for the turn's next call (the whole-photo re-ask, Send, an
+   * answer, Continue all show the service's per-call hold): a first call not yet reserved may now hold that much.
+   */
+  function agreeFirstCallHold(holdMicros: number) {
+    if (state.turnFirstHoldMicros !== null && state.turnFirstFree) state.turnFirstHoldMicros = Math.max(state.turnFirstHoldMicros, holdMicros);
+  }
+
   function turnSlots() {
-    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds };
+    return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: state.turnFirstHoldMicros };
   }
 
   /**
    * A charged reply that carried no image gives its place back for the one approved retry, once per turn and only
-   * in a one-call turn. In a turn shown as "up to N images" the retry must instead fit a slot still free, so the
+   * in a one-call turn. In a turn shown as "up to N tries" the retry must instead fit a slot still free, so the
    * turn never sends more calls than were shown. Returns whether the place was given back.
    */
   function releaseTurnPaidCallSlot(): boolean {
@@ -1084,6 +1098,7 @@ export function createGeneralImageSpendLedger(
     startTurn,
     releaseTurnPaidCallSlot,
     planTurn,
+    agreeFirstCallHold,
     turnSlots,
     pendingPaidTurn,
     startTask,

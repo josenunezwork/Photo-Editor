@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageTaskController as createTaskControllerUnderTest } from './generalImageTaskController';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
+
+// These fixtures mark an area and plan a whole-photo call, which holds more than the marked-area line shows: the
+// person's yes to the whole-photo re-ask is part of every Start here.
+const createGeneralImageTaskController: typeof createTaskControllerUnderTest = (...args) => withSimulatedWholePhotoHoldYes(createTaskControllerUnderTest(...args));
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { createGeneralImageWorkerClient, GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from '@/lib/automation/generalImage/client';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
