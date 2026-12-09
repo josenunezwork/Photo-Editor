@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 it('keeps its controls and drops the result-guide box that restated them', () => {
   render(<TooltipProvider><ColorRangeDialog documentHeight={600} documentWidth={800} onOpenChange={vi.fn()}
-    onSettingsChange={vi.fn()} onSubmit={vi.fn()} open previewBounds={{ x: 0, y: 0, width: 40, height: 30 }}
+    onSettingsChange={vi.fn()} onSubmit={vi.fn()} open previewBounds={{ x: 0, y: 0, w: 40, h: 30 }}
     settings={{ antialias: true, color: '#ff0000', criterion: 'composite', feather: 0, mode: 'replace', threshold: 32 }} /></TooltipProvider>);
   expect(screen.getByRole('button', { name: 'Select Colors' })).toBeTruthy();
   expect(screen.getByLabelText('Color range reference color')).toBeTruthy();
