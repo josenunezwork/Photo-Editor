@@ -29,9 +29,17 @@ import {
   decodeRecoveryPixelResource,
   encodeRecoveryPixelResource,
   expandMask8ToRgba8,
+  type DecodedRecoveryPixelResource,
+  type DecodeRecoveryPixelResourceInput,
+  type EncodedRecoveryPixelResource,
+  type EncodeRecoveryPixelResourceInput,
   type RecoveryPixelEncodeInputKind,
   type RecoveryPixelResourceFormat,
 } from '@/lib/platform/recoveryResourceCodec';
+import {
+  decodeRecoveryPixelResourceAsync,
+  encodeRecoveryPixelResourceAsync,
+} from '@/lib/platform/recoveryResourceClient';
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
@@ -676,15 +684,15 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
   }
   if (!hashScope) {
     const knownHashes = await listProjectSnapshotCasHashes();
-    return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+    return persistPreparedProjectDocumentSnapshot(await prepareProjectDocumentSnapshotOffThread(input, knownHashes), tileDocumentId, createOnly);
   }
-  let prepared = prepareProjectDocumentSnapshot(input, await scopedStoredHashes(hashScope));
+  let prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope));
   const written = new Set(prepared.casWrites.map(entry => entry.contentHash));
   const reused = [...new Set(Object.values(prepared.resourceRefs).map(ref => ref.contentHash))].filter(hash => !written.has(hash));
   if (reused.length > 0) {
     const present = await snapshotStore.casResourceByteLengths(reused);
     if (reused.some(hash => !present.has(hash))) {
-      prepared = prepareProjectDocumentSnapshot(input, await scopedStoredHashes(hashScope, true));
+      prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope, true));
     }
   }
   const saved = await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
@@ -705,9 +713,47 @@ export function listProjectSnapshotCasHashes(): Promise<Set<string>> {
   return snapshotStore.listCasResourceHashes();
 }
 
+/**
+ * Hashes and deflates one resource off the main thread. The worker runs the same codec, so the stored
+ * bytes are identical; if the worker is lost the codec runs here so a save never fails for that reason.
+ */
+async function encodeSnapshotResourceOffThread(request: EncodeRecoveryPixelResourceInput): Promise<EncodedRecoveryPixelResource> {
+  try {
+    return await encodeRecoveryPixelResourceAsync(request);
+  } catch {
+    return encodeRecoveryPixelResource(request);
+  }
+}
+
+/**
+ * Inflates and verifies one stored resource off the main thread. The async client reports a lost worker
+ * and a corrupt row alike as null, so a null is checked again here: an intact old row always reads.
+ */
+async function decodeSnapshotResourceOffThread(stored: DecodeRecoveryPixelResourceInput): Promise<DecodedRecoveryPixelResource | null> {
+  return await decodeRecoveryPixelResourceAsync(stored) ?? decodeRecoveryPixelResource(stored);
+}
+
 /** Builds the same detached CAS payload on either thread. It grants no authority to write a snapshot. */
 export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput,
   storedHashes: ReadonlySet<string>): PreparedProjectDocumentSnapshot {
+  const steps = prepareProjectDocumentSnapshotSteps(input, storedHashes);
+  let step = steps.next();
+  while (!step.done) step = steps.next(encodeRecoveryPixelResource(step.value));
+  return step.value;
+}
+
+/** {@link prepareProjectDocumentSnapshot} with each resource encoded off the main thread, one at a time, in the same order. */
+async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSnapshotInput,
+  storedHashes: ReadonlySet<string>): Promise<PreparedProjectDocumentSnapshot> {
+  const steps = prepareProjectDocumentSnapshotSteps(input, storedHashes);
+  let step = steps.next();
+  while (!step.done) step = steps.next(await encodeSnapshotResourceOffThread(step.value));
+  return step.value;
+}
+
+/** Yields each resource to encode and takes back its encoding, so one body serves the sync and async callers. */
+function* prepareProjectDocumentSnapshotSteps(input: ProjectDocumentSnapshotInput, storedHashes: ReadonlySet<string>):
+  Generator<EncodeRecoveryPixelResourceInput, PreparedProjectDocumentSnapshot, EncodedRecoveryPixelResource> {
   const { document, composite, readLayerPixels, readMaskPixels } = input;
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
@@ -718,19 +764,20 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
   const orderedResourceIds: string[] = [];
   let logicalPixelBytes = 0;
 
-  const encodeAndRegister = (
+  function* encodeAndRegister(
     resourceId: string,
     kind: RecoveryPixelEncodeInputKind,
     pixels: PixelBuffer,
-  ): ProjectDocumentSnapshotResourceRef => {
+  ): Generator<EncodeRecoveryPixelResourceInput, ProjectDocumentSnapshotResourceRef, EncodedRecoveryPixelResource> {
     logicalPixelBytes += pixels.width * pixels.height * 4;
-    const encoded = encodeRecoveryPixelResource({
+    // Both drivers finish this encoding before resuming, so the shared set cannot change under it.
+    const encoded = yield {
       kind,
       width: pixels.width,
       height: pixels.height,
       pixels: pixels.data,
       knownHashes,
-    });
+    };
     if (!encoded.alreadyStored && encoded.compressed) {
       knownHashes.add(encoded.contentHash);
       casWrites.set(encoded.contentHash, {
@@ -755,17 +802,27 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
     resourceRefs[resourceId] = ref;
     orderedResourceIds.push(resourceId);
     return ref;
-  };
+  }
 
-  const compositeRef = encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
-
+  // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
+  // live layers, and a save must capture all of them at the same moment, not between worker round trips.
+  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
   if (input.fidelity !== 'flattened') {
     for (const layer of document.layers) {
       const sourceSize = layerSourceSize(layer);
       const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
+      if (sourcePixels) assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+      const maskPixels = layer.hasMask && readMaskPixels ? readMaskPixels(layer) : null;
+      if (maskPixels) assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
+      captured.push({ layer, sourcePixels, maskPixels });
+    }
+  }
 
+  const compositeRef = yield* encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
+
+  if (input.fidelity !== 'flattened') {
+    for (const { layer, sourcePixels, maskPixels } of captured) {
       if (sourcePixels) {
-        assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
         const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
         if (
           sourcePixels === composite
@@ -777,17 +834,12 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
           resourceRefs[sourceResourceId] = compositeRef;
           orderedResourceIds.push(sourceResourceId);
         } else {
-          encodeAndRegister(sourceResourceId, 'rgba8', sourcePixels);
+          yield* encodeAndRegister(sourceResourceId, 'rgba8', sourcePixels);
         }
       }
 
-      if (layer.hasMask && readMaskPixels) {
-        const maskPixels = readMaskPixels(layer);
-
-        if (maskPixels) {
-          assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-          encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
-        }
+      if (maskPixels) {
+        yield* encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
       }
     }
   }
@@ -1078,7 +1130,7 @@ async function loadResourceBuffer(
     if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
       return null;
     }
-    const decoded = decodeRecoveryPixelResource(loaded);
+    const decoded = await decodeSnapshotResourceOffThread(loaded);
     if (!decoded) {
       return null;
     }
