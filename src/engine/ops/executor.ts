@@ -186,7 +186,7 @@ function layerEffectKeyParts(
 
 /** The identity of one enabled node inside a layer's effect stack: any change to it recomputes that node and all above it. */
 function effectNodeHash(effect: AdjustmentNode): string {
-  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
+  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${effect.selection ?? ''}:${stableParamHash(effect.params)}`;
 }
 
 // ── 2. Execution Result Contracts ───────────────────────────────────────────────
@@ -754,7 +754,8 @@ export class OpExecutor {
           pending = faded;
         }
 
-        if (selectionClip) {
+        // A node kept for the whole layer is not clipped by a selection drawn later (AdjustmentNode.selection).
+        if (selectionClip && effect.selection !== 'ignore') {
           const clipped = this.applySelectionClip(current, pending.texture, width, height, selectionClip);
           this.pool.release(pending);
           pending = clipped;

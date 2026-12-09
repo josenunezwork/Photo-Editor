@@ -102,4 +102,9 @@ export interface AdjustmentNode {
   opacity?: number;
   /** Archive admission may disable an asset-backed node whose immutable local payload is absent. */
   disabledReason?: 'missing-lut-asset';
+  /**
+   * The node was kept for the whole layer (an Ask look kept with no selection), so a marquee drawn later does not
+   * clip it. Other nodes on the same layer still follow the live selection.
+   */
+  selection?: 'ignore';
 }
