@@ -1,4 +1,4 @@
-# ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum
+# ADR 0239 — ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum
 
 Decided by the owner on 2026-12-08 ("one image gen per turn isn't needed"). Written by the paidturns lane
 (Claude Fable 5.2). The owner's word covers removing the count limit. It does not cover hiding spend, so the
