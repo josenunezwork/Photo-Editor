@@ -55,7 +55,7 @@ const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['cropped-at-source-frame', 'manual-crop'], ['mark-overlap', 'manual-crop'],
   ['subject-fill', 'manual-crop'], ['subject-position', 'manual-crop'],
   ['more-than-one-product', 'multi-product'], ['incomplete-pair', 'multi-product'],
-  ['not-separated', 'unseparable-scene'], ['split-subject', 'unseparable-scene'],
+  ['not-separated', 'unseparable-scene'], ['low-contrast', 'unseparable-scene'], ['split-subject', 'unseparable-scene'],
   ['empty-subject', 'unseparable-scene'], ['no-subject', 'unseparable-scene'], ['person-or-animal', 'unseparable-scene'],
   ['admitted-matte-required', 'unseparable-scene'], ['subject-evidence-unavailable', 'unseparable-scene'],
   ['subject-prompt-not-found', 'unseparable-scene'], ['matte-confidence-too-low', 'unseparable-scene'],

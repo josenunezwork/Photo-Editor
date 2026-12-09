@@ -3,7 +3,7 @@ import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
-import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
+import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, smoothBackdropRefusalReason, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
@@ -372,7 +372,7 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     // A studio backdrop is not a room: the busy-scene reading is dropped, and a hold says what is missing (an outline).
     busyScene = null;
     return smooth.status === 'admitted' ? outcome(SMOOTH_BACKDROP_ROUTE, { alpha: smooth.alpha, confidence: smooth.confidence })
-      : outcome(SMOOTH_BACKDROP_ROUTE, { refusalReason: smooth.reason });
+      : outcome(SMOOTH_BACKDROP_ROUTE, { refusalReason: smoothBackdropRefusalReason(smooth) });
   };
   const postSubjectCap = artifact.capabilities?.find(
     cap => isMethodCapabilityBindingEnabled(cap) && cap.stage === 'post-subject' && cap.outputKind === 'subject-mask',
