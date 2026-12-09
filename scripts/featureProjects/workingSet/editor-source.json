@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "924abeb552a237cac16a6626a60deab0e3caf42c",
-  "editorRevision": "924abeb552a237cac16a6626a60deab0e3caf42c",
+  "qualifiedBase": "d59ae978018b444b90acc9af77b71c72f28e1175",
+  "editorRevision": "d59ae978018b444b90acc9af77b71c72f28e1175",
   "files": [
     {
       "path": "index.html",
@@ -14531,8 +14531,8 @@
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialog.tsx",
-      "sha256": "3b46e642328829e9fea4e640c5727ae220b5e26ab89e3d8f238419531c151cd3",
-      "bytes": 5194
+      "sha256": "57ba2c2435783497d507991ef480cc9f7b51b59bfab1fcb71319803d53dcdd31",
+      "bytes": 4742
     },
     {
       "path": "src/ui/dialogs/ColorRangeDialogHost.tsx",
@@ -14566,8 +14566,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "5894cba7d7fc1e7bf37cea3f6e7a113ad7c5a2d49e5ab644a64b1786d3c0e246",
-      "bytes": 129378
+      "sha256": "68c9ecf6af8938999c05df72e7882d30b296b235cf6c311e642a42c88b39e3a8",
+      "bytes": 131008
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -14591,8 +14591,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
-      "sha256": "a04f6ceb7a95318c3818b3500b2669806543ad0736407bce3750f81786b0e9d8",
-      "bytes": 16526
+      "sha256": "a3b2f64865c1cbe3e664605eb010ba8fb43ba3540cdfe7cebdde21ed9221ec48",
+      "bytes": 17710
     },
     {
       "path": "src/ui/dialogs/ExportRunManifest.tsx",
@@ -14651,8 +14651,8 @@
     },
     {
       "path": "src/ui/dialogs/NewLayerDialog.tsx",
-      "sha256": "25a63a53402ae41772398795155abd2edd0ce7e4592bf7f266c7f9c28740ecad",
-      "bytes": 2669
+      "sha256": "3d23fcc0b1975fd3cccdaaedc80b5c1b00fd3ff576edbca61d83e8b65d017902",
+      "bytes": 2235
     },
     {
       "path": "src/ui/dialogs/PhotoActionDialog.tsx",
@@ -14666,8 +14666,8 @@
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
-      "sha256": "5b4ce19726022ae12735770559e420f7e49e51f9ab625357834e51aeac5a729b",
-      "bytes": 13681
+      "sha256": "e20171e14c2827d06b580c6dc48b2b849e5e00e991f10d694130107b2683cd26",
+      "bytes": 11322
     },
     {
       "path": "src/ui/dialogs/ProjectSaveDetailsDialog.tsx",
@@ -14846,8 +14846,8 @@
     },
     {
       "path": "src/ui/dialogs/exportFlowCopy.ts",
-      "sha256": "bd2e6552eb36a5de4cfa55bfb24c49f09dd4cc1277c3227d8e5472796c6c352d",
-      "bytes": 2434
+      "sha256": "f1ac6a0707c779c0e8386f5bfa2c725023912ec4fc9fa4c28068362e76a16536",
+      "bytes": 2775
     },
     {
       "path": "src/ui/dialogs/exportFormatSetCopy.ts",
@@ -14976,8 +14976,8 @@
     },
     {
       "path": "src/ui/dialogs/preferencesCopy.ts",
-      "sha256": "5774a498b9bcbb9555dc1b2929f85bfbf1a3cfb1d258551e0060a9403a876f0b",
-      "bytes": 299
+      "sha256": "b8c787a5c69ec4e9952c1ff40147bd66d66b1d47da9a4ca1df8b528a30aaef9e",
+      "bytes": 217
     },
     {
       "path": "src/ui/dialogs/projectSaveDetailsCopy.ts",
@@ -15676,8 +15676,8 @@
     },
     {
       "path": "src/ui/panels/HistoryRecipeRecorderDialog.tsx",
-      "sha256": "ce6fabc4db3607be3511124838e34dce93e9fa073fc3dfd42736b0e053dc6e18",
-      "bytes": 10552
+      "sha256": "dea68ad0da41642b625f2b6181ad21343327aea906a90b758e3780c2d7849bf7",
+      "bytes": 10573
     },
     {
       "path": "src/ui/panels/HistoryTimelineReturnNotice.tsx",
@@ -15966,8 +15966,8 @@
     },
     {
       "path": "src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts",
-      "sha256": "95d322d7e8a388295af1c45bc51da783ec171c2ca3901d93f0b9a4652326591a",
-      "bytes": 3721
+      "sha256": "529ebdd254f2ea5e1230d462789552dd49885e6e9f6fd12e88f9f6e3f38448e7",
+      "bytes": 4260
     },
     {
       "path": "src/ui/panels/history-recorder-lazy/useHistoryRecorderSave.ts",
@@ -16336,8 +16336,8 @@
     },
     {
       "path": "src/ui/panels/properties/SelectedEffectToolbar.tsx",
-      "sha256": "db6055a08cbb8212b10f1b84427c96ea7c762049e57dc0f7d4e248c8a3d7e23a",
-      "bytes": 8248
+      "sha256": "a8ed57d38c25bb1fb7e3ea01d1dd95577d0fd29af3519911b51bc4d12d7c7dd0",
+      "bytes": 7179
     },
     {
       "path": "src/ui/panels/properties/TextMetricField.tsx",
