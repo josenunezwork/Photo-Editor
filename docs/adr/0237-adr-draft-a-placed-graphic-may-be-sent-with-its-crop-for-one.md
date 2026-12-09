@@ -35,7 +35,9 @@ was refused by the protocol, so a removal or repair could never carry one.
 - **Switch.** *Amended 2026-12-08 by `0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md`: the step is now on unless a task is created with
   `paidGraphicPrint: false`.* As first decided: the step is off unless a task is created with `paidGraphicPrint`;
   nothing in the app sets it, so a graphic is placed on the device and nothing is sent.
-- **Retry.** After a rejected reply the step asks once more, then keeps the on-device placement. For that, a task
+- **Retry.** *Amended 2026-12-09 by `draft-graphicfix.md`: the second request adds one sentence naming what the first reply got wrong, a
+  reply the service charged and refused counts as a try, and the outline margin, request wording and three
+  fidelity limits changed.* After a rejected reply the step asks once more, then keeps the on-device placement. For that, a task
   with the switch on may make one more paid image call per turn. Each call reserves its own hold before sending
   and settles from reported usage; a call the task ceiling cannot cover is refused unsent. The limit is not removed
   for other tasks: the paid control's disclosed image count and hold are computed from it.

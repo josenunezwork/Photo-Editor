@@ -767,7 +767,14 @@ export function createGeneralImageSpendLedger(
         // Verified empty replies return to the program task for fresh budget and single-retry admission.
         if (classified?.dispatch === 'sent' && errReceipt && !canAutoRetryPaidImageFailure(errReceipt)
           && !isVerifiedEmptyImageReply(classified)) {
-          throw new SourceUnavailableError('source:generative', classified.message);
+          const unavailable = new SourceUnavailableError('source:generative', classified.message);
+          // Read by the graphic print alone, which counts a charged reply the service refused among its tries.
+          if (errReceipt.chargedMicros > 0) {
+            Object.defineProperty(unavailable, 'replyCharged', { value: true });
+            // A provider refusal is never a fault of the print itself, whatever reason rides with it.
+            if (classified.reason && !refusal) Object.defineProperty(unavailable, 'replyRefusal', { value: classified.reason });
+          }
+          throw unavailable;
         }
       }
       throw error;

@@ -59,14 +59,17 @@ export const GRAPHIC_SURFACE_LIMITS = Object.freeze({
   bowNeedsEdge: 1 / 3,
   /** A wrap of about 44° half-angle. */
   edge: 0.1,
-  /** Ends up to 8% taller or shorter; more would let a one-axis stretch hide as perspective. */
-  keystone: 0.08,
+  /**
+   * Ends up to 12% taller or shorter. Was 0.08: small marks whose icon end came back a little taller than its
+   * wordmark sat exactly on that bound and looked right. At 0.16 a ring 13 to 20% taller than supplied would pass.
+   */
+  keystone: 0.12,
   /** The bend must explain the paid print this much better than a plain shift and scale before it is used. */
   minGain: 0.03,
   /** Shift and scale searched while fitting; the gate applies its own bounds afterwards. */
   translation: 0.03,
   minScale: 0.88,
-  maxScale: 1.12,
+  maxScale: 1.15,
 });
 
 const FLAT: GraphicSurfaceWarp = Object.freeze({ shear: 0, bow: 0, edge: 0, keystone: 0 });
@@ -130,7 +133,8 @@ export function fitGraphicSurfaceReference(input: GraphicSurfaceReferenceInput):
 
   const score = (p: Params): number => {
     const [tx, ty, scale, shear, bow, edge, keystone] = p;
-    let sa = 0, sb = 0, sab = 0, saa = 0, sbb = 0, count = 0;
+    // Polarity-free, like the gate's own alignment (`measureGraphicFidelity`, step 1).
+    let sab = 0, saa = 0, sbb = 0;
     for (let k = 0; k < pts.length; k += 4) {
       const dx = pts[k]!, dy = pts[k + 1]!, u = dx / hw;
       const qx = cx + tx + scale * (dx - edge * hw * u * u * u);
@@ -144,11 +148,9 @@ export function fitGraphicSurfaceReference(input: GraphicSurfaceReferenceInput):
         by = pgy[i]! * w00 + pgy[i + 1]! * w10 + pgy[i + w]! * w01 + pgy[i + w + 1]! * w11;
       }
       const ax = pts[k + 2]!, ay = pts[k + 3]!;
-      sa += ax + ay; sb += bx + by; sab += ax * bx + ay * by; saa += ax * ax + ay * ay; sbb += bx * bx + by * by;
-      count += 2;
+      sab += Math.abs(ax * bx + ay * by); saa += ax * ax + ay * ay; sbb += bx * bx + by * by;
     }
-    const cov = sab - sa * sb / count, va = saa - sa * sa / count, vb = sbb - sb * sb / count;
-    return va > 0 && vb > 0 ? cov / Math.sqrt(va * vb) : 0;
+    return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : 0;
   };
 
   const lo: Params = [-tB, -tB, L.minScale, -L.shear, -L.bow, 0, -L.keystone];

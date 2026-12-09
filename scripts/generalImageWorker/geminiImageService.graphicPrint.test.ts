@@ -151,7 +151,8 @@ describe('graphic print request on the tagged mask', () => {
     const { result, error, posts } = await run({ paint: spill });
     expect(posts).toBe(1);
     expect(result).toBeNull();
-    expect(error).toMatchObject({ dispatch: 'sent', kind: 'invalid' });
+    // The reason is what earns this refusal, and no other, the print's one further try.
+    expect(error).toMatchObject({ dispatch: 'sent', kind: 'invalid', reason: 'boundary-spill-rejected' });
     expect((error as { receipt?: { chargedMicros: number; costStatus: string } }).receipt).toMatchObject({ costStatus: 'actual' });
     expect((error as { receipt: { chargedMicros: number } }).receipt.chargedMicros).toBeGreaterThan(0);
   });
