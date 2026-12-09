@@ -155,7 +155,8 @@ describe('worker HTTP LayerProgram contract', () => {
         goal: 'Darken the photo.',
         assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }],
         binding: { documentId: 'doc', revision: 1, generation: 1 },
-        sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+        // Two paid calls are planned only when the allowance covers two of the service's $0.50 holds.
+        sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
       });
       expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', pendingPaidTurn: { remainingImages: 2 } });
       await controller.correct('Use a more subdued exposure.');

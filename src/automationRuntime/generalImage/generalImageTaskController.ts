@@ -28,6 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
+import { declaredPaidCallsPerTurn } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -117,8 +118,12 @@ export function createGeneralImageTaskController(
   const autoImageRepairsLimit = options.maxAutoImageRepairs === undefined
     ? 0
     : Math.min(GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS, Math.max(0, Math.trunc(options.maxAutoImageRepairs)));
-  // The paid graphic print may ask once more after a rejected reply; each call still reserves and settles on its own.
-  const singleTurnPaidImageLimit = 1 + autoImageRepairsLimit + (options.paidGraphicPrint === true ? 1 : 0);
+  // What the routes of a turn begun by Start or a continuation may send together. The paid control shows this
+  // number before the person agrees (`paidCallsPerStart` in the view); corrections and repairs declare one call.
+  const singleTurnPaidImageLimit = declaredPaidCallsPerTurn({
+    autoImageRepairs: autoImageRepairsLimit,
+    graphicPrintRetry: options.paidGraphicPrint === true,
+  });
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -153,7 +158,10 @@ export function createGeneralImageTaskController(
     transition: null,
   };
   const listeners = new Set<() => void>();
-  let view: GeneralImageTaskView = initialGeneralImageTaskView();
+  const initialView = (): GeneralImageTaskView => singleTurnPaidImageLimit > 1
+    ? { ...initialGeneralImageTaskView(), paidCallsPerStart: singleTurnPaidImageLimit }
+    : initialGeneralImageTaskView();
+  let view: GeneralImageTaskView = initialView();
   let methods = new GeneralImageMethods(makeTaskId);
   let input: GeneralImageTaskInput | null = null;
   let status: GeneralImageWorkerStatus | null = null;
@@ -307,6 +315,10 @@ export function createGeneralImageTaskController(
         turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
       }),
     });
+  const allowanceHeadroom = () => Math.min((input?.maxImageCostMicros ?? 0) - spend.state.taskImageCeilings,
+    spend.state.assignmentAllowance - spend.state.assignmentReserved);
+  /** Plans the turn just started against the largest hold any of its calls may reserve; see `planTurn`. */
+  const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom());
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available';
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
@@ -790,6 +802,7 @@ export function createGeneralImageTaskController(
       }
       if (!live(runEpoch)) return;
       status = checkedStatus;
+      planPaidTurn();
       methods.setPreparedReferenceCapability(ordinaryGeneralImageReferenceCapability(status, input?.assets ?? []));
       methods.setSupportSetCapability(ordinaryGeneralImageSupportSetCapability(status, input?.assets ?? []));
       const refusal = workerAdmission.check(status);
@@ -982,7 +995,7 @@ export function createGeneralImageTaskController(
       );
       lifecycle.transition = null;
       view = {
-        ...initialGeneralImageTaskView(),
+        ...initialView(),
         inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT,
         methods: methods.views(),
         taskId: makeTaskId(),
@@ -1313,7 +1326,7 @@ export function createGeneralImageTaskController(
         upscaleUsedWorker = false;
         layerProgramSession = null;
         view = {
-          ...initialGeneralImageTaskView(),
+          ...initialView(),
           inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT,
           methods: methods.views(),
           pace: view.pace,
@@ -1395,7 +1408,8 @@ export function createGeneralImageTaskController(
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();
-      spend.startTurn(singleTurnPaidImageLimit);
+      // A repair the person asks for is shown as one image, like a correction, so it declares one call.
+      spend.startTurn(1);
       layerProgramSession.steerEpoch += 1;
       layerProgramSession.pendingSteerDirection = null;
       layerProgramSession.pendingForcedRepairDoubt = doubt;

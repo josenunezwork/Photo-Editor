@@ -119,10 +119,11 @@ export function generalImagePaidHoldSummary(count: number, perImageMicros: numbe
   return `${countNoun(images, 'image')} · up to ${hold} held`;
 }
 
-export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number }>): string | null {
+export function formatPendingPaidActionDisclosure(description: Readonly<{ images: number; heldMicros: number; upTo?: true }>): string | null {
   if (description.images <= 0 || description.heldMicros <= 0) return null;
   const hold = generalImageMoney(description.heldMicros);
-  return `${countNoun(description.images, 'image')} · up to ${hold} held`;
+  // A turn that may make more than one paid call states its maximum; a single image reads exactly as before.
+  return `${description.upTo ? 'up to ' : ''}${countNoun(description.images, 'image')} · up to ${hold} held`;
 }
 
 export function generalImageServiceHoldCopy(
