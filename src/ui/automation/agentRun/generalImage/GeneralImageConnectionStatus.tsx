@@ -84,9 +84,9 @@ export function GeneralImageConnectionStatus({
     && (phase === 'connected' || phase === 'working')
     ? generalImageSessionAddress() : null;
 
-  // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command.
+  // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command (the doctor command stays: setup shows the start command, and Troubleshooting drops its doctor copy while this row is the fix).
   const fixKind = compact || unavailable ? undefined : ENGINE_FIX_COMMANDS[phase];
-  const fix = fixKind === undefined || setupVisible ? null
+  const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
     : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
       : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
 
@@ -154,8 +154,10 @@ export function GeneralImageConnectionStatus({
           <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
-            <p>{COPY.doctor}</p>
-            <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
+            {fixKind === 'doctor' ? null : <>
+              <p>{COPY.doctor}</p>
+              <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
+            </>}
           </div>
         </details> : null}
       </div> : null}

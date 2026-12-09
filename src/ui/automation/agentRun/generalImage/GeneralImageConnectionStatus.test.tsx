@@ -94,6 +94,22 @@ it('shows the doctor command once when the setup panel is open', () => {
   fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
   expect(screen.getAllByRole('button', { name: COPY.copyDoctor, hidden: true })).toHaveLength(1);
 });
+it('project variant keeps a doctor command while setup is open', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, providerReady: false };
+  render(<GeneralImageConnectionStatus variant="project" active={false} working={false} onConnected={vi.fn()} />);
+  expect(screen.getAllByText(COPY.doctorCommand)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  expect(screen.queryAllByText(COPY.doctorCommand)).toHaveLength(1);
+});
+it('inline variant shows exactly one visible doctor command while setup is open', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, providerReady: false };
+  render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+  const doctors = screen.queryAllByText(COPY.doctorCommand);
+  const visible = doctors.filter(node => { const d = node.closest('details'); return !d || d.open; });
+  expect(doctors).toHaveLength(1);
+  expect(visible).toHaveLength(1);
+});
 it('names true capacity exhaustion instead of engine absence', () => {
   absent.phase = 'capacity';
   render(<GeneralImageConnectionStatus active={false} working={false} onConnected={vi.fn()} />);
