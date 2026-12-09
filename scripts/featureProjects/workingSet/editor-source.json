@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e4d6b84e17690aab7b266f91a73a6de8cec33cb6",
-  "editorRevision": "e4d6b84e17690aab7b266f91a73a6de8cec33cb6",
+  "qualifiedBase": "76e3e60ff86615c14aa7d9cf852abca732e81733",
+  "editorRevision": "76e3e60ff86615c14aa7d9cf852abca732e81733",
   "files": [
     {
       "path": "index.html",
@@ -1826,7 +1826,7 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "d675a58acbbb6ca3f29bab3fc800aa0899fab133ec0c923af96029b287dd4eea",
+      "sha256": "5c3bd96c2454e31c981e4095d3307f1926a98be1d8f6cba499322e5c65623da7",
       "bytes": 258825
     },
     {
@@ -2926,7 +2926,7 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "749d89a4f806c659f1475905216047eacd6c40f3efc402e7153bdda92f4fe90b",
+      "sha256": "1f87758ff2c041a9eb07f3a61ce0e5a8643012a0cde79cfa761ad737af3a16e7",
       "bytes": 367046
     },
     {
@@ -5766,8 +5766,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "9e2ac5d1bd4be941bec51378a262de192defb0db695cb3cc9a4c5a616d653578",
-      "bytes": 96554
+      "sha256": "f3155729d29dae8d94ed5fa92d23604d698ba00938262d29dd21f6d13d853e6a",
+      "bytes": 96576
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
