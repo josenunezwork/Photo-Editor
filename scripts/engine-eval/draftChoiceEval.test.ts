@@ -8,7 +8,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import {
-  DRAFT_CHOICE_DUMP_MEMORY, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice, formatDraftChoiceReport, hasDraftChoiceCase,
+  DRAFT_CHOICE_DUMP_MEMORY, compareProductionFinalists, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice,
+  evaluateProductionFinalist, formatDraftChoiceReport, hasDraftChoiceCase,
   loadDraftChoiceDump, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser, signalTournamentSelector,
   signTestP, truthBestChooser, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
@@ -146,7 +147,53 @@ describe('candidate dump', () => {
       expect(candidate.physical?.continuity).toEqual(physical.drafts[i]!.continuity);
     });
     expect(JSON.stringify([view.physical, view.candidates.map(candidate => candidate.physical)]))
-      .not.toMatch(/loss|truth|digest|mainChoice/);
+      .not.toMatch(/loss|truth|digest|mainChoice|productionChoice|productionTruth/);
+  });
+
+  it('keeps the production finalist of a --finalist-path dump and scores it from its own truth', async () => {
+    const directory = await temporary();
+    // The route chose the clean draft, whose grain finish lands at loss 4 where the dumped (unfinished) draft is 1.
+    await writeDraftChoiceCase(directory, {
+      ...dumpCase('synthetic-01'), productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4),
+      productionPath: 'signal-challenger',
+    });
+    await writeDraftChoiceCase(directory, {
+      ...dumpCase('synthetic-02'), productionChoice: 'remove-planted-mark:ghost', productionTruth: truth(60),
+      productionPath: 'ranker',
+    });
+    await writeDraftChoiceManifest(directory, manifest([{ id: 'synthetic-01', candidates: 3 }, { id: 'synthetic-02', candidates: 3 }]));
+    const { cases } = await loadDraftChoiceDump(directory);
+    expect(cases[0]!.truth).toMatchObject({
+      productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4), productionPath: 'signal-challenger',
+    });
+    const production = evaluateProductionFinalist(cases)!;
+    expect(production).toMatchObject({ cases: 2, ranker: 1, rerunDiffers: 0, signalChallenger: 1, leaderKept: 0 });
+    // Scored from productionTruth (4), not from the dumped clean draft (1): mean of 4 and 60.
+    expect(production.report.all.meanLoss).toBeCloseTo(32);
+    expect(evaluateDraftChoice(cases, item => item.truth.productionChoice ?? null).all.meanLoss).toBeCloseTo(30.5);
+    for (const item of cases) {
+      expect(JSON.stringify(item.view, (key, value) => key === 'data' || key === 'alpha' || key === 'band' ? undefined : value))
+        .not.toMatch(/loss|truth|ink|shadow|digest|mainChoice|productionChoice|productionTruth|productionPath/);
+    }
+
+    // Two dumps of the same bank pair case by case; a different pool is refused.
+    const other = cases.map(item => ({ ...item, truth: { ...item.truth, productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4) } }));
+    expect(compareProductionFinalists(cases, other)).toMatchObject({
+      cases: 2, photos: 1, meanLoss: 32, meanOtherLoss: 4, casesImproved: 1, casesWorse: 0, photosImproved: 1, choiceChanged: 1,
+    });
+    const changedPool = other.map(item => ({ ...item, truth: { ...item.truth, candidates: item.truth.candidates.slice(1) } }));
+    expect(() => compareProductionFinalists(cases, changedPool)).toThrow(/same case and drafts/);
+  });
+
+  it('loads a dump without production fields exactly as before, with no production row', async () => {
+    const directory = await temporary();
+    await writeDraftChoiceCase(directory, dumpCase('synthetic-01'));
+    await writeDraftChoiceManifest(directory, manifest([{ id: 'synthetic-01', candidates: 3 }]));
+    const stored = JSON.parse(await readFile(join(directory, 'synthetic-01', 'case.json'), 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(stored).filter(key => key.startsWith('production'))).toEqual([]);
+    const { cases } = await loadDraftChoiceDump(directory);
+    expect(Object.keys(cases[0]!.truth).sort()).toEqual(['candidates', 'group', 'id', 'mainChoice', 'noDraft', 'sourceSha256']);
+    expect(evaluateProductionFinalist(cases)).toBeNull();
   });
 
   it('writes only to an absolute directory outside the repository that reaches no held-out folder', async () => {
