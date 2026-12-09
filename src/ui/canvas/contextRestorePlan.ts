@@ -23,6 +23,7 @@
  * at the checkpoint with an empty history.
  */
 
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createHistoryState, type Command, type HistoryState } from '@/state/history';
 
 /** The minimum of a tab the plan reads. `DocumentTabSession` satisfies it. */
@@ -241,6 +242,12 @@ export interface ContextRestoreEditorBusyState {
   readonly automationIsolationQuarantine?: unknown;
   /** Throws while a document-transition token is held (a save or a transient open in flight). */
   readonly assertDocumentTransitionIdle?: () => void;
+  /**
+   * Throws while the active document may not be edited: a held transition, a
+   * pending or failed full-resolution upgrade (the GPU holds only a preview),
+   * or an isolation that is not running.
+   */
+  readonly assertDocumentMutationAuthority?: () => void;
 }
 
 /** The tab-store fields that say a tab operation owns the tab list. */
@@ -249,6 +256,8 @@ export interface ContextRestoreTabsBusyState {
   readonly transitioning: boolean;
   readonly automationLease: unknown;
   readonly automationIsolation: unknown;
+  /** Open tabs; any whose photo is still only a preview makes the store busy. */
+  readonly tabs?: readonly { readonly session: { readonly document: { readonly id: string } | null } | null }[];
 }
 
 /**
@@ -266,8 +275,34 @@ export function contextRestoreStoreBusy(
   if (state.assertDocumentTransitionIdle) {
     try { state.assertDocumentTransitionIdle(); } catch { return true; }
   }
+  if (state.assertDocumentMutationAuthority) {
+    try { state.assertDocumentMutationAuthority(); } catch { return true; }
+  }
   if (tabs && (tabs.busy || tabs.transitioning || tabs.automationLease != null || tabs.automationIsolation != null)) return true;
+  // A progressive open shows a scaled preview until its full decode lands; a
+  // checkpoint or restore of that preview would stand in for the original.
+  if (tabs?.tabs?.some((tab) => fullResolutionBlockReason(tab.session?.document?.id) !== null)) return true;
   return false;
+}
+
+/**
+ * True when autosave may go on after an await: the context it reads from is
+ * still the live, healthy one, nothing owns the store, and (once known) the
+ * tab list is the one it started from. Checked after every await and right
+ * before the recovery copy is written, so a halted or degraded context never
+ * overwrites the stored copy.
+ */
+export function contextAutosaveStillAllowed(input: {
+  readonly compositorLive: boolean;
+  readonly halted: boolean;
+  readonly tabTransitionActive: boolean;
+  readonly isolationActive: boolean;
+  readonly storeBusy: boolean;
+  readonly signatureAtStart: string | null;
+  readonly signatureNow: string;
+}): boolean {
+  if (!input.compositorLive || input.halted || input.tabTransitionActive || input.isolationActive || input.storeBusy) return false;
+  return input.signatureAtStart === null || input.signatureAtStart === input.signatureNow;
 }
 
 /** What a raw checkpoint capture was started against. */

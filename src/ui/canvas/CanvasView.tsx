@@ -104,7 +104,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
-import { contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
+import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -5436,26 +5436,33 @@ export function CanvasView() {
   // a last-resort 8-bit checkpoint, not the transport used by tab switches.
   const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
-
+    const refused = (): RecoveryCheckpointResult => ({ ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) });
+    let signatureAtStart = null as string | null;
     // A lost, degraded or half-restored context holds no pixels that belong to
     // the live documents: it must never overwrite the stored recovery copy or
-    // the raw checkpoint a later restore resumes from.
-    if (tabTransitionRef.current || renderHaltedRef.current || contextRestorePendingRef.current
-      || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
-      return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
-    }
+    // the raw checkpoint a later restore resumes from. Checked behind every await.
+    const captureStillAllowed = (): boolean => contextAutosaveStillAllowed({
+      compositorLive: !!compositor && compositor === compositorRef.current && !compositor.isContextLost(),
+      halted: renderHaltedRef.current || contextRestorePendingRef.current,
+      tabTransitionActive: tabTransitionRef.current,
+      isolationActive: useEditorStore.getState().automationDocumentIsolationActive,
+      storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+      signatureAtStart,
+      signatureNow: signatureAtStart === null ? '' : resourceCheckpointSignature(documentTabsRef.current),
+    });
+    if (!compositor || !captureStillAllowed()) return refused();
 
     const paging = await import('./hooks/documentTabPaging');
     const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
     try {
-      if (tabTransitionRef.current || renderHaltedRef.current || contextRestorePendingRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
-        return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
-      }
+      if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
+      if (!captureStillAllowed()) return refused();
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
+      signatureAtStart = signatureBeforeCapture;
       const tabsBeforeCapture = documentTabsRef.current;
       const activeTabIdBeforeCapture = activeDocumentTabIdRef.current;
       const savedSelectionsBeforeCapture = useEditorStore.getState().savedSelections;
@@ -5482,7 +5489,7 @@ export function CanvasView() {
           compositorLive: compositor === compositorRef.current && !compositor.isContextLost(),
           halted: renderHaltedRef.current || contextRestorePendingRef.current,
           tabTransitionActive: tabTransitionRef.current,
-          sourceEditActive: sourceDocumentEditIsActive(),
+          sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit(),
           storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()),
         });
       };
@@ -5501,9 +5508,7 @@ export function CanvasView() {
         while (isAskUserTyping()) {
           await yieldToAskInput(undefined, { background: true });
         }
-        if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
-          return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
-        }
+        if (!captureStillAllowed()) return refused();
         // An edit, draft or stroke may have started while the capture waited for typing to pause.
         if (captureStillCurrent()) try {
           // The incremental capture rewrites the pixel arrays of the checkpoint it
@@ -5540,6 +5545,9 @@ export function CanvasView() {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
     } finally { releaseCheckpointVisit(); }
 
+    // The capture may have been dropped or refused; the stored copy is written
+    // only from the context and tab list this run started from.
+    if (!captureStillAllowed()) return refused();
     let releaseResourceVisit: (() => void) | undefined;
     const result = await writeRecoveryCheckpointTabs(
       () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
@@ -5571,7 +5579,7 @@ export function CanvasView() {
         },
       },
     );
-    return { ...result, ok: result.ok && !tabTransitionRef.current && !compositor.isContextLost() };
+    return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
   }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
@@ -5766,6 +5774,7 @@ export function CanvasView() {
         gestureActive: canvasInteractionState.panRef.current !== null
           || pinchRef.current !== null
           || sourceDocumentEditIsActive()
+          || hasPendingRasterCommit()
           || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
       });
       if (deferMs > 0) {
