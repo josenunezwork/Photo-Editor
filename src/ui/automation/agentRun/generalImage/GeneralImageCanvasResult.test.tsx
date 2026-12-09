@@ -16,13 +16,17 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, GENERAL_IMAGE_TRY_AGAIN_REASO
 
 /** The words the tooltip on `element` shows once it takes focus. */
 async function tipOf(element: Element): Promise<string> {
-  // A button takes focus; a plain label or dot is reached by the pointer.
-  const focusable = element.tagName === 'BUTTON';
-  if (focusable) act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
-  const tip = await screen.findByRole('tooltip');
-  const text = tip.textContent ?? '';
-  // No pointerLeave for the hover case: jsdom has no layout, which Radix's exit-side maths needs.
-  if (focusable) act(() => { (element as HTMLElement).blur(); });
+  const closeAll = async () => {
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  };
+  await closeAll();
+  // A button takes focus; a plain label or dot is reached by the pointer (no pointerLeave: jsdom has no layout, which
+  // Radix's exit-side maths needs).
+  if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).focus(); }); else fireEvent.pointerMove(element, { pointerType: 'mouse' });
+  const text = (await screen.findByRole('tooltip')).textContent ?? '';
+  await closeAll();
+  if (element.tagName === 'BUTTON') act(() => { (element as HTMLElement).blur(); });
   return text;
 }
 
