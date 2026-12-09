@@ -15,6 +15,7 @@ import {
   evaluateMarkReplaceGate,
   getExecutionCounters,
   openPacket,
+  peakDropRows,
   readManifest,
   replay,
   MARK_REPLACE_GATE_THRESHOLDS,
@@ -705,6 +706,19 @@ describe('gap bank (opt-in families)', () => {
     expect(() => readManifest(manifestOf(cases => { cases[1]!.regime = 'native'; }))).toThrow(/balanced/u);
     expect(() => readManifest(manifestOf(cases => { delete (cases[2]!.layout as Record<string, unknown>).studio; cases[2]!.family = 'studio-softedge'; })))
       .toThrow(/Invalid gap bank case registration/u);
+  });
+
+  it('scores the contact-row error of a shadow that starts on the wrong row', () => {
+    const width = 20, height = 30;
+    const make = (row: number): RgbaImage => {
+      const data = new Uint8Array(width * height * 4).fill(250);
+      for (let y = row; y < row + 3; y++) for (let x = 0; x < width; x++) data.set([180, 180, 180, 255], 4 * (y * width + x));
+      return { width, height, data } as RgbaImage;
+    };
+    const input = { width, height, data: new Uint8Array(width * height * 4).fill(250) } as RgbaImage;
+    const region = new Uint8Array(width * height).fill(255);
+    expect(peakDropRows(input, make(12), make(9), region)).toEqual({ renderRow: 12, truthRow: 9, rowError: 3 });
+    expect(peakDropRows(input, input, make(9), region)).toEqual({ renderRow: null, truthRow: 9, rowError: null });
   });
 
   function buildStudioCase(family: 'studio-softedge' | 'cutout-composite-blend') {

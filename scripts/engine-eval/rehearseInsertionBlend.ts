@@ -645,6 +645,26 @@ export function shadowShape(source: RgbaImage, image: RgbaImage, truth: RgbaImag
   return { correlation, iou: union ? inter / union : null, contactOffsetPx };
 }
 
+/**
+ * Row of the largest per-row drop sum (input minus image, clamped at 0, inside `region`) for the render and for the
+ * truth, first index on ties. `null` when a map is all zero. The studio-softbase rows report their difference.
+ */
+export function peakDropRows(source: RgbaImage, image: RgbaImage, truth: RgbaImage, region: Uint8Array) {
+  const { width, height } = truth;
+  const luma = (d: Uint8Array, i: number) => srgbLuma709(d[4 * i]!, d[4 * i + 1]!, d[4 * i + 2]!);
+  const rows = (other: RgbaImage) => {
+    const sums = new Float64Array(height);
+    for (let i = 0; i < width * height; i++) {
+      if (region[i]) sums[Math.floor(i / width)]! += Math.max(0, luma(source.data, i) - luma(other.data, i));
+    }
+    let best = 0;
+    for (let y = 1; y < height; y++) if (sums[y]! > sums[best]!) best = y;
+    return sums[best]! > 0 ? best : null;
+  };
+  const render = rows(image), expected = rows(truth);
+  return { renderRow: render, truthRow: expected, rowError: render === null || expected === null ? null : render - expected };
+}
+
 export function score(
   source: RgbaImage, image: RgbaImage, truth: RgbaImage,
   masks: ScoreMasks,
@@ -1578,6 +1598,8 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
       status: 'rendered' as const, preview, native, inputSha256, previewSha256, nativeSha256,
       previewChangedPixels,
       placementCornerPxError: asset ? placementError(item, asset) : null,
+      // Soft-base cases know the contact row from the sharp geometry, so the row error is scored separately.
+      ...(item.family === 'studio-softbase' ? { contactRow: peakDropRows(source, publication.after, truth, allowed) } : {}),
     };
   } catch (error) {
     if (!(error instanceof SourceUnavailableError)) throw error;
@@ -1653,6 +1675,11 @@ function summary(rows: readonly Row[]) {
         shadowShapeCorrelationMean: mean(rendered.map(row => row.native.shadowShape?.correlation ?? null)),
         shadowShapeIouMean: mean(rendered.map(row => row.native.shadowShape?.iou ?? null)),
         shadowContactOffsetPxMean: mean(rendered.map(row => row.native.shadowShape?.contactOffsetPx ?? null)),
+      } : {}),
+      ...(first.family === 'studio-softbase' ? {
+        contactRowErrorPxMean: mean(rendered.map(row => 'contactRow' in row ? row.contactRow.rowError : null)),
+        contactRowAbsErrorPxMean: mean(rendered.map(row => 'contactRow' in row && row.contactRow.rowError !== null
+          ? Math.abs(row.contactRow.rowError) : null)),
       } : {}),
       maxOutside: rendered.length ? Math.max(...rendered.flatMap(row => [
         row.preview.outsideAuthorizedMaxDelta, row.native.outsideAuthorizedMaxDelta,
