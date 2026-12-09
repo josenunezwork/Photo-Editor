@@ -233,15 +233,24 @@ export function layersMatchComposite(
 ): boolean {
   const { width, height, data } = composite;
   const byId = new Map(parsed.document.layers.map((layer) => [layer.id, layer]));
-  const shown = (id: string | null, depth: number): boolean => {
-    if (id === null) return true;
-    const layer = byId.get(id);
-    return layer !== undefined && depth < 256 && layer.visible && shown(layer.parentId, depth + 1);
+  // 'bad' is a broken ancestor chain (unknown parentId, or deeper than the cap): a doubt, so the whole
+  // import falls back flat rather than treating the layer as hidden.
+  const visibility = (start: string): 'shown' | 'hidden' | 'bad' => {
+    let id: string | null = start;
+    for (let depth = 0; id !== null; depth += 1) {
+      const layer = byId.get(id);
+      if (layer === undefined || depth >= 256) return 'bad';
+      if (!layer.visible) return 'hidden';
+      id = layer.parentId;
+    }
+    return 'shown';
   };
   const painted: { x: number; y: number; w: number; h: number; opacity: number; data: Uint8Array }[] = [];
   // Document layers run bottom to top, so painting in array order is Photoshop's order.
   for (const layer of parsed.document.layers) {
-    if (!shown(layer.id, 0)) continue;
+    const seen = visibility(layer.id);
+    if (seen === 'bad') return false;
+    if (seen === 'hidden') continue;
     if (layer.type === 'group') {
       if (layer.opacity !== 1 || (layer.blendMode !== 'pass-through' && layer.blendMode !== 'normal')) return false;
       if (layer.hasMask || layer.effects.length > 0 || layer.styles.length > 0 || layer.clipToBelow) return false;
