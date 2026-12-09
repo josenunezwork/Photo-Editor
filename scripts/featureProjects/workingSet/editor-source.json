@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "70bce19c8726351ab35260cf9ed3e4d9b9c2bc51",
-  "editorRevision": "70bce19c8726351ab35260cf9ed3e4d9b9c2bc51",
+  "qualifiedBase": "df1f30fe8c71562490ba8ec786af296d8981f8e0",
+  "editorRevision": "df1f30fe8c71562490ba8ec786af296d8981f8e0",
   "files": [
     {
       "path": "index.html",
@@ -6691,8 +6691,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "sha256": "e97801cb3a8fca49464eded803a325d1b796f64db37554f2fb0f40d1a053e6e9",
-      "bytes": 17724
+      "sha256": "925b65385515f5c85386bc21ae1ad83857adf652b4e52915588df1af4c3d9e4d",
+      "bytes": 18752
     },
     {
       "path": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
