@@ -8,11 +8,23 @@ import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { JPEG_XMP_ORIENTATION_HEAD_BYTES, jpegXmpOnlyOrientation } from '@/lib/image/jpegXmpOrientation';
-import type { Layer } from '@/model/Layer';
+import { createId, type Layer } from '@/model/Layer';
 
-import { baseName, readHandleMeta, type HandleMeta, type IngestKind, type SnapshotDecode } from './bulkIngestRead';
-import { mutateProject, replaceProjectDocumentThumbnail } from './libraryDb';
-import { loadProjectDocumentSnapshot, type LoadedProjectDocumentSnapshot } from './projectDocuments';
+import { baseName, readHandleMeta, readSnapshot, type HandleMeta, type IngestKind, type SnapshotDecode } from './bulkIngestRead';
+import {
+  mutateProject,
+  mutateProjectTileReferences,
+  readCurrentProjectDocuments,
+  replaceProjectDocumentThumbnail,
+  type ProjectMutationResult,
+} from './libraryDb';
+import {
+  discardFreshProjectDocumentSnapshotV1,
+  freshProjectSnapshotProvisioning,
+  loadProjectDocumentSnapshot,
+  saveProjectDocumentSnapshotAtIdV1,
+  type LoadedProjectDocumentSnapshot,
+} from './projectDocuments';
 import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
 import type { LibraryDocumentRef } from './types';
 
@@ -299,6 +311,19 @@ export interface SidewaysRecordFix {
   readonly storedWidth: number;
   readonly storedHeight: number;
   readonly meta: HandleMeta;
+  /** Set when the record is a stored snapshot: its proven untouched import head and the file to decode upright. */
+  readonly snapshot?: SidewaysSnapshotHead;
+}
+
+/** The untouched import snapshot a sideways snapshot record holds, as proven against the file. */
+export interface SidewaysSnapshotHead {
+  readonly tileDocumentId: string;
+  readonly revision: number;
+  readonly byteLength: number;
+  readonly compositeHash: string;
+  readonly file: File;
+  readonly kind: IngestKind;
+  readonly decodeWorker?: ImageWorkerDecoder;
 }
 
 /** True when the file is a JPEG whose only orientation is an XMP tiff:Orientation of 5–8 (a quarter turn). */
@@ -320,6 +345,10 @@ export async function reconcileSidewaysRecord(
   fix: SidewaysRecordFix,
   thumbnail: string | null,
 ): Promise<void> {
+  if (fix.snapshot) {
+    await reconcileSidewaysSnapshot(projectId, fix, fix.snapshot, thumbnail);
+    return;
+  }
   const stillSideways = (doc: LibraryDocumentRef): boolean => (
     doc.id === fix.docId
     && doc.source.kind === 'handle'
@@ -340,6 +369,90 @@ export async function reconcileSidewaysRecord(
   });
 }
 
+/** True while the stored row is still exactly the sideways untouched import snapshot that was proven. */
+function holdsSidewaysSnapshot(doc: LibraryDocumentRef, fix: SidewaysRecordFix, head: SidewaysSnapshotHead): boolean {
+  return (
+    doc.id === fix.docId
+    && doc.source.kind === 'snapshot'
+    && doc.source.tileDocumentId === head.tileDocumentId
+    && isValidImportedSnapshotProvenance(doc.importedSnapshot)
+    && doc.importedSnapshot.tileDocumentId === head.tileDocumentId
+    && doc.importedSnapshot.revision === head.revision
+    && doc.importedSnapshot.sourceByteHash === fix.sourceByteHash
+    && doc.importedSnapshot.byteLength === head.byteLength
+    && doc.importedSnapshot.compositeHash === head.compositeHash
+    && doc.revisionAtAdd === head.revision
+    && doc.width === fix.storedWidth
+    && doc.height === fix.storedHeight
+    && doc.layerCount === 1
+    && (doc.versions === undefined || doc.versions.length === 0)
+    && doc.replacedSource === undefined
+    && doc.originalHandle === undefined
+  );
+}
+
+/**
+ * Sets a sideways snapshot record upright. The file is decoded upright and saved as a fresh snapshot
+ * through the same save the import uses, so the stored format is unchanged; then one row write moves
+ * the photo's head, size, thumbnail and import provenance to it, only while the row still holds the
+ * same untouched sideways import. The old head is journaled like any replaced head. A stop before the
+ * row write leaves the row sideways, so the next add of the file proves it again and finishes; the
+ * unreferenced fresh snapshot stays under its provisioning reservation for tile maintenance.
+ */
+async function reconcileSidewaysSnapshot(
+  projectId: string,
+  fix: SidewaysRecordFix,
+  head: SidewaysSnapshotHead,
+  thumbnail: string | null,
+): Promise<void> {
+  const current = await readCurrentProjectDocuments(projectId);
+  const matches = current?.filter((doc) => doc.id === fix.docId) ?? [];
+  if (matches.length !== 1 || !holdsSidewaysSnapshot(matches[0]!, fix, head)) return;
+
+  const snap = await readSnapshot(head.file, head.kind, head.decodeWorker, fix.sourceByteHash);
+  const composite = snap.composite;
+  if (!composite || !isUntouchedImportSnapshot(snap)) return;
+  const { width, height, revision } = snap.document;
+  if (width !== fix.storedHeight || height !== fix.storedWidth) return;
+  if (!Number.isSafeInteger(revision) || revision < 0) return;
+  const compositeHash = await computeCompositeHash(composite);
+  if (compositeHash === undefined || !SOURCE_BYTE_HASH_PATTERN.test(compositeHash)) return;
+
+  const saved = await saveProjectDocumentSnapshotAtIdV1({
+    document: snap.document,
+    composite,
+    readLayerPixels: snap.readLayerPixels,
+    readMaskPixels: snap.readMaskPixels,
+  }, createId('library-doc'));
+  const provisioning = freshProjectSnapshotProvisioning(saved);
+  let result = null as ProjectMutationResult | null;
+  try {
+    result = await mutateProjectTileReferences(projectId, (project) => {
+      const rows = project.documents.filter((doc) => doc.id === fix.docId);
+      if (rows.length !== 1 || !holdsSidewaysSnapshot(rows[0]!, fix, head)) return null;
+      return {
+        ...project,
+        documents: project.documents.map((doc) => {
+          if (doc.id !== fix.docId || !isValidImportedSnapshotProvenance(doc.importedSnapshot)) return doc;
+          return {
+            ...doc,
+            width,
+            height,
+            ...(thumbnail ? { thumbnail } : {}),
+            source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+            revisionAtAdd: revision,
+            storageBytes: saved.estimatedBytes,
+            importedSnapshot: { ...doc.importedSnapshot, tileDocumentId: saved.tileDocumentId, revision, compositeHash },
+          };
+        }),
+      };
+    }, 'project-replace', Date.now(), undefined, undefined, undefined, provisioning ? [provisioning] : undefined);
+  } finally {
+    // A refused or failed row write must not keep the snapshot; a referenced one is never discarded.
+    if (result?.status !== 'changed') await discardFreshProjectDocumentSnapshotV1(saved).catch(() => undefined);
+  }
+}
+
 export async function proveDuplicateStoredCopy(
   source: { readonly file: File },
   kind: IngestKind,
@@ -350,7 +463,7 @@ export async function proveDuplicateStoredCopy(
 ): Promise<{
   readonly duplicate: boolean;
   readonly decodedMeta?: HandleMeta;
-  /** Set when the proven record holds the sideways size main wrote for an XMP-only-oriented JPEG. */
+  /** Set when the proven record (handle or untouched snapshot) was stored sideways for an XMP-only-oriented JPEG. */
   readonly sidewaysRecord?: SidewaysRecordFix;
 }> {
   let decodedMeta: HandleMeta | undefined;
@@ -403,10 +516,36 @@ export async function proveDuplicateStoredCopy(
       if (!loaded) continue;
       if (!await isUntouchedImportedSnapshotNow(loaded, candidate)) continue;
       decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
-      if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
+      const sameSize = decodedMeta.width === candidate.width && decodedMeta.height === candidate.height;
+      // Before XMP-only orientation was read, an import snapshot of such a JPEG stored sideways pixels.
+      // The bytes are the same file and the snapshot is the untouched import, so only a quarter turn swaps.
+      const sideways = !sameSize
+        && decodedMeta.width === candidate.height && decodedMeta.height === candidate.width
+        && await hasXmpOnlyQuarterTurn(source.file);
+      if (sameSize || sideways) {
         const currentDocuments = await readCurrentDocuments();
         if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
-          return { duplicate: true };
+          return sideways
+            ? {
+                duplicate: true,
+                sidewaysRecord: {
+                  docId: candidate.docId,
+                  sourceByteHash: candidate.sourceByteHash,
+                  storedWidth: candidate.width,
+                  storedHeight: candidate.height,
+                  meta: decodedMeta,
+                  snapshot: {
+                    tileDocumentId: candidate.tileDocumentId,
+                    revision: candidate.revision,
+                    byteLength: candidate.byteLength,
+                    compositeHash: candidate.compositeHash,
+                    file: source.file,
+                    kind,
+                    decodeWorker,
+                  },
+                },
+              }
+            : { duplicate: true };
         }
       }
     } catch {
