@@ -178,6 +178,20 @@ describe('admitPaidOutline', () => {
     expect(refusedMeasures(result).contourDx).toBe(2);
   });
 
+  it('admits a reply whose only difference is a removed colour cast, and still refuses a re-textured one', () => {
+    const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    // The cast taken out: one offset and gain per channel, as the live candle replies came back.
+    const neutral = reply(source, truth, (_x, _y, i) => [clamp(source.rgba[i * 4]! * 0.97 + 42), clamp(source.rgba[i * 4 + 1]! + 17), clamp(source.rgba[i * 4 + 2]! * 1.1 - 30)]);
+    const result = admit(source, neutral);
+    expect(result.status).toBe('admitted');
+    // The same cast over different stripes is another drawing of the product, not this photo.
+    const redrawn = reply(source, truth, (x, y, i) => {
+      const stripe = Math.sin(x * 0.21 - y * 0.47) * 45;
+      return truth[i]! >= 128 ? [clamp(190 + stripe), clamp(90 + stripe * 0.6), clamp(20 + stripe * 0.3)] : [source.rgba[i * 4]!, source.rgba[i * 4 + 1]!, source.rgba[i * 4 + 2]!];
+    });
+    expect(reason(admit(source, redrawn))).toBe('photo-mismatch');
+  });
+
   it('refuses a repainted product', () => {
     const repainted = reply(source, truth, (x, y, i) => (truth[i]! >= 128 ? [60, 90, 170] : [source.rgba[i * 4]!, source.rgba[i * 4 + 1]!, source.rgba[i * 4 + 2]!]));
     expect(reason(admit(source, repainted))).toBe('photo-mismatch');

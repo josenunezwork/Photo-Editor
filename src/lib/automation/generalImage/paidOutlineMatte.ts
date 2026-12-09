@@ -81,6 +81,8 @@ export const PAID_OUTLINE_ADMISSION = Object.freeze({
   minimumRegistrationSamples: 400,
   /** Largest mean absolute RGB error (0..255 per channel) between reply and carrier inside the product. */
   maximumInteriorError: 14,
+  /** Per-channel gains a removed colour cast may have; outside it the reply is not this photo re-toned. */
+  toneGainRange: [0.6, 1.6] as readonly [number, number],
   /** A tile whose own best shift differs from the global one by more than this is a warp (zoom, reframe). */
   maximumTileShiftSpread: 1,
   /** A move (global, or a tile's away from the global) counts only when it lowers the error by this much and this ratio. */
@@ -147,6 +149,35 @@ interface Registration {
 }
 
 const moveOf = (k: number, r: number) => Math.max(Math.abs((k % (2 * r + 1)) - r), Math.abs(Math.floor(k / (2 * r + 1)) - r));
+
+interface ToneMatch { readonly reply: PaidOutlineRaster; readonly gains: readonly number[]; readonly offsets: readonly number[] }
+
+/**
+ * The reply with one least-squares gain and offset per channel applied so its product pixels best match the carrier's.
+ * Null when a channel has no spread to fit or a gain falls outside `toneGainRange` (that is not a colour cast).
+ */
+function matchReplyTone(carrier: PaidOutlineRaster, reply: PaidOutlineRaster, sample: Uint8Array): ToneMatch | null {
+  const [low, high] = PAID_OUTLINE_ADMISSION.toneGainRange;
+  const gains: number[] = [], offsets: number[] = [];
+  for (let channel = 0; channel < 3; channel++) {
+    let count = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i < sample.length; i += 1) {
+      if (!sample[i]) continue;
+      const x = reply.rgba[i * 4 + channel]!, y = carrier.rgba[i * 4 + channel]!;
+      count += 1; sx += x; sy += y; sxx += x * x; sxy += x * y;
+    }
+    const spread = count * sxx - sx * sx;
+    // A flat channel carries no gain; a pure offset is the whole map.
+    const gain = spread > count * count ? (count * sxy - sx * sy) / spread : 1;
+    if (!count || !(gain >= low && gain <= high)) return null;
+    gains.push(gain); offsets.push((sy - gain * sx) / count);
+  }
+  const rgba = new Uint8Array(reply.rgba);
+  for (let i = 0; i < rgba.length; i += 4) for (let channel = 0; channel < 3; channel++) {
+    rgba[i + channel] = Math.max(0, Math.min(255, Math.round(rgba[i + channel]! * gains[channel]! + offsets[channel]!)));
+  }
+  return { reply: { width: reply.width, height: reply.height, rgba }, gains, offsets };
+}
 
 /**
  * Finds the integer translation that best maps reply RGB onto carrier RGB inside the product, per 3x3 tile and in
@@ -320,7 +351,17 @@ export function admitPaidOutline(input: {
   // 3. Registration: the reply must be this photo, in place.
   const opaque = Uint8Array.from(alpha, a => (a >= limits.opaqueAlpha ? 1 : 0));
   const sample = erode(opaque, cw, ch, limits.registrationErosion);
-  const reg = registerReply(carrier, reply, sample);
+  let reg = registerReply(carrier, reply, sample);
+  // The model often returns the product with the photo's colour cast taken out (a candle on a blue vignette came back
+  // neutral: per-channel offsets of +42, +17 and -57 with gains near 1, and 2-4 levels of error once that one tone
+  // map is undone; pilot 2026-12-08). A single gain and offset per channel cannot turn another object into this one,
+  // so the reply is compared again with that map undone, and every registration check below reads the corrected
+  // result. Replies that already match are not touched.
+  let tone: ToneMatch | null = null;
+  if (reg.samples >= limits.minimumRegistrationSamples && reg.error > limits.maximumInteriorError) {
+    tone = matchReplyTone(carrier, reply, sample);
+    if (tone) reg = registerReply(carrier, tone.reply, sample);
+  }
   const contour = registerContour(carrier, Uint8Array.from(alpha, a => (a >= limits.solidAlpha ? 1 : 0)), content);
   const shiftPx = Math.max(Math.abs(reg.dx), Math.abs(reg.dy));
   const contourMove = Math.max(Math.abs(contour.dx - reg.dx), Math.abs(contour.dy - reg.dy));
@@ -328,6 +369,7 @@ export function admitPaidOutline(input: {
   const regMeasures = {
     samples: reg.samples, dx: reg.dx, dy: reg.dy, interiorError: reg.error, zeroShiftError: reg.zeroError, warpTiles: reg.warpTiles,
     contourDx: contour.dx, contourDy: contour.dy, contourScore: contour.score, contourScoreAtShift: atRgbShift,
+    ...(tone ? { toneGain: Math.max(...tone.gains), toneGainLow: Math.min(...tone.gains), toneOffset: Math.max(...tone.offsets.map(Math.abs)) } : {}),
   };
   const registered = reg.samples >= limits.minimumRegistrationSamples;
   if (registered) {
