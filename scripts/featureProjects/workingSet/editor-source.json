@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c0e369fa191d53c975355206c6e654a5fd4d7e12",
-  "editorRevision": "c0e369fa191d53c975355206c6e654a5fd4d7e12",
+  "qualifiedBase": "3d2b5d27690de9d15e009aa28fe8caecdf38fd9a",
+  "editorRevision": "3d2b5d27690de9d15e009aa28fe8caecdf38fd9a",
   "files": [
     {
       "path": "index.html",
@@ -13291,8 +13291,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeptProof.ts",
-      "sha256": "2e945e243b9c12d17883567a4d1e5575dea6b30cc3eff53cd9e71d2743013ec9",
-      "bytes": 19937
+      "sha256": "41d71a95fb8278fbd4e1e90fa0bfcf0f13f06137c0f585e78da9e707dba2b43c",
+      "bytes": 21404
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerLayerFromArea.ts",
