@@ -298,6 +298,13 @@ function phraseTable(rows: readonly (readonly [string, string])[]): Readonly<Rec
   return Object.freeze(out);
 }
 const verbObj = (verbs: string, objs: string): string => verbs.split('|').flatMap(v => objs.split('|').flatMap(obj => [`${v} the ${obj}`, `${v} ${obj}`])).join('|');
+const GLARE_VERB_PHRASES = verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare');
+/**
+ * The glare wordings Ask drafts on the device as recovered highlights (the phrase table below joins exactly these).
+ * That draft only pulls the highlights down, so `glareHonesty.ts` reads this list to say the glare itself is still
+ * there and to offer the engine's glare repair.
+ */
+export const CREATIVE_ASSIGNMENT_GLARE_PHRASES_V1: readonly string[] = Object.freeze([...GLARE_VERB_PHRASES.split('|'), 'less glare', 'too much glare']);
 /**
  * MAGIC1 L4: every word Ask reads, in one table. A property word names what to change and the
  * direction it implies by itself; nouns ("contrast", "temperature") take "up"/"down" as direction,
@@ -346,7 +353,7 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   phrases: phraseTable([
     [`${verbObj('lift|brighten|lighten|open|open up', 'shadows|dark areas|dark parts|darks')}|lifted shadows|more shadow detail|shadow detail|less harsh shadows|harsh shadows|soften the shadows|soften shadows`, 'lifted-shadows'],
     [`${verbObj('deepen|darken|crush', 'shadows')}|deeper shadows`, 'deepened-shadows'],
-    [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${verbObj('reduce|tone down|dial back|tame|soften|calm|lower|fix|remove', 'glare')}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
+    [`${verbObj('recover|darken|tame|calm down|calm|soften|pull back|bring back|save', 'highlights')}|${verbObj('bring out|bring back|recover|show', 'clouds|cloud detail')}|${GLARE_VERB_PHRASES}|more cloud detail|less glare|too much glare|the sky is blown out|too bright in the highlights`, 'recovered-highlights'],
     ['brighter highlights|brighten the whites|whiter whites', 'brighter-highlights'],
     ['more dynamic range|dynamic range', 'hdr'], ['film grain', 'grain'],
     ['gaussian blur', 'blur'], ['unsharp mask', 'sharpen'],
