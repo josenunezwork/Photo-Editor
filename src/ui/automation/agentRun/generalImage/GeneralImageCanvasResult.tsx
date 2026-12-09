@@ -910,11 +910,21 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   // What to check, most pressing first: why Keep is held, the engine's own warning, the checked draft, the review's
   // advice, then the draft-resolution label. Only the first two are shown (the panel's budget).
   const checks: { key: string; node: ReactNode }[] = [];
-  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
+  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p id={`${id}-keep-blocked`} role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
   if (criticWarning) checks.push({ key: 'critic', node: <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> });
   if (checkedAlternative) checks.push({ key: 'alternative', node: <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> });
   if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
   if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
+  const discardButton = <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+    aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button>;
+  // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
+  const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
+  const keepButton = keepLabel ? <button type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+    onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
+    onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
+    onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
+    onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
+    aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null;
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
@@ -1035,15 +1045,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
-        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-          aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button></Tooltip>
+        {/* A disabled button takes no pointer or focus, so a span carries each tooltip and the button never remounts when
+            it greys out; the reason Keep is held also rides its description (the check line under the row). */}
+        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><span className="contents">{discardButton}</span></Tooltip>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        {keepLabel ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
-          onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
-          onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
-          onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
-          onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
-          aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button></Tooltip> : null}
+        {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="contents">{keepButton}</span></Tooltip> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
       {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {

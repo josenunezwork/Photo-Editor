@@ -41,7 +41,7 @@ describe('the result controls over the photo read what to check, then the action
     // Only the draft-size label is left to read here, and it is read before the row.
     expect(part(bar, 'check')!.querySelectorAll('[data-general-image-check-line="true"]')).toHaveLength(1);
     expect(before(part(bar, 'check')!, row)).toBe(true);
-    const labels = [...row.querySelectorAll(':scope > button')].map(button => button.textContent);
+    const labels = [...row.querySelectorAll(':scope > button, :scope > span > button')].map(button => button.textContent);
     expect(labels).toEqual([COPY.before, COPY.compare, 'Option 2', COPY.discard, COPY.tryAgain, KEEP]);
     expect(within(row).getByRole('button', { name: KEEP }).getAttribute('data-keep-emphasis')).toBe('primary');
   });
@@ -61,7 +61,7 @@ describe('the result controls over the photo read what to check, then the action
     const alternative = row.querySelector('[data-general-image-checked-alternative="true"]')!;
     expect(keep.getAttribute('data-keep-emphasis')).toBe('plain');
     expect(before(keep, alternative)).toBe(true);
-    expect([...row.querySelectorAll(':scope > button')].at(-1)).toBe(alternative);
+    expect([...row.querySelectorAll(':scope > button, :scope > span > button')].at(-1)).toBe(alternative);
   });
 
   it('opens the Try Again reasons after the button row', () => {

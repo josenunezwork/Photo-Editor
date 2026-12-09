@@ -769,3 +769,25 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
     }
   });
 });
+
+describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () => {
+  it('a held Keep names its reason in its description, and Keep and Discard stay the same elements as they grey out', () => {
+    const reason = 'This draft did not pass its check.';
+    const { props, view } = show();
+    const keep = screen.getByRole('button', { name: props.keepLabel! });
+    const discard = screen.getByRole('button', { name: COPY.discard });
+    expect(keep).toHaveProperty('disabled', false);
+    view.rerender(<GeneralImageCanvasResult {...props} keepBlockedReason={reason} busy />);
+    const heldKeep = screen.getByRole('button', { name: COPY.keeping });
+    expect(heldKeep).toBe(keep);
+    expect(screen.getByRole('button', { name: COPY.discard })).toBe(discard);
+    expect(heldKeep).toHaveProperty('disabled', true);
+    expect(discard).toHaveProperty('disabled', true);
+    const described = (heldKeep.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(described).toContain(reason);
+    // The tooltip trigger is a wrapper that still takes pointer events, never the disabled button itself.
+    expect(heldKeep.parentElement?.tagName).toBe('SPAN');
+    expect(discard.parentElement?.tagName).toBe('SPAN');
+    expect(heldKeep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
+  });
+});
