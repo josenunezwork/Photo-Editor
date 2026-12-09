@@ -250,3 +250,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0241 | [catalogue release: a last on-device outline, and an opt-in paid outline](0241-catalogue-release-a-last-on-device-outline-and-an-opt-in.md) |
 | 0242 | [ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown](0242-adr-draft-a-paid-turn-is-shown-as-one-image-and-its-tries.md) |
 | 0243 | [Draft ADR: TIFF colour profiles and float samples in the decoder, and straight APNG readback](0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md) |
+| 0244 | [Draft ADR: the source mark clean runs in each parallel Prepare slot's child](0244-draft-adr-the-source-mark-clean-runs-in-each-parallel.md) |

@@ -1,4 +1,4 @@
-# Draft ADR: the source mark clean runs in each parallel Prepare slot's child
+# ADR 0244 — Draft ADR: the source mark clean runs in each parallel Prepare slot's child
 
 Status: draft (lane speed-r2, 2026-12-06)
 
