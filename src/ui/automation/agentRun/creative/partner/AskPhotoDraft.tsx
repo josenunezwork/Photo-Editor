@@ -311,9 +311,12 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     }
   }, [onHoldChange]);
   if (!host) return null;
+  // A Keep in flight holds the draft's frame on the canvas and replaces the photo when it lands, so a Before shown then
+  // would compare against a photo that is about to change; Before waits for the Keep to settle.
+  const beforeShowable = beforeAvailable && !keep.pending;
   const release = () => { if (holdingRef.current) onHoldChange(false); };
   const press = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button > 0 || !beforeAvailable) return;
+    if (event.button > 0 || !beforeShowable) return;
     event.preventDefault();
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture; release still ends the hold. */ }
     onHoldChange(true);
@@ -321,7 +324,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
     event.preventDefault();
-    if (!event.repeat && beforeAvailable) onHoldChange(true);
+    if (!event.repeat && beforeShowable) onHoldChange(true);
   };
   const keyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
@@ -354,7 +357,7 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
     </div>
     <div ref={setControls} className={`flex shrink-0 items-center gap-1 ${layout.stacked ? 'justify-end justify-self-end' : ''}`} data-ask-draft-controls="true">
     <div data-ask-strength-seat="true" className="mr-1 flex h-7 shrink-0 items-center" style={{ width: strengthWidth }}>{strength}</div>
-    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeAvailable}
+    <button type="button" className={ASK_DRAFT_BAR_GHOST_CLASS} aria-label={ASK_COPY.holdBefore} aria-pressed={holding} disabled={!beforeShowable}
       title={askKeyTitle(ASK_COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
       onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
       onKeyDown={keyDown} onKeyUp={keyUp} onBlur={release} onContextMenu={event => event.preventDefault()}>{ASK_COPY.before}</button>

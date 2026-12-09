@@ -35,7 +35,7 @@ import {
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
-import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld } from '@/lib/shell/canvasPresentationHold';
+import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
@@ -3226,7 +3226,7 @@ export function CanvasView() {
     };
   }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
-  const syncCanvasStageSize = useCallback(() => {
+  const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
@@ -3267,6 +3267,8 @@ export function CanvasView() {
     }
     dirtyRef.current = true;
   }, [setCanvasSize]);
+  // Resizing clears the canvas, and a Keep's presentation hold presents nothing, so a resize waits for the hold to end.
+  const syncCanvasStageSize = useCallback(() => whenCanvasPresentationFree(applyCanvasStageSize), [applyCanvasStageSize]);
 
   // Measure the stage synchronously when chrome visibility changes so leaving
   // the full-bleed Hub sizes the WebGL canvas and fits the viewport before the

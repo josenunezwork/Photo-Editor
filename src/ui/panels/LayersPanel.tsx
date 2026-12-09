@@ -2165,6 +2165,7 @@ export function LayersPanel() {
       setActiveEditTarget({ kind: 'mask', layerId: layer.id });
     },
     onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id)),
+    onToggleLock: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, layer.locked ? 'unlock' : 'lock', () => setLayerLocked(layer.id, !layer.locked, false)),
     onToggleCollapse: (layer: Layer) => toggleGroupCollapsed(layer.id),
     onToggleVisibility: (layer: Layer, solo: boolean, button: HTMLButtonElement) => {
       if (solo) {
@@ -2976,6 +2977,8 @@ interface LayerRowHandlers {
   onSelectPixels: (layer: Layer) => void;
   onSelectMask: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => void;
+  /** This row's layer only, so the row's own label stays true inside a multi-selection. */
+  onToggleLock: (layer: Layer, button: HTMLButtonElement) => void;
   onToggleCollapse: (layer: Layer) => void;
   onToggleVisibility: (layer: Layer, solo: boolean, button: HTMLButtonElement) => void;
 }
@@ -3067,6 +3070,7 @@ const LayerRow = memo(function LayerRow({
   pixelActive,
 }: LayerRowProps) {
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
+  const lockMeta = layerPanelLockActionMeta(layer);
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
@@ -3358,7 +3362,31 @@ const LayerRow = memo(function LayerRow({
             ) : null}
           </span>
           <span className="grid place-items-center" role="gridcell">
-            {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : null}
+            {/*
+              The only Lock control used to sit inside the find popover's Layer Tools, which renders 0x0 until the
+              search button opens it. The toggle lives in the lock track instead: always on a locked row, and on
+              an unlocked row only while it is hovered or holds focus, because this `auto` track collapses to
+              nothing when empty and that is the name width LayersPanel.rowWidth.test.ts pins.
+            */}
+            <Tooltip content={lockMeta.tooltip} side="left">
+              <button
+                aria-label={lockMeta.ariaLabel}
+                aria-pressed={layer.locked}
+                className={clsx(
+                  'focus-ring h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+                  layer.locked ? 'grid text-muted' : 'hidden text-secondary group-focus-within:grid group-hover:grid',
+                )}
+                data-layer-row-lock="true"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handlers.onToggleLock(layer, event.currentTarget);
+                }}
+                tabIndex={focusable ? 0 : -1}
+                type="button"
+              >
+                {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
+              </button>
+            </Tooltip>
           </span>
         </div>
       </ContextMenu.Trigger>

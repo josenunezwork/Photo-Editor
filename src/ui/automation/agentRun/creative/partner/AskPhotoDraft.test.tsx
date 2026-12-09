@@ -476,3 +476,23 @@ describe('Ask Keep History name', () => {
     expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
   });
 });
+
+it('turns Before off while a Keep settles and back on once it has', () => {
+  const onHoldChange = vi.fn();
+  const input: AskDraftBarProps = {
+    name: 'Brighter', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: true,
+    beforeAvailable: true, holding: false, onHoldChange,
+    keep: { canKeep: false, checking: false, pending: true, samePhoto: false, reason: ASK_COPY.keeping, failure: null, keep: vi.fn() },
+  };
+  const rendered = render(<AskDraftBar {...input} />);
+  const before = () => screen.getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
+  expect(before().disabled).toBe(true);
+  fireEvent.pointerDown(before(), { button: 0, pointerId: 1 });
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).not.toHaveBeenCalled();
+
+  rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: true, pending: false, reason: null }} />);
+  expect(before().disabled).toBe(false);
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).toHaveBeenCalledExactlyOnceWith(true);
+});
