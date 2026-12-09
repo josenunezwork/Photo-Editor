@@ -2567,7 +2567,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         hasImageServiceCapacity: regionalRouteOpen,
         // The same route check after a paid call has gone: open only while the turn still admits another paid image.
-        maySendAnotherPaidCall: regionalRouteOpen,
+        maySendAnotherPaidCall: () => regionalRouteOpen() && ports.imageServiceCapacity(true),
         hasPaidComparisonCapacity: () => {
           const budget = ports.modelTurns.budgetFields(false);
           return ports.remainingTaskMs() >= REGIONAL_PAID_HEADROOM_MS

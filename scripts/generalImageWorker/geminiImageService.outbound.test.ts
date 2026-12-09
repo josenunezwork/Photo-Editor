@@ -133,7 +133,8 @@ describe('Gemini outbound request bytes', () => {
     });
     const adapter = createGeminiFullFrameImageService({ model: nb3, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(new AbortController().signal);
-    expect(imageService.executionRevision).toMatch(/-nb3-v1$/u);
+    // A photo under 512 px a side cannot take the default removal hard mask, so the wire keeps the envelope shape.
+    expect(imageService.executionRevision).toMatch(/-nb3-v1-mask-remove-v1$/u);
     await outboundDigest(adapter, {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
       source: { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'Source', role: 'source' },

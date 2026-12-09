@@ -36,7 +36,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     return `${service} may receive a crop of your photo${references}. Whole-photo sends require a separate click.`;
   },
   cropFirstPill: 'Crop-first',
-  cropFirstPillDetail: 'Only a crop around the marked area leaves this device unless you approve the whole photo in a separate click.',
+  cropFirstPillDetail: 'Only a crop around the marked area, with an outline of that area, leaves this device unless you approve the whole photo in a separate click.',
   /** Raw image-service identifier and hold terms kept inside What Is Shared (Details), never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
     `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your spending limit; you pay what the service reports).`,
