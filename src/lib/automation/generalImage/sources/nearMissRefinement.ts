@@ -1,4 +1,4 @@
-// Near-miss refinement after a paid removal (Big Bet 3, draft ADR docs/adr/draft-w7-nearmiss.md).
+// Near-miss refinement after a paid removal (Big Bet 3, draft ADR docs/adr/0249-adr-draft-w7-nearmiss-a-near-miss-paid-removal-may-get-one.md).
 //
 // A paid regional removal that is clean everywhere except one small leftover (w15 watch: a soft lighter blur where the
 // USB-C plug was, about 1.5% of the frame) used to end PARTIAL: the flow stops after reviewing a paid candidate. This

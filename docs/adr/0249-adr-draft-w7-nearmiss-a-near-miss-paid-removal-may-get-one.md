@@ -1,4 +1,4 @@
-# ADR draft (w7-nearmiss): a near-miss paid removal may get one focused second regional call
+# ADR 0249 — ADR draft (w7-nearmiss): a near-miss paid removal may get one focused second regional call
 
 Status: draft, proposed by lane w7-nearmiss under the owner's 2026-12-07 approval of paid spend this week. The
 integrator numbers it. It amends the one-regional-call-per-removal-layer rule (the flow's `spentRemovalLayers`

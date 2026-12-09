@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "50427079bcbc5d33aa4ff0e16a3bff74157de530",
-  "editorRevision": "50427079bcbc5d33aa4ff0e16a3bff74157de530",
+  "qualifiedBase": "5992e99aba80240511c64eef3e7ca70bf5b4974c",
+  "editorRevision": "5992e99aba80240511c64eef3e7ca70bf5b4974c",
   "files": [
     {
       "path": "index.html",
@@ -1581,8 +1581,8 @@
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
-      "sha256": "33f1b07797c5da919da546aed0dc558ea08f157149246bf7bf87660bf68e28d2",
-      "bytes": 40834
+      "sha256": "9082fe57ff148e79fa3c478091df0bc9c85145e88a6cbdd339a891628c1ad7cf",
+      "bytes": 41300
     },
     {
       "path": "scripts/generalImageWorker/localDetailGuard.ts",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "81890ff80e354bb7d262f4bd24e39965b4a2ce9dd1507831a7362c2a1f6579f4",
-      "bytes": 176318
+      "sha256": "9d4fce865aa2c9f82881b73a377c9cc72bf32362bbd279cf7a221e90b10a8525",
+      "bytes": 177341
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2861,8 +2861,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageSpendLedger.ts",
-      "sha256": "5661a75d6b0b1a68f5b0b83e56301ce3d9f094f4ff6e6bf89f5ed3d75f4d8373",
-      "bytes": 51723
+      "sha256": "1d248922dbb7b3ce806db224f33968caf4a719f98597a268f33915e68dfc0618",
+      "bytes": 56897
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskAdmission.ts",
@@ -2871,8 +2871,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "1052afe40bc5bede7a442db505bd1d32118061e62d8f4aa22dcc3056e836f3bb",
-      "bytes": 90151
+      "sha256": "9f96b6659aaf63a617141122b4b35f0b2baa05cfc0bed8b653ee3f3275a67de3",
+      "bytes": 91653
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskDelivery.ts",
@@ -2886,8 +2886,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskOptions.ts",
-      "sha256": "5c8f05ac80c08b533550b2e7aa8f708b193f95c3a66c9d98fc1398d507d11e0b",
-      "bytes": 4329
+      "sha256": "0bf98806743500262b79998c6f60ba01781460e29dc407e57e4b8e885bd4c693",
+      "bytes": 4968
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskTrace.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "0583c1696d42e31a42c5b1e1fd2b07dff5dfefc6facd37033bee4cecb9db8434",
-      "bytes": 368521
+      "sha256": "f2dbd18022a149a22281116bcff53d4a1a7e2c68060ed8bbbe73df0084b77006",
+      "bytes": 379028
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -6171,8 +6171,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidActionDisclosure.ts",
-      "sha256": "ae617dd539746f3713ee6f4b4db711ac167012d047bdd33d73c828a4b77ca06e",
-      "bytes": 11154
+      "sha256": "00c11dc6ffcb38727dc4b750bebd388525797cc1189f5f8573bc7c73bc4cf186",
+      "bytes": 11167
     },
     {
       "path": "src/lib/automation/generalImage/paidMarkFootprint.ts",
@@ -6206,8 +6206,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidTurnCalls.ts",
-      "sha256": "7e2d2d8b5f705c820ce4f5f4e2d9e823d56a4374d3295e9148dac42c8c492fda",
-      "bytes": 7002
+      "sha256": "f92732a420eb4ee902139d28b0943685aecbb7ca8ebb8ce183198024cf611356",
+      "bytes": 8942
     },
     {
       "path": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
@@ -6556,8 +6556,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/generativeSource.ts",
-      "sha256": "7613a639fc5191af222fc729af25d8d80a18699ef62c7392696366090ac92476",
-      "bytes": 3799
+      "sha256": "871bb7c8db3614ec1d467e4f89da507775d72af85bcbfd9efb82e9370346742c",
+      "bytes": 3948
     },
     {
       "path": "src/lib/automation/generalImage/sources/graphicPrintSource.ts",
@@ -6593,6 +6593,11 @@
       "path": "src/lib/automation/generalImage/sources/missedSiblingProtection.ts",
       "sha256": "400e93f42e6c995ab7849a1ffab81c35507cc5d0a43a21c68800ce720ed951d2",
       "bytes": 2369
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/nearMissRefinement.ts",
+      "sha256": "248ada2c81d8ab4f788e1928927a2fecaafbe8117254583bf0e8b97c5dc89dc0",
+      "bytes": 19979
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
@@ -6656,8 +6661,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/types.ts",
-      "sha256": "ae52f4fabcf6426a0428594ad413a71f0fd871e78fad59e07dcf05a958bcfd29",
-      "bytes": 12309
+      "sha256": "32b0749a5e3d72dbf91e19972c7014bc5e7f5c978a6501ebc378e51c3c5eca24",
+      "bytes": 12540
     },
     {
       "path": "src/lib/automation/generalImage/sources/unmaskedSiblings.ts",
@@ -15466,13 +15471,13 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "43cd78ee8dc508c9ca8e46e9a9b36a52f7d08d93bc7f8541edd0832b2e6fdcca",
-      "bytes": 109288
+      "sha256": "e227e33cf4cbb9803fa7675b979f0da5d563f0645661d96a453f7e649469521f",
+      "bytes": 109538
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "050ffedead6fb90b64db8d4ef52bc3cc7a92bed32bc22136bc99cd136e5af041",
-      "bytes": 31608
+      "sha256": "0a74e2360d41eb4248b7681825011b4a4f0ff1f4637c12a90d96e09bc69ed63b",
+      "bytes": 31837
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
