@@ -6,6 +6,7 @@ import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
+import { AskTip } from './AskTip';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -179,9 +180,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       <span data-ask-reference-pill="true" className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 pl-2.5 pr-1 text-[12px] leading-4 text-primary">
         <span className="min-w-0 truncate font-medium" title={attached.name}>{attached.name}</span>
         {attached.width > 0 && attached.height > 0 ? <span className="numeric shrink-0 text-[11px] text-secondary">{dimensionText(attached.width, attached.height)}</span> : null}
-        <button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)} title={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)}
+        <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)}
           disabled={compositionActive} onClick={() => { if (!composing.current) removeAttachment(); }}
-          className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} aria-hidden="true" /></button>
+          className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} aria-hidden="true" /></button></AskTip>
       </span>
     </div> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
@@ -226,20 +227,20 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       {attachDocumentId !== null ? <>
         <input ref={fileInputRef} type="file" accept="image/*" tabIndex={-1} aria-hidden="true" className="sr-only"
           onChange={event => { const file = event.currentTarget.files?.[0] ?? null; event.currentTarget.value = ''; attachImage(file); }} />
-        <button type="button" data-ask-attach-reference="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.attach} title={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}
+        <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}><button type="button" data-ask-attach-reference="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.attach}
           className={ghostClass}
-          disabled={compositionActive} onClick={() => { if (!composing.current) fileInputRef.current?.click(); }}><ImagePlus size={14} aria-hidden="true" /></button>
+          disabled={compositionActive} onClick={() => { if (!composing.current) fileInputRef.current?.click(); }}><ImagePlus size={14} aria-hidden="true" /></button></AskTip>
       </> : null}
       <span className="min-w-0 flex-1" />
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 px-1 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      {text.length > 0 ? <button className={ghostClass}
-        type="button" aria-label={ASK_COPY.clearUnsentWords} title={ASK_COPY.clearUnsentWords} disabled={compositionActive}
-        onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button> : null}
+      {text.length > 0 ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass}
+        type="button" aria-label={ASK_COPY.clearUnsentWords} disabled={compositionActive}
+        onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button></AskTip> : null}
       <TooltipProvider><Tooltip content={sendReason ?? askSendTooltip(askKeyTitle(submitLabel, shortcutDisplayLabel('Cmd+Enter')))} side="top"><span
         className="focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" tabIndex={sendReason ? 0 : -1}
         role={sendReason ? 'group' : undefined} aria-label={sendReason ?? undefined} aria-describedby={describedReason ?? undefined}>
       <button className={sendClass}
-        type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" title={sendReason ?? submitLabel} aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
+        type="submit" aria-label={submitLabel} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedReason ?? undefined} disabled={!sendable || compositionActive}>
         <ArrowUp size={16} aria-hidden="true" />
       </button>
       </span></Tooltip></TooltipProvider>

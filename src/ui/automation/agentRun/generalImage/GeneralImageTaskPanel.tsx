@@ -72,7 +72,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
-import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished } from './GeneralImageProgress';
+import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
@@ -2184,7 +2184,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         </div>
         {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
-          aria-label={COPY.close} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
+          disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
@@ -2645,7 +2645,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
         keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}

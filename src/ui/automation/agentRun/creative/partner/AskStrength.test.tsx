@@ -174,14 +174,19 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     const rendered = render(<AskExperience {...props(view, { onInput })} />);
     const chips = screen.getByRole('group', { name: ASK_COPY.followUps });
-    expect(within(chips).getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less', 'Undo that']);
-    fireEvent.click(within(chips).getByRole('button', { name: 'A bit less' }));
-    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
+    // The strength slider is on the bar, so it alone says more or less.
+    expect(within(chips).getAllByRole('button').map(button => button.textContent)).toEqual(['Undo that']);
+    fireEvent.click(within(chips).getByRole('button', { name: 'Undo that' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'Undo that', context: view.inputContext });
     // Chips follow Ask's line directly.
     const reply = document.querySelector('[data-ask-reply="true"]')!;
     expect(reply.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
-    expect(within(screen.getByRole('group', { name: ASK_COPY.followUps })).queryByRole('button', { name: 'Undo that' })).toBeNull();
+    const noSlider = within(screen.getByRole('group', { name: ASK_COPY.followUps }));
+    expect(noSlider.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    expect(noSlider.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
+    fireEvent.click(noSlider.getByRole('button', { name: 'A bit less' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
   });
 
   it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {

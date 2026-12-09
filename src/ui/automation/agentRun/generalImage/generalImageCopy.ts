@@ -9,7 +9,6 @@ export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveReque
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'Set Up the Engine',
-  close: 'Close Request and Return to Ask',
   backToAsk: 'Back to Ask',
   reviewNeedsUpdate: 'Needs new review',
   cancel: 'Cancel',
@@ -56,7 +55,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   lastResult: 'Last result',
   holdAtNextStep: 'Pause', cancelHold: 'Cancel Pause', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send', withdraw: 'Withdraw', pairAgain: 'Pair Again', paceUntilAccepted: 'First accepted result', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each result', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   stop: 'Stop',
-  keep: 'Keep This Result',
+  keep: 'Keep',
   continueAssignment: 'Continue Request',
   continueRemaining: 'Continue With Remaining Requirements',
   continuationDirection: 'Direction for the next request',
@@ -93,7 +92,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   expressStarting: 'Starting…',
   expressImageServiceChanged: 'The engine’s image service has changed since your last request. Check What Is Shared, then start.',
   engineBounds: (minutes: number, allowance: string, imageAllowance: string | null = null) => `Each request can run for up to ${String(minutes)} minutes and spend up to ${allowance} on the model${imageAllowance === null ? '' : `; ${imageAllowance} is the image reservation limit, and the provider’s final charge could exceed it`}. You can stop it at any time.`,
-  engineOptions: 'Engine Options',
+  engineOptions: 'Open Engine',
   engineDisconnect: 'Disconnect',
   currentRequirements: (count: number) => `${countNoun(count, 'requirement')} currently met in this result.`,
   historicalKeeps: (count: number) => `${countNoun(count, 'historical kept step')}.`,

@@ -1413,7 +1413,7 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0));
-    const close = screen.getByRole('button', { name: COPY.close }); close.focus();
+    const close = screen.getByRole('button', { name: COPY.backToAsk }); close.focus();
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'needs-input', question: { text: 'Keep which logo?', options: [] } }); });
     await vi.advanceTimersByTimeAsync(0);
     expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
@@ -1431,7 +1431,7 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
-    const close = screen.getByRole('button', { name: COPY.close }); close.focus();
+    const close = screen.getByRole('button', { name: COPY.backToAsk }); close.focus();
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'needs-input', question: { text: 'Question A?', options: [] } }); });
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), question: { text: 'Question B?', options: [] } }); });
     expect(frames).toHaveLength(2);

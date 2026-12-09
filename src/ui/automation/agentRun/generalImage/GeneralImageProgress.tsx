@@ -26,6 +26,16 @@ export function generalImageProgressFinished(view: GeneralImageTaskView): boolea
 }
 
 /**
+ * Whether the Progress block shows its own Stop: while work is under way, not while paused or settled. The action
+ * bar shows its Stop only when this is false, so the panel never offers two Stops and never none mid-run.
+ */
+export function generalImageProgressStopShown(view: Pick<GeneralImageTaskView, 'phase' | 'activeRequest' | 'imageVariantsPending'>): boolean {
+  if (TERMINAL_PHASES.includes(view.phase)) return false;
+  const stage = generalImageLiveStage(view);
+  return stage !== null && stage !== 'paused';
+}
+
+/**
  * The controller's reservations and settled charges share formatters with the usage details.
  * Image charges can exceed a reservation, so this line must not promise a hard upper bound.
  */
@@ -65,7 +75,7 @@ export function GeneralImageProgress({ view, worker, now, onStop }: Readonly<Pro
         <span>{COPY.stage[stage]}</span>
       </span>
       {elapsed !== null ? <output aria-live="off" aria-label={COPY.elapsedLabel} className="numeric shrink-0 text-[11px] text-secondary">{elapsed}</output> : null}
-      {onStop && running ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
+      {onStop && running && generalImageProgressStopShown(view) ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
     </div> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
     {deadlineWarning ? <p className="flex flex-wrap items-center gap-1.5 text-[11px] leading-4 text-primary">

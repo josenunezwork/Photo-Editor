@@ -9,6 +9,7 @@ import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { useActiveAskArea } from './area/askAreaState';
+import { AskTip } from './AskTip';
 
 /**
  * The involvement control renders its own prose, and that is the single biggest band
@@ -71,7 +72,7 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
     {onRequestPeek ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_TEXT_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     {hideEditorPanels ? null : <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} compact={!taskWorkspaceActive} />}
     {taskWorkspaceActive ? null : options}
-    {onClose ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} title={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button> : null}
+    {onClose ? <AskTip content={ASK_COPY.close}><button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button></AskTip> : null}
   </>;
 
   if (taskWorkspaceActive) {
@@ -112,8 +113,8 @@ function AskEditorPanelsButton({ onShowEditorPanels, compact }: Pick<AskExperien
   const shared = useAgentWorkspaceStore(state => state.sharedRowAvailable);
   const shown = useAgentWorkspaceStore(state => state.askDockExpanded);
   const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
-  return <button type="button" data-ask-editor-panels="true" className={compact ? ASK_HEADER_ICON_CLASS : ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
-    title={label} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
+  return <AskTip content={label}><button type="button" data-ask-editor-panels="true" className={compact ? ASK_HEADER_ICON_CLASS : ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
+    onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button></AskTip>;
 }
 
 export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {

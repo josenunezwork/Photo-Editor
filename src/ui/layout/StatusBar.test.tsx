@@ -340,7 +340,7 @@ describe('StatusBar', () => {
     expect(screen.queryByText('Editing pixels for Background')).toBeNull();
   });
 
-  // The `Target: Quick Mask` field above is gated at 1440 px, and quick mask
+  // The `Target: Quick Mask` field above is gated at 1536 px, and quick mask
   // replaces the marching ants with a tint. Below that width the Hint — visible
   // from 1024 px — was the only sentence about the current tool, and it said the
   // stroke paints pixels.
@@ -430,7 +430,8 @@ describe('active layer status width', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(258);
     render(<StatusBar />);
     const spoken = expectStatusField(meta.ariaLabel, width < 258 ? layer.name : meta.label);
-    expect(spoken.parentElement?.title).toBe(meta.tooltip);
+    // The Tooltip already carries the sentence; a native title would show a second one.
+    expect(spoken.parentElement?.hasAttribute('title')).toBe(false);
     expect(spoken.parentElement?.getAttribute('aria-describedby')).toBe(spoken.id);
     expect(spoken.textContent).toBe(meta.ariaLabel);
   });
