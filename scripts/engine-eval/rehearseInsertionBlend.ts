@@ -1510,7 +1510,8 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
     allowed, protect, shadow,
     ...(route === 'studio-shadow' ? { shapeRegion: allowed } : {}),
     inside: route === 'studio-shadow' ? shadow!.map((value, i) => allowed[i] ? value : 0) : packet.mask('inside'),
-    halo: route === 'studio-shadow' ? null : packet.optionalMask('halo'),
+    // The soft-matte studio families score the partial-coverage band as the halo (edge-share shading).
+    halo: route === 'studio-shadow' && !softMatte ? null : packet.optionalMask('halo'),
     grain: route === 'studio-shadow' ? null : packet.optionalMask('grain'),
   };
   const parts: Record<string, Uint8Array> = { 'edit-slot': allowed, 'whole-photo': new Uint8Array(subject.length).fill(255) };

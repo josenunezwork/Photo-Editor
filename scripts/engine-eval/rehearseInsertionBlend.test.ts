@@ -777,5 +777,7 @@ describe('gap bank (opt-in families)', () => {
     expect(softResult.native.outsideAuthorizedMaxDelta).toBe(0);
     expect(softResult.native.protectedMaxDelta).toBe(0);
     expect(softResult.native.shadowShape).toBeDefined();
+    expect(softResult.native.haloRms).not.toBeNull();
+    expect(legacyResult.native.haloRms).toBeNull();
   });
 });
