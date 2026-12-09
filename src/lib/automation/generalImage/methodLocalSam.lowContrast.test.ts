@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
 import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
 import { resolveMethodSubject } from './methodLocalSam';
+import { paidOutlineEligible } from './paidOutlineEligibility';
+import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
 
 async function whiteLook() {
   const catalog = await localMethodCatalog();
@@ -72,5 +74,31 @@ describe('a product that blends into a quiet studio backdrop', () => {
       expect(evidence.refusalReason).toBe('not-separated');
       expect(evidence.route).toBe('busy-scene');
     }
+  });
+});
+
+describe('low contrast keeps exactly the offers not-separated had', () => {
+  const routes = [undefined, 'smooth-backdrop', 'plain-background', 'local-object-model', 'sam31-text', 'busy-scene', 'mark-evidence', 'source-alpha'];
+  const failureSets = [
+    ['X'], ['X; model-unsure'], ['X; local-object-model-unavailable'], ['X; person-or-animal'], ['X; more-than-one-product'],
+    ['X', 'logo-differs'], ['X', 'X'], ['no-subject; X'], ['more-than-one-product; X'],
+  ];
+  it('is eligible for a paid outline and a point repair exactly where not-separated is', () => {
+    let compared = 0, eligible = 0;
+    for (const set of failureSets) for (const route of routes) {
+      const before = set.map(f => f.replaceAll('X', 'not-separated')), after = set.map(f => f.replaceAll('X', 'low-contrast'));
+      expect(paidOutlineEligible(after, route), `${after} ${route}`).toBe(paidOutlineEligible(before, route));
+      expect(isMethodPointCutoutFailure(after), `${after}`).toBe(isMethodPointCutoutFailure(before));
+      compared += 1; if (paidOutlineEligible(before, route)) eligible += 1;
+    }
+    expect(compared).toBe(failureSets.length * routes.length);
+    // Both outcomes are exercised: some combinations are offered, some are not.
+    expect(eligible).toBeGreaterThan(0);
+    expect(eligible).toBeLessThan(compared);
+    // The held photo itself keeps both offers on the route it is recorded on.
+    expect(paidOutlineEligible(['low-contrast'], 'smooth-backdrop')).toBe(true);
+    expect(isMethodPointCutoutFailure(['low-contrast'])).toBe(true);
+    // No new class: a busy room stays ineligible.
+    expect(paidOutlineEligible(['low-contrast'], 'busy-scene')).toBe(false);
   });
 });
