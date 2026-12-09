@@ -38,6 +38,14 @@ const PINNED_RUN_CAPTURE = {
   } as Record<string, string>,
 };
 
+/**
+ * Added by q4-replyrecord: a plan turn's own planner reply (`replyFile`), written beside the applied program. It is
+ * additive: the record above is hashed with `replyFile` removed, so every pre-existing byte stays pinned.
+ */
+const PINNED_REPLY_FILES: Record<string, string> = {
+  'runs/capture-parity/programs/1.reply.json': 'c0271e53025a91a6272b2805c4e9b88ee66511e241b19272002fc868480aa454',
+};
+
 it('writes the same capture bytes and record as the writer that lived inside run.ts', async () => {
   const out = await mkdtemp(join(tmpdir(), 'capture-parity-'));
   tempDirs.push(out);
@@ -141,11 +149,17 @@ it('writes the same capture bytes and record as the writer that lived inside run
       ? sha256(bytes.toString('utf8').replace(/("programId": "lp-eval-capture-parity-)\d+"/, '$1T"'))
       : sha256(bytes);
   }
-  const actual = { record: sha256(JSON.stringify(capture)), files };
+  const withoutReplies = { ...capture, programs: capture.programs.map(({ replyFile: _reply, ...entry }) => entry) };
+  const actual = { record: sha256(JSON.stringify(withoutReplies)), files };
+  const replyFiles: Record<string, string> = {};
+  for (const path of capture.programs.flatMap(entry => entry.replyFile ? [entry.replyFile] : [])) {
+    replyFiles[path] = sha256(await readFile(join(out, path)));
+  }
   // The capture covers every kind of file the writer makes: turn programs, a final program, executed and
   // authored mattes with a reserved-name collision, and the atlas metadata.
   expect(capture.programs.map(entry => entry.mode)).toEqual(expect.arrayContaining(['plan', 'repair']));
   expect(capture.mattes.some(entry => entry.authoredFile)).toBe(true);
   expect(capture.atlasMetaFile).toBe('runs/capture-parity/scene/atlas-meta.json');
   expect(actual).toEqual(PINNED_RUN_CAPTURE);
+  expect(replyFiles).toEqual(PINNED_REPLY_FILES);
 }, 30_000);
