@@ -82,7 +82,7 @@ import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 import { useRovingResultSection } from './useRovingResultSection';
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
-import { Tooltip, TooltipProvider } from '@/ui/primitives/Tooltip';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Module Constants and Props — Constants, digests, and the props contract shared by the review surface.
@@ -1706,7 +1706,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const sizeMeta = profile ? smallerResultSizes.size > 0
     ? COPY.mixedResultSize(profile.width, profile.height, smallerResultSizes.size)
     : REVIEW_COPY.resultSizeMeta(profile.width, profile.height) : null;
-  return <TooltipProvider><section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={showPaused ? 'paused' : terminal && !cancelling ? 'ready' : 'running'} ref={reviewBody}
+  return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={showPaused ? 'paused' : terminal && !cancelling ? 'ready' : 'running'} ref={reviewBody}
     onKeyDown={event => {
       // "?" opens the keyboard sheet from anywhere in Review's own body; dialogs portalled out of it keep their keys.
       if (event.key !== '?' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing
@@ -2054,5 +2054,5 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         projectName={project.name}
       />
     ) : null}
-  </section></TooltipProvider>;
+  </section>;
 }

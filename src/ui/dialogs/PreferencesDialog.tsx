@@ -24,23 +24,6 @@ import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
 
-/**
- * Rulers, panels and the foreground/background colours live in the View menu and the
- * toolbox; the dialog no longer repeats them. The old props stay optional and ignored
- * until the one caller drops them.
- */
-type RetiredPreferenceProps = {
-  backgroundColor?: string;
-  foregroundColor?: string;
-  onBackgroundChange?: (color: string) => void;
-  onForegroundChange?: (color: string) => void;
-  onResetColors?: () => void;
-  onTogglePanels?: () => void;
-  onToggleRulers?: () => void;
-  showPanels?: boolean;
-  showRulers?: boolean;
-};
-
 export function PreferencesDialog({
   appearance,
   canResetWorkspace,
@@ -53,7 +36,7 @@ export function PreferencesDialog({
   onTogglePixelGrid,
   open,
   showPixelGrid,
-}: RetiredPreferenceProps & {
+}: {
   appearance: AppearanceState;
   canResetWorkspace: boolean;
   experienceMode: ExperienceMode;

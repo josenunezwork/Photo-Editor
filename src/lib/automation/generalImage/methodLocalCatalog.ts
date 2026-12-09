@@ -18,6 +18,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalSubject.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
+  'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
+  'src/lib/automation/generalImage/sceneModelTypes.ts',
   'src/lib/automation/generalImage/methodSamProtocol.ts',
   'src/lib/segmentation/localSamIdentity.ts',
   'src/lib/segmentation/localSamRaster.ts',
@@ -41,6 +43,10 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodSampleProof.ts',
   'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts',
   'src/lib/automation/generalImage/methodUnavailable.ts',
+  'src/lib/automation/generalImage/catalogueSetSummary.ts',
+  'src/lib/automation/generalImage/methodEscalation.ts',
+  'src/lib/automation/generalImage/cylinderSurface.ts',
+  'src/lib/automation/generalImage/surfaceQuadDetect.ts',
   'src/lib/automation/generalImage/pixelDigest.ts',
   'src/lib/automation/generalImage/pixels.ts',
   'src/lib/automation/core/canonicalJson.ts',
@@ -48,6 +54,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/core/exactData.ts',
   'src/lib/automation/core/planningGoalSafety.ts',
   'src/lib/automation/core/sourceFileWitness.ts',
+  'src/lib/automation/guards.ts',
+  'src/lib/guards.ts',
   'src/lib/automation/recipe/recipeSchemas.ts',
   'src/lib/automation/recipe/recipeValidation.ts',
   'src/lib/automation/project/jobs/database.ts',
@@ -115,6 +123,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/catalogue/methodRecurringCaptions.ts',
   'scripts/catalogue/methodSubjectAdmission.ts',
   'scripts/catalogue/methodWorker.ts',
+  'scripts/catalogue/lifestyleSource.ts',
   'scripts/generalImageWorker/sam31Runner.ts',
   'scripts/generalImageWorker/samCleanup.ts',
   'scripts/gate/pythonRuntime.mjs',
@@ -131,6 +140,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/maskSanity.ts',
   'src/lib/marketplace/plainBackgroundCutout.ts',
+  'src/lib/marketplace/smoothBackdropCutout.ts',
   'src/lib/marketplace/contrastSubjectCutout.ts',
   'src/lib/marketplace/busySceneCutout.ts',
   'src/lib/marketplace/subject.ts',
@@ -156,7 +166,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/presets.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'd53855f1fecd6197ece7cdb7d61eb46a800badd16d58cdb221af55a713bf0f11';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '90f500a0e19c9ba8e1ade0c22893be31ce79fc1493f8c02566ccb8ad8533d5ab';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

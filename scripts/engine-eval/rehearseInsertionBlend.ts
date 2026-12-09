@@ -402,6 +402,8 @@ export interface ScoreMasks {
   readonly subject?: Uint8Array;
   readonly oldMark?: Uint8Array;
   readonly oldOnly?: Uint8Array;
+  /** Region for the studio-shadow shape score; absent on every other route. */
+  readonly shapeRegion?: Uint8Array;
 }
 
 // Estimates the information-theoretic 8-bit quantization-midpoint MAE floor on
@@ -561,6 +563,50 @@ export function computeResidualInkChromaP95(
   return percentile95(excess);
 }
 
+export const SHADOW_SHAPE_SUPPORT_THRESHOLD = 2;
+
+/**
+ * Shape of the shadow, beside MAE: luminance drop maps (input minus render, input minus truth,
+ * clamped at 0) inside `region`. Definitions are pre-registered in docs/engine-loop/blend-truth.md.
+ */
+export function shadowShape(source: RgbaImage, image: RgbaImage, truth: RgbaImage, region: Uint8Array) {
+  const { width, height } = truth;
+  const n = width * height;
+  const luma = (d: Uint8Array, i: number) => srgbLuma709(d[4 * i]!, d[4 * i + 1]!, d[4 * i + 2]!);
+  const a = new Float64Array(n), b = new Float64Array(n);
+  const rowA = new Float64Array(height), colA = new Float64Array(width);
+  const rowB = new Float64Array(height), colB = new Float64Array(width);
+  let count = 0, sumA = 0, sumB = 0, inter = 0, union = 0, totalA = 0, totalB = 0;
+  for (let i = 0; i < n; i++) {
+    if (!region[i]) continue;
+    const base = luma(source.data, i);
+    const da = Math.max(0, base - luma(image.data, i));
+    const db = Math.max(0, base - luma(truth.data, i));
+    a[i] = da; b[i] = db;
+    count++; sumA += da; sumB += db; totalA += da; totalB += db;
+    const x = i % width, y = (i - x) / width;
+    rowA[y]! += da; colA[x]! += da; rowB[y]! += db; colB[x]! += db;
+    const inA = da >= SHADOW_SHAPE_SUPPORT_THRESHOLD, inB = db >= SHADOW_SHAPE_SUPPORT_THRESHOLD;
+    if (inA && inB) inter++;
+    if (inA || inB) union++;
+  }
+  let correlation: number | null = null;
+  if (count) {
+    const mA = sumA / count, mB = sumB / count;
+    let cov = 0, vA = 0, vB = 0;
+    for (let i = 0; i < n; i++) {
+      if (!region[i]) continue;
+      const x = a[i]! - mA, y = b[i]! - mB;
+      cov += x * y; vA += x * x; vB += y * y;
+    }
+    correlation = vA > 1e-9 && vB > 1e-9 ? cov / Math.sqrt(vA * vB) : null;
+  }
+  const argmax = (v: Float64Array) => { let best = 0; for (let k = 1; k < v.length; k++) if (v[k]! > v[best]!) best = k; return best; };
+  const contactOffsetPx = totalA > 0 && totalB > 0
+    ? Math.hypot(argmax(rowA) - argmax(rowB), argmax(colA) - argmax(colB)) : null;
+  return { correlation, iou: union ? inter / union : null, contactOffsetPx };
+}
+
 export function score(
   source: RgbaImage, image: RgbaImage, truth: RgbaImage,
   masks: ScoreMasks,
@@ -702,6 +748,7 @@ export function score(
     oldOnlyBoundaryStepP95: percentile95(oldOnlySteps),
     oldOnlyGrainRatioError,
     oldOnlyResidualInkChromaP95,
+    ...(masks.shapeRegion ? { shadowShape: shadowShape(source, image, truth, masks.shapeRegion) } : {}),
   };
 }
 
@@ -1399,6 +1446,7 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
     : route === 'ground-composite' ? subject.map(value => value >= 128 ? 255 : 0) : packet.optionalMask('protected');
   const masks = {
     allowed, protect, shadow,
+    ...(route === 'studio-shadow' ? { shapeRegion: allowed } : {}),
     inside: route === 'studio-shadow' ? shadow!.map((value, i) => allowed[i] ? value : 0) : packet.mask('inside'),
     halo: route === 'studio-shadow' ? null : packet.optionalMask('halo'),
     grain: route === 'studio-shadow' ? null : packet.optionalMask('grain'),
@@ -1557,6 +1605,11 @@ function summary(rows: readonly Row[]) {
         oldOnlyPassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.oldOnlyPass).length,
         markReplacePassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.passed).length,
         markReplaceUnoccludedPassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.passedUnoccludedSubjectAndOldOnly).length,
+      } : {}),
+      ...(first.route === 'studio-shadow' ? {
+        shadowShapeCorrelationMean: mean(rendered.map(row => row.native.shadowShape?.correlation ?? null)),
+        shadowShapeIouMean: mean(rendered.map(row => row.native.shadowShape?.iou ?? null)),
+        shadowContactOffsetPxMean: mean(rendered.map(row => row.native.shadowShape?.contactOffsetPx ?? null)),
       } : {}),
       maxOutside: rendered.length ? Math.max(...rendered.flatMap(row => [
         row.preview.outsideAuthorizedMaxDelta, row.native.outsideAuthorizedMaxDelta,

@@ -1,14 +1,23 @@
 {
-  "base": "ab1b5ec3b26185b0e841e6d5b35114621934d5f5498c7cd79a2fa5f695c9d4ab",
-  "accepted": "471a2550d337e6811c3236dc6ab5d0465850cc1bc69e81791f9ea002ebe1b621",
+  "base": "c0bb4d484d6b4c6083a57ac367f17536952c28c360a8ad42e3f3189a07f9782c",
+  "accepted": "9a4a850e77de63719ac30797a3d806a26bffcb4afc3f907be23af4989207f530",
   "declarations": [
     {
-      "lane": "mtc-lampgrade",
+      "lane": "mtc-digestlist",
       "files": [
-        "src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts"
+        "src/lib/marketplace/smoothBackdropCutout.ts",
+        "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
+        "src/lib/automation/generalImage/sceneModelTypes.ts",
+        "src/lib/automation/guards.ts",
+        "src/lib/guards.ts",
+        "src/lib/automation/generalImage/cylinderSurface.ts",
+        "src/lib/automation/generalImage/surfaceQuadDetect.ts",
+        "src/lib/automation/generalImage/catalogueSetSummary.ts",
+        "src/lib/automation/generalImage/methodEscalation.ts",
+        "scripts/catalogue/lifestyleSource.ts"
       ],
-      "kind": "identity-change",
-      "reason": "measureSubjectCutoutQuality no longer counts a backdrop-coloured interior component as backdrop-like when its core luminance texture is at least twice the exterior backdrop core's (and at least 4 levels). A product whose fabric or woven part matches the backdrop colour can now grade high instead of low (needsEdgeCheck false), so a saved Look on such a photo may release where it held. Smooth enclosed backdrop (closed handles) and untextured inputs are unchanged: 5 calls in the existing cutout tests reach the new step and 0 discount any pixel."
+      "kind": "equivalent",
+      "reason": "List additions only; no file's bytes change. Each added file decides a Method matte, hold or output pixel but was missing from the list (smooth-backdrop outline and its routing, SAM person-protection score floor, SAM response shape guard, cylinder/surface-panel geometry behind pinned logoPlacement, corner-mark residual check and its escalation, lifestyle-source hold). The digest constant last moved at 05952d0046 (2026-12-09 10:13), after the last edit of every added file, so every saved Look qualified at the current digest already ran on these exact bytes; they join the digest at the next bump and later edits need a declaration."
     }
   ],
   "legacyIdentity": []

@@ -2,6 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
 import { isBusySceneOrMultiObject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
+import { SMOOTH_BACKDROP, smoothBackdropCutout, type SmoothBackdropCutout, type SmoothBackdropRefused } from '@/lib/marketplace/smoothBackdropCutout';
 import { METHOD_CLIPPED_CONTACT } from './methodLocalFraming';
 import { deriveSmoothBackdropSubject, smoothBackdropMayAnswer, smoothBackdropRefusalReason, SMOOTH_BACKDROP_ROUTE } from './methodLocalSmoothBackdrop';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
@@ -88,6 +89,28 @@ function measureBusyScene(working: { width: number; height: number; data: Uint8A
  */
 function roomLikeBackdrop(scene: BusySubjectSceneEvidence | null): boolean {
   return !!scene && !scene.studioBorder && (scene.variedBackdrop || (scene.contrastFrameContact ?? 0) > METHOD_CLIPPED_CONTACT);
+}
+
+/**
+ * A studio outline that leaked: on a vignette the busy-scene reader calls the photo busy (which bars the object model),
+ * and the smooth-backdrop flood escapes through a small gap where the product's shade meets its own cast shadow. The
+ * signature is a quiet outer band, little edge anywhere (`maximumEdgeShare`), and strays that are few against the frame
+ * (under the cutout's own share limit) yet many against the product's contour (at least `minimumStrayPerContour`):
+ * most of the outline was left behind by the leak. A room is edge-dense in its outer band, so it never matches.
+ */
+export const LEAKED_STUDIO_OUTLINE = Object.freeze({ maximumEdgeShare: 0.1, minimumStrayPerContour: 0.6 });
+
+/**
+ * Whether a busy-scene photo whose smooth-backdrop cutout refused shows the leaked-outline signature, so the object
+ * model may answer it before the smooth route's refusal. `frameContact` is the busy reading's contrast candidate's
+ * frame contact: a product cut by the frame is not asked. The object model's own matte checks still decide admission.
+ */
+export function leakedStudioOutline(cut: SmoothBackdropCutout | SmoothBackdropRefused, frameContact: number | null): boolean {
+  if (!('refusal' in cut) || cut.refusal !== 'stray-edges' || !cut.quietBackdrop || (frameContact ?? 0) > METHOD_CLIPPED_CONTACT) return false;
+  const { edgeShare, strayShare, strayPerContour } = cut.measures ?? {};
+  return edgeShare !== undefined && strayShare !== undefined && strayPerContour !== undefined
+    && edgeShare <= LEAKED_STUDIO_OUTLINE.maximumEdgeShare && strayShare <= SMOOTH_BACKDROP.maximumStrayShare
+    && strayPerContour >= LEAKED_STUDIO_OUTLINE.minimumStrayPerContour;
 }
 
 /** A speck below this many pixels (or this fraction of the frame, whichever is smaller) is detector noise, not a person or animal. */
@@ -486,20 +509,41 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
       return null;
     }
   };
+  // The busy-scene photo the smooth route would answer next, whose outline leaked on a studio backdrop.
+  const studioLeak = (priorReason: string) => {
+    if (classical.hasAlpha || !classical.busy || classical.evidence.route !== 'busy-scene') return false;
+    const refusalReason = classicalReason && classicalReason !== priorReason ? classicalReason + '; ' + priorReason : priorReason;
+    if (!smoothBackdropMayAnswer(refusalReason, classical, attempts.map(attempt => attempt.reason))) return false;
+    return leakedStudioOutline(smoothBackdropCutout(working), (busyScene ?? measureBusyScene(working))?.contrastFrameContact ?? null);
+  };
   const tryObject = async (route: string, samReason?: string, excludedMasks?: readonly Uint8Array[]) => {
     const priorReason = samReason ?? classicalReason ?? 'no-subject';
     // A different model cannot overturn positive evidence of an excluded subject or rival product.
     const excluded = attempts.find(attempt => (attempt.measures?.excludedOverlap ?? 0) > SUBJECT_MATTE_ADMISSION.maximumExcludedOverlap);
     if (excluded) return refuse(excluded.route, 'person-or-animal');
-    if (!getObjectModel || !localObjectModelMayAnswer(classical)) {
+    const leaked = !!getObjectModel && !localObjectModelMayAnswer(classical) && studioLeak(priorReason);
+    if (!getObjectModel || (!leaked && !localObjectModelMayAnswer(classical))) {
       return tryPostSubjectCapability(refuseUnlessSmoothBackdrop(route, priorReason), excludedMasks);
     }
     runSignal?.throwIfAborted();
     const model = await Promise.all([Promise.resolve().then(getObjectModel), import('@/lib/segmentation/localObjectSubject')]).catch(() => null);
     runSignal?.throwIfAborted();
     const ports = model && segmenter ? withCorroboratedPeople(model[0], samExclusions) : model?.[0];
-    const object = model && ports && await model[1].resolveLocalObjectSubject(cleanSource, classical, ports, runSignal);
+    const object = model && ports && await model[1].resolveLocalObjectSubject(cleanSource, classical, ports, runSignal, leaked ? { studioLeak: true } : {});
     runSignal?.throwIfAborted();
+    const attempt = object?.attempt ?? { route: LOCAL_OBJECT_ROUTE, reason: 'local-object-model-unavailable' };
+    if (leaked) {
+      if (object?.status === 'admitted') {
+        attempts.push(attempt);
+        // A studio backdrop is not a room: the busy-scene reading is dropped, as the smooth route drops it.
+        busyScene = null;
+        return tryPostSubjectCapability(outcome(LOCAL_OBJECT_ROUTE, { alpha: object.alpha, confidence: object.confidence }), excludedMasks);
+      }
+      // Refused: main's smooth-backdrop answer, reading the attempts it read on main; the model's attempt is recorded after it.
+      const fallback = refuseUnlessSmoothBackdrop(route, priorReason);
+      attempts.push(attempt);
+      return tryPostSubjectCapability(fallback, excludedMasks);
+    }
     if (object) {
       attempts.push(object.attempt);
       if (object.status === 'admitted') {

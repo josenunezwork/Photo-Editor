@@ -3,7 +3,8 @@
  * A Properties slider drag publishes a new live document on every pointer event. The panel
  * shell (effect stack, looks, layer sections) and the status bar show no parameter values, so
  * a drag tick must re-render only the dragged control: not the panel, not the sibling
- * parameter, not the opacity row, not the status bar. Commit and cancel re-render them once.
+ * parameter, not the opacity row, not the status bar. An opacity drag tick re-renders only the
+ * opacity control and the effect row's percentage. Commit and cancel re-render them once.
  */
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
@@ -139,14 +140,50 @@ describe('Properties slider drag fan-out', () => {
     expect(screen.getByRole('slider', { name: 'Exposure' }).getAttribute('aria-valuenow')).toBe('0');
   });
 
-  it('still re-renders the panel on an opacity drag, whose percentage the effect row prints', () => {
-    const { layerId, nodeId } = openExposure();
+  it('re-renders only the opacity control and the effect row percentage on an opacity drag tick', () => {
+    const { layerId, nodeId, node } = openExposure();
+    const rowText = () => document.querySelector(`[data-effect-select-id="${nodeId}"]`)!.textContent!;
+    const opacitySlider = () => screen.getByRole('slider', { hidden: true, name: 'Adjustment or filter opacity' });
+    expect(rowText()).toContain('100%');
     resetCounts();
+
     const begun = store().beginEffectParamChange(layerId, nodeId, 'opacity');
     if (begun.status !== 'started') throw new Error('Expected an effect draft');
-    act(() => { expect(store().previewEffectOpacity(begun.token, 0.4).status).toBe('previewed'); });
+    for (let tick = 1; tick <= TICKS; tick += 1) {
+      act(() => { expect(store().previewEffectOpacity(begun.token, 1 - tick / 40).status).toBe('previewed'); });
+    }
+    expect(node().opacity).toBe(0.5);
+    // The opacity control and the row's percentage follow every tick ...
+    expect(renders.opacitySlider).toBe(TICKS);
+    expect(opacitySlider().getAttribute('aria-valuenow')).toBe('0.5');
+    expect(screen.getByRole('spinbutton', { hidden: true, name: 'Adjustment or filter opacity percent' })).toHaveProperty('value', '50');
+    expect(rowText()).toContain('50%');
+    // ... and nothing else re-rendered: not the panel, not a parameter control, not the status bar.
+    expect(renders.panel).toBe(0);
+    expect(renders.scalar.exposure ?? 0).toBe(0);
+    expect(renders.scalar.blackLevel ?? 0).toBe(0);
+    expect(renders.statusBar).toBe(0);
+
+    act(() => { expect(store().commitEffectParamChange(begun.token).status).toBe('committed'); });
     expect(renders.panel).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/40%/).length).toBeGreaterThan(0);
-    act(() => { store().commitEffectParamChange(begun.token); });
+    expect(store().history.undoStack).toHaveLength(1);
+    expect(rowText()).toContain('50%');
+
+    act(() => { store().undo(); });
+    expect(node().opacity ?? 1).toBe(1);
+    expect(rowText()).toContain('100%');
+    expect(opacitySlider().getAttribute('aria-valuenow')).toBe('1');
+  });
+
+  it('shows the restored opacity after a cancelled opacity drag', () => {
+    const { layerId, nodeId } = openExposure();
+    const rowText = () => document.querySelector(`[data-effect-select-id="${nodeId}"]`)!.textContent!;
+    const begun = store().beginEffectParamChange(layerId, nodeId, 'opacity');
+    if (begun.status !== 'started') throw new Error('Expected an effect draft');
+    act(() => { store().previewEffectOpacity(begun.token, 0.4); });
+    expect(rowText()).toContain('40%');
+    act(() => { store().cancelEffectParamChange(begun.token); });
+    expect(rowText()).toContain('100%');
+    expect(screen.getByRole('slider', { hidden: true, name: 'Adjustment or filter opacity' }).getAttribute('aria-valuenow')).toBe('1');
   });
 });
