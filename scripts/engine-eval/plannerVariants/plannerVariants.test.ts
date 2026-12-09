@@ -130,14 +130,14 @@ describe('plannerReplay --variant wiring', () => {
       // A backend that projects as the agy backend does and applies the hook as its projectionVariant option.
       const backend: PlannerBackend = {
         async status() {
-          return { provider: 'agy-cli', providerReady: true,
-            modelRouting: { policyId: 'policy-1', routine: { model: 'fake', maxCostMicrosPerCall: 1000 } } } as unknown as Awaited<ReturnType<PlannerBackend['status']>>;
+          return { provider: 'agy-cli', model: 'gemini-4-hydrogen-low', providerReady: true,
+            modelRouting: { policyId: 'policy-1', routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: 1000 } } } as unknown as Awaited<ReturnType<PlannerBackend['status']>>;
         },
         async propose(sent: GeneralImageModelRequest) {
           const main = projectAgyRequest(sent);
           const projected = hook(main, sent);
           seen.push({ arm: sent.goal === request!.goal && projected === main ? 'A' : 'B', changed: changedBlocks(main, projected).length > 0 });
-          return { proposal: { kind: 'layer-program-plan', intent: [], queries: [], pre: [], reframe: null, post: [], summary: 's' } as unknown as GeneralImageProposal, receipt: {} as never };
+          return { proposal: { kind: 'layer-program-plan', intent: [], queries: [], pre: [], reframe: null, post: [], summary: 's' } as unknown as GeneralImageProposal, receipt: { usage: { estimatedCostMicros: 0 } } as never };
         },
       };
       const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend, variant: loaded.request });
