@@ -319,7 +319,9 @@ export function renderStudioShadowPatch(
       const red = data[p]!, green = data[p + 1]!, blue = data[p + 2]!;
       const delta = Math.max(Math.abs(red - backdrop[0]), Math.abs(green - backdrop[1]), Math.abs(blue - backdrop[2]));
       if (delta >= BACKDROP_TOLERANCE) continue;
-      const floorWeight = Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
+      // On a matte-edge pixel the product share explains the colour difference and the matte already
+      // limits the write to the backdrop share, so only plain floor pixels fade by their distance.
+      const floorWeight = productAlpha ? 1 : Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
 
       const dy = globalY - contactBase;
       // Above-base feathering belongs to the traced foot. In a gap it would shade the air.
@@ -351,9 +353,23 @@ export function renderStudioShadowPatch(
       const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
       if (eff <= 1e-4) continue;
-      data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[0]));
-      data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[1]));
-      data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[2]));
+      if (productAlpha) {
+        // A matte-edge pixel is part product. Shading all of it would darken the product's share too and
+        // leave a dark rim, so remove only the light the backdrop share loses: in - (1-a)*B*(1-shade) once
+        // composited at `coverage`, never below the product share.
+        const weight = coverage / 255;
+        const backdropShare = (1 - productAlpha / 255) / weight;
+        for (let c = 0; c < 3; c++) {
+          const value = SRGB8_TO_LINEAR[data[p + c]!]!;
+          const sweepLight = SRGB8_TO_LINEAR[backdrop[c]!]!;
+          const removed = sweepLight * (1 - Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[c]!));
+          data[p + c] = encodeLinear(Math.max(0, value - backdropShare * sweepLight, value - removed));
+        }
+      } else {
+        data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[0]));
+        data[p + 1] = encodeLinear(SRGB8_TO_LINEAR[green]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[1]));
+        data[p + 2] = encodeLinear(SRGB8_TO_LINEAR[blue]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[2]));
+      }
       if (data[p] !== red || data[p + 1] !== green || data[p + 2] !== blue) {
         alpha[i] = coverage;
         changed = true;
