@@ -28,13 +28,14 @@ export function measureSubjectCutoutQuality(width: number, height: number, rgba:
   const backgroundDistance = (i: number): number => background ? Math.hypot(photo[i * 4]! - background.mean[0]!,
     photo[i * 4 + 1]! - background.mean[1]!, photo[i * 4 + 2]! - background.mean[2]!) : Infinity;
   let edges = 0, unsupported = 0, missing = 0, interior = 0, ambiguous = 0;
+  const backdropLike = new Uint8Array(w * h), exteriorBackdrop = new Uint8Array(w * h);
   for (let y = 4; y < h - 4; y++) for (let x = 4; x < w - 4; x++) {
     const i = y * w + x;
     if (mask[i]! >= 220 && mask[i - 3]! >= 220 && mask[i + 3]! >= 220
       && mask[i - 3 * w]! >= 220 && mask[i + 3 * w]! >= 220) {
       interior++;
-      if (backgroundDistance(i) < 24) ambiguous++;
-    }
+      if (backgroundDistance(i) < 24) { ambiguous++; backdropLike[i] = 1; }
+    } else if (mask[i]! < 32 && backgroundDistance(i) < 24) exteriorBackdrop[i] = 1;
     if (mask[i]! < 128) continue;
     // Compare each contour crossing with the photo along its own normal. Genuine fur, straps and
     // serrated product edges have source contrast; a staircase cut through uniform material does not.
@@ -58,11 +59,49 @@ export function measureSubjectCutoutQuality(width: number, height: number, rgba:
       }
     }
   }
+  if (ambiguous) ambiguous -= texturedBackdropColouredPixels(photo, w, h, backdropLike, exteriorBackdrop);
   return {
     unsupportedEdgeFraction: edges ? unsupported / edges : 1,
     missingSubjectFraction: edges ? missing / (edges * 3) : 0,
     backgroundLikeInteriorFraction: interior ? ambiguous / interior : 0,
   };
+}
+
+const luminanceAt = (photo: Uint8Array, i: number): number => .299 * photo[i * 4]! + .587 * photo[i * 4 + 1]! + .114 * photo[i * 4 + 2]!;
+const luminanceLaplacian = (photo: Uint8Array, w: number, i: number): number => Math.abs(4 * luminanceAt(photo, i)
+  - luminanceAt(photo, i - 1) - luminanceAt(photo, i + 1) - luminanceAt(photo, i - w) - luminanceAt(photo, i + w));
+
+/**
+ * Backdrop-coloured interior pixels that belong to product rather than backdrop: a 4-connected component whose
+ * core carries at least twice the exterior backdrop's luminance texture (a linen shade on matching paper). Smooth
+ * enclosed paper (a closed mug handle) keeps the backdrop's texture and stays counted, as do components too small
+ * to measure. Only cores are measured, on both sides: pixels next to the contour border darker product and would
+ * read as texture.
+ */
+function texturedBackdropColouredPixels(photo: Uint8Array, w: number, h: number, backdropLike: Uint8Array, exterior: Uint8Array): number {
+  const isCore = (region: Uint8Array, i: number): boolean => !!(region[i - 1] && region[i + 1] && region[i - w] && region[i + w]);
+  let exteriorTexture = 0, exteriorCore = 0;
+  for (let i = 0; i < w * h; i++) if (exterior[i] && isCore(exterior, i)) { exteriorTexture += luminanceLaplacian(photo, w, i); exteriorCore++; }
+  if (exteriorCore < 64) return 0;
+  const minimumTexture = Math.max(4, 2 * exteriorTexture / exteriorCore);
+  const seen = new Uint8Array(w * h), stack: number[] = [];
+  let product = 0;
+  for (let seed = 0; seed < w * h; seed++) {
+    if (!backdropLike[seed] || seen[seed]) continue;
+    seen[seed] = 1; stack.push(seed);
+    let pixels = 0, core = 0, texture = 0;
+    while (stack.length) {
+      const i = stack.pop()!;
+      pixels++;
+      if (isCore(backdropLike, i)) {
+        core++;
+        texture += luminanceLaplacian(photo, w, i);
+      }
+      for (const j of [i - 1, i + 1, i - w, i + w]) if (backdropLike[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+    }
+    if (core >= 16 && texture / core >= minimumTexture) product += pixels;
+  }
+  return product;
 }
 
 /** Low contrast is uncertainty, including clear glass whose apparent interior belongs to the backdrop. */
