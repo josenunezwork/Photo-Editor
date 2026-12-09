@@ -334,7 +334,10 @@ export async function runPaidPipelineDryRunScenario(
       steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: reply.toString('base64') }] }],
     }), { status: 200 });
   }) as typeof fetch;
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-dry-run-key', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-dry-run-key', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto',
+    // This gate walks the envelope chain (JPEG carrier, mask gate, mask-free brief). An isolated removal now goes as the
+    // tagged hard mask by default, with a PNG body and reply that this stub and its checks do not model.
+    regionalMask: 'envelope' });
   const imageService = await adapter.status(new AbortController().signal);
   const service = options.wrapService ? options.wrapService(adapter as unknown as GeneralImageImageService) : adapter as unknown as GeneralImageImageService;
   const { request, maskRgba, softRgba } = await buildRequest(scenario, scene, imageService);

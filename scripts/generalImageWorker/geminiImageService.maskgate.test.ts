@@ -34,7 +34,8 @@ async function send(fields: ReturnType<typeof scene>, extra: Partial<GeneralImag
     sent.push(String(init.body));
     return new Response('{}', { status: 500 });
   });
-  const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+  const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto',
+    regionalMask: 'envelope' }); // this file pins the envelope's mask gate and carrier; the removal hard mask has its own file
   const imageService = await adapter.status(new AbortController().signal);
   let error: unknown = null;
   await adapter.imageEdit({

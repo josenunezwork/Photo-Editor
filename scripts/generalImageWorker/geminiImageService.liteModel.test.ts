@@ -44,7 +44,7 @@ describe('Gemini image model option', () => {
   it('defaults to Nano Banana 3 with its own revision suffix and no max_output_tokens, which the model rejects', async () => {
     expect(GEMINI_IMAGE_DEFAULT_MODEL).toBe(DEFAULT_MODEL);
     const omitted = await fullFrameBody(undefined, cap, 240, 240), named = await fullFrameBody(DEFAULT_MODEL, cap, 240, 240);
-    expect(omitted.descriptor).toEqual({ provider: 'gemini', model: DEFAULT_MODEL, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-full-frame-v3-nb3-v1' });
+    expect(omitted.descriptor).toEqual({ provider: 'gemini', model: DEFAULT_MODEL, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-full-frame-v3-nb3-v1-mask-remove-v1' });
     expect(named).toEqual(omitted);
     expect(omitted.body?.model).toBe(DEFAULT_MODEL);
     expect(omitted.body?.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
