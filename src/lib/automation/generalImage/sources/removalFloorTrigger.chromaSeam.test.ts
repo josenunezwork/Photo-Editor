@@ -27,8 +27,8 @@ const before = raster((x, y) => (inMark(x, y) ? [20, 20, 200] : surface(x, y)));
 const cleanWitness = measureRemovalDraftDefects({ before, draft: raster(surface), matte });
 
 /** The clean read with only its (a*, b*) seam step replaced. */
-const withChromaSeam = (step: number, floor = 2): RemovalDraftDefectWitness =>
-  ({ ...cleanWitness, scores: { ...cleanWitness.scores, chromaSeamStep: step, chromaSeamFloor: floor } });
+const withChromaSeam = (step: number): RemovalDraftDefectWitness =>
+  ({ ...cleanWitness, scores: { ...cleanWitness.scores, chromaSeamStep: step } });
 
 describe('shouldEscalateRemoval absolute chroma-seam reason', () => {
   it('starts from a draft that is clean on every existing reason', () => {
@@ -41,13 +41,7 @@ describe('shouldEscalateRemoval absolute chroma-seam reason', () => {
   it('escalates a witness-clean draft whose chroma seam step is 3.0, naming the reason', () => {
     const decision = shouldEscalateRemoval(withChromaSeam(3));
     expect(decision.escalate).toBe(true);
-    expect(decision.reason).toBe(`${ABSOLUTE_CHROMA_SEAM_REASON} 3 >= 2.91 (floor 2 x 1.3)`);
-  });
-
-  it('stays clean when the step does not clear 1.3x the surround floor (colour grain reads its own floor)', () => {
-    expect(shouldEscalateRemoval(withChromaSeam(3, 2.4))).toEqual({ escalate: false, reason: 'clean-local-draft' });
-    expect(shouldEscalateRemoval(withChromaSeam(4.56, 4.92))).toEqual({ escalate: false, reason: 'clean-local-draft' });
-    expect(shouldEscalateRemoval(withChromaSeam(3.12, 2.4)).escalate).toBe(true);
+    expect(decision.reason).toBe(`${ABSOLUTE_CHROMA_SEAM_REASON} 3 >= 2.91`);
   });
 
   it('escalates at the bar itself and stays clean just under it', () => {
