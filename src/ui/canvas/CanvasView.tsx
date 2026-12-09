@@ -104,6 +104,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
+import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -2981,17 +2982,18 @@ export function CanvasView() {
       return undefined;
     }
 
+    // The three refs contextRestoreSettle.ts keeps consistent: who owns the cold
+    // pages, whether a restore is pending, and whether rendering is halted.
+    const contextRestoreRefs: ContextRestoreRefs<ResourceManager> = {
+      pending: contextRestorePendingRef, halted: renderHaltedRef, owner: contextResourceOwnerRef,
+    };
+
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
-      // A loss while a restore is still pending (an async re-open) keeps the
-      // first lost context as the owner of the cold pages: the new compositor
-      // holds none of them, and the stale re-open sees the halt and writes nothing.
-      if (!contextRestorePendingRef.current) {
-        contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;
-        contextResourceOwnerRef.current?.suspendPaging();
-      }
-      contextRestorePendingRef.current = true;
+      // Halts, marks the restore pending and keeps the page owner right: a loss
+      // while a restore is pending never replaces it (contextRestoreSettle.ts).
+      noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
@@ -3047,7 +3049,7 @@ export function CanvasView() {
       resourceOwner: contextResourceOwnerRef.current,
       target: {
         restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
-        adoptPagedResources: (owner) => owner.transferPagedResourcesTo(compositor.resources),
+        adoptPagedResources: (owner) => { owner.transferPagedResourcesTo(compositor.resources); noteContextPagesMoved(contextRestoreRefs, compositor.resources); },
         clearRestoredResources: () => compositor.resources.disposeAll(),
       },
       reopenSourceRevision: (documentId) => contextReopenSourceFor(documentId)?.revision ?? null,
@@ -3083,7 +3085,7 @@ export function CanvasView() {
           resourceOwner: contextResourceOwnerRef.current,
           target: {
             restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
-            adoptPagedResources: (owner) => owner.transferPagedResourcesTo(compositor.resources),
+            adoptPagedResources: (owner) => { owner.transferPagedResourcesTo(compositor.resources); noteContextPagesMoved(contextRestoreRefs, compositor.resources); },
             clearRestoredResources: () => compositor.resources.disposeAll(),
           },
           currentSignature: resourceCheckpointSignature(documentTabsRef.current),
@@ -3099,7 +3101,6 @@ export function CanvasView() {
           publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
         });
         if (outcome.kind !== 'none') {
-          contextResourceOwnerRef.current = null;
           exactContextRestore = true;
           if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
         }
@@ -3111,9 +3112,10 @@ export function CanvasView() {
       const reopening = contextReopen !== null && contextReopenAvailable(contextReopen);
       // A restore settles only on a live context: one lost again before its
       // event arrives stays halted and pending, so the next restore retries.
-      const restoreSettled = !restoringContext || (exactContextRestore && !compositor.isContextLost());
-
-      renderHaltedRef.current = !restoreSettled;
+      // A re-open settles later, in settleReopen.
+      const restoreSettled = !restoringContext
+        || settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());
+      if (!restoringContext) renderHaltedRef.current = false;
       compositorRef.current = compositor;
 
       if (restoreSettled) {
@@ -3121,7 +3123,6 @@ export function CanvasView() {
       } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
-      contextRestorePendingRef.current = !restoreSettled;
       const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
       const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
       setResourceBridge({
@@ -3248,15 +3249,11 @@ export function CanvasView() {
           // Pending clears, and rendering resumes, only for a re-open on a live
           // context. Anything else stays halted and pending (degraded), so a
           // context lost again is retried by its next restore.
-          if (outcome.kind === 'reopened' && !compositor.isContextLost()) {
-            contextRestorePendingRef.current = false;
-            contextResourceOwnerRef.current = null;
-            renderHaltedRef.current = false;
+          if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
             dirtyRef.current = true;
             setEngineError(null);
-            if (outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+            if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
           } else {
-            renderHaltedRef.current = true;
             setEngineError(engineDegradedState());
           }
         };
