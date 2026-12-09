@@ -829,3 +829,130 @@ describe('single-layer transparent cutout admission', () => {
     h.adapter.dispose();
   });
 });
+
+/**
+ * j-askfollow. "Crop to square" after a kept "make the background transparent" drafted nothing: the masked-crop
+ * check planned the crop on the live anchor, which already held the kept masked layer. Its Keep then reused that
+ * layer's id and full-size mask resource. This photo keeps native masks, so both Keeps run their real resource path.
+ */
+describe('crop to square after a kept transparent background', () => {
+  type Document = import('@/model/Document').Document;
+  async function maskedHarness() {
+    const width = 3, height = 2;
+    const document = createDocument({ id: 'source', name: 'Source', width, height,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width, height })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(document);
+    const masks = new Map<string, { width: number; height: number; data: Float32Array; storageMutationGeneration: number }>();
+    const pixels = (w: number, h: number) => new Uint8Array(w * h * 4).map((_, index) => index % 4 === 3 ? 255 : 90 + index % 4);
+    const tickets = new Set<object>();
+    let lease = ''; let serial = 0; let live: DisplayedTransientFrameV1 | null = null; let onClear: (() => void) | undefined;
+    const waits = new Map<string, (frame: DisplayedTransientFrameV1 | null) => void>();
+    // A raster with no stored pixels plus native masks: Keep uploads, reads back and proves each mask it installs.
+    const renderer = {
+      caps: { maxTextureSize: 16_384 },
+      resources: { getMask: (id: string) => masks.get(id) ?? null, isLayerResourcePaged: () => false },
+      deepColorReadbackSupported: () => false, captureLayerResourceWitness: () => ({}), layerResourceWitnessMatches: () => true,
+      captureLayerHistoryResourceProof: (id: string) => { const entry = masks.get(id); return id === 'base' ? () => true : entry && (() => masks.get(id) === entry); },
+      layerResourceAbsent: (id: string) => !masks.has(id), isContextLost: () => false, invalidate: () => undefined,
+      disposeLayerResource: (id: string) => { masks.delete(id); },
+      captureCreativeNativeSnapshot: (doc: Document) => ({ version: 1, role: 'resource-color', origin: 'webgl-lower-left',
+        width: doc.width, height: doc.height, storage: 'rgba8', data: pixels(doc.width, doc.height) }),
+      captureCompositeSample: (doc: Document) => ({ width: doc.width, height: doc.height, data: pixels(doc.width, doc.height) }),
+      openCreativeNativeCapture: async (doc: Document) => {
+        const ticket = { token: Object.freeze({}), width: doc.width, height: doc.height, storage: 'rgba8', retainedBytes: doc.width * doc.height * 4,
+          bytes: pixels(doc.width, doc.height) };
+        tickets.add(ticket); return ticket;
+      },
+      async readCreativeNativeCaptureTilesInto(ticket: { width: number; bytes: Uint8Array }, request: { reads: readonly { tile: { x: number; glY: number; width: number; height: number }; target: Uint8Array | Float32Array }[] }) {
+        if (!tickets.has(ticket)) return false;
+        return request.reads.map(({ tile, target }) => {
+          for (let row = 0; row < tile.height; row++) {
+            const from = ((tile.glY + row) * ticket.width + tile.x) * 4;
+            target.set(ticket.bytes.subarray(from, from + tile.width * 4), row * tile.width * 4);
+          }
+          return tile.width * tile.height;
+        });
+      },
+      readCreativeNativeCaptureTileInto: async () => false,
+      creativeNativeCaptureIsCurrent: (ticket: object) => tickets.has(ticket),
+      releaseCreativeNativeCapture: (ticket: object) => { tickets.delete(ticket); },
+    } as unknown as Compositor;
+    const bridge = {
+      createMask: () => undefined, disposeLayer: (id: string) => { masks.delete(id); },
+      uploadMask: (id: string, w: number, h: number, data: Float32Array) => { masks.set(id, { width: w, height: h, data: data.slice(), storageMutationGeneration: 1 }); },
+      readMaskPixels: ({ id }: { id: string }) => {
+        const mask = masks.get(id); if (!mask) return null;
+        const rgba = new Uint8Array(mask.width * mask.height * 4);
+        for (let y = 0; y < mask.height; y++) for (let x = 0; x < mask.width; x++) {
+          rgba[(y * mask.width + x) * 4] = Math.round(255 * mask.data[(mask.height - 1 - y) * mask.width + x]!);
+        }
+        return { width: mask.width, height: mask.height, data: rgba };
+      },
+    } as unknown as LayerResourceBridge;
+    const ports: CreativePartnerCandidateAdapterDependenciesV1 = { expectedDocument: document, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+      readEnvironment: () => { const s = useEditorStore.getState(); return s.document ? { document: s.document, history: s.history, renderer, bridge, documentEpoch: 1, contextGeneration: 1 } : null; },
+      ownerToken: 'owner', presentation: { visualLabel: 'Preview', announceShown: 'Shown', announceCleared: 'Cleared' },
+      previewTransientDocument: vi.fn<CreativePartnerCandidateAdapterDependenciesV1['previewTransientDocument']>(request => {
+        if (request.kind === 'show') { lease = `lease-${++serial}`; onClear = () => request.onCleared?.('owner-cleared'); return { code: 'shown', leaseToken: lease }; }
+        if (request.leaseToken !== lease) return { code: 'stale' };
+        live = null; const callback = onClear; onClear = undefined; callback?.(); return { code: 'cleared' };
+      }), previewTransientResources: () => ({ code: 'installed', installedLayerIds: [] }),
+      awaitDisplayedTransientFrame: (_owner, token) => new Promise(resolve => waits.set(token, resolve)),
+      liveFrame: () => live, markDirty: vi.fn(), onRecovery: vi.fn() };
+    const adapter = await createCreativePartnerCandidateAdapterV1(ports);
+    if (!adapter) throw new Error('Source admission');
+    const present = () => {
+      const frame: DisplayedTransientFrameV1 = { lease: {}, ownerToken: 'owner', leaseToken: lease, frameSequence: serial,
+        documentId: document.id, sourceRevision: useEditorStore.getState().document!.revision, transientRenderRevision: -serial - 1 };
+      live = frame; waits.get(lease)?.(frame);
+    };
+    return { adapter, waits, present, nativeMask: (id: string) => masks.get(id) ?? null };
+  }
+
+  it('drafts the square crop on the kept photo and keeps it with a fresh, cropped mask layer', async () => {
+    const h = await maskedHarness(); const sourceDigest = h.adapter.getSource().sourceDigest;
+    try {
+      // Each request is a new turn on the same photo; the second graph carries the kept fill on its very region plus
+      // the crop, as Ask's does. Reusing the region is what let the old Keep reuse the kept layer's id and mask.
+      let region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1 | null = null;
+      const turn = async (n: number, crop: boolean) => {
+        const attempt: CreativeAssignmentAttemptV1 = { sessionId: 'session', assignmentId: 'assignment', intentRevision: n, workEpoch: n,
+          attemptId: `attempt-${n}`, source: h.adapter.getSource(), parentBranchId: null, origin: 'local' };
+        const signal = new AbortController().signal;
+        if (!region) {
+          const adopted = await h.adapter.adoptLocalSubjectBackground({ attempt, target: 'background', alpha8: new Uint8Array([255, 0, 255, 255, 0, 255]) }, signal);
+          if (adopted.code !== 'accepted') throw new Error('Region admission');
+          region = adopted.region;
+        }
+        const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: `branch-${n}`, intentRevision: n, parentBranchId: null,
+          graph: { version: 'creative-assignment-graph-v1', sourceDigest, regions: [region], protection: null, operations: [
+            ...crop ? [{ kind: 'crop' as const, leftPixels: 1, topPixels: 0, rightPixels: 0, bottomPixels: 0, aspectWidth: 1, aspectHeight: 1,
+              instanceId: 'square', scope: { kind: 'whole-photo' as const } }] : [],
+            { kind: 'color-fill', redByte: 0, greenByte: 0, blueByte: 0, opacityPermille: 1000, transparentPermille: 1000, instanceId: 'transparent',
+              scope: { kind: 'region', regionId: region.regionId } },
+          ] } });
+        if (!draft) throw new Error('Draft graph');
+        let settled = false;
+        const pending = h.adapter.native.prepare(attempt, draft, signal).finally(() => { settled = true; });
+        await vi.waitFor(() => { if (!settled) expect(h.waits.size).toBe(n); });
+        if (!settled) h.present();
+        expect(await pending).toMatchObject({ code: 'draft-ready' });
+        const review = h.adapter.preparePublicationReview(attempt, draft.branchId); if ('code' in review) throw new Error(review.reason);
+        expect(await h.adapter.keep(review)).toMatchObject({ code: 'committed' });
+        const kept = useEditorStore.getState().document!;
+        const masked = kept.layers.filter(layer => layer.type === 'adjustment' && layer.hasMask);
+        expect(masked).toHaveLength(1);
+        return { kept, maskLayerId: masked[0]!.id };
+      };
+      const transparent = await turn(1, false);
+      expect([transparent.kept.width, transparent.kept.height]).toEqual([3, 2]);
+      expect(h.nativeMask(transparent.maskLayerId)).toMatchObject({ width: 3, height: 2 });
+
+      const square = await turn(2, true);
+      expect([square.kept.width, square.kept.height]).toEqual([2, 2]);
+      expect(square.maskLayerId).not.toBe(transparent.maskLayerId);
+      expect(h.nativeMask(square.maskLayerId)).toMatchObject({ width: 2, height: 2 });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+    } finally { h.adapter.dispose(); }
+  });
+});
