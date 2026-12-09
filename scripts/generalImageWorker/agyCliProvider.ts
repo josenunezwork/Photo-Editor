@@ -24,6 +24,7 @@ import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
   projectAgyRequest,
+  type AgyCliProjectedRequest,
   type AgyCliStreamDiagnostic,
   type AgyPromptBlock,
 } from './agyCliProtocol';
@@ -128,6 +129,8 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly onUnavailable?: (reason: string) => void;
   /** How long an uncertain process cleanup refuses turns before the next turn or status probe verifies again (default 60 s). */
   readonly haltCooldownMs?: number;
+  /** Eval replays only (plannerReplay variants): rewrites the projected prompt of a request. Unset in the product. */
+  readonly projectionVariant?: (projected: AgyCliProjectedRequest, request: GeneralImageModelRequest) => AgyCliProjectedRequest;
 }
 
 export const AGY_CLI_HALT_COOLDOWN_MS = 60_000;
@@ -317,7 +320,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
         // Verified review contexts are keyed by the caller's request identity.
-        const projected = await runWorkerRaster(signal, () => projectAgyRequest(request));
+        const projectedMain = await runWorkerRaster(signal, () => projectAgyRequest(request));
+        const projected = options.projectionVariant ? options.projectionVariant(projectedMain, request) : projectedMain;
         let admitted: VerifiedClaudeExecutable;
         try {
           admitted = await executable(signal, deadline - 5000);
