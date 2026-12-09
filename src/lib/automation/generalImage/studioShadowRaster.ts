@@ -19,6 +19,12 @@ const MIN_SWEEP_LUMINANCE = 0.15;
 /** Most floor samples a mid-tone sweep may have off its median colour: grout, seams, grain and stone veins exceed it. */
 const MAX_SWEEP_OUTLIERS = 0.03;
 const AMBIENT_FLOOR = 0.04;
+/**
+ * Smallest backdrop share (255 - product alpha) for which a matte-edge pixel that fails the colour gate may still
+ * take its share of the shadow: below about 10% the share's darkening is under a level or two, and a matte that
+ * is only one or two levels off opaque marks a product pixel, not a mixed one.
+ */
+const MIN_EDGE_BACKDROP_SHARE = 26;
 const SQRT2 = Math.SQRT2;
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
@@ -295,6 +301,14 @@ export function renderStudioShadowPatch(
   let changed = false;
   const castSigmaY = 0.62 * castLen;
   const edgeReach = Math.ceil(4 * gridScale);
+  /** A mixed pixel holds at least its backdrop share of the sweep's light; a darker one is not over the sweep. */
+  const holdsBackdropShare = (p: number, productAlpha: number) => {
+    const share = 1 - productAlpha / 255;
+    for (let c = 0; c < 3; c++) {
+      if (SRGB8_TO_LINEAR[crop.data[p + c]!]! < 0.85 * share * SRGB8_TO_LINEAR[backdrop[c]!]!) return false;
+    }
+    return true;
+  };
   /** True when the nearest ring of plain (alpha-0) pixels around a matte-edge pixel all pass the colour gate. */
   const sweepBesideEdge = (x: number, y: number) => {
     for (let r = 1; r <= edgeReach; r++) {
@@ -342,7 +356,8 @@ export function renderStudioShadowPatch(
       // A matte-edge pixel of a product unlike the sweep fails the colour gate on its product share alone.
       // Judge its backdrop share by the plain floor beside it instead.
       const besideEdge = delta >= BACKDROP_TOLERANCE;
-      if (besideEdge && !(productAlpha && sweepBesideEdge(x, y))) continue;
+      if (besideEdge && !(productAlpha && 255 - productAlpha >= MIN_EDGE_BACKDROP_SHARE
+        && holdsBackdropShare(p, productAlpha) && sweepBesideEdge(x, y))) continue;
       // On a matte-edge pixel the product share explains the colour difference and the matte already
       // limits the write to the backdrop share, so only plain floor pixels fade by their distance.
       const floorWeight = productAlpha ? 1 : Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
