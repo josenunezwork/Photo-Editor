@@ -109,28 +109,12 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
   onClick: () => void;
   tooltip: ReactNode;
 }) {
-  // A disabled native button opens no tooltip (no pointer events, no focus), so the disabled
-  // state is an aria-disabled focusable span, the same shape TooltipIconButton uses.
-  if (disabled) {
-    return (
-      <Tooltip content={tooltip} side="bottom">
-        <span
-          aria-disabled="true"
-          aria-label={label}
-          className="focus-ring numeric inline-flex h-7 shrink-0 cursor-not-allowed items-center rounded px-2 text-[12px] font-medium text-secondary opacity-40 [@media(pointer:coarse)]:h-11"
-          role="button"
-          tabIndex={0}
-        >
-          100%
-        </span>
-      </Tooltip>
-    );
-  }
   return (
     <Tooltip content={tooltip} side="bottom">
       <button
         aria-label={label}
-        className="focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+        className="focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary [@media(pointer:coarse)]:h-11"
+        disabled={disabled}
         onClick={onClick}
         type="button"
       >
