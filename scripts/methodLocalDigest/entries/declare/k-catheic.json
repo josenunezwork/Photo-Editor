@@ -1,6 +1,0 @@
-{
-  "lane": "k-catheic",
-  "files": ["scripts/marketplaceBatch/decode.ts", "scripts/catalogue/methodRun.ts"],
-  "kind": "equivalent",
-  "reason": "Adds a HEIC branch only. decodeSource returns the new 'heic-requires-decoder' reason only for bytes that sniff as HEIF/HEIC (ftyp brands), which before returned 'unsupported-format' and were never decoded; JPEG, PNG and WebP bytes take the same code path as before. methodRun's name filter adds .heic/.heif, which were 'unsupported-input-format' holds, so no Look's proof can include them. DecodedSource.format gains 'heic'; no consumer branches on format for pixels. Catalogue and decode tests, including methodLocalCatalog, pass with no other output change."
-}

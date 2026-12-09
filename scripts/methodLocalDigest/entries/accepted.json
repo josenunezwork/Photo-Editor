@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 10,
+  "epoch": 11,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -294,7 +294,7 @@
     },
     {
       "file": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-      "row": "e339905b43f047d887dcae22d087b43abe2287ff0d6648f91d5b76af1843c5d4",
+      "row": "210f53a9817edc0ae4b57aeb40478c21cdedf61de5043a00aff7f9302565fa81",
       "accepted": "210f53a9817edc0ae4b57aeb40478c21cdedf61de5043a00aff7f9302565fa81"
     },
     {
@@ -439,7 +439,7 @@
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
-      "row": "a1e42b5628fc13b570b671f6010314ee3236f21e5728de61be30ac5666b101b4",
+      "row": "d671b96cdbe5f859f2027ad07218bcddc525d4e1c704d0a69f3964459303caa4",
       "accepted": "d671b96cdbe5f859f2027ad07218bcddc525d4e1c704d0a69f3964459303caa4"
     },
     {
@@ -489,8 +489,8 @@
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "e421fdb8f267d995337af35381a716a994b5443cddae49856a473dbe2004570e",
-      "accepted": "e421fdb8f267d995337af35381a716a994b5443cddae49856a473dbe2004570e"
+      "row": "6ff37bca5f95f64707b3394dd99069ecdf12074c544018b02f648eb51050183d",
+      "accepted": "6ff37bca5f95f64707b3394dd99069ecdf12074c544018b02f648eb51050183d"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -524,8 +524,8 @@
     },
     {
       "file": "scripts/marketplaceBatch/decode.ts",
-      "row": "b342c217d37746a6532224c34e14c2f8224f55ebb521b034bfcd4fbc484c012a",
-      "accepted": "b342c217d37746a6532224c34e14c2f8224f55ebb521b034bfcd4fbc484c012a"
+      "row": "9d8b16a9e7739c9b6ba9cd57ce8660a588a2ad2eba1dcf16ae936866a4286248",
+      "accepted": "9d8b16a9e7739c9b6ba9cd57ce8660a588a2ad2eba1dcf16ae936866a4286248"
     },
     {
       "file": "scripts/marketplaceBatch/iccConvert.ts",
@@ -584,8 +584,8 @@
     },
     {
       "file": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "row": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7",
-      "accepted": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7"
+      "row": "c88d46a3c175d8ca996dad0f7ed7891c5fa8f88da0fe3c129e32f5bb5656edae",
+      "accepted": "c88d46a3c175d8ca996dad0f7ed7891c5fa8f88da0fe3c129e32f5bb5656edae"
     },
     {
       "file": "src/lib/marketplace/contrastSubjectCutout.ts",

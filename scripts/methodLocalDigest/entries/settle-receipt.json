@@ -1,14 +1,23 @@
 {
-  "base": "95801fa7b5b04ad138c30c053c5f607211363d47ffaccd655f43efb6624f3200",
-  "accepted": "f00f5ce45eb1a43317158aaa95d295a889a47df7a61ecbfabbda97533550934b",
+  "base": "f00f5ce45eb1a43317158aaa95d295a889a47df7a61ecbfabbda97533550934b",
+  "accepted": "bd78bde80e79796a83dac2aa517200879e870b03166a5988e999f6c41d4048fc",
   "declarations": [
     {
-      "lane": "p-workerbitmap",
+      "lane": "k-catheic",
       "files": [
-        "src/lib/image/decodeWorkerClient.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/catalogue/methodRun.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the timing of worker.terminate() after a one-shot bitmap reply changes (deferred by FOREIGN_BITMAP_WORKER_GRACE_MS instead of immediate). The decoded payload, its pixels and every reply shape are untouched, so no saved Look can produce different output or holds."
+      "reason": "Adds a HEIC branch only. decodeSource returns the new 'heic-requires-decoder' reason only for bytes that sniff as HEIF/HEIC (ftyp brands), which before returned 'unsupported-format' and were never decoded; JPEG, PNG and WebP bytes take the same code path as before. methodRun's name filter adds .heic/.heif, which were 'unsupported-input-format' holds, so no Look's proof can include them. DecodedSource.format gains 'heic'; no consumer branches on format for pixels. Catalogue and decode tests, including methodLocalCatalog, pass with no other output change."
+    },
+    {
+      "lane": "mtc-beige",
+      "files": [
+        "src/lib/marketplace/plainBackgroundCutout.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "The plain-backdrop studio-sweep arm falls back to the mid-tone sweep field for warm or neutral paper when the default field refuses the border, so a beige-paper photo a saved Look held as 'no subject' can now produce a matte. Photos where the default field fits are byte-identical (pinned pale-sweep hash in plainBackgroundCutoutWarmPaper.test.ts)."
     }
   ],
   "legacyIdentity": []

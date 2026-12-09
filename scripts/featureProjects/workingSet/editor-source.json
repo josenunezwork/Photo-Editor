@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c4f1626ae3d126c4b664f0bf317efe041587f5d7",
-  "editorRevision": "c4f1626ae3d126c4b664f0bf317efe041587f5d7",
+  "qualifiedBase": "2d3ffccd932aaad69680816216155d6983ec7db3",
+  "editorRevision": "2d3ffccd932aaad69680816216155d6983ec7db3",
   "files": [
     {
       "path": "index.html",
@@ -2001,8 +2001,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "b342c217d37746a6532224c34e14c2f8224f55ebb521b034bfcd4fbc484c012a",
-      "bytes": 20636
+      "sha256": "9d8b16a9e7739c9b6ba9cd57ce8660a588a2ad2eba1dcf16ae936866a4286248",
+      "bytes": 24904
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
@@ -5851,7 +5851,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "a84d3afb018b0a932664e53042e713f71241af92383161ccc5b506f478be87c4",
+      "sha256": "4db6f35bd70d4e541137efca6826de44663e2d659a6daec452ed28435ddacabd",
       "bytes": 14643
     },
     {
@@ -9331,8 +9331,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "6fd6263e146a0c34f36e78f01cc00324db8e20291888dc9f8ae7b70d6c81d8d7",
-      "bytes": 56270
+      "sha256": "c88d46a3c175d8ca996dad0f7ed7891c5fa8f88da0fe3c129e32f5bb5656edae",
+      "bytes": 57532
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",
