@@ -150,4 +150,62 @@ describe('Undo of a Discard restores the view on the photo (u-undoview)', () => 
     expectRestored(await layerFor(draft.id));
     expect(task.controller.stop).not.toHaveBeenCalled();
   });
+
+  // Fix round 2: interleavings the first round missed.
+  const holdDecodes = () => {
+    const finishers: (() => void)[] = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(() => new Promise<void>(resolve => { finishers.push(resolve); })) });
+    return finishers;
+  };
+
+  it('a Discard while another draft is still decoding does not carry the shown draft\'s view onto it', async () => {
+    const task = await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    const finishers = holdDecodes();
+    act(() => task.setView({ ...ready, selectedCandidateId: second.id }));
+    await waitFor(() => expect(finishers.length).toBe(1));
+    fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+    expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(finishers.length).toBe(2));
+    await act(async () => { finishers[0]!(); finishers[1]!(); });
+    const restoredSecond = await layerFor(second.id);
+    expect(compare(restoredSecond).getAttribute('aria-pressed')).toBe('false');
+    expect(within(restoredSecond).queryByLabelText(CANVAS_COPY.slider)).toBeNull();
+  });
+
+  it('a restored view superseded by another draft before its first paint opens no loupe on that draft', async () => {
+    const task = await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    const finishers = holdDecodes();
+    fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.discard }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    await waitFor(() => expect(finishers.length).toBe(1));
+    act(() => task.setView({ ...ready, selectedCandidateId: second.id }));
+    await waitFor(() => expect(finishers.length).toBe(2));
+    await act(async () => { finishers[0]!(); finishers[1]!(); });
+    const other = await layerFor(second.id);
+    expect(compare(other).getAttribute('aria-pressed')).toBe('false');
+    expect(loupe()).toBeNull();
+  });
+
+  it('a rapid double Escape (loupe closes, then Discard) restores with the loupe closed', async () => {
+    await mountReady();
+    const layer = await layerFor(draft.id);
+    lookClosely(layer);
+    expect(loupe()).not.toBeNull();
+    const target = compare(layer);
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector('[data-general-image-discard-pending]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.undoDiscard }));
+    const restored = await layerFor(draft.id);
+    expect(compare(restored).getAttribute('aria-pressed')).toBe('true');
+    expect(splitValue(restored)).toBe('35');
+    expect(loupe()).toBeNull();
+  });
 });

@@ -567,27 +567,31 @@ function GeneralImageCanvasLoupe({
   closeRef: MutableRefObject<(() => boolean) | null>;
   /** Where the loupe starts; it mounts with the bar, after the draft decodes, so the owner keeps this until reported. */
   initial: LoupeState | null;
-  onStateChange: (state: LoupeState) => void;
+  /** `now` marks a close the host must hear before the next key arrives (a second Escape discards at once). */
+  onStateChange: (state: LoupeState, now?: boolean) => void;
 }>) {
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(initial?.open ?? false);
   const openRef = useRef(open);
   openRef.current = open;
+  const [mode, setMode] = useState<LoupeViewMode>(initial?.mode ?? 'after');
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const stateChange = useRef(onStateChange);
+  stateChange.current = onStateChange;
   // The review keys read this when Escape arrives from anywhere in Ask, so the loupe closes before the draft is discarded.
   useEffect(() => {
     const close = () => {
       if (!openRef.current) return false;
       openRef.current = false;
       setOpen(false);
+      stateChange.current({ open: false, mode: modeRef.current }, true);
       return true;
     };
     closeRef.current = close;
     return () => { if (closeRef.current === close) closeRef.current = null; };
   }, [closeRef]);
-  const [mode, setMode] = useState<LoupeViewMode>(initial?.mode ?? 'after');
-  const stateChange = useRef(onStateChange);
-  stateChange.current = onStateChange;
   useEffect(() => { stateChange.current({ open, mode }); }, [open, mode]);
   // Unmounting forgets the loupe (it remounts closed), so the owner hears that too.
   useEffect(() => () => stateChange.current(CLOSED_LOUPE), []);
@@ -774,15 +778,25 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const [comparing, setComparing] = useState(seed?.comparing ?? false);
   const [loupe, setLoupe] = useState<LoupeState>(() => seed ? { open: seed.loupeOpen, mode: seed.loupeMode } : CLOSED_LOUPE);
   const [loupeSeed, setLoupeSeed] = useState<LoupeState | null>(() => seed ? { open: seed.loupeOpen, mode: seed.loupeMode } : null);
-  const reportLoupe = (next: LoupeState) => {
-    setLoupeSeed(null);
-    setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : next);
-  };
   const viewChange = useRef(onViewChange);
   viewChange.current = onViewChange;
+  const reportedView = useRef<GeneralImageCanvasView | null>(null);
+  const reportView = (next: GeneralImageCanvasView) => {
+    reportedView.current = next;
+    viewChange.current?.(next);
+  };
+  const reportLoupe = (next: LoupeState, now = false) => {
+    setLoupeSeed(null);
+    setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : next);
+    // A close by the review keys reaches the host at once: a second Escape may discard before any effect runs.
+    if (now && reportedView.current) reportView({ ...reportedView.current, loupeOpen: next.open, loupeMode: next.mode });
+  };
+  // Compare, the split and the loupe belong to the picture on the photo. While a swap decodes they are still the shown
+  // draft's (they reset when the next one paints), and before the first paint they are the seed's or the defaults.
+  const viewCandidateId = displayed?.candidateId ?? seed?.candidateId ?? candidateId;
   useEffect(() => {
-    viewChange.current?.({ candidateId, comparing, split, loupeOpen: loupe.open, loupeMode: loupe.mode });
-  }, [candidateId, comparing, split, loupe]);
+    reportView({ candidateId: viewCandidateId, comparing, split, loupeOpen: loupe.open, loupeMode: loupe.mode });
+  }, [viewCandidateId, comparing, split, loupe]);
   const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
   const before = beforeHold !== null;
   // The button can lose focus while H is still held, so only the input that started Before can release it.
@@ -821,6 +835,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       const seededPicture = seededFor.current === displayed.candidateId;
       seededFor.current = null;
       if (seededPicture) return;
+      // Another draft painted first: the seeded loupe was never shown, so it is dropped with the rest of the seed.
+      setLoupeSeed(null);
+      setLoupe(CLOSED_LOUPE);
     }
     setSplit(0);
     setComparing(false);
@@ -1040,16 +1057,17 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           beforeHeld={before}
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
-          initial={loupeSeed}
+          initial={seed && shown?.candidateId === seed.candidateId ? loupeSeed : null}
           onStateChange={reportLoupe}
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
         {/* A disabled button takes no pointer or focus, so a span carries each tooltip and the button never remounts when
-            it greys out; the reason Keep is held also rides its description (the check line under the row). */}
-        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><span className="contents">{discardButton}</span></Tooltip>
+            it greys out; the reason Keep is held also rides its description (the check line under the row). The span is
+            inline-flex, not display: contents, so it has a box the tooltip can be placed against. */}
+        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><span className="inline-flex">{discardButton}</span></Tooltip>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="contents">{keepButton}</span></Tooltip> : null}
+        {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
       {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {

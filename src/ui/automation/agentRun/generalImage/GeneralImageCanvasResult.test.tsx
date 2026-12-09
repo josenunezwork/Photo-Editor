@@ -768,6 +768,60 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
       Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
     }
   });
+
+  it('drops a seeded loupe when another draft replaces the seeded one before its first decode', async () => {
+    const finishers: (() => void)[] = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(() => new Promise<void>(resolve => { finishers.push(resolve); })) });
+    const onViewChange = vi.fn();
+    try {
+      const { props, view } = show({ loupeSource, onViewChange, initialView: { candidateId: 'candidate-1', comparing: true, split: 40, loupeOpen: true, loupeMode: 'before' } });
+      await waitFor(() => expect(finishers.length).toBe(1));
+      view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+      await waitFor(() => expect(finishers.length).toBe(2));
+      // Still decoding: the seeded view belongs to candidate-1, so the host never hears it as candidate-2's.
+      expect(onViewChange).not.toHaveBeenCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: true }));
+      await act(async () => { finishers[1]!(); });
+      expect(screen.getByRole('button', { name: COPY.compare }).getAttribute('aria-pressed')).toBe('false');
+      expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+      expect(onViewChange).toHaveBeenLastCalledWith({ candidateId: 'candidate-2', comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
+    } finally {
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+    }
+  });
+
+  it('while a swap decodes, reports the view under the draft it belongs to', async () => {
+    const onViewChange = vi.fn();
+    const { props, view } = show({ loupeSource, onViewChange });
+    fireEvent.click(screen.getByRole('button', { name: COPY.compare }));
+    fireEvent.change(screen.getByLabelText(COPY.slider), { target: { value: '35' } });
+    let finishDecode!: () => void;
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, value: vi.fn(() => new Promise<void>(resolve => { finishDecode = resolve; })) });
+    try {
+      view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
+      expect(onViewChange).not.toHaveBeenCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: true }));
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-1', comparing: true, split: 35 }));
+      await act(async () => finishDecode());
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ candidateId: 'candidate-2', comparing: false, split: 0 }));
+    } finally {
+      Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+    }
+  });
+
+  it('tells the host the loupe closed as soon as Escape closes it, before effects run', () => {
+    const onViewChange = vi.fn();
+    const reviewRef = createRef<GeneralImageCanvasReview>();
+    show({ loupeSource, onViewChange, reviewRef });
+    fireEvent.click(screen.getByRole('button', { name: COPY.loupeOpen }));
+    expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: true }));
+    let closed = false;
+    act(() => {
+      closed = reviewRef.current!.closeLoupe();
+      // Same tick as the close: no render or effect has run yet.
+      expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
+    });
+    expect(closed).toBe(true);
+    expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+  });
 });
 
 describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () => {
@@ -789,5 +843,18 @@ describe('GeneralImageCanvasResult disabled actions (ui contract rule 12)', () =
     expect(heldKeep.parentElement?.tagName).toBe('SPAN');
     expect(discard.parentElement?.tagName).toBe('SPAN');
     expect(heldKeep.getAttribute('aria-keyshortcuts')).toBe(ASK_ARIA_KEYS.keep);
+  });
+
+  it('gives each tooltip trigger a real box, so the tooltip sits over its button (never display: contents)', async () => {
+    const { props } = show();
+    const keep = screen.getByRole('button', { name: props.keepLabel! });
+    const discard = screen.getByRole('button', { name: COPY.discard });
+    for (const button of [keep, discard]) {
+      const classes = (button.parentElement?.className ?? '').split(/\s+/);
+      expect(classes).not.toContain('contents');
+      expect(classes).toContain('inline-flex');
+    }
+    expect(await tipOf(discard)).toBe(askKeyTitle(COPY.discard, 'Esc'));
+    expect(await tipOf(keep)).toBe(askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep));
   });
 });
