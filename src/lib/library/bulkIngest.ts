@@ -52,8 +52,10 @@ import {
   isUntouchedImportSnapshot,
   normalizeExactFileName,
   proveDuplicateStoredCopy,
+  reconcileSidewaysRecord,
   SOURCE_BYTE_HASH_PATTERN,
   type ExistingPhotoCandidateIndex,
+  type SidewaysRecordFix,
 } from './bulkIngestDuplicates';
 import {
   classifyFileName,
@@ -116,6 +118,8 @@ export interface IngestDeps {
   createDecodeSession?: () => { decode: ImageWorkerDecoder; dispose: () => void };
   /** How many photos are read at once; defaults to {@link ingestReadConcurrency}. */
   readConcurrency?: number;
+  /** Sets upright a record proven a duplicate but stored sideways; defaults to {@link reconcileSidewaysRecord}. */
+  reconcileSidewaysRecord?: (projectId: string, fix: SidewaysRecordFix, thumbnail: string | null) => Promise<void>;
 }
 
 /**
@@ -219,6 +223,15 @@ export async function ingestFilesToProject(
   // Stored pixel hashes are listed once for the whole batch, not once per photo.
   const hashScope: ProjectSnapshotHashScope = {};
   const readCurrentDocuments = () => (deps.readProjectDocuments ?? readCurrentProjectDocuments)(projectId);
+  // A failed correction never changes the outcome: the file is still already in the project.
+  const setUpright = async (fix: SidewaysRecordFix): Promise<void> => {
+    try {
+      const thumbnail = pixelsToLibraryThumbnail(fix.meta.thumbnailSource);
+      await (deps.reconcileSidewaysRecord ?? reconcileSidewaysRecord)(projectId, fix, thumbnail);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
   let added = 0;
   let alreadyInProject = 0;
   let stopped = false;
@@ -300,7 +313,7 @@ export async function ingestFilesToProject(
   const pool = createOrderedReadPool<IngestOutcome>(
     total,
     poolSize,
-    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope),
+    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope, setUpright),
     () => opts.signal?.aborted === true,
   );
   let consumed = 0;
@@ -400,6 +413,7 @@ async function ingestOne(
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
   decodeWorker: ImageWorkerDecoder,
   hashScope: ProjectSnapshotHashScope,
+  setUpright: (fix: SidewaysRecordFix) => Promise<void>,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -414,6 +428,7 @@ async function ingestOne(
     if (candidates && candidates.length > 0) {
       const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments, decodeWorker);
       if (verdict.duplicate) {
+        if (verdict.sidewaysRecord) await setUpright(verdict.sidewaysRecord);
         return { alreadyInProject: true };
       }
       predecodedMeta = verdict.decodedMeta;

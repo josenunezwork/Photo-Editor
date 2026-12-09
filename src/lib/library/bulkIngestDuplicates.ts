@@ -7,9 +7,11 @@
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { JPEG_XMP_ORIENTATION_HEAD_BYTES, jpegXmpOnlyOrientation } from '@/lib/image/jpegXmpOrientation';
 import type { Layer } from '@/model/Layer';
 
 import { baseName, readHandleMeta, type HandleMeta, type IngestKind, type SnapshotDecode } from './bulkIngestRead';
+import { mutateProject, replaceProjectDocumentThumbnail } from './libraryDb';
 import { loadProjectDocumentSnapshot, type LoadedProjectDocumentSnapshot } from './projectDocuments';
 import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
 import type { LibraryDocumentRef } from './types';
@@ -290,6 +292,54 @@ async function isProvingCandidateStillCurrent(
   );
 }
 
+/** A handle record main wrote sideways for an XMP-only-oriented JPEG, and what its own file reads as now. */
+export interface SidewaysRecordFix {
+  readonly docId: string;
+  readonly sourceByteHash: string;
+  readonly storedWidth: number;
+  readonly storedHeight: number;
+  readonly meta: HandleMeta;
+}
+
+/** True when the file is a JPEG whose only orientation is an XMP tiff:Orientation of 5–8 (a quarter turn). */
+async function hasXmpOnlyQuarterTurn(file: File): Promise<boolean> {
+  const head = new Uint8Array(await file.slice(0, JPEG_XMP_ORIENTATION_HEAD_BYTES).arrayBuffer());
+  const orientation = jpegXmpOnlyOrientation(head);
+  return orientation !== null && orientation >= 5;
+}
+
+/**
+ * Sets a sideways handle record upright: the thumbnail first, then the size, each only while the
+ * stored row still holds the same file at the sideways size. Thumbnail first, because a record whose
+ * size is already upright is proven a duplicate without this step, so a sideways thumbnail left behind
+ * by a stop between the two writes would never be corrected; the other way round, the next add of the
+ * file finds the size still sideways and finishes. A null thumbnail leaves the stored one.
+ */
+export async function reconcileSidewaysRecord(
+  projectId: string,
+  fix: SidewaysRecordFix,
+  thumbnail: string | null,
+): Promise<void> {
+  const stillSideways = (doc: LibraryDocumentRef): boolean => (
+    doc.id === fix.docId
+    && doc.source.kind === 'handle'
+    && doc.sourceByteHash === fix.sourceByteHash
+    && doc.width === fix.storedWidth
+    && doc.height === fix.storedHeight
+  );
+  if (thumbnail) await replaceProjectDocumentThumbnail(projectId, fix.docId, stillSideways, thumbnail);
+  await mutateProject(projectId, (project) => {
+    const matches = project.documents.filter((doc) => doc.id === fix.docId);
+    if (matches.length !== 1 || !stillSideways(matches[0]!)) return null;
+    return {
+      ...project,
+      documents: project.documents.map((doc) => (doc.id === fix.docId
+        ? { ...doc, width: fix.meta.width, height: fix.meta.height }
+        : doc)),
+    };
+  });
+}
+
 export async function proveDuplicateStoredCopy(
   source: { readonly file: File },
   kind: IngestKind,
@@ -300,6 +350,8 @@ export async function proveDuplicateStoredCopy(
 ): Promise<{
   readonly duplicate: boolean;
   readonly decodedMeta?: HandleMeta;
+  /** Set when the proven record holds the sideways size main wrote for an XMP-only-oriented JPEG. */
+  readonly sidewaysRecord?: SidewaysRecordFix;
 }> {
   let decodedMeta: HandleMeta | undefined;
   let readsAttempted = 0;
@@ -319,10 +371,27 @@ export async function proveDuplicateStoredCopy(
         const storedHash = await sha256Blob(storedFile);
         if (storedHash !== incomingHash) continue;
         decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
-        if (decodedMeta.width === candidate.width && decodedMeta.height === candidate.height) {
+        const sameSize = decodedMeta.width === candidate.width && decodedMeta.height === candidate.height;
+        // Before XMP-only orientation was read, a handle record of such a JPEG stored the sideways size.
+        // The bytes and handle are the same file, so the swapped size is accepted only for a quarter turn.
+        const sideways = !sameSize
+          && decodedMeta.width === candidate.height && decodedMeta.height === candidate.width
+          && await hasXmpOnlyQuarterTurn(source.file);
+        if (sameSize || sideways) {
           const currentDocuments = await readCurrentDocuments();
           if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
-            return { duplicate: true };
+            return sideways
+              ? {
+                  duplicate: true,
+                  sidewaysRecord: {
+                    docId: candidate.docId,
+                    sourceByteHash: candidate.hintHash,
+                    storedWidth: candidate.width,
+                    storedHeight: candidate.height,
+                    meta: decodedMeta,
+                  },
+                }
+              : { duplicate: true };
           }
         }
         continue;
