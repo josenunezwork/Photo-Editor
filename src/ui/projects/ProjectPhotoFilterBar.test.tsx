@@ -40,6 +40,12 @@ describe('compact photo filters', () => {
     expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
   });
 
+  it('shows the quick filter chips without opening Filters', () => {
+    render(<Filters />);
+    expect(screen.getByRole('button', { name: COPY.filters }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: COPY.picks })).toBeTruthy();
+  });
+
   it('opens common chips while keeping the full form hidden until requested', () => {
     render(<Filters />);
     fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
@@ -76,10 +82,12 @@ describe('compact photo filters', () => {
     expect(peelProjectDetailEscape()).toBe(false);
 
     fireEvent.click(filters);
-    screen.getByRole('button', { name: COPY.picks }).focus();
+    screen.getByRole('button', { name: COPY.moreFilters }).focus();
     act(() => { expect(peelProjectDetailEscape()).toBe(true); });
     expect(filters.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('group', { name: COPY.quickFilters })).toBeNull();
+    // The quick filters stay in view; only the advanced controls fold away.
+    expect(screen.getByRole('group', { name: COPY.quickFilters })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: COPY.group })).toBeNull();
     expect(document.activeElement).toBe(filters);
     expect(peelProjectDetailEscape()).toBe(false);
 

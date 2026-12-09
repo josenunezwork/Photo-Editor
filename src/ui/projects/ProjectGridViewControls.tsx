@@ -38,12 +38,6 @@ export function ProjectGridViewControls({
           </label>
           <label className="flex items-center gap-2"><input className="focus-ring accent-accent" type="checkbox" checked={square}
             onChange={event => onSquareChange(event.currentTarget.checked)} />{COPY.square}</label>
-          {onGroupByProductChange ? <label className="flex items-center gap-2">
-            <input className="focus-ring accent-accent" type="checkbox" checked={groupByProduct}
-              data-project-group-by-product="true"
-              onChange={event => onGroupByProductChange(event.currentTarget.checked)} />
-            {COPY.groupByProduct}
-          </label> : null}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
