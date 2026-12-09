@@ -40,7 +40,7 @@ describe('import-case check', () => {
 
   it('passes the same import spelled in the on-disk case', () => {
     write('src/app.ts', "import { x } from './lib/ColorMath';\n");
-    expect(scan('src/app.ts')).toEqual({ violations: [], checked: 1 });
+    expect(scan('src/app.ts')).toEqual({ violations: [], checked: 1, unparsed: [] });
   });
 
   it('checks @/ and /src/ aliases, directory segments and directory indexes', () => {
@@ -74,7 +74,7 @@ describe('import-case check', () => {
 
   it('ignores package specifiers and imports that do not resolve at all', () => {
     write('src/app.ts', "import React from 'react';\nimport { y } from './lib/missing';\n");
-    expect(scan('src/app.ts')).toEqual({ violations: [], checked: 1 });
+    expect(scan('src/app.ts')).toEqual({ violations: [], checked: 1, unparsed: [] });
   });
 
   it('prefers an exact match over a case-folded one among the candidates', () => {
@@ -138,7 +138,7 @@ describe('review round 1', () => {
     expect(isRefusedPath('./tests/fixtures/photos/Case.ts')).toBe(true);
     expect(isRefusedPath('TESTS/Fixtures/PHOTOS')).toBe(true);
     write('tests/fixtures/photos/Case.ts', "import '../../../src/lib/colormath';\n");
-    expect(scan('tests/fixtures/Photos/Case.ts')).toEqual({ violations: [], checked: 0 });
+    expect(scan('tests/fixtures/Photos/Case.ts')).toEqual({ violations: [], checked: 0, unparsed: [] });
   });
 
   it('ignores specifiers inside comments and string literals', () => {
@@ -190,5 +190,40 @@ describe('review round 2', () => {
     let reads = 0;
     findImportCaseViolations(root, ['src/../tests/fixtures/photos/Case.ts'], () => { reads += 1; return ''; });
     expect(reads).toBe(0);
+  });
+});
+
+describe('review round 3: specifiers come from the TypeScript parser', () => {
+  const tick = '`';
+  const cases: Array<[string, string]> = [
+    ['src/r1.ts', `if (cond) /${tick}/.test(s);\nimport './lib/Util';\n`],
+    ['src/r2.ts', "if (cond) /'/.test(s); import './lib/Util';\n"],
+    ['src/r3.ts', `const a = 'hi';\nconst re =\n${' '.repeat(40)}/${tick}/;\nimport './lib/Util';\n`],
+    ['src/r4.ts', `const ok = 1 < /${tick}/.source.length;\nimport './lib/Util';\n`],
+    ['src/r5.tsx', `const A = <p>tick ${tick} here</p>;\nimport './lib/Util';\n`],
+    ['src/d1.ts', "let i = 0; const n = i++ / 2; const m = import('./lib/Util'); const k = 4 / 2;\n"],
+    ['src/d2.ts', "let i = 0; const n = i-- / 2; const m = import('./lib/Util'); const k = 4 / 2;\n"],
+    ['src/d3.ts', "const n = {a:1}\n/ 2; const m = import('./lib/Util'); const k = 4 / 2;\n"],
+  ];
+  for (const [file, text] of cases) {
+    it(`reports the wrong-case import in ${file}`, () => {
+      write(file, text);
+      expect(scan(file).violations.map(v => v.specifier)).toEqual(['./lib/Util']);
+    });
+  }
+
+  it('reads import-equals, import types and typed mock calls', () => {
+    write('src/forms.ts', [
+      "import u = require('./lib/Util');",
+      "type T = typeof import('./lib/Util');",
+      "vi.unmock('./lib/Util'); vi.doMock<typeof u>('./lib/Util');",
+    ].join('\n'));
+    expect(scan('src/forms.ts').violations.map(v => v.line)).toEqual([1, 2, 3, 3]);
+  });
+
+  it('fails closed on a file the parser cannot read, naming it', () => {
+    write('src/broken.ts', "import { from './lib/util';\nconst = ;\n");
+    const result = scan('src/broken.ts');
+    expect(result.unparsed.map(u => u.file)).toEqual(['src/broken.ts']);
   });
 });

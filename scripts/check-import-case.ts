@@ -5,7 +5,8 @@
  * passes every local check on the Mac and fails only on the Linux CI runner. This check resolves each
  * specifier the way the bundler and TypeScript do (as written, then with source extensions, then as a
  * directory index), walking each path segment against the real directory listing, and reports any
- * import that only resolves when case is ignored.
+ * import that only resolves when case is ignored. Specifiers come from the TypeScript parser's syntax
+ * tree, so comments and strings never count, and a file that does not parse fails the check.
  *
  * An import that does not resolve at all is not reported here: the type-check and the build own that.
  * The scan never reads below `tests/fixtures/photos` or any held-out folder, neither as a source to scan
@@ -14,6 +15,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
+
+import ts from 'typescript';
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
 export const SCANNED_ROOTS = ['src', 'scripts', 'tests'] as const;
@@ -33,36 +36,6 @@ const JS_TO_TS: Readonly<Record<string, readonly string[]>> = {
   '.cjs': ['.cts', '.d.cts'],
 };
 
-/**
- * The words that introduce a module specifier: `from` (imports and re-exports), `import` (side-effect
- * and dynamic), `require(...)` and the Vitest module-mock calls, which may carry type arguments.
- * Matched against masked source, so a word inside a comment or a string never counts.
- */
-const SPECIFIER_KEYWORD = /(?<![\w$.])(?:from|import|require|vi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock))(?![\w$])/gu;
-/**
- * Characters after which a `/` starts a regular expression. Deliberately short: when unsure the slash is
- * a division, because a misread regex masks real imports while a misread division only risks a false
- * report. `<` is left out (a JSX closing tag `</p>`); `>` counts only as an arrow `=>`; `!` counts only
- * when it is not a non-null assertion (`x! / 2`).
- */
-const REGEX_AFTER = new Set('(,=:[&|?{};+-*%~^'.split(''));
-const REGEX_AFTER_WORD = /(?<![\w$.])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/u;
-const NON_NULL_OPERAND = /[\w$)\]]$/u;
-
-/** Whether a `/` after the given already-emitted text opens a regular expression. */
-function slashOpensRegex(before: string): boolean {
-  const prev = before.slice(-1);
-  if (prev === '') return true;
-  if (prev === '!') {
-    const operand = before.slice(0, -1).replace(/!+$/u, '').trimEnd();
-    return !NON_NULL_OPERAND.test(operand) || REGEX_AFTER_WORD.test(operand);
-  }
-  if (prev === '>') return before.endsWith('=>');
-  return REGEX_AFTER.has(prev) || REGEX_AFTER_WORD.test(before);
-}
-/** Stands in for string, template and regular-expression content in masked source. */
-const FILL = '\u0001';
-
 export interface CaseViolation {
   file: string;
   line: number;
@@ -77,163 +50,59 @@ export function isRefusedPath(relPath: string): boolean {
   return normal === EXCLUDED_PREFIX || normal.startsWith(`${EXCLUDED_PREFIX}/`) || HELD_OUT.test(normal);
 }
 
-/**
- * The source with comments blanked and string, template and regular-expression contents replaced by
- * filler, at the same length and with every newline kept, so an offset into it is an offset into the
- * source. Quotes stay, so a specifier is found in the masked text and read from the source. A string
- * or regular expression never runs past its line: a misread (JSX text with an apostrophe) costs a line.
- */
-export function maskSource(source: string): string {
-  const out: string[] = [];
-  const blank = (text: string, fill: string) => text.replace(/[^\n]/gu, fill);
-  const templateDepth: number[] = [];
-  let braces = 0;
-  let i = 0;
-  let code = 0;
-  const flush = (to: number) => {
-    if (to > code) out.push(source.slice(code, to));
-  };
-  const skipTemplate = (from: number): number => {
-    // Scans template text from `from`; returns the index after the closing backtick or at a `${`.
-    let j = from;
-    while (j < source.length) {
-      const c = source[j];
-      if (c === '\\') j += 2;
-      else if (c === '`') return j + 1;
-      else if (c === '$' && source[j + 1] === '{') return j;
-      else j += 1;
-    }
-    return j;
-  };
-  const template = (from: number) => {
-    const end = skipTemplate(from);
-    const closed = source[end - 1] === '`' && end > from;
-    out.push(blank(source.slice(from, closed ? end - 1 : end), FILL));
-    if (closed) out.push('`');
-    else if (end < source.length) {
-      out.push('${');
-      templateDepth.push(braces);
-      braces += 1;
-      i = end + 2;
-      code = i;
-      return;
-    }
-    i = end;
-    code = i;
-  };
-  // The last dozen non-space characters already emitted, read back from the tail pieces only.
-  const tail = (): string => {
-    let text = '';
-    for (let k = out.length - 1; k >= 0 && text.trim().length < 12; k -= 1) text = out[k]!.slice(-40) + text;
-    return text.trimEnd();
-  };
-  while (i < source.length) {
-    const c = source[i]!;
-    const next = source[i + 1];
-    if (c === '/' && next === '/') {
-      flush(i);
-      const end = source.indexOf('\n', i);
-      const stop = end < 0 ? source.length : end;
-      out.push(blank(source.slice(i, stop), ' '));
-      i = stop;
-      code = i;
-    } else if (c === '/' && next === '*') {
-      flush(i);
-      const end = source.indexOf('*/', i + 2);
-      const stop = end < 0 ? source.length : end + 2;
-      out.push(blank(source.slice(i, stop), ' '));
-      i = stop;
-      code = i;
-    } else if (c === '\'' || c === '"') {
-      flush(i);
-      let j = i + 1;
-      while (j < source.length && source[j] !== c && source[j] !== '\n') j += source[j] === '\\' ? 2 : 1;
-      const closed = source[j] === c;
-      out.push(c, blank(source.slice(i + 1, Math.min(j, source.length)), FILL));
-      if (closed) out.push(c);
-      i = closed ? j + 1 : j;
-      code = i;
-    } else if (c === '`') {
-      flush(i);
-      out.push('`');
-      template(i + 1);
-    } else if (c === '/') {
-      flush(i);
-      const before = tail();
-      if (slashOpensRegex(before)) {
-        let j = i + 1;
-        let inClass = false;
-        while (j < source.length && source[j] !== '\n') {
-          const r = source[j];
-          if (r === '\\') j += 2;
-          else if (r === '[') { inClass = true; j += 1; }
-          else if (r === ']') { inClass = false; j += 1; }
-          else if (r === '/' && !inClass) break;
-          else j += 1;
-        }
-        const closed = source[j] === '/';
-        out.push('/', blank(source.slice(i + 1, Math.min(j, source.length)), FILL));
-        if (closed) out.push('/');
-        i = closed ? j + 1 : j;
-      } else {
-        out.push('/');
-        i += 1;
-      }
-      code = i;
-    } else if (c === '{') {
-      braces += 1;
-      i += 1;
-    } else if (c === '}') {
-      braces -= 1;
-      if (templateDepth.length > 0 && braces === templateDepth[templateDepth.length - 1]) {
-        templateDepth.pop();
-        flush(i);
-        out.push('}');
-        template(i + 1);
-      } else i += 1;
-    } else i += 1;
-  }
-  flush(source.length);
-  return out.join('');
+const MOCK_CALLS = new Set(['mock', 'doMock', 'unmock', 'doUnmock', 'importActual', 'importMock']);
+
+function scriptKind(file: string): ts.ScriptKind {
+  if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (file.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/u.test(file)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
 }
 
-/** Every module specifier in a source file, with its offset, ignoring comments and string contents. */
-export function importSpecifiers(source: string): Array<{ index: number; specifier: string }> {
-  const masked = maskSource(source);
-  const found: Array<{ index: number; specifier: string }> = [];
-  const skipSpace = (from: number) => {
-    let j = from;
-    while (j < masked.length && /\s/u.test(masked[j]!)) j += 1;
-    return j;
+/** Whether a call's callee is `require` or one of Vitest's module-mock calls (`vi.mock`, ...). */
+function isModuleCall(callee: ts.Expression): boolean {
+  if (ts.isIdentifier(callee)) return callee.text === 'require';
+  return ts.isPropertyAccessExpression(callee)
+    && ts.isIdentifier(callee.expression) && callee.expression.text === 'vi'
+    && MOCK_CALLS.has(callee.name.text);
+}
+
+/**
+ * Every string-literal module specifier in a source file, read from the TypeScript syntax tree:
+ * import and export declarations, `import x = require()`, `import()`, `typeof import()` types, and
+ * `require` / `vi.mock`-family calls with or without type arguments. Comments, strings and template
+ * text are never specifiers by construction. `error` is set when the parser reports a syntax error:
+ * the caller fails closed on it rather than trusting a partial tree.
+ */
+export function importSpecifiers(
+  source: string,
+  file = 'source.ts',
+): { specifiers: Array<{ index: number; specifier: string }>; error: string | null } {
+  // JSDoc is not parsed: `@type {import('x')}` is not a runtime import.
+  const options = { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone };
+  const sf = ts.createSourceFile(file, source, options, false, scriptKind(file));
+  const specifiers: Array<{ index: number; specifier: string }> = [];
+  const take = (node: ts.Node | undefined) => {
+    if (node && ts.isStringLiteralLike(node)) specifiers.push({ index: node.getStart(sf), specifier: node.text });
   };
-  for (const match of masked.matchAll(SPECIFIER_KEYWORD)) {
-    const word = match[0];
-    let j = skipSpace(match.index + word.length);
-    if (word !== 'from' && word !== 'import') {
-      if (masked[j] === '<') {
-        // Type arguments: skip to the matching `>`; an arrow's `=>` is not a closing bracket.
-        let depth = 0;
-        for (; j < masked.length; j += 1) {
-          if (masked[j] === '<') depth += 1;
-          else if (masked[j] === '>' && masked[j - 1] !== '=') depth -= 1;
-          if (depth === 0) break;
-        }
-        j = skipSpace(j + 1);
-      }
-      if (masked[j] !== '(') continue;
-      j = skipSpace(j + 1);
-    } else if (word === 'import' && masked[j] === '(') {
-      j = skipSpace(j + 1);
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) take(node.moduleSpecifier);
+    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      take(node.moduleReference.expression);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) take(node.argument.literal);
+    else if (ts.isCallExpression(node)
+      && (node.expression.kind === ts.SyntaxKind.ImportKeyword || isModuleCall(node.expression))) {
+      take(node.arguments[0]);
     }
-    const quote = masked[j];
-    if (quote !== '\'' && quote !== '"') continue;
-    const close = masked.indexOf(quote, j + 1);
-    if (close < 0) continue;
-    const specifier = source.slice(j + 1, close);
-    if (specifier.includes('\n')) continue;
-    found.push({ index: match.index, specifier });
-  }
-  return found;
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  // parseDiagnostics is internal API but stable for years; it is the parser's own syntax-error list.
+  const diagnostics = (sf as unknown as { parseDiagnostics?: readonly ts.Diagnostic[] }).parseDiagnostics ?? [];
+  const first = diagnostics[0];
+  const error = first === undefined ? null : `${ts.flattenDiagnosticMessageText(first.messageText, ' ')} `
+    + `(line ${(sf.getLineAndCharacterOfPosition(first.start ?? 0).line + 1).toString()})`;
+  return { specifiers, error };
 }
 
 /**
@@ -337,14 +206,17 @@ export function findImportCaseViolations(
   root: string,
   files: readonly string[],
   readSource: (file: string) => string = file => readFileSync(join(root, file), 'utf8'),
-): { violations: CaseViolation[]; checked: number } {
+): { violations: CaseViolation[]; checked: number; unparsed: Array<{ file: string; error: string }> } {
   const disk = new DiskCase(root);
   const violations: CaseViolation[] = [];
+  const unparsed: Array<{ file: string; error: string }> = [];
   let checked = 0;
   for (const file of files) {
     if (isRefusedPath(file)) continue;
     const source = readSource(file);
-    for (const { index, specifier } of importSpecifiers(source)) {
+    const { specifiers, error } = importSpecifiers(source, file);
+    if (error !== null) unparsed.push({ file: file.split(sep).join('/'), error });
+    for (const { index, specifier } of specifiers) {
       const named = specifierBase(root, file, specifier);
       if (named === null) continue;
       checked += 1;
@@ -362,7 +234,7 @@ export function findImportCaseViolations(
       violations.push({ file: file.split(sep).join('/'), line, specifier, actual: folded });
     }
   }
-  return { violations, checked };
+  return { violations, checked, unparsed };
 }
 
 /** The tracked source files under the scanned roots, never listing the photo fixtures. */
@@ -378,16 +250,21 @@ export function readScannedFiles(root = ROOT): string[] {
 function run(): void {
   const started = performance.now();
   const files = readScannedFiles();
-  const { violations, checked } = findImportCaseViolations(ROOT, files);
+  const { violations, checked, unparsed } = findImportCaseViolations(ROOT, files);
   const ms = Math.round(performance.now() - started).toString();
+  if (unparsed.length > 0) {
+    // Fail closed: a file the parser cannot read may hide imports, so it is never passed unchecked.
+    console.error(`check-import-case: ${unparsed.length.toString()} file(s) did not parse\n`);
+    for (const u of unparsed) console.error(`  ${u.file}: ${u.error}`);
+  }
   if (violations.length > 0) {
     console.error(`check-import-case: ${violations.length.toString()} import(s) differ in case from the file on disk\n`);
     for (const v of violations) {
       console.error(`  ${v.file}:${v.line.toString()}  '${v.specifier}'  on disk: ${v.actual}`);
     }
     console.error('\nLinux resolves paths case-sensitively: fix the specifier to match the on-disk spelling.');
-    process.exit(1);
   }
+  if (violations.length > 0 || unparsed.length > 0) process.exit(1);
   console.log(
     `check-import-case: clean (${checked.toString()} relative imports in ${files.length.toString()} files under `
     + `${SCANNED_ROOTS.join('/, ')}/, ${ms} ms)`,
