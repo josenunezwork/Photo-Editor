@@ -5,6 +5,7 @@
  * --variants-plan` plants it with the existing planters, and every variant keeps its base photo's `sourceSha256`.
  */
 import { createHash } from 'node:crypto';
+import { dilate, erode } from '@/lib/marketplace/morphology';
 
 const FORBIDDEN = /holdout|heldout|held[-_]out/i;
 
@@ -92,7 +93,12 @@ export function variantId(baseId: string, k: number, seed: number): string {
 
 /** mulberry32 seeded from the case id and the run seed, so one case's variants never depend on another case. */
 function generator(baseId: string, seed: number) {
-  let state = createHash('sha256').update(`plant-variant-v1\n${seed}\n${baseId}`).digest().readUInt32BE(0);
+  return seededGenerator(`plant-variant-v1\n${seed}\n${baseId}`);
+}
+
+/** mulberry32 seeded from a label's sha256: the same label always gives the same sequence. */
+export function seededGenerator(label: string) {
+  let state = createHash('sha256').update(label).digest().readUInt32BE(0);
   const next = () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
@@ -189,4 +195,39 @@ export function planVariants(cases: readonly VariantBaseCase[], count: number, s
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('--seed takes a whole number from 0.');
   if (new Set(cases.map(item => item.id)).size !== cases.length) throw new Error('Base case ids must be unique.');
   return { version: 1, seed, count, variants: cases.flatMap(item => planCaseVariants(item, count, seed)) };
+}
+
+/** The simulated SAM mask undersegments the ink by this many working pixels, as a real SAM mask tends to. */
+export const SIMULATED_SAM_EROSION = 2;
+/** A matte grounded on the simulated SAM mask that covers less than this share of the ink is not reliable. */
+export const MIN_SIMULATED_INK_SHARE = 0.5;
+
+/**
+ * The simulated SAM mask for a planted case (0/255 on the working grid), from the binary ink (non-zero = ink).
+ * The ink is eroded by SIMULATED_SAM_EROSION only where it is at least 2 * erosion + 1 pixels wide: a stroke thinner
+ * than that keeps its own pixels instead of eroding to nothing (67 of 316 variant cases collapsed that way).
+ */
+export function simulatedSamMask(ink: Uint8Array, width: number, height: number,
+  radius = SIMULATED_SAM_EROSION): Uint8Array {
+  const eroded = erode(ink, width, height, radius);
+  // The opening (erosion, then dilation by the same disk) is the ink wide enough to survive the erosion. Ink outside it
+  // is a stroke thinner than 2 * radius + 1: it stays whole. Ink inside it keeps the erosion.
+  const opened = dilate(eroded, width, height, radius);
+  const out = new Uint8Array(ink.length);
+  for (let i = 0; i < ink.length; i++) out[i] = eroded[i] || (ink[i] && !opened[i]) ? 255 : 0;
+  return out;
+}
+
+/** Share of the ink pixels (non-zero, working grid) that a matte (alpha >= 128 inside its ROI) covers. */
+export function matteInkShare(matte: { readonly roi: { x: number; y: number; width: number; height: number };
+  readonly alpha: Uint8Array }, ink: Uint8Array, width: number): number {
+  let total = 0, covered = 0;
+  const { x, y, width: w, height: h } = matte.roi;
+  for (let i = 0; i < ink.length; i++) {
+    if (!ink[i]) continue;
+    total++;
+    const px = i % width - x, py = Math.floor(i / width) - y;
+    if (px >= 0 && py >= 0 && px < w && py < h && matte.alpha[py * w + px]! >= 128) covered++;
+  }
+  return total ? covered / total : 0;
 }

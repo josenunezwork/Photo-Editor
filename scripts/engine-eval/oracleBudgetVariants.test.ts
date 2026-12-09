@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { erode } from '@/lib/marketplace/morphology';
 import {
-  MIN_SEPARATION, assertDevelopmentPath, placementMargin, planCaseVariants, planVariants, variantFamily, type VariantBaseCase,
+  MIN_SEPARATION, MIN_SIMULATED_INK_SHARE, SIMULATED_SAM_EROSION, assertDevelopmentPath, matteInkShare, placementMargin,
+  planCaseVariants, planVariants, simulatedSamMask, variantFamily, type VariantBaseCase,
 } from './oracleBudgetVariants';
 import { isolateSandboxKill } from './oracleBudget';
 
@@ -119,6 +121,46 @@ describe('seeded plant variant generator', () => {
     const tight: VariantBaseCase = { ...BASES[0]!, id: 'wide-15', nativeSize: [250, 80], nativeBox: [0, 0, 250, 80],
       seedBox: [20, 10, 230, 70] };
     expect(() => planCaseVariants(tight, 1, 1)).toThrow(/no room for variant 1 inside the photo/);
+  });
+});
+
+describe('simulated SAM mask', () => {
+  const width = 120, height = 60;
+  // Synthetic ink: a 4 px caption stroke, a 1 px diagonal hairline and a 13 px block (a wide glyph or a badge).
+  const ink = new Uint8Array(width * height);
+  for (let y = 10; y < 14; y++) for (let x = 5; x < 75; x++) ink[y * width + x] = 1;
+  for (let d = 0; d < 30; d++) ink[(25 + d) * width + 5 + d] = 1;
+  for (let y = 30; y < 43; y++) for (let x = 80; x < 110; x++) ink[y * width + x] = 1;
+  const count = (mask: Uint8Array, where: (i: number) => boolean) => mask.reduce((n, v, i) => n + Number(v > 0 && where(i)), 0);
+  const stroke = (i: number) => Math.floor(i / width) < 14;
+  const hairline = (i: number) => Math.floor(i / width) >= 25 && i % width < 40;
+  const block = (i: number) => i % width >= 80;
+
+  it('keeps a stroke thinner than the erosion instead of eroding it to nothing, and still erodes wide ink', () => {
+    expect(erode(ink, width, height, SIMULATED_SAM_EROSION).reduce((n, v, i) => n + Number(v > 0 && !block(i)), 0)).toBe(0);
+    const mask = simulatedSamMask(ink, width, height);
+    expect(count(mask, stroke)).toBe(4 * 70);
+    expect(count(mask, hairline)).toBe(30);
+    // The 13 x 30 block is still undersegmented by the 2 px erosion, as a real SAM mask would be.
+    const erodedBlock = erode(ink, width, height, SIMULATED_SAM_EROSION).reduce((n, v, i) => n + Number(v > 0 && block(i)), 0);
+    expect(erodedBlock).toBe(9 * 26);
+    // Only the block's four corners (the disk opening rounds them) keep extra pixels; its edges are eroded.
+    expect(count(mask, block) - erodedBlock).toBeLessThanOrEqual(4 * 4);
+    expect(mask[30 * width + 95]).toBe(0);
+    expect(mask[36 * width + 80]).toBe(0);
+    expect(mask[36 * width + 95]).toBe(255);
+    expect(mask.every((value, i) => value === 0 || ink[i] === 1)).toBe(true);
+    expect(matteInkShare({ roi: { x: 0, y: 0, width, height }, alpha: mask }, ink, width)).toBeGreaterThanOrEqual(MIN_SIMULATED_INK_SHARE);
+  });
+
+  it('measures how much of the ink a matte covers inside its ROI', () => {
+    const roi = { x: 0, y: 0, width: 40, height: 20 };
+    const alpha = new Uint8Array(40 * 20).fill(255);
+    // Covers the first 35 of the 70 stroke columns: well under the stated share of all the ink.
+    const share = matteInkShare({ roi, alpha }, ink, width);
+    expect(share).toBeCloseTo(4 * 35 / (4 * 70 + 30 + 13 * 30), 6);
+    expect(share).toBeLessThan(MIN_SIMULATED_INK_SHARE);
+    expect(matteInkShare({ roi, alpha }, new Uint8Array(width * height), width)).toBe(0);
   });
 });
 

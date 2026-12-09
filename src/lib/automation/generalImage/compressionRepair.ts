@@ -219,6 +219,30 @@ export function measureCompressionArtefacts(image: Raster): CompressionArtefactR
   return measure(image).report;
 }
 
+/** The native window the plan scene measures when the working preview is smaller than the photo. */
+const SCENE_WINDOW = 1024;
+
+/**
+ * Whether the plan scene reports JPEG artefacts: the same `detected` gate under which repair-compression is not the
+ * identity. The working raster is measured when it is the native photo; otherwise one native window of at most
+ * 1024×1024 at the photo's centre is read once, because a downscaled preview has lost the 8×8 grid. False, with no read,
+ * without a reader or on an aborted signal, and false when the read returns nothing usable.
+ */
+export async function measureSceneCompressionArtefacts(
+  working: Raster, native: Size,
+  readNativeRoi: ((roi: PixelRect, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (signal.aborted) return false;
+  if (working.width === native.width && working.height === native.height) return measure(working).report.detected;
+  if (!readNativeRoi) return false;
+  const width = Math.min(SCENE_WINDOW, native.width), height = Math.min(SCENE_WINDOW, native.height);
+  const roi: PixelRect = { x: (native.width - width) >> 1, y: (native.height - height) >> 1, width, height };
+  const pixels = await readNativeRoi(roi, signal);
+  if (signal.aborted || !pixels || pixels.length !== width * height * 4) return false;
+  return measure({ width, height, data: pixels }).report.detected;
+}
+
 /**
  * Spreads a measured seam step evenly over the eight pixels around a grid line, only where both blocks are
  * flat next to it and the step is below real structure. Seams eight apart never share a pixel, so it runs in place.

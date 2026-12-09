@@ -294,7 +294,7 @@ export function validateHostedProductionEnvironment(environment: Environment): s
 export function validateHostedCiWorkflows(ciWorkflow: string, nightlyWorkflow: string): string[] {
   const errors: string[] = [];
   for (const requiredGate of [
-    'npm audit --audit-level=high',
+    'run: node scripts/ci-audit-gate.mjs',
     'npm run docs:check',
     'npm run hosted:check',
     'npm run hosted:functions:verify',
@@ -304,6 +304,15 @@ export function validateHostedCiWorkflows(ciWorkflow: string, nightlyWorkflow: s
     if (!ciWorkflow.includes(requiredGate)) {
       errors.push(`CI is missing a production release gate: ${requiredGate}`);
     }
+  }
+  // The audit gate must be a live step: its own `run:` line, not commented out or chained into something else.
+  if (!/^ {8}run: node scripts\/ci-audit-gate\.mjs$/mu.test(ciWorkflow)) {
+    errors.push('CI must run the dependency audit gate as its own step: `run: node scripts/ci-audit-gate.mjs`.');
+  }
+  // A gate on a step that cannot fail the job is not a gate. Any continue-on-error key counts, whatever its value
+  // (`true`, an expression, a trailing comment): none of the per-push steps needs one.
+  if (/^\s*continue-on-error\s*:/mu.test(ciWorkflow)) {
+    errors.push('CI must not mark a step continue-on-error: a release gate there can never fail the run.');
   }
 
   // Coverage and the production build can run nightly. Each needs its own workflow step.

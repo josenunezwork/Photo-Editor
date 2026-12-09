@@ -661,6 +661,7 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   cropped: 'The product is cut off by the edge of the photo.',
   multiple: 'More than one product.',
   busy: 'The background is too busy.',
+  lowContrast: 'The product is too close in tone to its background to separate.',
 });
 
 export interface MethodResultCardMarks {
@@ -747,6 +748,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
+  'low-contrast': PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
   'source-enlargement-required': 'This size and margin would enlarge the product. Choose a smaller size or a larger margin.',
@@ -940,6 +942,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'busy-background': {
     title: 'Background is too busy',
     fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
+  },
+  'low-contrast': {
+    title: 'Product blends into the background',
+    fix: 'The product and background are too similar in tone to separate here. Open in the editor to outline it, or select in the project to set aside.',
   },
   'multiple-products': {
     title: 'More than one product in the photo',

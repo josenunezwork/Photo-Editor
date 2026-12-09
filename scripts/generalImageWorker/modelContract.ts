@@ -13,6 +13,7 @@ import {
   layerProgramRepairFamilies,
   layerProgramRepairOffersExtension,
   layerProgramTurnUsesSurfaceFacts,
+  withoutCompressionFlag,
   withoutPartSurfaceFacts,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_OPERATIONS, GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
@@ -2117,7 +2118,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const adjustParams = Object.fromEntries(allowedAdjustOps.map(op => [op, LAYER_PROGRAM_ADJUST_PARAM_RULES[op]]));
     // repair-compression is offered when the scene measured JPEG artefacts or the person's words ask for it, and
     // repair-glare only on wording about reflected light, so neither crowds the menu (or the schema) of other requests.
-    const compressionWanted = (lp.scene as { readonly compressionArtefacts?: unknown }).compressionArtefacts === true
+    const compressionWanted = lp.scene.compressionArtefacts === true
       || COMPRESSION_WORDING.test([request.goal, ...request.userDirections].join(' '));
     const glareWanted = GLARE_WORDING.test([request.goal, ...request.userDirections].join(' '));
     // An attached look reference asks match-reference-look to match its light, not the scene around an object.
@@ -2199,7 +2200,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       ? ' repair.failureBrief lists what already failed on this photo; do not retry it.' : '';
     // Measured part facts reach only turns that can retone; elsewhere the scene is byte-identical to one without them.
     const surfaceFacts = layerProgramTurnUsesSurfaceFacts(lp);
-    const turnScene = surfaceFacts ? lp.scene : withoutPartSurfaceFacts(lp.scene);
+    // The measured compression flag reaches the planner as the offer and its hint only, never as a scene key.
+    const turnScene = withoutCompressionFlag(surfaceFacts ? lp.scene : withoutPartSurfaceFacts(lp.scene));
     const surfaceFactsHint = surfaceFacts && turnScene.parts.some(part => part.luma !== undefined)
       ? ` Part luma/rgb are measured means: set exposure/tone deltas from them${turnScene.parts.some(part => part.periodic)
         ? '; flat fills cannot match periodic parts' : ''}.` : '';

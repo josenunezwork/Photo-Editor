@@ -113,6 +113,14 @@ function measure(req: GeneralImageModelRequest) {
 }
 
 describe('LayerProgram agy prompt bytes', () => {
+  it('pins a plan turn whose scene measured JPEG artefacts, with no compression wording', () => {
+    const plain = measure(turns.plan!);
+    const measuredTurn = measure(request({ mode: 'plan', scene: { ...scene, compressionArtefacts: true }, refusedRungs: [] }));
+    console.info(`[prompt-bytes] compression-measured ${JSON.stringify(measuredTurn)} over plan +${measuredTurn.total - plain.total}`);
+    expect(measuredTurn).toEqual(COMPRESSION_MEASURED_PINNED);
+    expect(measuredTurn.metadata - plain.metadata).toBeGreaterThan(0);
+  });
+
   it('pins the text bytes of each turn mode', () => {
     const measured = Object.fromEntries(Object.entries(turns).map(([mode, req]) => [mode, measure(req)]));
     console.info(`[prompt-bytes] ${JSON.stringify(measured)}`);
@@ -264,3 +272,9 @@ const FAMILY_PINNED = { removal: 12145, tone: 11732, mark: 13138, background: 11
 // carries none): +45 B and +33 B of scene metadata, +110 B for the one-sentence hint, -40 B cut from the plan copy
 // ("(no GoalSpec or checklists)", "in one turn"). Plan +148, diff and the retoning repairs +188. Removal, mark and
 // geometry repairs, point and review send no facts and stay byte-identical.
+
+// tl12-compressionscene (2026-12-08): a plan turn whose scene measured JPEG artefacts (no compression wording) adds the
+// existing repair-compression menu entry, its schema enum value and the one-sentence hint; the scene key itself is never
+// sent: +856 B over `plan` (schema +228, operations menu metadata +379, hint +249). Undetected photos are byte-identical
+// (every pin above unchanged).
+const COMPRESSION_MEASURED_PINNED = { total: 21414, schema: 12550, declarations: 2522, metadata: 3209 };
