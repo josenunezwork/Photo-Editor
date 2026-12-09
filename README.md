@@ -157,6 +157,10 @@ npm run dev:engine      # start the editor build that can connect to it
 
 *Click the spoon and type “remove this”: the engine plans the edit, one paid image call (Nano Banana 3) fills the gap, and nothing outside it changes (the 88 s wait is cut).*
 
+<img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur with Ask open: a logo file is attached in the Ask box, “print this logo on the front of the jar” is typed, the box that sends the logo to the image service is ticked on the Send card and Send is clicked, and the result shows the logo, a ring with a leaf beside the word SPRIG, printed on the front of the glass jar" width="800" />
+
+*Attach a logo, tick it for sending, and ask: one paid image call prints it onto the jar, and the engine checks the print against your graphic before showing it. If the print does not match, you get the on-device placement instead (the 36 s wait is cut).*
+
 The engine only works with the separate `agentic` build. The default and hosted builds cannot
 connect to it. See [General image editing](./docs/manual/general-image-editing.md) and the
 [Capability Matrix](./docs/CAPABILITY_MATRIX.md).
