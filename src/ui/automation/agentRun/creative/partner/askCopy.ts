@@ -35,11 +35,12 @@ export const ASK_COPY = Object.freeze({
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
     const fallback = describeImageEngineFallback(request);
-    if (fallback) return `${fallback} Nothing is sent until you choose.`;
     const words = formatEngineRequest(request);
+    const next = 'The image engine will take a few minutes, and nothing is sent until you choose.';
+    if (fallback) return `${words ? `“${words}”. ` : ''}${fallback} ${next}`;
     return words
-      ? `The optional image engine can try “${words}”, and nothing is sent until you choose.`
-      : 'The optional image engine can try this change, and nothing is sent until you choose.';
+      ? `The optional image engine can try “${words}”. ${next}`
+      : `The optional image engine can try this change. ${next}`;
   },
   engineOneLineLink: (request: string) => {
     const words = formatEngineRequest(request);
@@ -47,7 +48,7 @@ export const ASK_COPY = Object.freeze({
       ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
-  connectEngine: 'Connect Image Engine…',
+  connectEngine: 'Set Up Image Engine… (needs Docker)',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
   extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
@@ -403,7 +404,7 @@ export function askComposerLabel(continuation: boolean): string {
 }
 
 /** First-request wording; local chips draft on click and engine chips open a send card. */
-export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string }>;
+export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string; paid?: true }>;
 
 /**
  * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
@@ -425,6 +426,13 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 
 const ASK_SET_STARTER_IDS: readonly string[] = ['warmer', 'brighter', 'contrast', 'golden-hour', 'cinematic', 'noir'];
+
+/** A starter whose words end open ("Remove ", "Recolor the product to ") is written into the box, never sent as it stands. */
+export const isOpenEndedStarter = (text: string): boolean => /(?:…|\.\.\.|\s)$/u.test(text)
+  || /\b(?:to|with|of|from|in|on|at|into|for|by|onto|under|over)$/iu.test(text.trim());
+
+/** Marks engine chips so they read apart from on-device ones; the paid badge is separate. */
+export const ASK_ENGINE_GLYPH = '✦';
 
 /**
  * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words compile to
@@ -486,7 +494,7 @@ export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
 
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
 export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'white-background', label: 'White Background', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
+  Object.freeze({ id: 'white-background', label: 'Centered on White', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
   Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
   Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),
 ]);
@@ -498,7 +506,7 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
  * request is refused at admission (SCENE_STAGING_COPY).
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
+  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ', paid: true as const }),
 ]);
 
 /**

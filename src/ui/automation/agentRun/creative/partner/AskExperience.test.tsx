@@ -21,7 +21,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
@@ -203,19 +203,22 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn(), imageRouteAvailable: true })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
   });
 
   it('shows image starting points without enabling an image service or requiring a connection', () => {
     const onDraftChange = vi.fn();
     const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''));
+    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''));
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
-    expect(onOpenEngineStarter).toHaveBeenCalledExactlyOnceWith(ASK_IMAGE_STARTERS[0]!.text);
-    expect(onDraftChange).not.toHaveBeenCalled();
+    // An open-ended starter writes into the box; it never opens the engine or sends.
+    expect(onOpenEngineStarter).not.toHaveBeenCalled();
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: ASK_IMAGE_STARTERS[0]!.text }));
+    expect(document.querySelector('[data-ask-starter-paid]')).not.toBeNull();
+    onDraftChange.mockClear();
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange, imageRouteAvailable: true })} />);
     expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     // Without the engine's word that the image route is available, Remove… is a dead end: hidden.
@@ -377,7 +380,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', '').replace(/Paid$/u, ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -1389,14 +1392,17 @@ it('offers White background on-device, shows skeleton starters immediately, and 
 });
 
 it('opens engine starting points without sending or keeping, and hides them when disconnected', () => {
-  const onOpenEngineStarter = vi.fn(), onSendToEngine = vi.fn(), onInput = vi.fn(), onKeep = vi.fn();
-  const input = props({ view: creativeAssignmentViewFixtureV1({ brief: null }), engineConnected: true, onOpenEngineStarter, onSendToEngine, onInput, onKeep });
+  const onOpenEngineStarter = vi.fn(), onSendToEngine = vi.fn(), onInput = vi.fn(), onKeep = vi.fn(), onDraftChange = vi.fn();
+  const input = props({ onDraftChange, view: creativeAssignmentViewFixtureV1({ brief: null }), engineConnected: true, onOpenEngineStarter, onSendToEngine, onInput, onKeep });
   const mounted = render(<AskExperience {...input} />);
   expect(screen.getByRole('group', { name: ASK_COPY.withEngine })).toBeTruthy();
   for (const starter of ASK_ENGINE_STARTERS) {
     fireEvent.click(screen.getByRole('button', { name: starter.label }));
-    expect(onOpenEngineStarter).toHaveBeenLastCalledWith(starter.text);
+    if (isOpenEndedStarter(starter.text)) {
+      expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ text: starter.text }));
+    } else expect(onOpenEngineStarter).toHaveBeenLastCalledWith(starter.text);
   }
+  expect(onOpenEngineStarter).toHaveBeenCalledTimes(ASK_ENGINE_STARTERS.filter(starter => !isOpenEndedStarter(starter.text)).length);
   expect(onSendToEngine).not.toHaveBeenCalled();
   expect(onInput).not.toHaveBeenCalled();
   expect(onKeep).not.toHaveBeenCalled();
@@ -2213,4 +2219,50 @@ describe('set starting points', () => {
       expect(onInput).toHaveBeenLastCalledWith({ type: 'submit', text: starter.text, context: null });
     }
   });
+});
+
+
+describe('starting point honesty', () => {
+  it('treats words ending open as open-ended and complete requests as complete', () => {
+    for (const text of ['Remove ', 'Recolor the product to ', 'Make it blue…', 'Change it to']) expect(isOpenEndedStarter(text), text).toBe(true);
+    for (const text of ['Add a soft, natural contact shadow under the product.', 'Colour pop']) expect(isOpenEndedStarter(text), text).toBe(false);
+  });
+
+  it('puts the caret at the end of an open-ended starter and never sends it', async () => {
+    const onDraftChange = vi.fn(), onSendToEngine = vi.fn(), onOpenEngineStarter = vi.fn(), onInput = vi.fn();
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    const mounted = render(<AskExperience {...props({ view, engineConnected: true, onOpenEngineStarter, onSendToEngine, onDraftChange, onInput })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Recolor…' }));
+    expect(onDraftChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: 'Recolor the product to ' }));
+    mounted.rerender(<AskExperience {...props({ view, engineConnected: true, onOpenEngineStarter, onSendToEngine, onDraftChange, onInput, draft: { text: 'Recolor the product to ', context: view.inputContext } })} />);
+    await new Promise(resolve => window.requestAnimationFrame(() => resolve(null)));
+    const box = document.activeElement as HTMLTextAreaElement;
+    expect(box.value).toBe('Recolor the product to ');
+    expect(box.selectionStart).toBe(box.value.length);
+    expect(onInput).not.toHaveBeenCalled();
+    expect(onSendToEngine).not.toHaveBeenCalled();
+    expect(onOpenEngineStarter).not.toHaveBeenCalled();
+  });
+
+  it('marks engine chips with a glyph and paid ones with a badge, and shows no label twice', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null });
+    render(<AskExperience {...props({ view, engineConnected: true, onOpenEngineStarter: vi.fn(), onSendToEngine: vi.fn(), imageRouteAvailable: true })} />);
+    const chips = Array.from(document.querySelectorAll<HTMLElement>('[data-ask-starter]'));
+    const engine = chips.filter(chip => chip.getAttribute('data-ask-starter') === 'engine');
+    expect(engine.length).toBeGreaterThan(0);
+    for (const chip of engine) expect(chip.textContent?.startsWith('✦')).toBe(true);
+    expect(chips.filter(chip => chip.getAttribute('data-ask-starter') === 'on-device').some(chip => chip.textContent?.includes('✦'))).toBe(false);
+    expect(document.querySelectorAll('[data-ask-starter-paid]')).toHaveLength(1);
+    const labels = chips.map(chip => chip.textContent?.replace('✦', '').replace(/Paid$/u, '').trim().toLowerCase());
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+it('says what the engine does next and Docker before setup, as a secondary button', () => {
+  expect(ASK_COPY.connectEngine).toContain('Docker');
+  expect(ASK_COPY.enginePromptForRequest('Add a red balloon')).toMatch(/“Add a red balloon”.*few minutes/u);
+  render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'x' } }),
+    messages: [{ id: 'one', role: 'user', text: 'Add a red balloon' }], onConnectEngine: vi.fn() })} />);
+  const button = screen.getByRole('button', { name: ASK_COPY.connectEngine });
+  expect(button.className).not.toContain('bg-ask-action');
 });
