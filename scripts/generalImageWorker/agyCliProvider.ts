@@ -286,7 +286,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         }
       }
       if (signal.aborted) throw aborted();
-      const state = reportedProviderState();
+      // A failed executable check is the doctor's problem; a remembered quota or rate limit would hide it.
+      const state = providerReady || halted ? reportedProviderState() : null;
       return {
         version: GENERAL_IMAGE_PROTOCOL,
         workerId: options.workerId,

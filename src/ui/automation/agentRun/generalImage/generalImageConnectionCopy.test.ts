@@ -83,6 +83,11 @@ describe('provider state', () => {
     expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Model Unavailable', next: 'setup', live: false });
   });
 
+  it('asks for the doctor, not a restart, when an unready engine carries only an advisory quota or rate limit', () => {
+    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'rate-limited', since: 1 } })), false)).toBe('model-missing');
+    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'quota', since: 1 } })), false)).toBe('model-missing');
+  });
+
   it('keeps a ready engine connected or working when its provider reports a limit', () => {
     const quota = worker({ providerState: { kind: 'quota', since: 1 } });
     expect(engineConnectionState(connected(quota), false)).toBe('connected');
@@ -106,6 +111,15 @@ describe('provider state', () => {
   it.each(['gemini', 'openai', 'anthropic', 'claude-cli', 'codex-cli', 'agy-cli'])('names %s as the display names do', provider => {
     const sentence = engineProviderStateSentence(worker({ provider, modelRouting: routing(provider), providerState: { kind: 'rate-limited', since: 1 } }));
     expect(sentence).toBe(`${plannerDisplayName({ provider, model: '' })} is busy. Try again in a few minutes.`);
+  });
+
+  it('does not name one provider for a hybrid engine whose expert critic is another', () => {
+    const expertHybrid = { ...routing('codex-cli', 'codex-cli'), 'expert-critic': { model: 'm', maxCostMicrosPerCall: 1, provider: 'agy-cli' } } as unknown as GeneralImageModelRoutingPolicy;
+    expect(engineProviderStateSentence(worker({ modelRouting: expertHybrid, providerState: { kind: 'quota', since: 1 } })))
+      .toBe('The model has used up its usage quota. Restart the engine with a different model to carry on now.');
+    const expertShared = { ...routing('codex-cli'), 'expert-critic': { model: 'm', maxCostMicrosPerCall: 1, provider: 'codex-cli' } } as unknown as GeneralImageModelRoutingPolicy;
+    expect(engineProviderStateSentence(worker({ modelRouting: expertShared, providerState: { kind: 'quota', since: 1 } })))
+      .toBe('Codex has used up its usage quota. Restart the engine with a different model to carry on now.');
   });
 
   it('does not name one provider for a hybrid engine whose critic is another', () => {

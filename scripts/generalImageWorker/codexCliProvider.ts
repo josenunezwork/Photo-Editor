@@ -148,7 +148,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       let providerReady = false;
       if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halt(); verified = null; reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
-      const state: GeneralImageProviderState | null = halted ? { kind: 'halted', since: haltedSince } : providerState = currentGeneralImageProviderState(providerState, Date.now());
+      // A failed executable check is the doctor's problem; a remembered quota or rate limit would hide it.
+      const state: GeneralImageProviderState | null = halted ? { kind: 'halted', since: haltedSince } : (providerState = currentGeneralImageProviderState(providerState, Date.now())) && providerReady ? providerState : null;
       return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CODEX_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null, ...(state ? { providerState: state } : {}) };
     },
     async propose(request, signal, deadlineAt) {

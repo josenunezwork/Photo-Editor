@@ -62,7 +62,10 @@ export function createGeneralImageHybridBackend(
       // Collection sample selection and variant selection assume one homogeneous model policy; disable them in hybrid mode.
       const { collectionSelection: _collectionSelection, providerState: _plannerProviderState, ...baseStatus } = plannerStatus;
       // A limited critic stops review turns as surely as a limited planner stops planning; report whichever is set.
-      const providerState = plannerStatus.providerState ?? criticStatus.providerState;
+      // When the hybrid is not ready, only the side that is not ready explains why; a ready side's advisory limit would mask it.
+      const providerState = resolved.ready
+        ? plannerStatus.providerState ?? criticStatus.providerState
+        : (plannerStatus.providerReady ? undefined : plannerStatus.providerState) ?? (criticStatus.providerReady ? undefined : criticStatus.providerState);
       return {
         ...baseStatus,
         provider: resolved.hybridPolicy.plannerProvider,

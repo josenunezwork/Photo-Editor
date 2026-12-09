@@ -110,7 +110,11 @@ export function engineConnectionState(connection: EngineConnection, working: boo
   if (connection.worker?.workerId === REPLAY_ENGINE_WORKER_ID) return 'replay';
   // A known provider state (halt, sign-out) explains a model that isn't ready better than the generic sign-in line.
   // It never replaces 'connected' or 'working': a ready engine keeps every check that depends on those.
-  if (connection.worker !== null && !connection.worker.providerReady) return connection.worker.providerState ? 'provider-limited' : 'model-missing';
+  // Only a halt or a sign-out can make a model unready; an advisory quota or rate limit next to it leaves the doctor's sign-in line.
+  if (connection.worker !== null && !connection.worker.providerReady) {
+    const kind = connection.worker.providerState?.kind;
+    return kind === 'halted' || kind === 'signed-out' ? 'provider-limited' : 'model-missing';
+  }
   if (connection.worker?.runtime === 'unavailable') return 'runtime-unavailable';
   return working ? 'working' : 'connected';
 }
@@ -172,7 +176,8 @@ export function engineProviderStateSentence(
   const state = worker?.providerState;
   if (!worker || !state) return null;
   const planner = worker.modelRouting ? worker.modelRouting.plannerProvider : worker.provider;
-  const shared = !worker.modelRouting || (worker.modelRouting.critic.provider ?? planner) === planner;
+  const routing = worker.modelRouting;
+  const shared = !routing || [routing.critic.provider, routing['expert-critic']?.provider].every(provider => (provider ?? planner) === planner);
   const name = (shared && Object.hasOwn(PROVIDER_STATE_NAMES, planner) ? PROVIDER_STATE_NAMES[planner] : null) ?? 'The model';
   switch (state.kind) {
     case 'quota': return `${name} has used up its usage quota. Restart the engine with a different model to carry on now.`;

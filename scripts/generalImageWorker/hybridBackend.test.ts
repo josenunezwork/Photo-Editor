@@ -248,4 +248,37 @@ describe('hybrid planner + critic model backend', () => {
     }).status(new AbortController().signal);
     expect(neither).not.toHaveProperty('providerState');
   });
+
+  it('reports only an unready side\'s provider state when the hybrid is not ready', async () => {
+    const plannerPolicy = createCodexCliRoutingPolicy();
+    const criticPolicy = createAgyCliRoutingPolicy();
+    const status = (provider: string, modelRouting: typeof plannerPolicy, providerReady: boolean, providerState?: GeneralImageWorkerStatus['providerState']): GeneralImageWorkerStatus => ({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker-hybrid', runtime: 'ready', provider, model: modelRouting.routine.model,
+      providerReady, modelRouting, imageService: null, ...(providerState ? { providerState } : {}),
+    });
+    const backendOf = (value: GeneralImageWorkerStatus): GeneralImageProviderBackend => ({
+      status: vi.fn<GeneralImageProviderBackend['status']>(async () => value),
+      propose: vi.fn(async () => { throw new Error('unused'); }),
+      imageEdit: vi.fn(async () => { throw new Error('unused'); }),
+    });
+    const rateLimited = { kind: 'rate-limited' as const, since: 1_000 };
+    const halted = { kind: 'halted' as const, since: 2_000, until: 62_000 };
+    const criticHalted = await createGeneralImageHybridBackend({
+      planner: backendOf(status('codex-cli', plannerPolicy, true, rateLimited)),
+      critic: backendOf(status('agy-cli', criticPolicy, false, halted)),
+    }).status(new AbortController().signal);
+    expect(criticHalted.providerReady).toBe(false);
+    expect(criticHalted.providerState).toEqual(halted);
+    const criticMissing = await createGeneralImageHybridBackend({
+      planner: backendOf(status('codex-cli', plannerPolicy, true, rateLimited)),
+      critic: backendOf(status('agy-cli', criticPolicy, false)),
+    }).status(new AbortController().signal);
+    expect(criticMissing.providerReady).toBe(false);
+    expect(criticMissing).not.toHaveProperty('providerState');
+    const plannerHalted = await createGeneralImageHybridBackend({
+      planner: backendOf(status('codex-cli', plannerPolicy, false, halted)),
+      critic: backendOf(status('agy-cli', criticPolicy, true, rateLimited)),
+    }).status(new AbortController().signal);
+    expect(plannerHalted.providerState).toEqual(halted);
+  });
 });

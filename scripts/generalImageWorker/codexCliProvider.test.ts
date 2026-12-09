@@ -434,6 +434,18 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     await provider.propose(request, signal());
     expect(await provider.status(signal())).not.toHaveProperty('providerState');
   });
+  it('does not pair an earlier quota with a status made unready by a failed executable check', async () => {
+    vi.mocked(runCodexCliProcess)
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, usageLimited: true as const })
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, pid: null, exitCode: 1, failure: 'spawn-error' } });
+    const provider = backend();
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-quota' });
+    await expect(provider.propose(request, signal())).rejects.toThrow();
+    vi.mocked(verifyCodexExecutable).mockRejectedValueOnce(new Error('profile'));
+    const unready = await provider.status(signal());
+    expect(unready.providerReady).toBe(false);
+    expect(unready).not.toHaveProperty('providerState');
+  });
   it('reports a permanent halt with no end time', async () => {
     vi.mocked(verifyCodexExecutable).mockRejectedValueOnce(new CodexCliCleanupUncertainError());
     const before = Date.now();

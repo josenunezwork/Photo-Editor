@@ -282,6 +282,19 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(await provider.status(signal())).not.toHaveProperty('providerState');
   });
 
+  it('does not pair an earlier rate limit with a status made unready by a failed executable check', async () => {
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true })
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, pid: null, failure: 'spawn-error', exitCode: 1 } });
+    const provider = backend();
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-rate-limited' });
+    await expect(provider.propose(request, signal())).rejects.toThrow();
+    vi.mocked(verifyAgyExecutable).mockRejectedValueOnce(new Error('profile mismatch after an agy update'));
+    const unready = await provider.status(signal());
+    expect(unready.providerReady).toBe(false);
+    expect(unready).not.toHaveProperty('providerState');
+  });
+
   it('reports sign-out and lets a rate limit lapse after two minutes', async () => {
     vi.useFakeTimers();
     try {
