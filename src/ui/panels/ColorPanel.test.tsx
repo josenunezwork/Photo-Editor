@@ -721,8 +721,7 @@ describe('ColorPanel contrast and external color actions', () => {
     await waitFor(() => expect(external.copyHex).toHaveBeenCalledWith(DEFAULT_TEST_FOREGROUND));
     expect(actions.showToast).toHaveBeenCalledWith('Copied #336699', 'success');
 
-    await user.click(screen.getByRole('button', { name: /^Copy foreground CSS token/ }));
-    await waitFor(() => expect(external.copyText).toHaveBeenCalledWith('--gimpshop-foreground: #336699;'));
+    expect(screen.queryByRole('button', { name: /^Copy foreground CSS token/ })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS color to foreground' }));
     await waitFor(() => expect(useEditorStore.getState().foregroundColor).toBe('#abcdef'));

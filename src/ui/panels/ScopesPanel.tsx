@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Copy } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
@@ -15,7 +15,7 @@ import {
   type ScopeSampleMeta,
 } from '@/lib/shell/scopes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ToggleGroup, Tooltip, TooltipIconButton, type ToggleGroupItem } from '@/ui/primitives';
+import { Dropdown, IconButton, ToggleGroup, Tooltip, type ToggleGroupItem } from '@/ui/primitives';
 
 // Native scope resolutions. The composite is sampled at SAMPLE_MAX_EDGE and the
 // scope is drawn at these sizes, then CSS-scaled to the panel width.
@@ -205,16 +205,16 @@ export function ScopesPanel() {
               <span className="numeric shrink-0 text-muted">{sampleMeta.detailLabel}</span>
             </div>
           </Tooltip>
-          <TooltipIconButton
-            className="h-7 w-7"
-            label="Copy scope sample summary"
-            onClick={copyScopeSampleSummary}
-            side="bottom"
-            size="sm"
-            tooltip="Copy scope sample summary"
-          >
-            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          </TooltipIconButton>
+          <Dropdown
+            align="end"
+            items={[{ label: 'Copy summary', onSelect: copyScopeSampleSummary }]}
+            trigger={(
+              <IconButton className="h-7 w-7" label="More scope actions" size="sm">
+                <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+              </IconButton>
+            )}
+            triggerTooltip="More scope actions"
+          />
         </div>
       ) : null}
       {hasDocument ? <p className="text-[11px] leading-snug text-muted">{MODE_CAPTIONS[mode]}</p> : null}
