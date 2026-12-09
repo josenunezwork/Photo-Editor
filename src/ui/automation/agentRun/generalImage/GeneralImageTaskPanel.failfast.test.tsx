@@ -21,7 +21,7 @@ import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy'
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
-const edited: GeneralImageAsset = { id: 'edited', name: 'Edited.png', role: 'candidate', width: 1, height: 1, rgbaBase64: '//8AAA==' };
+const edited: GeneralImageAsset = { id: 'edited', name: 'Edited.png', role: 'source', width: 1, height: 1, rgbaBase64: '//8AAA==' };
 const worker: GeneralImageWorkerStatus = {
   version: GENERAL_IMAGE_PROTOCOL,
   workerId: 'local',
@@ -209,6 +209,9 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
           onClose={vi.fn()}
           localFrameCapture={{ binding: { documentId: doc.id, revision: doc.revision, generation: 1 }, sourceKey: null, asset: source }}
           createLocalUpscaleController={() => localController}
+          pairWorker={vi.fn(async () => { throw new Error('not paired in this test'); })}
+          readAsset={vi.fn(async () => source)}
+          captureCurrentPhoto={vi.fn(async () => null)}
         />
       </TooltipProvider>,
     );
