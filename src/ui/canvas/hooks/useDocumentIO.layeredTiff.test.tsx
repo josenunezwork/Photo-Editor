@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { renderHook } from '@testing-library/react';
-import { initializeCanvas } from 'ag-psd';
+import { initializeCanvas, writePsd } from 'ag-psd';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/bench/compat/writers';
 import { readTiffPhotoshopLayersFromFile } from '@/lib/image/tiffLayers';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { useEditorStore } from '@/state/editorStore';
@@ -85,6 +86,32 @@ describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
       await result.current.openFileByMode(file, mode);
       expect(openPhotoshop).not.toHaveBeenCalled();
       expect(openImage).toHaveBeenCalledExactlyOnceWith(file, mode, expect.objectContaining({ recentCaptureToken: expect.any(Object) }));
+    }
+  });
+
+  it('opens flat when any layer, visible or hidden, exceeds the texture limit though the document fits', async () => {
+    const solid = (width: number, height: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let index = 0; index < width * height; index += 1) data.set([10, 120, 200, 255], index * 4);
+      return { width, height, data, colorSpace: 'srgb' } as ImageData;
+    };
+    for (const hidden of [false, true]) {
+      const W = 240;
+      const H = 160;
+      const base = solid(W, H);
+      const psd = writePsd({ width: W, height: H, imageData: base, children: [
+        { name: 'Base', top: 0, left: 0, imageData: base },
+        { name: 'Wide', top: 0, left: -80, hidden, imageData: solid(400, H) },
+      ] } as never, { generateThumbnail: false });
+      const bytes = writeTiff({ width: W, height: H, bitsPerSample: 8, photometric: 2, samplesPerPixel: 4, extraAlpha: 1,
+        samples: new Uint8Array(base.data), compression: 8, bigEndian: true,
+        imageSourceData: photoshopImageSourceData(psdLayerInfo(new Uint8Array(psd))) } as never);
+      const file = tiff(bytes, 'pano.tif');
+      const { ports, openImage, openPhotoshop } = ioPorts(256);
+      const { result } = renderHook(() => useDocumentIO(ports));
+      await result.current.openFileByMode(file, 'open');
+      expect(openPhotoshop).not.toHaveBeenCalled();
+      expect(openImage).toHaveBeenCalledOnce();
     }
   });
 

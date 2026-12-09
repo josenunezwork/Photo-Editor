@@ -56,7 +56,7 @@ import {
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, documentTextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -252,7 +252,7 @@ function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntime
  * The Photoshop layers of a layered TIFF for File > Open, drop and recents, or `null` to open the flat
  * image. A non-TIFF costs a 4-byte read and never loads the layer reader. The layers are used only when
  * the reader keeps them (they composite to the TIFF's first image, no lossy warning, a sound group
- * chain) and the document fits `maxTextureSize`, which the flat path would otherwise resize to.
+ * chain) and the document and every layer fit `maxTextureSize`, which the flat path would otherwise resize to.
  */
 async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promise<ParsedPhotoshopDocument | null> {
   try {
@@ -261,8 +261,14 @@ async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promis
     // The flat path's document name (open.ts `documentNameFromFile`), so both opens title the tab alike.
     const layered = await readTiffPhotoshopLayersFromFile(file, file.name.replace(/\.[^.]+$/, '') || 'Imported image');
     if (!layered) return null;
-    const { width, height } = layered.parsed.document;
-    return width <= maxTextureSize && height <= maxTextureSize ? layered.parsed : null;
+    // Every layer counts, visible or hidden: the layered open refuses any that exceeds the limit,
+    // where the flat path would have opened the file.
+    const { document, layerAssets, maskAssets } = layered.parsed;
+    if (documentTextureLimitError(document, maxTextureSize)) return null;
+    for (const asset of [...Object.values(layerAssets), ...Object.values(maskAssets)]) {
+      if (textureLimitError(asset, maxTextureSize)) return null;
+    }
+    return layered.parsed;
   } catch {
     // An unreadable file (or a failed reader chunk) is the flat path's to report, exactly as before.
     return null;
