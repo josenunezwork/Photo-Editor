@@ -35,6 +35,7 @@ import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar, askKeepHistoryName, stripDraftBarTrailingPeriod, type AskSeamLoupeHandle } from './AskPhotoDraft';
 import { setHistoryCommandTitle } from '@/state/history';
@@ -366,7 +367,7 @@ export function AskExperience(props: AskExperienceProps) {
   const subjectBackgroundFailure = props.subjectBackgroundFailure ?? null;
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
   const latestWords = latestMessage?.text ?? '';
-  const openDocument = useEditorStore(s => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const activeAskArea = useActiveAskArea(openDocument);
   // With an area marked, the repair runs inside it; clicking each spot is the answer only when nothing is marked.
   const nativeSpotRequest = !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !!props.getEditorCommands && isSpotHealRequest(latestWords)

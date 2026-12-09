@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { ResultSplitCompare } from '@/ui/canvas/overlay/ResultSplitCompare';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
 
@@ -21,7 +22,7 @@ export function askReducedMotion(): boolean {
  * the view changes, only while `quiet` (nothing running, no check in flight); every picture it drops is closed.
  */
 export function useAskBeforeImage(capture: AskPhotoPorts['captureBefore'] | null, quiet = true): AskBeforeImage | null {
-  const document = useEditorStore(state => state.document);
+  const document = useDocumentExceptEffectPreview();
   const viewport = useEditorStore(state => state.viewport);
   const canvasSize = useEditorStore(state => state.canvasSize);
   const [before, setBefore] = useState<AskBeforeImage | null>(null);

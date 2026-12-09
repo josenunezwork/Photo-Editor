@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { askStarterAvailableInArea } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskStarterSubjectStatus, AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
@@ -46,7 +47,10 @@ export function useAskStarterThumbnails({
 
   // Visual-only store selectors keep pan, zoom, tool, layer-selection and rename ticks at zero re-renders.
   const documentId = useEditorStore(state => state.document?.id ?? null);
-  const modelKey = useEditorStore(state => (state.document ? askStarterModelKey(state.document) : null));
+  // Keyed on the document held through a Properties slider drag: serialising the model on every tick cost a re-render
+  // of the whole Ask host per pointer move, and a preview tick is not a photo the starters should re-render for.
+  const heldDocument = useDocumentExceptEffectPreview();
+  const modelKey = useMemo(() => (heldDocument ? askStarterModelKey(heldDocument) : null), [heldDocument]);
   const historyTop = useEditorStore(state => state.history.undoStack.at(-1) ?? null);
   const redoTop = useEditorStore(state => state.history.redoStack.at(-1) ?? null);
   const replacementEpoch = useEditorStore(state => state.documentReplacementEpoch);

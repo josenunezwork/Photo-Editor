@@ -1,5 +1,5 @@
 import { Brush, MousePointerClick, X } from 'lucide-react';
-import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   cancelAskAreaPendingRequest,
@@ -30,7 +30,7 @@ function toggleButtonClass(active: boolean): string {
  * tools row so marking an area is one click away without adding idle vertical height.
  */
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
   if (!openDocument) return null;
 
@@ -84,7 +84,7 @@ export function AskAreaComposerBar({
   disabled = false,
   includeTools = false,
 }: AskAreaComposerBarProps) {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
   const download = useAskAreaSelectorDownload();
   if (!openDocument) return null;
@@ -184,7 +184,7 @@ export function AskAreaComposerBar({
  * null when there is none and the composer keeps its ordinary question.
  */
 export function useAskAreaComposerQuestion(enabled: boolean): string | null {
-  const openDocument = useEditorStore((s) => s.document);
+  const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(enabled ? openDocument : null);
   return area.hasArea ? ASK_AREA_COPY.composerQuestion : null;
 }
