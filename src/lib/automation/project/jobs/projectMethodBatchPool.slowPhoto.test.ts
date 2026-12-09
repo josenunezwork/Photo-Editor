@@ -114,6 +114,18 @@ it('keeps the pending entry a resumed pool set when a disposed pool of the same 
   resumed.dispose();
 });
 
+it('leaves the shared progress alone when prepare is called on a pool that is already closed', async () => {
+  stubWorkers(() => 'silent');
+  vi.spyOn(Date, 'now').mockReturnValue(7_000);
+  const first = pool('closed-job');
+  first.dispose(new DOMException('Paused.', 'AbortError'));
+  const resumed = pool('closed-job');
+  void resumed.prepare(3, source(3), undefined, new Map()).catch(() => undefined);
+  await expect(first.prepare(3, source(3), undefined, new Map())).rejects.toThrow();
+  expect(projectMethodPoolProgress('closed-job')?.pending).toEqual([{ ordinal: 3, startedAt: 7_000 }]);
+  resumed.dispose();
+});
+
 it('reports no retries in a tab where no pool of the job is live any more', async () => {
   stubWorkers((_ordinal, attempt) => attempt === 0 ? 'throw' : 'ok');
   const running = pool('gone-job');

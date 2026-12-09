@@ -440,7 +440,8 @@ export class ProjectMethodBatchPool {
     const turns = this.turns;
     const lifetime = this.aborter.signal;
     let connection: ObjectSegmentationConnection | undefined;
-    const progress = this.config ? jobWorkerProgress(this.config.jobId) : null;
+    // A closed pool never touches the shared record: a resumed pool of the same job owns it now.
+    const progress = this.config && !this.closed ? jobWorkerProgress(this.config.jobId) : null;
     if (progress?.failed.delete(ordinal)) progress.retried.add(ordinal);
     const sent = this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
       async service(call, post, id, callerSignal) {
