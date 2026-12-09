@@ -1270,7 +1270,10 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             const brief = paidPatchPrompt(request.prompt, { kind: resolvedPatchKind, width: w, height: h, frameEdges: focusWindowFrameCutSides(mask!, width, height, hardCandidate) });
             const price = geminiHardMaskImageSize(w, h) === '2K' ? geminiRegional2KCostBound : geminiRegionalLowCostBound;
             const bound = price(imageModel, w, h, geminiRegionalPromptBytes(w, h, brief, []), thinkingLevel, 0);
-            return bound !== null && bound <= reservedMicros;
+            if (bound === null || bound > reservedMicros) return false;
+            // A neighbour that touches the target, or something the target wraps, would be cut by the mask: the envelope takes the call.
+            const zonePlanes = softZoneRgba ? geminiSoftZonePlanes(Uint8Array.from(softZoneRgba), hardCandidate) : null; // the planes call zeroes its input
+            return !geminiHardMaskPlane(cropGeminiFocusWindow(source, hardCandidate), cropGeminiFocusWindow(mask!, hardCandidate), w, h, zonePlanes, true).neighbourOverlap;
           })() ? hardCandidate : null;
           const hardMask = hardWindow !== null;
           const fullPlan: GeminiFullFramePlan | null = hardWindow
@@ -1345,7 +1348,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
         const preparedSource = mapping ? prepareGeminiFullFrame(target.source, mapping) : pad(source, width, height, canvas, x, y);
         if (hardMask) {
           // Tagged base (lossless, native size) and tagged binary mask; the reply is a PNG at the base's own dimensions.
-          const plane = geminiHardMaskPlane(target.source, target.mask!, target.width, target.height, softZone);
+          const plane = geminiHardMaskPlane(target.source, target.mask!, target.width, target.height, softZone, true);
           if (plane.editablePixels === 0) throw new ImageServiceFailure('input', 'notSent', 'The hard mask has no editable pixels.', undefined, 'invalid-input');
           const png = (data: Uint8Array) => Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data })).toString('base64');
           const maskPng = png(plane.rgba);
@@ -1359,7 +1362,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
             : { ...part, annotations: [{ type: 'image_metadata', reference_type: images++ === 0 ? 'base_image' : 'mask' }] });
           abortIfNeeded(signal);
           const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: effectiveImageSize, background: 'opaque' } });
-          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: plane.shadowPixels } };
+          return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: plane.shadowPixels, hardMaskNeighbourPixels: plane.neighbourPixels } };
         }
         const preparedMask = mask ? (mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y)) : null;
         // Regional crops travel as JPEG q=92 (Gemini answers in JPEG; the device re-registers and pixel-locks the reply).
