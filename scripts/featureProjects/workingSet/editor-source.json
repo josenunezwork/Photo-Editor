@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c84ae3cc63fc5d7190945cc7f320d22668a086f3",
-  "editorRevision": "c84ae3cc63fc5d7190945cc7f320d22668a086f3",
+  "qualifiedBase": "8be28930a6de792f8b9cd5400b74c75f82897052",
+  "editorRevision": "8be28930a6de792f8b9cd5400b74c75f82897052",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "0f006da31a755bfa81fdcb3cfa2b6425e5188f3d6d8e28e06316e37029b5ff5d",
-      "bytes": 117932
+      "sha256": "800f5c2caaaa67c622c8086c67482f3331f9baa8bae61daf59cb1c55d5e44cbd",
+      "bytes": 116958
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -2816,8 +2816,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "02653fe44d8782d1bc69de295ca286690e8e8e92d6acc301f8d201ecda2d4cdd",
-      "bytes": 167741
+      "sha256": "26d71e5a5a8d455ab948f635f1b2a3c2e77530d0e4e73668f09de53f3d6b2f67",
+      "bytes": 167697
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -12656,8 +12656,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
-      "sha256": "3a01afd265d0b2c6cecba84e6a0f815cf847837ebf8ad628ac25fe369fab7cdd",
-      "bytes": 6791
+      "sha256": "6a37b5351e16b524a6f7520375a22f4e6dc4120dbb460e8c5571f3d9c60ac253",
+      "bytes": 6760
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts",
