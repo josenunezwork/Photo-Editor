@@ -1,0 +1,586 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  appendSetFollowUpWords,
+  emptySetFollowUpLog,
+  resolveSetFollowUp,
+  undoNewestSetFollowUp,
+  undoNewestSetFollowUpFor,
+  wordsFor,
+  type AskSetTileDescriptor,
+  type SetFollowUpLog,
+} from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
+import { useAskSetController } from './useAskSetController';
+
+// The set's follow-up words live on one append-only log; every draft, Retry included, carries
+// wordsFor(ordinal, log). These are the round-5 post-check reproductions plus a property test over random
+// interleavings of words, Undo, skip, include and Retry.
+
+vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
+  warmSubjectCutoutRuntime: async () => undefined,
+  computeSubjectCutout: async () => null,
+}));
+
+const storage = vi.hoisted(() => ({
+  composite: null as null | ((id: string, call: number) => Uint8Array | Promise<Uint8Array>),
+  calls: new Map<string, number>(),
+}));
+vi.mock('@/lib/library/projectDocumentAccess', () => ({
+  loadProjectDocuments: async () => ({
+    loadProjectDocumentComposite: async (id: string) => {
+      const call = (storage.calls.get(id) ?? 0) + 1;
+      storage.calls.set(id, call);
+      return { width: 20, height: 20, data: storage.composite ? await storage.composite(id, call) : new Uint8Array(1600).fill(160) };
+    },
+    projectSnapshotStorageHeadroom: async () => Infinity,
+    projectDocumentToFile: vi.fn(),
+  }),
+}));
+
+const makeProject = (count: number): LibraryProject => ({
+  id: 'project',
+  name: 'Photos',
+  createdAt: 1,
+  updatedAt: 1,
+  documents: Array.from({ length: count }, (_, i) => ({
+    id: `photo-${i + 1}`,
+    title: `Photo ${i + 1}`,
+    width: 4000,
+    height: 3000,
+    layerCount: 1,
+    thumbnail: null,
+    addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: `tile-${i + 1}` },
+  })),
+});
+
+const setPhotoCount = (count: number) => {
+  useLibraryStore.setState({ projects: [makeProject(count)], hubProjectId: 'project' });
+};
+
+beforeEach(() => {
+  storage.composite = null;
+  storage.calls.clear();
+  useAgentWorkspaceStore.setState({ projectScopeId: null });
+  useEditorStore.setState({ document: null });
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  setPhotoCount(2);
+  rememberProjectPhotoSelection('project', []);
+  let next = 0;
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL() {
+        next += 1;
+        return `blob:preview-${next}`;
+      }
+      static revokeObjectURL() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const request = (words: string, count: number) => readAskSetRequest(words, { hasOpenDocument: false, availableSetCount: count })!;
+const brighter = (count = 2) => request('make every photo brighter', count);
+const pixelsOf = (value: number) => new Uint8Array(1600).fill(value);
+const greyOf = (value: number) => Uint8Array.from({ length: 1600 }, (_, i) => (i % 4 === 3 ? 255 : value));
+/** A cutout the source alpha already gives: transparent border, opaque centre. */
+const cutoutOf = (value: number) => Uint8Array.from({ length: 1600 }, (_, i) => {
+  const pixel = i >> 2;
+  const x = pixel % 20;
+  const y = Math.floor(pixel / 20);
+  const inside = x >= 5 && x < 15 && y >= 5 && y < 15;
+  return i % 4 === 3 ? (inside ? 255 : 0) : value;
+});
+
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>(resolve => { open = resolve; });
+  return { opened, open };
+}
+
+/** The first read of each named photo fails; every other read returns flat pixels. */
+function failFirstReads(ids: readonly string[], held?: { id: string; call: number; gate: Promise<void> }) {
+  storage.composite = async (id, call) => {
+    if (ids.includes(id) && call === 1) throw new Error('read failed');
+    if (held && id === held.id && call === held.call) await held.gate;
+    return pixelsOf(150);
+  };
+}
+
+type Hook = ReturnType<typeof renderHook<ReturnType<typeof useAskSetController>, unknown>>;
+
+async function retryAndLand(hook: Hook, index: number) {
+  act(() => { expect(hook.result.current.retryTile(hook.result.current.view.tiles[index]!.id)).toBe(true); });
+  await waitFor(() => expect(hook.result.current.view.tiles[index]!.status).toBe('ready'));
+}
+
+// ── Post-check reproductions (round 5) ────────────────────────────────────────
+
+it('finding 1: a photo whose preview failed after it was analysed is retried to the same tone target as its siblings', async () => {
+  setPhotoCount(3);
+  const values: Record<string, number> = { 'tile-1': 100, 'tile-2': 140, 'tile-3': 150 };
+  storage.composite = id => greyOf(values[id]!);
+  const match = request('make them all match each other', 3);
+
+  const control = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => control.result.current.startSetDraft(match));
+  const expected = control.result.current.view.tiles.map(tile => tile.brightnessScore);
+  control.unmount();
+
+  storage.calls.clear();
+  const real = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  let thrown = false;
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
+    if (!thrown && payload.rgba[0] === 150) {
+      thrown = true;
+      throw new Error('render failed');
+    }
+    return real(payload, signal);
+  });
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(match));
+  expect(hook.result.current.view.tiles[2]).toMatchObject({ status: 'error', prepRetry: true });
+  expect(hook.result.current.view.tiles.slice(0, 2).map(tile => tile.brightnessScore)).toEqual(expected.slice(0, 2));
+  await retryAndLand(hook, 2);
+  expect(hook.result.current.view.tiles[2]!.brightnessScore).toBeCloseTo(expected[2]!, 6);
+  expect(hook.result.current.view.tiles[2]!.brightnessScore).toBeCloseTo(hook.result.current.view.tiles[1]!.brightnessScore, 6);
+});
+
+it('findings 2 and 6: "undo #2" on a failed photo takes back its newest words by time, not its own newest words', async () => {
+  const sequence = async (hook: Hook) => {
+    await act(() => hook.result.current.handleFollowUp('make #2 warmer'));
+    await act(() => hook.result.current.handleFollowUp('make them all darker'));
+    await act(() => hook.result.current.handleFollowUp('undo #2'));
+  };
+  failFirstReads([]);
+  const control = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => control.result.current.startSetDraft(brighter()));
+  await sequence(control);
+  const expected = control.result.current.view.tiles[1]!;
+  control.unmount();
+  expect(expected.warmthScore).toBeGreaterThan(0);
+
+  storage.calls.clear();
+  failFirstReads(['tile-2']);
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter()));
+  expect(hook.result.current.view.tiles[1]).toMatchObject({ status: 'error' });
+  await sequence(hook);
+  await retryAndLand(hook, 1);
+  const t2 = hook.result.current.view.tiles[1]!;
+  expect(t2.warmthScore).toBe(expected.warmthScore);
+  expect(t2.brightnessScore).toBe(expected.brightnessScore);
+});
+
+it('finding 3: Retry reads the photo the library holds now, not the run snapshot', async () => {
+  storage.composite = id => {
+    if (id === 'tile-2') throw new Error('read failed');
+    return pixelsOf(150);
+  };
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter()));
+  expect(hook.result.current.view.tiles[1]).toMatchObject({ status: 'error', prepRetry: true });
+  const moved = makeProject(2);
+  useLibraryStore.setState({
+    projects: [{
+      ...moved,
+      updatedAt: 2,
+      documents: moved.documents.map(ref => ref.id === 'photo-2' ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'tile-2b' } } : ref),
+    }],
+  });
+  await retryAndLand(hook, 1);
+  expect(storage.calls.get('tile-2b')).toBe(1);
+  expect(storage.calls.get('tile-2')).toBe(1);
+});
+
+it('finding 4: a Retry landing in choose-product is not skipped by "undo that", and a later Retry gets no undone words', async () => {
+  setPhotoCount(4);
+  storage.composite = (id, call) => {
+    if ((id === 'tile-3' || id === 'tile-4') && call === 1) throw new Error('read failed');
+    return id === 'tile-3' ? pixelsOf(150) : cutoutOf(150);
+  };
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(request('put every product on white', 4)));
+  const before = hook.result.current.view.tiles[0]!.warmthScore;
+  await act(() => hook.result.current.handleFollowUp('make them all warmer'));
+  expect(hook.result.current.view.tiles[0]!.warmthScore).toBeGreaterThan(before);
+  await retryAndLand(hook, 2);
+  expect(hook.result.current.view.tiles[2]).toMatchObject({ subjectReview: 'choose-product', skipped: false });
+  await act(() => hook.result.current.handleFollowUp('undo that'));
+  expect(hook.result.current.view.tiles[0]!.warmthScore).toBe(before);
+  expect(hook.result.current.view.tiles[2]).toMatchObject({ subjectReview: 'choose-product', skipped: false });
+  await retryAndLand(hook, 3);
+  expect(hook.result.current.view.tiles[3]!.warmthScore).toBe(before);
+});
+
+it('finding 5: undone whole-set words do not stay in effect through a skipped photo', async () => {
+  setPhotoCount(3);
+  failFirstReads(['tile-3']);
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter(3)));
+  await act(() => hook.result.current.handleFollowUp('make them all warmer'));
+  act(() => hook.result.current.toggleSkipTile(hook.result.current.view.tiles[1]!.id));
+  await act(() => hook.result.current.handleFollowUp('undo that'));
+  expect(hook.result.current.view.tiles[0]!.warmthScore).toBe(0);
+  await retryAndLand(hook, 2);
+  expect(hook.result.current.view.tiles[2]!.warmthScore).toBe(0);
+  // The skipped photo follows the log too, so including it again shows no undone words.
+  act(() => hook.result.current.toggleSkipTile(hook.result.current.view.tiles[1]!.id));
+  expect(hook.result.current.view.tiles[1]!.warmthScore).toBe(0);
+});
+
+it('finding 5: a photo skipped while its Retry runs does not keep undone words alive for the next Retry', async () => {
+  setPhotoCount(3);
+  const read = gate();
+  failFirstReads(['tile-2', 'tile-3'], { id: 'tile-2', call: 2, gate: read.opened });
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter(3)));
+  await act(() => hook.result.current.handleFollowUp('make them all warmer'));
+  act(() => { expect(hook.result.current.retryTile(hook.result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  await act(() => hook.result.current.handleFollowUp('skip #2'));
+  read.open();
+  await waitFor(() => expect(hook.result.current.view.tiles[1]).toMatchObject({ status: 'ready', skipped: true }));
+  await act(() => hook.result.current.handleFollowUp('undo that'));
+  expect(hook.result.current.view.tiles[0]!.warmthScore).toBe(0);
+  await retryAndLand(hook, 2);
+  expect(hook.result.current.view.tiles[2]!.warmthScore).toBe(0);
+});
+
+// ── Renders the log overtakes ───────────────────────────────────────────────
+
+it('"undo that" given while its words still render leaves no photo with the undone words', async () => {
+  setPhotoCount(3);
+  failFirstReads([]);
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter(3)));
+  const real = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  const held = gate();
+  let heldRenders = 0;
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
+    if (heldRenders === 0) {
+      heldRenders += 1;
+      await held.opened;
+    }
+    return real(payload, signal);
+  });
+  let words!: Promise<boolean>;
+  act(() => { words = hook.result.current.handleFollowUp('make them all warmer'); });
+  await waitFor(() => expect(heldRenders).toBe(1));
+  let undo!: Promise<boolean>;
+  act(() => { undo = hook.result.current.handleFollowUp('undo that'); });
+  held.open();
+  await act(async () => { await words; await undo; });
+  expect(hook.result.current.view.tiles.map(tile => tile.warmthScore)).toEqual([0, 0, 0]);
+});
+
+it('words given while a Retry renders its draft reach the retried photo', async () => {
+  failFirstReads(['tile-2']);
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter()));
+  const real = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  const held = gate();
+  let retryRenders = 0;
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
+    if (signal && retryRenders++ === 0) await held.opened;
+    return real(payload, signal);
+  });
+  act(() => { expect(hook.result.current.retryTile(hook.result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(retryRenders).toBe(1));
+  await act(() => hook.result.current.handleFollowUp('make them all warmer'));
+  held.open();
+  await waitFor(() => expect(hook.result.current.view.tiles[1]!.status).toBe('ready'));
+  expect(retryRenders).toBe(2);
+  expect(hook.result.current.view.tiles[1]!.warmthScore).toBeGreaterThan(0);
+  expect(hook.result.current.view.tiles[1]!.warmthScore).toBe(hook.result.current.view.tiles[0]!.warmthScore);
+});
+
+// ── Property: random interleavings ───────────────────────────────────────────
+
+type Verb = 'warmer' | 'darker';
+type Op =
+  | { readonly kind: 'all'; readonly verb: Verb }
+  | { readonly kind: 'one'; readonly n: number; readonly verb: Verb }
+  | { readonly kind: 'undo' }
+  | { readonly kind: 'undoN'; readonly n: number }
+  | { readonly kind: 'skip'; readonly n: number }
+  | { readonly kind: 'include'; readonly n: number }
+  | { readonly kind: 'retry'; readonly n: number; readonly during: Op | null };
+
+const opText = (op: Op): string => {
+  switch (op.kind) {
+    case 'all': return `make them all ${op.verb}`;
+    case 'one': return `make #${op.n} ${op.verb}`;
+    case 'undo': return 'undo that';
+    case 'undoN': return `undo #${op.n}`;
+    case 'skip': return `skip #${op.n}`;
+    case 'include': return `include #${op.n}`;
+    case 'retry': return `retry #${op.n}`;
+  }
+};
+
+const descriptors = (count: number): AskSetTileDescriptor[] => Array.from({ length: count }, (_, i) => ({
+  ordinal: i + 1, id: `t${i + 1}`, name: `Photo ${i + 1}`, hasFace: false, isBlurry: false, matteConfidence: 'high',
+  warmthScore: 0, brightnessScore: 0.2, skipped: false, kept: false,
+}));
+
+/** The words the controller stores for a text, read with the same resolver it uses. */
+function storedWords(text: string, count: number): string {
+  const resolved = resolveSetFollowUp(text, descriptors(count), { lastFocusedOrdinals: [], pendingClarification: null });
+  if (resolved?.kind === 'whole-set-adjust') return resolved.words;
+  if (resolved?.kind === 'resolved' && resolved.action.type === 'adjust') return resolved.action.words;
+  throw new Error(`not words: ${text}`);
+}
+
+/** The model log: the same pure reducers, driven by the op sequence. */
+function applyToModel(log: SetFollowUpLog, op: Op, count: number): void {
+  if (op.kind === 'all') appendSetFollowUpWords(log, 'all', storedWords(opText(op), count));
+  if (op.kind === 'one') appendSetFollowUpWords(log, [op.n], storedWords(opText(op), count));
+  if (op.kind === 'undo') undoNewestSetFollowUp(log);
+  if (op.kind === 'undoN') undoNewestSetFollowUpFor(log, op.n);
+}
+
+function mulberry32(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Scenario { readonly count: number; readonly failed: readonly number[]; readonly ops: readonly Op[] }
+
+/** Builds a sequence whose undo steps always have words to take back; Retry only for a failed, unskipped photo. */
+function scenario(seed: number): Scenario {
+  const rand = mulberry32(seed);
+  const pick = <T,>(items: readonly T[]) => items[Math.floor(rand() * items.length)]!;
+  const count = 3 + Math.floor(rand() * 2);
+  const failCount = 1 + Math.floor(rand() * 2);
+  const failed = [...new Set(Array.from({ length: failCount }, () => 2 + Math.floor(rand() * (count - 1))))];
+  const log = emptySetFollowUpLog();
+  const pendingRetry = new Set(failed);
+  const skipped = new Set<number>();
+  const ordinals = Array.from({ length: count }, (_, i) => i + 1);
+  const ops: Op[] = [];
+  const nextOp = (allowRetry: boolean): Op => {
+    for (;;) {
+      const kind = pick(['all', 'all', 'one', 'one', 'undo', 'undoN', 'skip', 'include', 'retry', 'retry'] as const);
+      if (kind === 'all') return { kind, verb: pick(['warmer', 'darker'] as const) };
+      if (kind === 'one') return { kind, n: pick(ordinals), verb: pick(['warmer', 'darker'] as const) };
+      if (kind === 'undo' && ordinals.some(n => wordsFor(n, log).length > 0)) return { kind };
+      if (kind === 'undoN') {
+        const withWords = ordinals.filter(n => wordsFor(n, log).length > 0);
+        if (withWords.length > 0) return { kind, n: pick(withWords) };
+      }
+      if (kind === 'skip') return { kind, n: pick(ordinals) };
+      if (kind === 'include') return { kind, n: pick(ordinals) };
+      if (kind === 'retry' && allowRetry) {
+        const eligible = [...pendingRetry].filter(n => !skipped.has(n));
+        if (eligible.length > 0) {
+          const n = pick(eligible);
+          return { kind, n, during: rand() < 0.5 ? null : nextOp(false) };
+        }
+      }
+    }
+  };
+  const track = (op: Op) => {
+    applyToModel(log, op, count);
+    if (op.kind === 'skip') skipped.add(op.n);
+    if (op.kind === 'include') skipped.delete(op.n);
+    // Words for one photo include it again, as the controller does for a photo with a draft.
+    if (op.kind === 'one' && !pendingRetry.has(op.n)) skipped.delete(op.n);
+    if (op.kind === 'retry') {
+      pendingRetry.delete(op.n);
+      if (op.during) track(op.during);
+    }
+  };
+  const length = 4 + Math.floor(rand() * 4);
+  for (let i = 0; i < length; i += 1) {
+    const op = nextOp(true);
+    ops.push(op);
+    track(op);
+  }
+  return { count, failed, ops };
+}
+
+/** Follow-up renders (no signal) wait while `hold` is set; a Retry's renders carry a signal and pass. */
+function holdFollowUpRenders() {
+  const real = askPreparationWorkerClient.renderSetTilePreview.bind(askPreparationWorkerClient);
+  const state = { hold: null as Promise<void> | null, held: 0 };
+  vi.spyOn(askPreparationWorkerClient, 'renderSetTilePreview').mockImplementation(async (payload, signal) => {
+    if (!signal && state.hold) {
+      state.held += 1;
+      await state.hold;
+    }
+    return real(payload, signal);
+  });
+  return state;
+}
+
+/** Starts one step without wrapping it in act; the caller wraps it. Half the skips are clicks, half typed. */
+function startOp(hook: Hook, op: Op): Promise<unknown> {
+  const tile = hook.result.current.view.tiles[('n' in op ? op.n : 1) - 1]!;
+  if (op.kind === 'retry') return Promise.resolve();
+  if (op.kind === 'skip' && !tile.skipped && op.n % 2 === 0) {
+    hook.result.current.toggleSkipTile(tile.id);
+    return Promise.resolve();
+  }
+  return hook.result.current.handleFollowUp(opText(op));
+}
+
+async function runOp(hook: Hook, op: Op): Promise<void> {
+  await act(async () => { await startOp(hook, op); });
+}
+
+/** Runs the sequence; `failing` makes the scenario's photos fail their first read and runs its Retry steps. */
+async function runScenario(sc: Scenario, failing: boolean) {
+  storage.calls.clear();
+  setPhotoCount(sc.count);
+  const reads = new Map<string, Promise<void>>();
+  storage.composite = async (id, call) => {
+    if (failing && call === 1 && sc.failed.some(n => id === `tile-${n}`)) throw new Error('read failed');
+    const held = reads.get(id);
+    if (held) await held;
+    return pixelsOf(150);
+  };
+  const renders = holdFollowUpRenders();
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter(sc.count)));
+  for (const op of sc.ops) {
+    if (op.kind !== 'retry') {
+      await runOp(hook, op);
+      continue;
+    }
+    if (!failing) {
+      if (op.during) await runOp(hook, op.during);
+      continue;
+    }
+    const index = op.n - 1;
+    if (!op.during) {
+      await retryAndLand(hook, index);
+      continue;
+    }
+    // The Retry lands while the next step is in flight: its read is held until that step's renders are held.
+    const read = gate();
+    reads.set(`tile-${op.n}`, read.opened);
+    const before = storage.calls.get(`tile-${op.n}`) ?? 0;
+    act(() => { expect(hook.result.current.retryTile(hook.result.current.view.tiles[index]!.id)).toBe(true); });
+    await waitFor(() => expect(storage.calls.get(`tile-${op.n}`)).toBe(before + 1));
+    const renderGate = gate();
+    renders.hold = renderGate.opened;
+    renders.held = 0;
+    let finished = false;
+    let step!: Promise<unknown>;
+    act(() => { step = startOp(hook, op.during!).then(() => { finished = true; }); });
+    await waitFor(() => expect(finished || renders.held > 0).toBe(true));
+    reached.landedDuringStep += 1;
+    if (renders.held > 0) reached.landedDuringHeldRender += 1;
+    reads.delete(`tile-${op.n}`);
+    read.open();
+    await waitFor(() => expect(['ready', 'error']).toContain(hook.result.current.view.tiles[index]!.status));
+    renders.hold = null;
+    renderGate.open();
+    await act(() => step);
+  }
+  return hook;
+}
+
+/** Each photo given exactly its words in effect, one by one, on a set that never failed. */
+async function runOracle(count: number, words: ReadonlyMap<number, readonly string[]>) {
+  storage.calls.clear();
+  setPhotoCount(count);
+  storage.composite = async () => pixelsOf(150);
+  const hook = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => hook.result.current.startSetDraft(brighter(count)));
+  const verbOf = (stored: string) => (['warmer', 'darker'] as const).find(verb => storedWords(`make #1 ${verb}`, count) === stored)!;
+  for (const [n, list] of words) {
+    for (const stored of list) await act(() => hook.result.current.handleFollowUp(`make #${n} ${verbOf(stored)}`));
+  }
+  return hook;
+}
+
+const SEEDS = Array.from({ length: 32 }, (_, i) => 1009 + i * 7919);
+/** How many Retry landings happened while a follow-up's render was held (the race the log must survive). */
+const reached = { landedDuringHeldRender: 0, landedDuringStep: 0 };
+
+it('the whole-set and numbered words store the same words for the oracle to replay', () => {
+  for (const verb of ['warmer', 'darker'] as const) {
+    expect(storedWords(`make them all ${verb}`, 3)).toBe(storedWords(`make #2 ${verb}`, 3));
+  }
+});
+
+it.each(SEEDS)('property (seed %i): every ready photo carries wordsFor(ordinal, log); a retried photo equals a never-failed one', async seed => {
+  const sc = scenario(seed);
+  const log = emptySetFollowUpLog();
+  const track = (op: Op) => {
+    applyToModel(log, op, sc.count);
+    if (op.kind === 'retry' && op.during) track(op.during);
+  };
+  sc.ops.forEach(track);
+  const expectedWords = new Map(Array.from({ length: sc.count }, (_, i) => [i + 1, wordsFor(i + 1, log)] as const));
+  const trace = `${sc.count} photos, failed ${sc.failed.join(',')}: ${sc.ops.map(op => opText(op) + (op.kind === 'retry' && op.during ? ` [during: ${opText(op.during)}]` : '')).join(' / ')}`;
+
+  const oracle = await runOracle(sc.count, expectedWords);
+  const want = oracle.result.current.view.tiles.map(tile => [tile.warmthScore, tile.brightnessScore]);
+  oracle.unmount();
+
+  const control = await runScenario(sc, false);
+  const controlTiles = control.result.current.view.tiles;
+  control.unmount();
+  const failing = await runScenario(sc, true);
+  const failingTiles = failing.result.current.view.tiles;
+  failing.unmount();
+
+  let compared = 0;
+  for (const [label, tiles] of [['control', controlTiles], ['failing', failingTiles]] as const) {
+    for (const tile of tiles) {
+      if (tile.status !== 'ready' || tile.skipped) continue;
+      compared += 1;
+      expect([tile.warmthScore, tile.brightnessScore], `${label} #${tile.ordinal} :: ${trace}`).toEqual(want[tile.ordinal - 1]);
+    }
+  }
+  // Every retried, unskipped photo is compared against the never-failed control photo too.
+  for (const n of sc.failed) {
+    const retried = failingTiles[n - 1]!;
+    const never = controlTiles[n - 1]!;
+    if (retried.status !== 'ready' || retried.skipped || never.skipped) continue;
+    expect([retried.warmthScore, retried.brightnessScore], `retried #${n} vs control :: ${trace}`)
+      .toEqual([never.warmthScore, never.brightnessScore]);
+  }
+  expect(compared).toBeGreaterThan(0);
+}, 30_000);
+
+it('the property sequences reach every step kind, Retry landing mid-step included', () => {
+  const kinds = new Set<string>();
+  for (const seed of SEEDS) {
+    for (const op of scenario(seed).ops) {
+      kinds.add(op.kind);
+      if (op.kind === 'retry' && op.during) kinds.add(`retry-during-${op.during.kind}`);
+    }
+  }
+  for (const kind of ['all', 'one', 'undo', 'undoN', 'skip', 'include', 'retry']) expect(kinds).toContain(kind);
+  expect([...kinds].filter(kind => kind.startsWith('retry-during-')).length).toBeGreaterThanOrEqual(3);
+});
+
+it('the property runs landed a Retry mid-step, some while a follow-up render was held', () => {
+  console.info(`retry landings mid-step: ${reached.landedDuringStep}, during a held follow-up render: ${reached.landedDuringHeldRender}`);
+  expect(reached.landedDuringStep).toBeGreaterThanOrEqual(5);
+  expect(reached.landedDuringHeldRender).toBeGreaterThanOrEqual(2);
+});
