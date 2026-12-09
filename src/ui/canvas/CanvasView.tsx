@@ -98,13 +98,10 @@ import {
   engineContextValidatingState,
   engineDegradedState,
   engineErrorPresentation,
-  engineResumedAtCheckpointNotice,
   engineFailureState,
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
-import { restoreContextFromCheckpoint } from './contextRestoreApply';
-import { contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -1598,7 +1595,7 @@ export function CanvasView() {
   const [cullModeAttempt, setCullModeAttempt] = useState(0);
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
-  const previousViewportRef = useRef<ContextViewportSample | null>(null);
+  const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
   const pendingPaintFlushRef = useRef<(() => void) | null>(null);
@@ -1684,12 +1681,7 @@ export function CanvasView() {
     signature: string;
     pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
-    /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
-    tabs: readonly DocumentTabSession[];
-    activeTabId: string;
-    savedSelections: unknown;
   } | null>(null);
-  const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
@@ -3060,30 +3052,20 @@ export function CanvasView() {
       let exactContextRestore = false;
 
       if (restoringContext) {
-        // Exact checkpoint first; a stale one resumes every tab at the moment it was captured.
-        const outcome = restoreContextFromCheckpoint({
-          checkpoint: resourceCheckpointRef.current,
-          resourceOwner: contextResourceOwnerRef.current,
-          target: {
-            restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
-            adoptPagedResources: (owner) => owner.transferPagedResourcesTo(compositor.resources),
-          },
-          currentSignature: resourceCheckpointSignature(documentTabsRef.current),
-          currentTabs: documentTabsRef.current,
-          currentActiveTabId: activeDocumentTabIdRef.current,
-          currentActiveHistory: useEditorStore.getState().history,
-          currentActiveDocument: useEditorStore.getState().document,
-          currentSavedSelections: useEditorStore.getState().savedSelections,
-          tabTransitionActive: tabTransitionRef.current,
-          storeBusy: contextRestoreStoreBusy(useEditorStore.getState()),
-          publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
-          captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
-          publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
-        });
-        if (outcome.kind !== 'none') {
-          contextResourceOwnerRef.current = null;
-          exactContextRestore = true;
-          if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+        const checkpoint = resourceCheckpointRef.current;
+        const currentSignature = resourceCheckpointSignature(documentTabsRef.current);
+
+        const resourceOwner = contextResourceOwnerRef.current;
+        if (checkpoint && resourceOwner && checkpoint.signature === currentSignature && checkpoint.pagedSignature === resourceOwner.pagedResourceSignature()) {
+          try {
+            compositor.restoreResourceSnapshot(
+              checkpoint.snapshot,
+              CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
+            );
+            resourceOwner.transferPagedResourcesTo(compositor.resources);
+            contextResourceOwnerRef.current = null;
+            exactContextRestore = true;
+          } catch { /* The recovery notice below offers the saved copy. */ }
         }
       }
 
@@ -3242,7 +3224,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -3613,12 +3595,17 @@ export function CanvasView() {
   prefersReducedMotionRef.current = prefersReducedMotion;
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
-  // Only the person's own view moves count; the fit of a newly landed document does not.
-  const viewportSample: ContextViewportSample = { panX: viewport.panX, panY: viewport.panY, zoom: viewport.zoom, documentId: document?.id ?? null };
-  if (viewportChangeIsUserActivity(previousViewportRef.current, viewportSample, useEditorStore.getState().viewportFollowsCanvas)) {
+  if (
+    previousViewportRef.current
+    && (
+      previousViewportRef.current.panX !== viewport.panX
+      || previousViewportRef.current.panY !== viewport.panY
+      || previousViewportRef.current.zoom !== viewport.zoom
+    )
+  ) {
     lastViewportActivityAtRef.current = Date.now();
   }
-  previousViewportRef.current = viewportSample;
+  previousViewportRef.current = viewport;
 
   useEffect(() => {
     let frame = 0;
@@ -4874,7 +4861,6 @@ export function CanvasView() {
       }, delay);
     }
   }, [document?.id]);
-  contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
   useEffect(() => {
     if (selectionOutlineFailed) showToast(selectionOutlineLoadFailure, 'error', { label: selectionRetryLabel, run: retrySelectionOutline });
   }, [retrySelectionOutline, selectionOutlineFailed, showToast]);
@@ -5451,9 +5437,6 @@ export function CanvasView() {
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
-      const tabsBeforeCapture = documentTabsRef.current;
-      const activeTabIdBeforeCapture = activeDocumentTabIdRef.current;
-      const savedSelectionsBeforeCapture = useEditorStore.getState().savedSelections;
 
       // The raw GPU checkpoint is the most expensive part of an autosave: float32
       // readback, 16 B/px, of whatever changed among the live resources and
@@ -5464,8 +5447,7 @@ export function CanvasView() {
       // snapshot. Skip the capture and keep the one we have; the per-tab tiled
       // checkpoints below still run.
       const pagedSignature = compositor.resources.pagedResourceSignature();
-      // A checkpoint never holds an open opacity or effect preview: resuming one would publish it as a conflict.
-      if (!contextRestoreStoreBusy(useEditorStore.getState()) && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
+      if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature) {
         while (isAskUserTyping()) {
           await yieldToAskInput(undefined, { background: true });
         }
@@ -5477,24 +5459,17 @@ export function CanvasView() {
           // returned last time, so that one stops being restorable the moment the
           // next capture starts. Its signature is already stale, so nothing is lost.
           resourceCheckpointRef.current = null;
-          const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
-          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)
-            && useEditorStore.getState().savedSelections === savedSelectionsBeforeCapture) {
+          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
             resourceCheckpointRef.current = {
               capturedAt: Date.now(),
               signature: signatureBeforeCapture,
               pagedSignature,
               snapshot,
-              tabs: tabsBeforeCapture,
-              activeTabId: activeTabIdBeforeCapture,
-              savedSelections: savedSelectionsBeforeCapture,
             };
-            // Read by the context-loss proof to judge the cost of the early first checkpoint.
-            try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
         } catch {
           // Release a stale checkpoint rather than implying an oversized or changed
@@ -5728,21 +5703,19 @@ export function CanvasView() {
 
     let timer = 0;
     const runOrDefer = () => {
-      const deferMs = contextCheckpointDeferMs({
-        now: Date.now(),
-        lastViewportActivityAt: lastViewportActivityAtRef.current,
-        gestureActive: canvasInteractionState.panRef.current !== null
-          || pinchRef.current !== null
-          || sourceDocumentEditIsActive()
-          || useEditorStore.getState().automationDocumentIsolationActive,
-      });
-      if (deferMs > 0) {
-        timer = window.setTimeout(runOrDefer, deferMs);
+      if (
+        canvasInteractionState.panRef.current !== null
+        || pinchRef.current !== null
+        || sourceDocumentEditIsActive()
+        || useEditorStore.getState().automationDocumentIsolationActive
+        || Date.now() - lastViewportActivityAtRef.current < 1200
+      ) {
+        timer = window.setTimeout(runOrDefer, 1000);
         return;
       }
       void autosaveRecovery();
     };
-    timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
+    timer = window.setTimeout(runOrDefer, 2500);
 
     return () => window.clearTimeout(timer);
   }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);

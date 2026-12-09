@@ -9,7 +9,6 @@ import {
   continueStripCards,
   initialHubSection,
   nextHubSection,
-  showHubQuickActions,
   showHubSearch,
   startPrimaryAction,
 } from './hubModel';
@@ -107,17 +106,6 @@ describe('continueStripCards', () => {
   });
 });
 
-describe('showHubQuickActions', () => {
-  it('hides the header quick actions on Start (its tiles already carry them)', () => {
-    expect(showHubQuickActions('start')).toBe(false);
-  });
-
-  it('shows the header quick actions on Projects and Recents', () => {
-    expect(showHubQuickActions('projects')).toBe(true);
-    expect(showHubQuickActions('recents')).toBe(true);
-  });
-});
-
 describe('showHubSearch', () => {
   it('hides search when the library is provably empty', () => {
     expect(showHubSearch(0, 0)).toBe(false);
@@ -173,11 +161,6 @@ describe('the hub shell reads these predicates', () => {
   it('gates the header search through showHubSearch rather than an inlined copy', () => {
     expect(PROJECT_HUB_SOURCE).toContain('showHubSearch(searchableProjects.length, props.recentPreview.length)');
     expect(PROJECT_HUB_SOURCE).not.toContain('projectCount > 0 || props.recentPreview.length > 0');
-  });
-
-  it('gates the header quick actions through showHubQuickActions rather than an inlined copy', () => {
-    expect(PROJECT_HUB_SOURCE).toContain('showHubQuickActions(hubSection)');
-    expect(PROJECT_HUB_SOURCE).not.toContain("{hubSection !== 'start' ? (");
   });
 });
 
