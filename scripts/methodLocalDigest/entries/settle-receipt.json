@@ -1,23 +1,35 @@
 {
-  "base": "c0bb4d484d6b4c6083a57ac367f17536952c28c360a8ad42e3f3189a07f9782c",
-  "accepted": "9a4a850e77de63719ac30797a3d806a26bffcb4afc3f907be23af4989207f530",
+  "base": "9a4a850e77de63719ac30797a3d806a26bffcb4afc3f907be23af4989207f530",
+  "accepted": "ecfb4e66e93571ce7023fc095af0bfaf683b17af3403e214916ea1b6916d3317",
   "declarations": [
     {
-      "lane": "mtc-digestlist",
+      "lane": "mtc-digestlist2",
       "files": [
-        "src/lib/marketplace/smoothBackdropCutout.ts",
-        "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
-        "src/lib/automation/generalImage/sceneModelTypes.ts",
-        "src/lib/automation/guards.ts",
-        "src/lib/guards.ts",
-        "src/lib/automation/generalImage/cylinderSurface.ts",
-        "src/lib/automation/generalImage/surfaceQuadDetect.ts",
-        "src/lib/automation/generalImage/catalogueSetSummary.ts",
-        "src/lib/automation/generalImage/methodEscalation.ts",
-        "scripts/catalogue/lifestyleSource.ts"
+        "src/lib/automation/generalImage/roleProgram.ts",
+        "src/lib/automation/generalImage/roleProgramTypes.ts",
+        "src/lib/automation/generalImage/methodTypes.ts",
+        "src/lib/automation/generalImage/layerProgramRunner.ts",
+        "src/lib/automation/generalImage/matteExpr.ts",
+        "src/lib/automation/generalImage/groundingConfirmation.ts",
+        "src/lib/automation/generalImage/overlayBridgeClosure.ts",
+        "src/lib/automation/generalImage/structuralRemovalFill.ts",
+        "src/lib/automation/generalImage/framing.ts",
+        "src/lib/automation/generalImage/matteWriteScope.ts",
+        "src/lib/automation/generalImage/markCollarRepair.ts",
+        "src/lib/automation/generalImage/matteEdge.ts",
+        "src/lib/automation/generalImage/screenedPoissonBlend.ts",
+        "src/lib/automation/generalImage/seamContourColour.ts",
+        "src/lib/automation/generalImage/photoPhysicsProfile.ts",
+        "src/lib/automation/generalImage/compositeProductProtection.ts",
+        "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
+        "src/lib/automation/generalImage/paidMarkFootprint.ts",
+        "src/lib/automation/generalImage/frameExtensionMatte.ts",
+        "src/lib/automation/generalImage/removalRequest.ts",
+        "src/lib/automation/generalImage/methodCapabilitySessions.ts",
+        "src/lib/dimensions.ts"
       ],
       "kind": "equivalent",
-      "reason": "List additions only; no file's bytes change. Each added file decides a Method matte, hold or output pixel but was missing from the list (smooth-backdrop outline and its routing, SAM person-protection score floor, SAM response shape guard, cylinder/surface-panel geometry behind pinned logoPlacement, corner-mark residual check and its escalation, lifestyle-source hold). The digest constant last moved at 05952d0046 (2026-12-09 10:13), after the last edit of every added file, so every saved Look qualified at the current digest already ran on these exact bytes; they join the digest at the next bump and later edits need a declaration."
+      "reason": "List additions only; no file's bytes change. Each added file decides output pixels, mattes or holds on the saved-Look role-program route (methodLocalRunner.renderLocalMethodProgram: role compile and its frame margin/schema refusals, layer executor, matte resolution with grounding confirmation and overlay bridge closure, patch write scope, collar matte, rim decontamination, Poisson seam blend, asset-source compositing, per-patch route predicates) or the capability set-raster input (methodCapabilitySessions). The digest constant last moved at 05952d0046 (2026-12-09 10:13); git log 05952d0046..HEAD is empty for every added file. One file changed on main after that (compositeProductProtection.ts, 4f94d71058), only in resolveCompositeProduct/restoreCompositeProduct, which run only for an op ground-composite patch; the Method program carries only asset patches (method-clean, method-logo), so no saved Look qualified at the current digest can differ. They join the digest at the next bump."
     }
   ],
   "legacyIdentity": []

@@ -741,6 +741,94 @@
     {
       "file": "src/lib/marketplace/smoothBackdropCutout.ts",
       "accepted": "c9b3bba50d3fd654ef242efc7d43e7d87d8116410476e2846afa1a6cf4e10a26"
+    },
+    {
+      "file": "src/lib/automation/generalImage/roleProgram.ts",
+      "accepted": "5858b4d64ccdfdbff5202a7dd4524ce64639614bf10acecb75ff66fbaa138dbf"
+    },
+    {
+      "file": "src/lib/automation/generalImage/roleProgramTypes.ts",
+      "accepted": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodTypes.ts",
+      "accepted": "f1ce51c38952f48e0ad052ece9a74ad803e088df946af6335d59398faeab8761"
+    },
+    {
+      "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
+      "accepted": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437"
+    },
+    {
+      "file": "src/lib/automation/generalImage/matteExpr.ts",
+      "accepted": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082"
+    },
+    {
+      "file": "src/lib/automation/generalImage/groundingConfirmation.ts",
+      "accepted": "ceb8f055af3a337c03049a8fad7b7ae4244125e67ec7d3669c880789aabe914e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/overlayBridgeClosure.ts",
+      "accepted": "31caf4a9ac45cd3bf3fe8804e2b9f1f8a37d3ad9d87cca3844b55bd27d2afb19"
+    },
+    {
+      "file": "src/lib/automation/generalImage/structuralRemovalFill.ts",
+      "accepted": "3058ecf4cdb5828b80e8b2492c50a591b6abb7c2793ba2a93b217792c63c1f5a"
+    },
+    {
+      "file": "src/lib/automation/generalImage/framing.ts",
+      "accepted": "ced8a1e1cc098ceff752f06aa81a48f414ed92d6452a3a565df031057652daab"
+    },
+    {
+      "file": "src/lib/automation/generalImage/matteWriteScope.ts",
+      "accepted": "3b7d26ac144fc364c3351f2c4f4ae4211ec4d9a392e2716941a061c919c8592b"
+    },
+    {
+      "file": "src/lib/automation/generalImage/markCollarRepair.ts",
+      "accepted": "71f2208ad9ca21d095b72c6216de6ee718c204c855a0e610f1b6a8623c14de5e"
+    },
+    {
+      "file": "src/lib/automation/generalImage/matteEdge.ts",
+      "accepted": "99fb808357ff267fca62d762035bc921f752749969bfc4aeb62c678c540ee0d7"
+    },
+    {
+      "file": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
+      "accepted": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2"
+    },
+    {
+      "file": "src/lib/automation/generalImage/seamContourColour.ts",
+      "accepted": "15450e2dd68b7e92c14017a521c59018ae79e44742d4d5f27ce71cd68203b019"
+    },
+    {
+      "file": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
+      "accepted": "d1ee5c42b9191a9d758b956c4f27859063eecf602dc7f45291b6f01caecec25c"
+    },
+    {
+      "file": "src/lib/automation/generalImage/compositeProductProtection.ts",
+      "accepted": "cfaeae1994bff22e9caad31969bcff6355cd7cbc806b706f090e741160dd0846"
+    },
+    {
+      "file": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
+      "accepted": "b2f31213bb8bfd8b0bad39fed4043003f25031988b25fdf77ee34e5d56b718da"
+    },
+    {
+      "file": "src/lib/automation/generalImage/paidMarkFootprint.ts",
+      "accepted": "6170a8ce6912a74156f92e1a60cbc30d0bbcfa023b0a811ea558c2863cb7538c"
+    },
+    {
+      "file": "src/lib/automation/generalImage/frameExtensionMatte.ts",
+      "accepted": "29304cc12a460ba6fd2b52681259652e764a7c3359d4dd3ef0f8452cff159245"
+    },
+    {
+      "file": "src/lib/automation/generalImage/removalRequest.ts",
+      "accepted": "d1b4b7d306c1e9e1efa8c19956f7bf0aae2f8ad0da8c085e51bcda0de372d0b7"
+    },
+    {
+      "file": "src/lib/automation/generalImage/methodCapabilitySessions.ts",
+      "accepted": "eb34985dd42db26983975b8f022b415415eb323622ea64e72f9912b0efdc0092"
+    },
+    {
+      "file": "src/lib/dimensions.ts",
+      "accepted": "0e08f94f0acadbae887af4f91436fb2ba3c601e8da6cab0bd699546396796a42"
     }
   ]
 }
