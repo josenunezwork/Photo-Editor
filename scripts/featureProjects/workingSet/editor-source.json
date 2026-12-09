@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4f8d2e3960195664b479113833678bdf556fe042",
-  "editorRevision": "4f8d2e3960195664b479113833678bdf556fe042",
+  "qualifiedBase": "32f2bb25043f13fda855393e288e02eee9c9c58e",
+  "editorRevision": "32f2bb25043f13fda855393e288e02eee9c9c58e",
   "files": [
     {
       "path": "index.html",
@@ -10166,8 +10166,8 @@
     },
     {
       "path": "src/lib/shell/canvasPresentationHold.ts",
-      "sha256": "12c488b7d5e8b1571d073d4c283c3e694cfefe4aa991a2a2803d231918eacc97",
-      "bytes": 1887
+      "sha256": "0b209a7a14ab8cd94d5e51ce4403091d4bc503ecf0238c35dc06ebd21a7eb3cf",
+      "bytes": 2549
     },
     {
       "path": "src/lib/shell/channelsMeta.ts",
@@ -11206,8 +11206,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "e5052ce33baf0baf328939464645c0f9d5f9888a5277ca4d6a4d8f36f1efc434",
-      "bytes": 128328
+      "sha256": "38ee8e7e5cd90389e6ceb0a0b53d63c09348d3713a40a538eea622e6e61307a5",
+      "bytes": 128352
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskHeader.tsx",
@@ -11221,8 +11221,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskPhotoDraft.tsx",
-      "sha256": "f47377c207ce28311eb100df56d35b7a2da156e87652dab3c05a601f30d68932",
-      "bytes": 26837
+      "sha256": "20f4a75b64e016d6729754ee55bbbbf28eefb7cf1e79e66bcba9a00de735ca9e",
+      "bytes": 27111
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSelectedAreaAction.tsx",
@@ -13176,8 +13176,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "58a382eb9f821d500b8ef3fa73289dc55244aeff80fd191196da021bad36c0b0",
-      "bytes": 556768
+      "sha256": "983cb4400e039d4c65fddc7f109e4f3da949a6ebd568e05330cbefb68f2a8a87",
+      "bytes": 557041
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "ae693b1a3cedad98080888aefb82af243965749b2655cde432e9461f35787274",
-      "bytes": 170473
+      "sha256": "c42cb9c26589161e697a255d2434cb3b3f9ab9c8553870fcfceaea3155df8e4b",
+      "bytes": 172217
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -16646,8 +16646,8 @@
     },
     {
       "path": "src/ui/panels/useLayerRowActionFocus.ts",
-      "sha256": "429cb9532d89dff6686bd201987210e1f4ada2b5c8c70b237d216742029690cd",
-      "bytes": 12466
+      "sha256": "20a846c8218cb473b4b31a830cc9bca9e47817ca88a1c5bb6d163e6b04494ce8",
+      "bytes": 12534
     },
     {
       "path": "src/ui/panels/useLayerStyleSelectionWorkflow.ts",
