@@ -48,7 +48,7 @@ describe('Ask feel: Stop only while work runs', () => {
 describe('Ask feel: the working line can be read', () => {
   it('holds each stage on screen instead of flashing three in a row, and leaves at once when the work ends', () => {
     vi.useFakeTimers();
-    const line = () => document.querySelector('[data-ask-working="true"] span')?.textContent ?? null;
+    const line = () => document.querySelector('[data-ask-working="true"] p > span:last-child')?.textContent ?? null;
     const view = render(<AskExperience {...props({ view: running('interpreting') })} />);
     expect(line()).toBe(askStageCopy(running('interpreting')));
     // On the device the next two stages arrive within a few frames.
