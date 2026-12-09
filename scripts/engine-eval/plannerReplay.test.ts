@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -82,15 +82,17 @@ function fakeBackend(answer: (request: GeneralImageModelRequest, call: number) =
     closed: 0,
     async status() {
       return {
-        version: 'x', workerId: 'fake', runtime: 'ready', provider: 'agy-cli', model: 'fake-model', providerReady: true, imageService: null,
-        modelRouting: { policyId: 'policy-1', routine: { model: 'fake-model', maxCostMicrosPerCall: 1000 } },
+        version: 'x', workerId: 'fake', runtime: 'ready', provider: 'agy-cli', model: 'gemini-4-hydrogen-low', providerReady: true, imageService: null,
+        modelRouting: { policyId: 'policy-1', routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: 1000 } },
       } as unknown as Awaited<ReturnType<PlannerBackend['status']>>;
     },
     async propose(request: GeneralImageModelRequest) {
       calls.push({ request });
       const reply = answer(request, calls.length);
       if (reply instanceof Error) throw reply;
-      return { proposal: reply as GeneralImageProposal, receipt: {} as never };
+      // As agy reports it: usage with zero spend.
+      const usage = { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 };
+      return { proposal: reply as GeneralImageProposal, receipt: { reservedMicros: 1000, usage } as never };
     },
     async close() { backend.closed += 1; },
   };
@@ -133,23 +135,13 @@ describe('path refusals', () => {
       .rejects.toThrow(/development paths only/u);
   });
 
-  it('refuses an out dir inside a git work tree unless that tree ignores it', async () => {
+  it('refuses an out dir inside any git work tree (a .git dir or file at any ancestor)', async () => {
     await mkdir(join(root, 'repo', '.git'), { recursive: true });
-    const asked: string[] = [];
-    const never = async (tree: string) => { asked.push(tree); return false; };
-    await expect(assertPrivateOutDir(join(root, 'repo', 'out'), never)).rejects.toThrow(/outside any git work tree/u);
-    expect(asked).toEqual([join(root, 'repo')]);
-    await expect(assertPrivateOutDir(join(root, 'repo', 'out'), async () => true)).resolves.toBe(join(root, 'repo', 'out'));
-    await expect(assertPrivateOutDir(join(root, 'private-out'), never)).resolves.toBe(join(root, 'private-out'));
-  });
-
-  it('asks the real git whether a path is ignored', async () => {
-    const tree = join(root, 'real-repo');
-    await mkdir(tree, { recursive: true });
-    await new Promise<void>((done, fail) => execFile('git', ['init', '-q', tree], error => error ? fail(error) : done()));
-    await writeFile(join(tree, '.gitignore'), 'private/\n');
-    await expect(assertPrivateOutDir(join(tree, 'private', 'out'))).resolves.toBe(join(tree, 'private', 'out'));
-    await expect(assertPrivateOutDir(join(tree, 'tracked', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    await expect(assertPrivateOutDir(join(root, 'repo', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    await mkdir(join(root, 'linked-worktree'), { recursive: true });
+    await writeFile(join(root, 'linked-worktree', '.git'), 'gitdir: /elsewhere\n');
+    await expect(assertPrivateOutDir(join(root, 'linked-worktree', 'a', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    await expect(assertPrivateOutDir(join(root, 'private-out'))).resolves.toBe(join(root, 'private-out'));
   });
 });
 
@@ -182,6 +174,7 @@ describe('runPlannerReplay with a fake provider', () => {
     expect(summary.arms.A!.admissionRate).toBeCloseTo(5 / 6, 10);
     expect(summary.arms.A!.selfAgreementNouns).toEqual({ median: (1 + 1 / 3) / 2, worst: 1 / 3 });
     expect(summary.paired).toBeNull();
+    expect(summary).toMatchObject({ spentMicros: 0, maxSpendMicros: 0, stoppedEarly: null });
     // The committed-safe summary carries kinds and counts only: no nouns, goal or reply text.
     const text = JSON.stringify(summary);
     for (const secret of ['red dot', 'bottle', 'Remove the red dot', 'Remove it.']) expect(text.toLowerCase()).not.toContain(secret.toLowerCase());
@@ -217,5 +210,118 @@ describe('runPlannerReplay with a fake provider', () => {
   it('refuses more than three concurrent calls', async () => {
     await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 4, backend: fakeBackend(() => plan('x')) }))
       .rejects.toThrow(/concurrency/u);
+  });
+});
+
+describe('fix round 1', () => {
+  const git = (args: string[]) => new Promise<void>((done, fail) => execFile('git', args, error => error ? fail(error) : done()));
+  /** An agy backend whose receipts report `costMicros` per call; `status` overridable. */
+  function receiptBackend(
+    costMicros: number,
+    statusPatch: Record<string, unknown> = {},
+  ): PlannerBackend & { calls: GeneralImageModelRequest[] } {
+    const calls: GeneralImageModelRequest[] = [];
+    return {
+      calls,
+      async status() {
+        return {
+          version: 'x', workerId: 'fake', runtime: 'ready', provider: 'agy-cli', model: 'gemini-4-hydrogen-low', providerReady: true,
+          imageService: null,
+          modelRouting: { policyId: 'policy-1', routine: { model: 'gemini-4-hydrogen-low', maxCostMicrosPerCall: 1000 } },
+          ...statusPatch,
+        } as unknown as Awaited<ReturnType<PlannerBackend['status']>>;
+      },
+      async propose(request: GeneralImageModelRequest) {
+        calls.push(request);
+        return {
+          proposal: plan('red dot') as GeneralImageProposal,
+          receipt: { taskId: request.taskId, intentEpoch: 1, policyId: 'policy-1', route: 'routine', model: 'gemini-4-hydrogen-low',
+            reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: costMicros } },
+        };
+      },
+      async close() { /* nothing */ },
+    };
+  }
+
+  it('F3: refuses a backend that is not agy-cli with Hydrogen low, before any call', async () => {
+    const metered = receiptBackend(0, {
+      provider: 'openai', model: 'gpt-6.2-sol',
+      modelRouting: { policyId: 'p', routine: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 250_000 } },
+    });
+    await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend: metered })).rejects.toThrow(/agy-cli/u);
+    expect(metered.calls).toHaveLength(0);
+    const otherModel = receiptBackend(0, { modelRouting: { policyId: 'p', routine: { model: 'gemini-4-carbon', maxCostMicrosPerCall: 1000 } } });
+    await expect(runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend: otherModel })).rejects.toThrow(/gemini-4-hydrogen-low/u);
+    expect(otherModel.calls).toHaveLength(0);
+  });
+
+  it('F3: keeps a cumulative spend cap across calls (default $0) and settles from reported usage', async () => {
+    const free = receiptBackend(0);
+    const freeRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend: free });
+    expect(free.calls).toHaveLength(4);
+    expect(freeRun.summary.stoppedEarly).toBeNull();
+    expect(freeRun.summary.spentMicros).toBe(0);
+    const paid = receiptBackend(5);
+    const paidRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend: paid });
+    expect(paid.calls).toHaveLength(1);
+    expect(paidRun.summary.stoppedEarly).toBe('spend-cap');
+    expect(paidRun.summary.spentMicros).toBe(5);
+    const capped = receiptBackend(5);
+    const cappedRun = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend: capped, maxSpendMicros: 10 });
+    expect(capped.calls).toHaveLength(3);
+    expect(cappedRun.summary.spentMicros).toBe(15);
+  });
+
+  it('F3: re-clamps budget and routing fields after the variant', async () => {
+    const backend = receiptBackend(0);
+    await runPlannerReplay({
+      bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend,
+      variant: request => ({ ...request, routingPolicyId: 'other', maxModelCostMicros: 9_999_999, maxImageCostMicros: 9_999_999,
+        role: 'critic' as never, routing: { route: 'repair', reason: 'repair' } as never }),
+    });
+    const b = backend.calls[1]!;
+    expect(b).toMatchObject({ routingPolicyId: 'policy-1', maxModelCostMicros: 1000, maxImageCostMicros: 0, role: 'planner', routing: { route: 'routine', reason: 'routine' } });
+  });
+
+  it('F1/F4: refuses a symlink outside git that resolves into a work tree', async () => {
+    const repo = join(root, 'f1-repo');
+    await mkdir(join(repo, 'inner'), { recursive: true });
+    await git(['init', '-q', repo]);
+    await symlink(join(repo, 'inner'), join(root, 'f1-link'));
+    await expect(assertPrivateOutDir(join(root, 'f1-link', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    // A symlinked ancestor of an existing out dir, too.
+    await mkdir(join(repo, 'inner', 'out'), { recursive: true });
+    await expect(assertPrivateOutDir(join(root, 'f1-link', 'out'))).rejects.toThrow(/outside any git work tree/u);
+  });
+
+  it('F2/F4: refuses an out dir inside a work tree even where that tree ignores it', async () => {
+    const repo = join(root, 'f2-repo');
+    await mkdir(join(repo, 'ignored-dir'), { recursive: true });
+    await git(['init', '-q', repo]);
+    await writeFile(join(repo, '.gitignore'), '*.json\nignored-dir/\n');
+    await expect(assertPrivateOutDir(join(repo, 'priv'))).rejects.toThrow(/outside any git work tree/u);
+    await expect(assertPrivateOutDir(join(repo, 'ignored-dir', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    await expect(assertPrivateOutDir(join(root, 'f2-outside', 'out'))).resolves.toBe(join(root, 'f2-outside', 'out'));
+  });
+
+  it('F5: scores arm B against the variant request\'s own context', async () => {
+    const backend = receiptBackend(0);
+    const { summary } = await runPlannerReplay({
+      bank, captureIds: ['cap-a'], repeats: 1, concurrency: 1, backend,
+      variant: request => ({ ...request, layerProgram: { ...request.layerProgram!,
+        // The wire type only admits `inpaintLamaAvailable: true`; a variant dropping it is exactly what the scorer must see.
+        scene: { ...request.layerProgram!.scene, inpaintLamaAvailable: false as never }, refusedRungs: ['source:inpaint:lama'] } }),
+    });
+    expect(summary.perCapture.find(row => row.arm === 'A')!.outcomes).toEqual({ admitted: 1 });
+    expect(summary.perCapture.find(row => row.arm === 'B')!.outcomes).toEqual({ 'contract-refused': 1 });
+  });
+
+  it('F7: refuses a capture record whose split (or bank split) matches the held-out matcher', async () => {
+    await addCapture('cap-hyphen', { split: 'held-out' });
+    await addCapture('cap-upper', { split: 'HELDOUT' });
+    await addCapture('cap-banksplit', { bank: { split: 'hold_out' } });
+    for (const id of ['cap-hyphen', 'cap-upper', 'cap-banksplit']) {
+      await expect(rebuildFirstTurn(bank, id, new AbortController().signal)).rejects.toThrow(/held-out/u);
+    }
   });
 });

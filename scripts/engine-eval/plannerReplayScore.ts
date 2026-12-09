@@ -6,6 +6,7 @@
  * A reply's signature is read from its wire shape, which the saved LayerProgram shares (`pre`, `post`, `reframe`,
  * `queries`), so the captured live program can be scored with the same functions as a fresh reply.
  *
+ * - layers: `pre` / `post` of a plan or saved program; `upsertPre` / `upsertPost` of a diff.
  * - op kind: `adjust:<node type>`, `patch:<source kind>` (an `op` source names its operation), `reframe:<kind>`; a
  *   reply that is not a plan (question, cannot-meet) is the single op kind `reply:<kind>`.
  * - source kind: `op`, `fill`, `inpaint`, `asset`, `generative` (patch layers only).
@@ -19,6 +20,7 @@ import {
   parseGeneralImageLayerProgramReply,
   type GeneralImageLayerProgramContext,
 } from '@/lib/automation/generalImage/layerProgramContract';
+import { parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
 import { matchesJsonSchema } from './replayLayerProgramAdmission';
 
 type Rec = Record<string, unknown>;
@@ -83,8 +85,10 @@ export function replySignature(raw: unknown): ReplySignature | null {
     for (const entry of raw.queries) if (isRec(entry) && typeof entry.id === 'string' && isRec(entry.query)) queries.set(entry.id, entry.query);
   }
   const layers: LayerSignature[] = [];
+  // A diff reply carries its layers as `upsertPre` / `upsertPost`.
+  const isDiff = kind === 'layer-program-diff';
   for (const section of ['pre', 'post'] as const) {
-    const list = raw[section];
+    const list = raw[isDiff ? (section === 'pre' ? 'upsertPre' : 'upsertPost') : section];
     if (!Array.isArray(list)) continue;
     for (const layer of list) {
       if (!isRec(layer)) continue;
@@ -156,7 +160,13 @@ export function scoreAttempt(
   const signature = replySignature(raw);
   const schema = generalImageLayerProgramSchema(input.context, input.imageServicesAllowed, true);
   const schemaValid = matchesJsonSchema({ proposal: raw }, schema);
-  if (isRec(raw) && raw.kind === 'question') return { outcome: 'admitted', reason: null, schemaValid, signature };
+  if (isRec(raw) && raw.kind === 'question') {
+    // The flow's own checks: the proposal parser (question text, at most four options) and the mode gate.
+    const question = parseGeneralImageProposal(raw);
+    if (!question || question.kind !== 'question') return { outcome: 'contract-refused', reason: 'parse', schemaValid, signature };
+    const ok = generalImageLayerProgramReplyAllowed(question, input.context, input.imageServicesAllowed);
+    return ok ? { outcome: 'admitted', reason: null, schemaValid, signature } : { outcome: 'contract-refused', reason: 'question-not-allowed', schemaValid, signature };
+  }
   const parsed = parseGeneralImageLayerProgramReply(raw);
   if (!parsed) return { outcome: 'contract-refused', reason: 'parse', schemaValid, signature };
   let reason = null as string | null;

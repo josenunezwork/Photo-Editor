@@ -113,3 +113,31 @@ describe('agreement maths', () => {
     expect(countKinds([a, d, null], signature => signature.opKinds)).toEqual({ 'adjust:exposure': 1, 'patch:inpaint': 1 });
   });
 });
+
+describe('fix round 1', () => {
+  it('F6: validates question replies (shape and mode) instead of admitting any kind: question', () => {
+    expect(scoreAttempt({ reply: { kind: 'question' }, error: null, context, imageServicesAllowed: true }).outcome).toBe('contract-refused');
+    const question = { kind: 'question', question: 'Which one?', options: ['left', 'right'] };
+    expect(scoreAttempt({ reply: question, error: null, context, imageServicesAllowed: true }).outcome).toBe('admitted');
+    expect(scoreAttempt({ reply: question, error: null, context: { ...context, mode: 'repair' }, imageServicesAllowed: true }).outcome)
+      .toBe('contract-refused');
+  });
+
+  it('F6: reads upsertPre and upsertPost layers of a diff reply', () => {
+    const signature = replySignature({
+      kind: 'layer-program-diff',
+      intent: [{ id: 'i1', say: 'Remove mark.', layerId: 'l-remove' }],
+      queries: [{ id: 'q-mark', query: { kind: 'find', noun: 'Sticker', count: 'one' } }],
+      removeLayerIds: [],
+      upsertPre: [{ id: 'l-remove', kind: 'patch', where: { part: 'q-mark' }, source: { inpaint: 'lama' }, detail: 'none' }],
+      reframe: null,
+      keepReframe: true,
+      upsertPost: [{ id: 'l-tone', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.3 } } }],
+      summary: 'Removed sticker.',
+    })!;
+    expect(signature.layerCount).toBe(2);
+    expect(signature.opKinds).toEqual(['adjust:exposure', 'patch:inpaint']);
+    expect(signature.layers.map(layer => layer.section)).toEqual(['pre', 'post']);
+    expect(signature.layers[0]!.queryNouns).toEqual(['sticker']);
+  });
+});

@@ -26,10 +26,9 @@
  * Output (`--out`, which must lie outside any git work tree): `summary.json` holds counts and kinds only;
  * `private-replies.jsonl` holds each reply and its query nouns and never leaves the private folder.
  */
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
@@ -39,7 +38,7 @@ import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalIm
 import { encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModelBuilder';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isEntryModule } from '../lib/isEntryModule';
 import { AGY_CLI_DEFAULT_EXECUTABLE, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProcess';
@@ -68,25 +67,29 @@ export async function assertDevelopmentPath(path: string): Promise<string> {
   return assertCaptureDevelopmentPath(path);
 }
 
-export type IgnoredCheck = (workTree: string, path: string) => Promise<boolean>;
-
-/** `git check-ignore`: true when `path` is ignored in the work tree rooted at `workTree`. */
-export const gitIgnores: IgnoredCheck = (workTree, path) => new Promise(done => {
-  execFile('git', ['-C', workTree, 'check-ignore', '-q', '--no-index', path], error => done(!error));
-});
+/** `path` with its deepest existing ancestor resolved through symlinks (the missing tail appended as written). */
+async function resolvedPath(path: string): Promise<string> {
+  const tail: string[] = [];
+  for (let at = path; ; at = dirname(at)) {
+    try { return join(await realpath(at), ...tail.reverse()); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(at) === at) throw error;
+      tail.push(basename(at));
+    }
+  }
+}
 
 /**
- * The out dir holds query nouns and reply text, so nothing in it may become committable: it must sit outside any git
- * work tree, or at a path that work tree ignores (the private tools tree ignores its capture folders).
+ * The out dir holds query nouns and reply text, so nothing in it may become committable: once resolved through
+ * symlinks (every existing ancestor), it must sit outside any git work tree. No ignore exception: an ignore rule can
+ * miss one of the two files, and an ignored directory can still hold tracked files.
  */
-export async function assertPrivateOutDir(out: string, ignored: IgnoredCheck = gitIgnores): Promise<string> {
+export async function assertPrivateOutDir(out: string): Promise<string> {
   const absolute = await assertDevelopmentPath(out);
-  for (let at = absolute; ; at = dirname(at)) {
+  const real = await resolvedPath(absolute);
+  for (let at = real; ; at = dirname(at)) {
     if (await lstat(join(at, '.git')).then(() => true, () => false)) {
-      if (!await ignored(at, join(absolute, 'summary.json'))) {
-        throw new Error('The planner replay out dir holds private reply text: keep it outside any git work tree, or where it is ignored.');
-      }
-      break;
+      throw new Error('The planner replay out dir holds private reply text: keep it outside any git work tree.');
     }
     if (dirname(at) === at) break;
   }
@@ -122,6 +125,7 @@ export interface RebuiltTurn {
 
 export type RebuildResult = Readonly<{ ok: true; turn: RebuiltTurn }> | Readonly<{ ok: false; captureId: string; reason: string }>;
 
+const turn0Routing = Object.freeze({ route: 'routine', reason: 'routine' } as const);
 const isRec = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** Rebuilds one capture's first planner turn with today's scene builder and contract inputs. */
@@ -137,7 +141,8 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
   const recordValue = await readJson(`runs/${captureId}.json`);
   if (!isRec(recordValue)) return fail('record-unreadable');
   const record = recordValue;
-  if (record.split === 'heldout' || record.split === 'holdout') throw new Error(`Capture ${captureId} is held-out data.`);
+  const bankSplit = isRec(record.bank) ? record.bank.split : undefined;
+  if (HELD_OUT.test(String(record.split ?? '')) || HELD_OUT.test(String(bankSplit ?? ''))) throw new Error(`Capture ${captureId} is held-out data.`);
   const goal = typeof record.prompt === 'string' ? record.prompt.trim() : '';
   if (!goal) return fail('no-goal');
   if (record.approvedArea !== 'engine-finds-it') return fail('scoped-area-not-banked');
@@ -195,7 +200,7 @@ export async function rebuildFirstTurn(bank: string, captureId: string, signal: 
     taskId: `planner-replay-${captureId}`,
     intentEpoch: 1,
     role: 'planner',
-    routing: { route: 'routine', reason: 'routine' },
+    routing: turn0Routing,
     maxImageCostMicros: 0,
     imageServicesAllowed: true,
     shareEvidence: true,
@@ -269,6 +274,9 @@ export interface ReplaySummary {
   readonly variant: boolean;
   readonly captures: Readonly<{ selected: number; rebuilt: number; unrebuildable: Readonly<Record<string, number>> }>;
   readonly stoppedEarly: string | null;
+  /** Settled spend across every call, from the receipts' reported usage (agy reports 0). */
+  readonly spentMicros: number;
+  readonly maxSpendMicros: number;
   readonly arms: Readonly<Record<string, ArmSummary>>;
   readonly perCapture: readonly CaptureReport[];
   /** Paired A vs B on per-capture agreement with the live plan (present with --variant). */
@@ -297,6 +305,8 @@ export interface ReplayOptions {
   readonly signal?: AbortSignal;
   readonly now?: () => number;
   readonly turnTimeoutMs?: number;
+  /** Cumulative spend cap across all calls, in micro-dollars; default 0. Launching stops once settled spend exceeds it. */
+  readonly maxSpendMicros?: number;
 }
 
 /** Runs the replay. Jobs are interleaved (repeat, capture, arm) so a quota stop leaves every capture partly measured. */
@@ -305,58 +315,86 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
   if (!Number.isSafeInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > MAX_CONCURRENCY) {
     throw new Error(`--concurrency must be 1..${MAX_CONCURRENCY}.`);
   }
+  const maxSpendMicros = options.maxSpendMicros ?? 0;
+  if (!Number.isSafeInteger(maxSpendMicros) || maxSpendMicros < 0) throw new Error('maxSpendMicros must be a whole number >= 0.');
   await assertDevelopmentPath(options.bank);
   const now = options.now ?? (() => performance.now());
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
-  const status = await options.backend.status(signal);
-  if (!status.providerReady) throw new Error(`Planner ${status.provider}/${status.model} is not ready.`);
-  const policyId = status.modelRouting.policyId;
-  const reservation = status.modelRouting.routine.maxCostMicrosPerCall;
-
   const turns: RebuiltTurn[] = [];
   const unrebuildable: Record<string, number> = {};
-  for (const captureId of options.captureIds) {
-    const rebuilt = await rebuildFirstTurn(options.bank, captureId, signal);
-    if (rebuilt.ok) turns.push(rebuilt.turn);
-    else unrebuildable[rebuilt.reason] = (unrebuildable[rebuilt.reason] ?? 0) + 1;
-  }
   const arms: ('A' | 'B')[] = options.variant ? ['A', 'B'] : ['A'];
-  const jobs: { turn: RebuiltTurn; arm: 'A' | 'B'; repeat: number }[] = [];
-  for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
-    for (const turn of turns) for (const arm of arms) jobs.push({ turn, arm, repeat });
-  }
   const attempts: AttemptRecord[] = [];
   let stoppedEarly = null as string | null;
-  let next = 0;
-  const worker = async () => {
-    while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
-      const { turn, arm, repeat } = jobs[next++]!;
-      const base: GeneralImageModelRequest = { ...turn.request, routingPolicyId: policyId, maxModelCostMicros: reservation };
-      const request = arm === 'B' && options.variant ? await options.variant(base) : base;
-      const started = now();
-      let reply: unknown = null;
-      let error = null as string | null;
-      try {
-        const result = await options.backend.propose(request, signal, Date.now() + (options.turnTimeoutMs ?? 300_000));
-        reply = result.proposal;
-      } catch (thrown) {
-        if (thrown instanceof GeneralImageModelTurnError) {
-          error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
-          // Never retry on a quota or rate limit: stop launching and keep what is measured.
-          if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-auth') stoppedEarly = error;
-        } else if (signal.aborted) {
-          error = 'aborted';
-        } else {
-          error = 'exception';
-        }
-      }
-      const seconds = (now() - started) / 1000;
-      const score = scoreAttempt({ reply, error, context: turn.context, imageServicesAllowed: request.imageServicesAllowed });
-      attempts.push({ ...score, captureId: turn.captureId, arm, repeat, seconds, reply });
-    }
-  };
+  let spentMicros = 0;
+  let status: Awaited<ReturnType<PlannerBackend['status']>>;
   try {
+    status = await options.backend.status(signal);
+    // Only the engine planner: agy-cli serving Hydrogen low (a subscription CLI that reports 0 spend). A metered
+    // backend is refused here, before any call, whatever the caller passes.
+    const routing = status.modelRouting as typeof status.modelRouting & { plannerProvider?: string };
+    if (status.provider !== PLANNER_PROVIDER || (routing.plannerProvider !== undefined && routing.plannerProvider !== PLANNER_PROVIDER)
+      || routing.routine.model !== PLANNER_MODEL) {
+      throw new Error(`The planner replay runs only ${PLANNER_PROVIDER} with ${PLANNER_MODEL}.`);
+    }
+    if (!status.providerReady) throw new Error(`Planner ${status.provider}/${status.model} is not ready.`);
+    const policyId = status.modelRouting.policyId;
+    const reservation = status.modelRouting.routine.maxCostMicrosPerCall;
+    // Budget and routing fields the variant may not change: re-applied after it runs.
+    const pinned = {
+      routingPolicyId: policyId, maxModelCostMicros: reservation, maxImageCostMicros: 0, role: 'planner',
+      routing: turn0Routing,
+    } as const satisfies Partial<GeneralImageModelRequest>;
+
+    for (const captureId of options.captureIds) {
+      const rebuilt = await rebuildFirstTurn(options.bank, captureId, signal);
+      if (rebuilt.ok) turns.push(rebuilt.turn);
+      else unrebuildable[rebuilt.reason] = (unrebuildable[rebuilt.reason] ?? 0) + 1;
+    }
+    const jobs: { turn: RebuiltTurn; arm: 'A' | 'B'; repeat: number }[] = [];
+    for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
+      for (const turn of turns) for (const arm of arms) jobs.push({ turn, arm, repeat });
+    }
+    /** Settles one call's reported spend; past the cap, stops launching. Unknown usage on a success counts its reservation. */
+    const settle = (receipt: GeneralImageModelReceipt | null | undefined, succeeded: boolean) => {
+      const reported = receipt?.usage?.estimatedCostMicros;
+      const cost = typeof reported === 'number' && Number.isFinite(reported) && reported >= 0 ? reported
+        : succeeded ? (receipt?.reservedMicros ?? reservation) : 0;
+      spentMicros += cost;
+      if (spentMicros > maxSpendMicros) stoppedEarly ??= 'spend-cap';
+    };
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
+        const { turn, arm, repeat } = jobs[next++]!;
+        const base: GeneralImageModelRequest = { ...turn.request, ...pinned };
+        const request: GeneralImageModelRequest = arm === 'B' && options.variant ? { ...await options.variant(base), ...pinned } : base;
+        const started = now();
+        let reply: unknown = null;
+        let error = null as string | null;
+        try {
+          const result = await options.backend.propose(request, signal, Date.now() + (options.turnTimeoutMs ?? 300_000));
+          reply = result.proposal;
+          settle(result.receipt, true);
+        } catch (thrown) {
+          if (thrown instanceof GeneralImageModelTurnError) {
+            settle(thrown.receipt, false);
+            error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
+            // Never retry on a quota or rate limit: stop launching and keep what is measured.
+            if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-auth') stoppedEarly ??= error;
+          } else if (signal.aborted) {
+            error = 'aborted';
+          } else {
+            error = 'exception';
+          }
+        }
+        const seconds = (now() - started) / 1000;
+        // Each arm is scored in its own request's context: a variant may change the scene, refused rungs or parts.
+        const context = request.layerProgram ?? turn.context;
+        const score = scoreAttempt({ reply, error, context, imageServicesAllowed: request.imageServicesAllowed });
+        attempts.push({ ...score, captureId: turn.captureId, arm, repeat, seconds, reply });
+      }
+    };
     await Promise.all(Array.from({ length: Math.min(options.concurrency, Math.max(1, jobs.length)) }, worker));
   } finally {
     controller.abort();
@@ -419,6 +457,8 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
       variant: Boolean(options.variant),
       captures: { selected: options.captureIds.length, rebuilt: turns.length, unrebuildable },
       stoppedEarly,
+      spentMicros,
+      maxSpendMicros,
       arms: Object.fromEntries(arms.map(arm => [arm, armSummary(arm)])),
       perCapture,
       paired,
