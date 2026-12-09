@@ -3816,7 +3816,7 @@ export function useAskSetController(options: {
       }
       const generation = setGenerationRef.current;
       // A skip that waits behind other messages is acknowledged now; until it applies, Run and Keep All refuse.
-      const waitingSkip = sorted.skip === true && queuedFollowUpsRef.current > 0;
+      const waitingSkip = sorted.kind === 'queue' && sorted.skip === true && queuedFollowUpsRef.current > 0;
       if (waitingSkip) {
         reply?.(COPY.replySkipQueued, false);
         queuedSkipSeqsRef.current.add(seq);
