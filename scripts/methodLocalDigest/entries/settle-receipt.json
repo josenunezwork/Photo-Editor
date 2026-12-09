@@ -1,14 +1,14 @@
 {
-  "base": "611addc3082f0bdee63d183a4dc9ff3a423e5497b6460585e806e8365aa5ab28",
-  "accepted": "58505a0fe2427f0be0ce3f3e5d4aae0f2663f63e92da18ca29c4219ba76025c4",
+  "base": "58505a0fe2427f0be0ce3f3e5d4aae0f2663f63e92da18ca29c4219ba76025c4",
+  "accepted": "4ab9ca71ddbe11e863e359ea779e15e45bd964807e2050a015d0934c4ca987ef",
   "declarations": [
     {
-      "lane": "mtc-person",
+      "lane": "p-runstatus",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSam.ts"
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Subject holds change: the object-model route now sets aside a bundled person-model mask lying on the product when SAM 3.1 confidently finds no person or animal (a product photo held as person-or-animal is admitted), and a SAM hasMore answer for person/animal refuses only when its returned detections are confident."
+      "kind": "equivalent",
+      "reason": "Adds an in-memory, per-tab record of which photos a worker is preparing (start time) and which needed a second worker, read only by Review's run status. The worker task, its messages, the retry/isolation path, turns, deadlines and every outcome are unchanged; the existing projectMethodBatchPool isolation, parity and turns tests pass unchanged."
     }
   ],
   "legacyIdentity": []

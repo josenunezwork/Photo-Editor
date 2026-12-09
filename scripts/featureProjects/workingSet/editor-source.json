@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c2b3d15815d6d2cbe2652da06cf6627a9b35215f",
-  "editorRevision": "c2b3d15815d6d2cbe2652da06cf6627a9b35215f",
+  "qualifiedBase": "8362a4a5ab11d68f2f7e5b6f55e395500faaa9d3",
+  "editorRevision": "8362a4a5ab11d68f2f7e5b6f55e395500faaa9d3",
   "files": [
     {
       "path": "index.html",
@@ -6976,8 +6976,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-      "sha256": "fbe7f8d055f401b7e110253cc33db13032982accbc154446472816e6fe314050",
-      "bytes": 24923
+      "sha256": "406c57fc807d737596963815db788dab903263683219fb95004930c3a0ba6ac7",
+      "bytes": 28274
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
@@ -17611,8 +17611,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "83b6e5191c3824a4547b0a2e7fd1a252a67853d026631e11a518bbf8b0cadebb",
-      "bytes": 132475
+      "sha256": "ef43b3fb26feedf10bf33cc5bdcc27b86b36336880ebb261a727ece81fc15a84",
+      "bytes": 133040
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -17876,8 +17876,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunControlCopy.ts",
-      "sha256": "3cf050ae1e68945663c2849e34bbca9ad0bb8f07aae81db87e4d7848fa46e74f",
-      "bytes": 2890
+      "sha256": "20f5b2513cbb6f5d7b46df22d5ca5225c8a4911ee7cae5510f4fdf7c134ec58b",
+      "bytes": 3044
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunningCopy.ts",
@@ -17938,6 +17938,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectMethodSizing.ts",
       "sha256": "0e10eb06c882f7cd19c09de279ff31cc41287fa5091ca06c13fdbb2c5ba74a39",
       "bytes": 11749
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodSlowPhoto.ts",
+      "sha256": "9f275ea5ce1a7fe382da095310e4ec5cb6758bcdd27cfdff63f94ae54763cf3d",
+      "bytes": 2164
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodStorageFullCopy.ts",
