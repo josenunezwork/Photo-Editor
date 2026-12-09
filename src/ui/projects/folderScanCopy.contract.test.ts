@@ -13,7 +13,8 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 const PROJECTS_SECTION = read('../hub/ProjectsSection.tsx');
 // The folder picker's scan moved out of the section into its shared helper.
 const PICK_FOLDER = read('../hub/pickFolderAsProject.ts');
-const PROJECT_HUB = read('../hub/ProjectHub.tsx');
+// The Start tile owns the hub's folder-import tooltip.
+const START_SECTION = read('../hub/StartSection.tsx');
 const DOCUMENT_IO = read('../canvas/hooks/useDocumentIO.ts');
 
 describe('every folder scan states its bound', () => {
@@ -43,7 +44,7 @@ describe('every folder scan states its bound', () => {
   });
 
   it('derives the hub folder tooltip instead of promising every image', () => {
-    expect(PROJECT_HUB).toContain('content={importFolderTooltip()}');
-    expect(PROJECT_HUB).not.toContain('Open every supported image in a folder as its own tab');
+    expect(START_SECTION).toContain('tooltip: importFolderTooltip(),');
+    expect(START_SECTION).not.toContain('Open every supported image in a folder as its own tab');
   });
 });
