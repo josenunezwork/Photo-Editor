@@ -17,54 +17,53 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { Dialog, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COLORS_STORAGE_NOTE } from './preferencesCopy';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { PAID_IMAGE_GENERATION_PREFERENCE_COPY } from './preferencesCopy';
 
 /** Why Reset Workspace is off, shown beside it rather than left to a hover. */
 const PREFERENCES_RESET_WORKSPACE_REASON = 'Already the default layout.';
 
+/**
+ * Rulers, panels and the foreground/background colours live in the View menu and the
+ * toolbox; the dialog no longer repeats them. The old props stay optional and ignored
+ * until the one caller drops them.
+ */
+type RetiredPreferenceProps = {
+  backgroundColor?: string;
+  foregroundColor?: string;
+  onBackgroundChange?: (color: string) => void;
+  onForegroundChange?: (color: string) => void;
+  onResetColors?: () => void;
+  onTogglePanels?: () => void;
+  onToggleRulers?: () => void;
+  showPanels?: boolean;
+  showRulers?: boolean;
+};
+
 export function PreferencesDialog({
   appearance,
-  backgroundColor,
   canResetWorkspace,
   experienceMode,
-  foregroundColor,
   onAccentChange,
-  onBackgroundChange,
-  onForegroundChange,
   onExperienceModeChange,
   onOpenChange,
-  onResetColors,
   onResetWorkspace,
   onThemeChange,
-  onTogglePanels,
   onTogglePixelGrid,
-  onToggleRulers,
   open,
-  showPanels,
   showPixelGrid,
-  showRulers,
-}: {
+}: RetiredPreferenceProps & {
   appearance: AppearanceState;
-  backgroundColor: string;
   canResetWorkspace: boolean;
   experienceMode: ExperienceMode;
-  foregroundColor: string;
   onAccentChange: (accent: string) => void;
-  onBackgroundChange: (color: string) => void;
-  onForegroundChange: (color: string) => void;
   onExperienceModeChange: (mode: ExperienceMode) => void;
   onOpenChange: (open: boolean) => void;
-  onResetColors: () => void;
   onResetWorkspace: () => void;
   onThemeChange: (theme: ThemeMode) => void;
-  onTogglePanels: () => void;
   onTogglePixelGrid: () => void;
-  onToggleRulers: () => void;
   open: boolean;
-  showPanels: boolean;
   showPixelGrid: boolean;
-  showRulers: boolean;
 }) {
   // The first section, not the header's close button and not the workspace
   // cards inside it: Preferences scrolls, and Space on a focused workspace card
@@ -173,9 +172,8 @@ export function PreferencesDialog({
             </div>
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2 border-t border-border pt-3">
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2 border-t border-border pt-3 sm:col-span-2">
           <div className="text-[11px] text-secondary" id="preferences-workspace-heading">Workspace</div>
-          <PreferenceCheck checked={showRulers} label="Show rulers" onChange={onToggleRulers} />
           <PreferenceCheck
             checked={showPixelGrid}
             description="Visible at 800% zoom and higher."
@@ -189,7 +187,6 @@ export function PreferencesDialog({
             label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
             onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
           /> : null}
-          <PreferenceCheck checked={showPanels} label="Show panels" onChange={onTogglePanels} />
           <div className="flex flex-wrap items-center gap-2">
             <button
               aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
@@ -205,30 +202,6 @@ export function PreferencesDialog({
             )}
           </div>
         </section>
-        <section aria-describedby="preferences-colors-storage" aria-labelledby="preferences-colors-heading" className="space-y-2 border-t border-border pt-3">
-          {/* Reset Colors is the section's own action, on its heading row, so the
-              footer has one obvious button and the dialog does not grow. */}
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="text-[11px] text-secondary" id="preferences-colors-heading">Colors</div>
-              <p className="text-[11px] text-muted" id="preferences-colors-storage">{PREFERENCES_COLORS_STORAGE_NOTE}</p>
-            </div>
-            <button
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
-              onClick={onResetColors}
-              type="button"
-            >
-              Reset Colors
-            </button>
-          </div>
-          <ColorPreference label="Foreground" onChange={onForegroundChange} value={foregroundColor} />
-          <ColorPreference label="Background" onChange={onBackgroundChange} value={backgroundColor} />
-        </section>
-        <div className={DIALOG_FOOTER_CLASS + ' sm:col-span-2'}>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
-            Done
-          </button>
-        </div>
       </div>
     </Dialog>
   );
@@ -252,18 +225,6 @@ function PreferenceCheck({
       <span className="min-w-0">
         <span className="block leading-4">{label}</span>
         {description ? <span id={descriptionId} className="block text-[11px] leading-4 text-muted">{description}</span> : null}
-      </span>
-    </label>
-  );
-}
-
-function ColorPreference({ label, onChange, value }: { label: string; onChange: (value: string) => void; value: string }) {
-  return (
-    <label className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
-      <span>{label}</span>
-      <span className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 [@media(pointer:coarse)]:min-h-11">
-        <input className="h-4 w-7 cursor-pointer rounded border border-border bg-transparent p-0 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" onChange={(event) => onChange(event.currentTarget.value)} type="color" value={value} />
-        <span className="font-mono text-[11px] uppercase">{value}</span>
       </span>
     </label>
   );

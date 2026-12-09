@@ -4,7 +4,6 @@ import { Dialog, DialogButtons, DraftNumberInput, Select, ToggleGroup } from '@/
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
   COLOR_RANGE_MODE_OPTIONS,
-  colorRangeSummary,
   type ColorRangeSettings,
 } from '@/lib/color/colorRange';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
@@ -15,13 +14,11 @@ import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
  * store-backed open state, live preview, and committed submit lifecycle.
  */
 export function ColorRangeDialog({
-  documentHeight,
   documentWidth,
   onOpenChange,
   onSettingsChange,
   onSubmit,
   open,
-  previewBounds,
   settings,
   submitError = null,
 }: {
@@ -35,7 +32,6 @@ export function ColorRangeDialog({
   settings: ColorRangeSettings;
   submitError?: string | null;
 }) {
-  const summary = colorRangeSummary({ documentHeight, documentWidth, previewBounds, settings });
   const thresholdInputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -119,10 +115,6 @@ export function ColorRangeDialog({
             onValueChange={(value) => onSettingsChange({ antialias: value === 'on' })}
             value={settings.antialias ? 'on' : 'off'}
           />
-        </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">Color range result guide</div>
-          <div className="numeric break-words text-primary" data-color-range-summary="">{summary}</div>
         </div>
         {submitError ? (
           <div className="rounded border border-danger bg-danger-surface px-3 py-2 text-[11px] leading-5 text-primary" role="alert">

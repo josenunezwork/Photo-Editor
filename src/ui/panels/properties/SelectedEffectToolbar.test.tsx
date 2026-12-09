@@ -38,12 +38,11 @@ it('explains filtered reorder refusal and does not dispatch the action', async (
   fireEvent.click(up); expect(action).not.toHaveBeenCalled();
 });
 
-it('keeps reset seats reachable and refuses disabled strength and unavailable operation resets', async () => {
+it('keeps the full reset seat reachable, refuses an unavailable operation, and leaves strength reset to the label', async () => {
   const action = fixture(false);
-  const strength = screen.getByRole('button', { name: effectWorkspaceActionLabel('strength', 'exposure') });
-  strength.focus(); expect(document.activeElement).toBe(strength);
-  expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.fullStrength);
-  fireEvent.click(strength); expect(action).not.toHaveBeenCalled();
+  // Strength resets by double-clicking its own label in the effect parameters; no second seat here.
+  expect(screen.queryByRole('button', { name: effectWorkspaceActionLabel('strength', 'exposure') })).toBeNull();
+  expect(screen.queryByText(EFFECT_WORKSPACE_COPY.resetStrength)).toBeNull();
   const reset = screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', 'exposure') });
   expect(reset.getAttribute('aria-disabled')).toBe('true');
   reset.focus(); expect(document.activeElement).toBe(reset);
@@ -63,16 +62,20 @@ it('collapses management by default and omits unavailable Reveal and Undo seats'
   expect(details.open).toBe(false);
   expect(document.activeElement).toBe(details.querySelector('summary'));
 });
-it('keeps available Reveal and Undo commands actionable', () => {
+it('keeps Reveal actionable and shows the last change as status without an Undo text button', () => {
   const onReveal = vi.fn(), onUndo = vi.fn();
   render(<TooltipProvider><SelectedEffectToolbar node={{ id: 'effect', type: 'exposure', enabled: true, params: { exposure: 0 } }}
     index={0} total={1} filtering hidden known onAction={vi.fn()} onBack={vi.fn()} onReveal={onReveal}
     undoLabel="Exposure" onUndo={onUndo} message="" /></TooltipProvider>);
   fireEvent.click(screen.getByText(EFFECT_WORKSPACE_COPY.actions));
   fireEvent.click(screen.getByRole('button', { name: EFFECT_WORKSPACE_COPY.revealSelected }));
-  fireEvent.click(screen.getByRole('button', { name: 'Undo Exposure' }));
   expect(onReveal).toHaveBeenCalledOnce();
-  expect(onUndo).toHaveBeenCalledOnce();
+  expect(screen.getByRole('status').textContent).toBe('Exposure');
+  expect(screen.queryByRole('button', { name: 'Undo Exposure' })).toBeNull();
+  expect(screen.queryByRole('button', { name: EFFECT_WORKSPACE_COPY.undo })).toBeNull();
+  // Up/Down stay: they are the only non-drag reorder.
+  expect(screen.getByRole('button', { name: effectWorkspaceActionLabel('up', 'Exposure') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: effectWorkspaceActionLabel('down', 'Exposure') })).toBeTruthy();
 });
 
 it('uses no toolbar space without a selection or an available result', () => {

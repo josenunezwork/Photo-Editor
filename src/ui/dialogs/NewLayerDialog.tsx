@@ -1,12 +1,9 @@
 import { useRef } from 'react';
 
 import { DialogButtons, Dialog, Select } from '@/ui/primitives';
-import { newLayerSetupSummary } from '@/lib/layer/layerMeta';
 import type { LayerFill } from '@/model/EditorValueTypes';
 
 export function NewLayerDialog({
-  documentHeight,
-  documentWidth,
   fill,
   name,
   onFillChange,
@@ -26,7 +23,6 @@ export function NewLayerDialog({
   open: boolean;
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const setupSummary = newLayerSetupSummary(name, fill, documentWidth, documentHeight);
 
   return (
     <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Layer">
@@ -66,10 +62,6 @@ export function NewLayerDialog({
             ]}
             value={fill}
           />
-        </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">New layer</div>
-          <div className="numeric text-primary">{setupSummary}</div>
         </div>
         <DialogButtons actionLabel="Create Layer" onCancel={() => onOpenChange(false)} />
       </form>

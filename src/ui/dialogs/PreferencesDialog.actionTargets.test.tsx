@@ -19,46 +19,42 @@ function renderPreferences() {
     <TooltipProvider>
       <PreferencesDialog
         appearance={DEFAULT_APPEARANCE}
-        backgroundColor="#ffffff"
         canResetWorkspace
         experienceMode="pro"
-        foregroundColor="#000000"
         onAccentChange={vi.fn()}
-        onBackgroundChange={vi.fn()}
         onExperienceModeChange={vi.fn()}
-        onForegroundChange={vi.fn()}
         onOpenChange={vi.fn()}
-        onResetColors={vi.fn()}
         onResetWorkspace={vi.fn()}
         onThemeChange={vi.fn()}
-        onTogglePanels={vi.fn()}
         onTogglePixelGrid={vi.fn()}
-        onToggleRulers={vi.fn()}
         open
-        showPanels
         showPixelGrid={false}
-        showRulers
       />
     </TooltipProvider>,
   );
 }
 
-describe('PreferencesDialog footer', () => {
-  it('gives Reset Colors and Done the phone-sized target every dialog action has', () => {
+describe('PreferencesDialog actions', () => {
+  it('gives Reset Workspace the phone-sized target every dialog action has', () => {
     renderPreferences();
 
-    for (const name of ['Reset Colors', 'Done']) {
-      const action = screen.getByRole('button', { name });
-      expect(action.className).toContain('min-h-11');
-      expect(action.className).toContain('md:min-h-8');
-    }
+    const action = screen.getByRole('button', { name: 'Reset Workspace' });
+    expect(action.className).toContain('min-h-11');
+    expect(action.className).toContain('md:min-h-8');
+  });
+
+  it('has no footer: the header close and live-applied controls make Done redundant', () => {
+    renderPreferences();
+
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset Colors' })).toBeNull();
   });
 });
 
 /*
  * The controls above that footer, which the same tablet measured below it.
  *
- * On the 1024x768 touch tablet Reset Colors and Done were 44px while the eight
+ * On the 1024x768 touch tablet the footer actions were 44px while the eight
  * accent swatches were 24x24, the three theme toggles 28 and the three
  * workspace toggle rows 32 — the dialog's own settings were the hardest thing
  * in it to hit. Every assertion reads the arbitrary variant, never a bare
@@ -96,7 +92,7 @@ describe('PreferencesDialog coarse-pointer targets', () => {
 
     const rows = screen.getAllByRole('checkbox').map((box) => box.closest('label'));
 
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(3);
     for (const row of rows) {
       expect(row?.className).toContain('[@media(pointer:coarse)]:min-h-11');
       // `min-h`, never `h`: `height` resolves before `min-height`, so a fixed

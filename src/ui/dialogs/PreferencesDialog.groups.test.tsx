@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Preferences' four groups used to exist only as styled text: four bare label
+// Preferences' groups used to exist only as styled text: four bare label
 // divs and one role="group" that covered the mode cards but not the note
 // beside them. Twenty-three controls arrived as one flat list, so Reset
 // Workspace was not associated with the three checkboxes it acts beside and
@@ -25,25 +25,16 @@ function renderPreferences(canResetWorkspace = true) {
     <TooltipProvider>
       <PreferencesDialog
         appearance={DEFAULT_APPEARANCE}
-        backgroundColor="#ffffff"
         canResetWorkspace={canResetWorkspace}
         experienceMode="pro"
-        foregroundColor="#000000"
         onAccentChange={vi.fn()}
-        onBackgroundChange={vi.fn()}
         onExperienceModeChange={vi.fn()}
-        onForegroundChange={vi.fn()}
         onOpenChange={vi.fn()}
-        onResetColors={vi.fn()}
         onResetWorkspace={vi.fn()}
         onThemeChange={vi.fn()}
-        onTogglePanels={vi.fn()}
         onTogglePixelGrid={vi.fn()}
-        onToggleRulers={vi.fn()}
         open
-        showPanels
         showPixelGrid={false}
-        showRulers
       />
     </TooltipProvider>,
   );
@@ -62,53 +53,48 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('groups the four settings sections in two columns on desktop', () => {
+  it('groups the three settings sections in two columns on desktop, Workspace across both', () => {
     renderPreferences();
-    const body = screen.getByRole('region', { name: 'Colors' }).parentElement!;
-    expect(body.className).toContain('sm:grid-cols-2');
-    expect(screen.getByRole('button', { name: 'Done' }).parentElement?.className).toContain('sm:col-span-2');
+    const workspace = screen.getByRole('region', { name: 'Workspace' });
+    expect(workspace.parentElement!.className).toContain('sm:grid-cols-2');
+    expect(workspace.className).toContain('sm:col-span-2');
   });
 
-  it('exposes the four visible groups as named regions in reading order', () => {
+  it('exposes the three visible groups as named regions in reading order', () => {
     renderPreferences();
 
     const regions = screen.getAllByRole('region');
-    expect(regions).toHaveLength(4);
+    expect(regions).toHaveLength(3);
     expect(regions).toEqual([
       screen.getByRole('region', { name: 'Workspace experience' }),
       screen.getByRole('region', { name: 'Appearance' }),
       screen.getByRole('region', { name: 'Workspace' }),
-      screen.getByRole('region', { name: 'Colors' }),
     ]);
   });
 
-  it('puts Reset Workspace in the same region as the workspace checkboxes it acts beside', () => {
+  it('keeps pixel grid, Ask on open, paid generation and Reset Workspace; drops rulers, panels and colours', () => {
     renderPreferences();
 
     const workspace = screen.getByRole('region', { name: 'Workspace' });
     expect(within(workspace).getByRole('button', { name: 'Reset Workspace' })).toBeTruthy();
-    expect(within(workspace).getAllByRole('checkbox')).toHaveLength(5);
+    expect(within(workspace).getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual([
+      'Show pixel grid',
+      ASK_PHOTO_OPEN_COPY.preference,
+      PAID_IMAGE_GENERATION_PREFERENCE_COPY.label,
+    ]);
     expect(within(workspace).getByRole('checkbox', { name: PAID_IMAGE_GENERATION_PREFERENCE_COPY.label })).toHaveProperty('checked', true);
-    expect(within(workspace).queryByRole('button', { name: 'Reset Colors' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Show rulers' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Show panels' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Colors' })).toBeNull();
+    expect(screen.queryByText('Changes here are saved locally.')).toBeNull();
+    expect(screen.queryByText('Foreground')).toBeNull();
   });
 
-  it('pairs Foreground and Background, and the Reset Colors that acts on them, inside the Colors region', () => {
+  it('has no Done footer; the dialog closes from its header', () => {
     renderPreferences();
 
-    const colors = screen.getByRole('region', { name: 'Colors' });
-    expect(within(colors).getByText('Foreground')).toBeTruthy();
-    expect(within(colors).getByText('Background')).toBeTruthy();
-    expect(within(colors).getByRole('button', { name: 'Reset Colors' })).toBeTruthy();
-    expect(within(colors).queryByRole('checkbox')).toBeNull();
-  });
-
-  it('ends in one footer button, Done, styled as the primary', () => {
-    renderPreferences();
-
-    const done = screen.getByRole('button', { name: 'Done' });
-    const footer = done.parentElement;
-    expect(footer?.querySelectorAll('button')).toHaveLength(1);
-    expect(done.className).toContain('bg-action');
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.getByRole('button', { name: /close/iu })).toBeTruthy();
   });
 
   it('says why Reset Workspace is off beside it, and nothing while it is on', () => {
@@ -177,7 +163,7 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
   it('sets group labels in sentence case at Meta size, not as uppercase 10px labels', () => {
     renderPreferences();
 
-    for (const name of ['Workspace experience', 'Appearance', 'Workspace', 'Colors']) {
+    for (const name of ['Workspace experience', 'Appearance', 'Workspace']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).not.toMatch(/\buppercase\b/);
       expect(heading.className).not.toMatch(/text-\[10px\]/);
@@ -194,8 +180,8 @@ describe('PreferencesDialog form pattern (E2-6)', () => {
   it('draws the workspace checkboxes as plain rows with the box at the left', () => {
     renderPreferences();
 
-    const rulers = screen.getByRole('checkbox', { name: 'Show rulers' }).closest('label');
-    expect(rulers?.firstElementChild?.getAttribute('type')).toBe('checkbox');
-    expect(rulers?.className).not.toMatch(/\bbg-input\b/);
+    const grid = screen.getByRole('checkbox', { name: 'Show pixel grid' }).closest('label');
+    expect(grid?.firstElementChild?.getAttribute('type')).toBe('checkbox');
+    expect(grid?.className).not.toMatch(/\bbg-input\b/);
   });
 });
