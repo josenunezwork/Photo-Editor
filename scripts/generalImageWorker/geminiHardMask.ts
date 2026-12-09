@@ -192,7 +192,7 @@ export function geminiHardMaskPlane(
     if (shadow) for (let i = 0; i < pixels; i++) if (shadow[i]) { if (!editable[i]) shadowPixels++; editable[i] = target[i] = 1; }
   }
   const marginPx = geminiHardMaskMarginPx(width, height);
-  const tight = neighbourSafe && softZone !== null;
+  const tight = neighbourSafe;
   // The write zone is a grown blob that can hold whole neighbours. The neighbour-safe mask is the target and its
   // shadow with the margin, and whatever that outline encloses (a bar of soap in its dish).
   const widened = tight ? fillEnclosed(dilateSquare(target, width, height, marginPx), width, height) : dilateSquare(editable, width, height, marginPx);
