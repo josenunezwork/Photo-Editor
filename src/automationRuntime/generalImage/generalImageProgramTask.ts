@@ -1681,7 +1681,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       signal,
       upscale: upscaleReframe,
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
-      allowGraphicPrint: options.paidGraphicPrint === true,
+      allowGraphicPrint: options.paidGraphicPrint !== false,
       onGraphicPrintNote: note => { if (current()) ports.journal('experiment', note, undefined, undefined, 'observation'); },
       onWorkerSourceOutcome: outcome => {
         if (!current()) return;

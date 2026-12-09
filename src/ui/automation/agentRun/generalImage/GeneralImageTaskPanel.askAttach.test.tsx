@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATIONS, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
 import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
+import { turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -95,6 +96,33 @@ describe('a reference image attached in Ask', () => {
     expect(referenceItems()).toHaveLength(1);
     expect(peekAskReference(documentId, 'Place our logo')).toBeNull();
     expect(generalImageProjectReferences.get('project-1')).toEqual([]);
+  });
+
+  it('shows the graphic print\'s second try on the Send card only while the attachment is ticked for sending, and sends what it showed', async () => {
+    window.history.replaceState(null, '', `/#engine=${TOKEN}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    sendWithBadge(documentId, 'Place our logo');
+    const { controller } = setup('Place our logo', { confirmFromAsk: true, reviewBeforeSend: true, projectId: 'project-1' });
+    const card = await screen.findByRole('region', { name: CARD.region });
+    await waitFor(() => expect(referenceToggle()).not.toBeNull());
+    const paidLine = () => card.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent ?? null;
+    // Attached, not ticked: the graphic is placed on the device only, so the line is a one-call line.
+    const oneCall = paidLine();
+    expect(oneCall).toMatch(/^(?:About \S+ · n|N)ever more than \$\d/u);
+    expect(oneCall).not.toMatch(/tr(?:y|ies)/u);
+    fireEvent.click(referenceToggle()!);
+    await waitFor(() => expect(paidLine()).toMatch(/[Uu]p to 2 tries · /u));
+    fireEvent.click(referenceToggle()!);
+    await waitFor(() => expect(paidLine()).toBe(oneCall));
+    fireEvent.click(referenceToggle()!);
+    await waitFor(() => expect(paidLine()).toMatch(/[Uu]p to 2 tries · /u));
+    const send = within(card).getByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    const input = vi.mocked(controller.start).mock.calls[0]![0];
+    // The turn that was shown with two tries is the turn that declares them.
+    expect(turnMaySendGraphicPrint(input)).toBe(true);
   });
 
   it('stops a remembered setup at the Send card and starts nothing before Send', async () => {

@@ -1,5 +1,5 @@
 import { GeneralImageImageServiceError } from './errors';
-import { plannedExtraSlotHolds } from './paidTurnCalls';
+import { plannedExtraSlotHolds, type PaidTurnSlotKind } from './paidTurnCalls';
 import type { GeneralImageImageReceipt, GeneralImageTaskView } from './types';
 
 export function canAutoRetryPaidImageFailure(
@@ -100,6 +100,13 @@ export interface PendingPaidActionState {
   readonly remainingAllowanceMicros?: number | null;
   /** The most the service holds for any one call; it sets each extra slot's hold. Absent: `perImageMicros`. */
   readonly maxCallHoldMicros?: number | null;
+  /**
+   * The extra call slots a Start with what is in the form now would declare (`turnMaySendGraphicPrint` of the input
+   * Start would send). The Start and Send-card lines show exactly these; the lines that begin a turn from an existing
+   * task show the longer of these and that task's own (`view.paidStartExtraSlots`), so none shows fewer tries than
+   * its turn may make. Absent: the view's.
+   */
+  readonly startExtraSlots?: readonly PaidTurnSlotKind[] | null;
 }
 
 const ZERO_PENDING_PAID_ACTION: PendingPaidActionDescription = Object.freeze({
@@ -120,9 +127,9 @@ function remainingTurnImages(view: GeneralImageTaskView | null): number {
  * `perImage`. The controller plans the same turn with the largest hold for the first call and its own remainder,
  * so it never plans a slot this does not show.
  */
-function startTurnExtraHolds(state: PendingPaidActionState, perImage: number): readonly number[] {
+function startTurnExtraHolds(declared: readonly PaidTurnSlotKind[], state: PendingPaidActionState, perImage: number): readonly number[] {
   return plannedExtraSlotHolds({
-    declared: state.view?.paidStartExtraSlots,
+    declared,
     firstCallHoldMicros: perImage,
     maxCallHoldMicros: Math.max(perImage, state.maxCallHoldMicros ?? 0),
     headroomMicros: state.remainingAllowanceMicros,
@@ -147,11 +154,15 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   let extraHolds: readonly number[] = [];
   // A turn whose routes declare extra calls is always worded in tries, also when the allowance covers only one,
   // so the same control does not change form without saying why.
-  const declaresTries = (view?.paidStartExtraSlots?.length ?? 0) > 0;
+  const taskSlots = view?.paidStartExtraSlots ?? [];
+  const declaresTries = taskSlots.length > 0;
   let countsTries = false;
-  const startTurn = () => {
-    extraHolds = startTurnExtraHolds(state, perImage);
-    countsTries = declaresTries;
+  // `fromForm`: the turn is begun with what is in the form (Start, the Send card), so the form's answer is exact.
+  const startTurn = (fromForm = false) => {
+    const formSlots = state.startExtraSlots ?? null;
+    const declared = formSlots === null ? taskSlots : fromForm || formSlots.length >= taskSlots.length ? formSlots : taskSlots;
+    extraHolds = startTurnExtraHolds(declared, state, perImage);
+    countsTries = declared.length > 0;
     return 1 + extraHolds.length;
   };
   const activeTurn = () => {
@@ -164,6 +175,8 @@ export function describePendingPaidAction(state: PendingPaidActionState): Pendin
   switch (state.entry) {
     case 'start':
     case 'send-card':
+      images = state.selectedCandidateCount === 3 ? 3 : startTurn(true);
+      break;
     case 'retry':
     case 'failure-retry':
     case 'let-it-see':

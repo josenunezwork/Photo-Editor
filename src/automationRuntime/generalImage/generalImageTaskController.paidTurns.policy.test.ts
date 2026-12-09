@@ -6,7 +6,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { declaredExtraPaidSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -53,6 +55,16 @@ const sourceAsset: GeneralImageAsset = { id: 'source', name: 'photo.webp', role:
 const maskBytes = new Uint8Array(4 * 2 * 4);
 for (let i = 0; i < 4; i += 1) maskBytes.set([255, 255, 255, 255], i * 4);
 const personMask: GeneralImageAsset = { id: 'mask', name: 'Marked area', role: 'mask', ...encodeGeneralImagePixels(4, 2, maskBytes)! };
+/** The person's graphic, attached and ticked for sending: what makes a turn able to reach the paid print. */
+const graphicAsset: GeneralImageAsset = { id: 'graphic-1', name: 'logo.png', role: 'reference', ...encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(200))! };
+const approvedGraphic = { assetId: graphicAsset.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const };
+/** A default controller whose turn carries no graphic: a one-call turn. */
+const ONE: GeneralImageTaskControllerOptions = {};
+/** A default controller (nothing switched on) whose turn carries an approved graphic: it declares the print's retry. */
+const RETRY: GeneralImageTaskControllerOptions = {};
+/** The same turn as RETRY on a controller with the print switched off. */
+const OFF: GeneralImageTaskControllerOptions = { paidGraphicPrint: false };
+const carriesGraphic = new WeakSet<object>([RETRY, OFF]);
 const draft = (shade: number) => {
   const bytes = new Uint8Array(4 * 2 * 4).fill(120);
   for (let i = 0; i < 4; i += 1) bytes[i * 4] = shade;
@@ -127,16 +139,20 @@ function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMic
     ...options,
   });
   snapshot = () => controller.getSnapshot();
-  /** What the paid control beside Start shows just before the click. */
-  const shown = () => describePendingPaidAction({
-    entry: 'start', allowImageServices: true, perImageMicros: hold, maxCallHoldMicros: hold, selectedCandidateCount: 1,
-    view: controller.getSnapshot(), remainingAllowanceMicros: maxImageCostMicros,
-  });
+  const graphic = carriesGraphic.has(options);
   const input = {
-    candidateCount: 1 as const, goal: 'Generate realistic contents behind the locker glass.', assets: area ? [sourceAsset, personMask] : [sourceAsset], ...(area ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
+    candidateCount: 1 as const, goal: 'Generate realistic contents behind the locker glass.',
+    assets: [sourceAsset, ...(area ? [personMask] : []), ...(graphic ? [graphicAsset] : [])], ...(area ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
+    ...(graphic ? { approvedImageReferences: [approvedGraphic] } : {}),
     binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-1', sharePreviews: true,
     maxImageCostMicros, maxModelCostMicros: 5_000_000,
   };
+  /** What the paid control beside Start shows just before the click: it asks the same question of the input Start sends as the panel does. */
+  const shown = () => describePendingPaidAction({
+    entry: 'start', allowImageServices: true, perImageMicros: hold, maxCallHoldMicros: hold, selectedCandidateCount: 1,
+    view: controller.getSnapshot(), remainingAllowanceMicros: maxImageCostMicros,
+    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: turnMaySendGraphicPrint(input) }),
+  });
   /** What the re-ask's own paid control showed each time a marked-area turn stopped to ask for the whole photo. */
   const reasks: ReturnType<typeof describePendingPaidAction>[] = [];
   // Start, then the person's yes to the whole-photo re-ask when the marked-area turn stops for it.
@@ -151,8 +167,6 @@ function makeFixture(options: GeneralImageTaskControllerOptions, maxImageCostMic
   return { controller, worker, heldAtSend, shown, start, input, reserved, reasks };
 }
 
-const ONE = {};
-const RETRY = { paidGraphicPrint: true };
 
 describe('more than one paid image call in a turn', () => {
   it('two paid calls in one turn each reserve their own hold before sending and settle from reported usage', async () => {
@@ -274,23 +288,64 @@ describe('more than one paid image call in a turn', () => {
     }
   });
 
-  it('shows the sum of the slot holds, and a correction as one image', () => {
+  it('shows the sum of the slot holds, and a correction as one image', async () => {
     const f = makeFixture(RETRY, 10_000_000, WHOLE);
     try {
-      const view = f.controller.getSnapshot();
-      expect(view.paidStartExtraSlots).toEqual(['regional']);
-      const shown = (entry: 'send-card' | 'continue' | 'canvas-correction', remainingAllowanceMicros: number | null, perImageMicros = WHOLE) => describePendingPaidAction({
-        entry, allowImageServices: true, perImageMicros, maxCallHoldMicros: WHOLE, view, remainingAllowanceMicros,
+      // Before the first Start the controller has declared nothing: the line beside Start reads the form.
+      expect(Object.hasOwn(f.controller.getSnapshot(), 'paidStartExtraSlots')).toBe(false);
+      const formSlots = ['regional'] as const;
+      const shown = (entry: 'send-card' | 'continue' | 'canvas-correction', remainingAllowanceMicros: number | null, perImageMicros = WHOLE, startExtraSlots: readonly 'regional'[] | undefined = formSlots) => describePendingPaidAction({
+        entry, allowImageServices: true, perImageMicros, maxCallHoldMicros: WHOLE, view: f.controller.getSnapshot(), remainingAllowanceMicros, ...(startExtraSlots ? { startExtraSlots } : {}),
       });
       expect(shown('send-card', 2_000_000)).toEqual({ images: 1, heldMicros: WHOLE + REGIONAL, tries: 2 });
       expect(shown('send-card', WHOLE + REGIONAL - 1)).toEqual({ images: 1, heldMicros: WHOLE, tries: 1 });
       // A marked area lowers the first call's hold, not the slot's.
       expect(shown('send-card', 2_000_000, 150_000)).toEqual({ images: 1, heldMicros: 150_000 + REGIONAL, tries: 2 });
-      // A continuation begins the same kind of turn; a correction is a one-call turn.
-      expect(shown('continue', 2_000_000)).toEqual({ images: 1, heldMicros: WHOLE + REGIONAL, tries: 2 });
+      // The same form with the graphic taken out is a one-call turn.
+      expect(shown('send-card', 2_000_000, WHOLE, [])).toEqual({ images: 1, heldMicros: WHOLE });
+      await f.start();
+      // The started task carries what its own turn declared; the lines of that task read it without the form.
+      expect(f.controller.getSnapshot().paidStartExtraSlots).toEqual(['regional']);
+      expect(shown('continue', 2_000_000, WHOLE, undefined)).toEqual({ images: 1, heldMicros: WHOLE + REGIONAL, tries: 2 });
+      // A line that begins a turn from the task never shows fewer tries than the task declared, whatever the form says now.
+      expect(shown('continue', 2_000_000, WHOLE, [])).toEqual({ images: 1, heldMicros: WHOLE + REGIONAL, tries: 2 });
+      // Start itself is begun with the form: without the graphic it is a one-call turn again.
+      expect(shown('send-card', 2_000_000, WHOLE, [])).toEqual({ images: 1, heldMicros: WHOLE });
       expect(shown('canvas-correction', 2_000_000)).toEqual({ images: 1, heldMicros: WHOLE });
     } finally {
       f.controller.dispose();
+    }
+  });
+
+  it('declares the retry only for a turn that carries an approved graphic, and never when the print is switched off', async () => {
+    // Default controller, graphic attached but not ticked for sending: the print cannot be sent, so no retry is declared.
+    const unticked = makeFixture(ONE, 10_000_000);
+    try {
+      await unticked.start(true, { assets: [...unticked.input.assets, graphicAsset] });
+      expect(unticked.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(Object.hasOwn(unticked.controller.getSnapshot(), 'paidStartExtraSlots')).toBe(false);
+    } finally {
+      unticked.controller.dispose();
+    }
+    // Print switched off, approved graphic: one call, no declared slot.
+    const off = makeFixture(OFF, 10_000_000);
+    try {
+      await off.start();
+      expect(off.worker.imageEdit).toHaveBeenCalledTimes(1);
+      expect(Object.hasOwn(off.controller.getSnapshot(), 'paidStartExtraSlots')).toBe(false);
+    } finally {
+      off.controller.dispose();
+    }
+    // A graphic turn followed by a turn without one on the same controller: the second is a one-call turn again.
+    const both = makeFixture(RETRY, 10_000_000);
+    try {
+      await both.start();
+      expect(both.worker.imageEdit).toHaveBeenCalledTimes(2);
+      await both.start(true, { approvedImageReferences: [], assets: both.input.assets.filter(asset => asset.role !== 'reference') });
+      expect(Object.hasOwn(both.controller.getSnapshot(), 'paidStartExtraSlots')).toBe(false);
+      expect(both.worker.imageEdit).toHaveBeenCalledTimes(3);
+    } finally {
+      both.controller.dispose();
     }
   });
 
@@ -520,6 +575,7 @@ describe('more than one paid image call in a turn', () => {
       await f.start();
       expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
       expect(f.controller.getSnapshot().pendingPaidTurn).toEqual({ remainingImages: 0, pausedProposalImages: null });
+      expect(Object.hasOwn(f.controller.getSnapshot(), 'paidStartExtraSlots')).toBe(false);
     } finally {
       f.controller.dispose();
     }

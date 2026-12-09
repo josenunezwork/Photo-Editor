@@ -9,6 +9,7 @@
  *   npm run automation:image-worker:live-task -- --allow-live --image <photo.png> --goal "..." --out <directory> \
  *     --planner-provider codex-cli [--mask mask.png] [--reference graphic.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
+ *     [--no-paid-graphic-print]   (with --reference and an image provider, a placed graphic is offered to the paid print: up to two calls)
  *
  * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
@@ -31,6 +32,8 @@ import { promisify } from 'node:util';
 
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { boundGeneralImageReferencePixels, GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
+import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { declaredExtraPaidSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -61,7 +64,7 @@ export interface LiveTaskOptions {
   readonly image: string; readonly mask: string | null; readonly goal: string; readonly out: string;
   /** A graphic the person attached and ticked for sending (a logo to place); null when the task has none. */
   readonly reference: string | null;
-  /** `--paid-graphic-print`: switches the paid graphic print on for this task (off by default). */
+  /** The paid graphic print is on unless `--no-paid-graphic-print` is given; the older `--paid-graphic-print` is accepted and changes nothing. */
   readonly paidGraphicPrint: boolean;
   /** `--marked-area`: the mask is an area the person marked, as when the editor starts the task beside one. */
   readonly markedArea: boolean;
@@ -96,7 +99,7 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, reference, paidGraphicPrint: args.includes('--paid-graphic-print'), markedArea: args.includes('--marked-area'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, reference, paidGraphicPrint: !args.includes('--no-paid-graphic-print'), markedArea: args.includes('--marked-area'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
     lamaNative: lamaNativeConfiguration(value),
   });
@@ -391,7 +394,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const client = createGeneralImageWorkerClient(`${workerOrigin}#${token}`);
     const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
       createTaskId: () => 'live-task',
-      ...(options.paidGraphicPrint ? { paidGraphicPrint: true } : {}),
+      ...(options.paidGraphicPrint ? {} : { paidGraphicPrint: false }),
       ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
     });
     let firstCandidateSeconds: number | null = null;
@@ -416,8 +419,15 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
     timelineZero = started;
     const reference = options.reference ? await referenceAsset(options.reference) : null;
-    await controller.start({ goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])], ...(mask && options.markedArea ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
-      ...(reference ? { approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const }] } : {}), binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
+    const startInput: Parameters<typeof controller.start>[0] = { goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])], ...(mask && options.markedArea ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
+      ...(reference ? { approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const }] } : {}), binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros };
+    // What the paid control beside Start shows for this request, by the rule the panel uses; kept in the receipt beside what was sent.
+    const paidShownBeforeStart = planner.imageCost !== null && options.maxImageCostMicros > 0 ? describePendingPaidAction({
+      entry: 'start', allowImageServices: true, perImageMicros: planner.imageCost, maxCallHoldMicros: planner.imageCost, view: controller.getSnapshot(), remainingAllowanceMicros: options.maxImageCostMicros,
+      startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput) }),
+    }) : null;
+    if (paidShownBeforeStart) console.log(`[live-task] shown before start: ${JSON.stringify(paidShownBeforeStart)}`);
+    await controller.start(startInput);
     // A marked-area run whose edit must send the whole photo stops to ask under the larger hold. Here the hold the
     // operator agreed to is --image-cost-micros on the command line, so the run records the stop and answers yes.
     // It can only happen with --marked-area.
@@ -455,7 +465,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       // Which runner made LaMa tiles: native (MPS child, with its tile counts and peak memory) or the sandbox.
       lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
-      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
+      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), paidShownBeforeStart, journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
       diagnostics: { regionalRepairTrace: view.regionalRepairTrace ?? null, programAttempts: view.layerProgram?.attempts ?? null, workerSourceOutcomes: view.workerSourceOutcomes ?? null, fringeGrowth: view.fringeGrowth ?? null, failureCause: (view as { failureCause?: unknown }).failureCause ?? null, imageRouteAvailable: controller.imageRouteAvailable?.() ?? null },
