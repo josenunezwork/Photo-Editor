@@ -2,7 +2,7 @@ import { describeImageEngineFallback } from '@/lib/automation/agent/creativePart
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { describe, expect, it, vi } from 'vitest';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
-import { creativeAssignmentGraphFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentGraphFixtureV1, creativeAssignmentRegionFixtureV1, creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentNativeResultV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
@@ -29,13 +29,16 @@ function prepared(request: CreativeAssignmentStageRequestV1 & { draft: CreativeA
     binding: { attempt: request.attempt, branchId: frame.branchId, graphDigest: frame.graphDigest, frameId: frame.frameId,
       renderGeneration: frame.renderGeneration, quality: 'exact', contextManifestDigest: null },
     clauseIds: [], channel: 'mechanical', kind: 'whole-photo-exact', status: 'proven', proofDigest: 'd'.repeat(64), reason: null };
-  return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
+  // A region edit also proves the pixels outside its area unchanged, as the canvas host's render does.
+  const complement = request.draft.graph.operations.some(operation => operation.scope.kind === 'region')
+    ? [{ ...evidence, evidenceId: `complement-${request.attempt.attemptId}`, kind: 'preserve-complement' as const }] : [];
+  return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence, ...complement] };
 }
 
 /** The canvas host's local stages, minus the GPU: the real grammar, a canonical draft, an exact frame. */
-function fixture() {
+function fixture(kept: Pick<CreativeAssignmentGraphV1, 'operations' | 'regions'> = { operations: [], regions: [] }) {
   const source = creativeAssignmentSourceFixtureV1();
-  const graph: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, operations: [], regions: [], protection: null };
+  const graph: CreativeAssignmentGraphV1 = { version: 'creative-assignment-graph-v1', sourceDigest: source.sourceDigest, ...kept, protection: null };
   const coverage = { getSnapshot: () => ({ allowanceId: null, status: 'none' as const, requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
     automaticRevisionsSpent: 0, automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null }),
   admit: vi.fn(() => ({ code: 'admitted' as const })), revoke: vi.fn(), continue: vi.fn(() => ({ code: 'covered' as const })) };
@@ -233,9 +236,35 @@ describe('MAGIC1 L2 item 3: a draft that is the photo offers nothing to keep', (
     expect(f.warmth()).toBe(400);
     await f.say('undo that');
     expect(f.warmth()).toBe(480);
-    expect(f.view().reply?.text).toBe('Back to your photo.');
+    // The photo carries a Keep: the draft is back to that, not to the untouched photo.
+    expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept);
     f.review();
     expect(f.view().actions.keep.enabled).toBe(false);
+  });
+
+  it('says "Back to what you kept." when "undo that" returns to a Keep, and "Back to your photo." with nothing kept', async () => {
+    const kept = fixture();
+    await kept.say('Make it warmer');
+    kept.keep();
+    await kept.say('brighter');
+    await kept.say('undo that');
+    expect(kept.warmth()).toBe(480);
+    expect(kept.value('exposure', 'exposureMilliEv') ?? 0).toBe(0);
+    expect(kept.view().reply).toEqual({ kind: 'draft', text: 'Back to what you kept.', parts: [] });
+    const none = fixture();
+    await none.say('Make it warmer');
+    await none.say('undo that');
+    expect(none.view().reply).toEqual({ kind: 'draft', text: 'Back to your photo.', parts: [] });
+  });
+
+  it('says "Back to what you kept." when "start over" after a Keep returns to it', async () => {
+    const f = fixture();
+    await f.say('Make it warmer');
+    f.keep();
+    await f.say('brighter');
+    await f.say('start over');
+    expect(f.warmth()).toBe(480);
+    expect(f.view().reply?.text).toBe('Back to what you kept.');
   });
 
   it('does not refuse Keep for a draft that differs from the photo', async () => {
@@ -297,4 +326,33 @@ it.each([
   expect(f.stages.propose).not.toHaveBeenCalled();
   expect(f.stages.render).not.toHaveBeenCalled();
   f.controller.host.dispose();
+});
+
+describe('a session that opens on a kept transparent background', () => {
+  const keptTransparent = () => {
+    const region = { ...creativeAssignmentRegionFixtureV1(), provenance: 'local-match' as const };
+    return fixture({ regions: [region], operations: [{ instanceId: 'background-fill', scope: { kind: 'region', regionId: region.regionId }, kind: 'color-fill',
+      opacityPermille: 1000, redByte: 0, greenByte: 0, blueByte: 0, transparentPermille: 1000 } as CreativeAssignmentGraphV1['operations'][number]] });
+  };
+
+  it('drafts "crop to square" over the kept cut-out and can keep it', async () => {
+    const f = keptTransparent();
+    await f.say('crop to square');
+    expect(f.view().refusal).toBeNull();
+    expect(f.view().currentDraft?.graph.operations.map(operation => operation.kind).sort()).toEqual(['color-fill', 'crop']);
+    expect(f.view().reply).toMatchObject({ kind: 'draft', text: 'Cropped to 1:1' });
+    f.review();
+    expect(f.view().actions.keep.enabled).toBe(true);
+  });
+
+  it('says "Back to what you kept." when "undo that" returns to the kept cut-out', async () => {
+    const f = keptTransparent();
+    await f.say('crop to square');
+    await f.say('undo that');
+    // The step back leaves a neutral crop beside the kept fill: the draft looks like the Keep again.
+    expect(f.view().currentDraft?.graph.operations.some(operation => operation.instanceId === 'background-fill')).toBe(true);
+    expect(f.view().reply).toEqual({ kind: 'draft', text: 'Back to what you kept.', parts: [] });
+    f.review();
+    expect(f.view().actions.keep.enabled).toBe(false);
+  });
 });

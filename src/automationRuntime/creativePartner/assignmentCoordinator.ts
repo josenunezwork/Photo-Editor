@@ -133,6 +133,9 @@ const stepProgram = (graph: CreativeAssignmentGraphV1) => {
   return program;
 };
 
+/** The photo already carries kept edits (a Keep in this session, or the kept look it opened on). */
+const hasKeptEdits = (graph: CreativeAssignmentGraphV1 | null) => graph !== null && (graph.operations.length > 0 || graph.regions.length > 0);
+
 function mapDraftStep<From, To>(
   step: CreativeAssignmentRestorableStepV1<From>, convert: (snapshot: From) => To,
 ): CreativeAssignmentRestorableStepV1<To> {
@@ -1015,7 +1018,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: writeCreativeAssignmentGraphV1(first.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else if (followKind === 'reset') {
           steps.splice(keptDepth);
-          reply = describeCreativeAssignmentBackToPhotoReplyV1();
+          reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: hasKeptEdits(baselineGraph) });
         } else if (attempt.origin === 'local' && isCreativeAssignmentExplorationRequestV1(input.text)) {
           const dir = ownExecutable[0]?.wording ?? input.text;
           if (!triedDirections.includes(dir)) triedDirections.push(dir);
@@ -1064,7 +1067,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
       else if (mode.kind === 'restore') reply = describeCreativeAssignmentKeptUndoneReplyV1();
       // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1();
+      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: hasKeptEdits(baselineGraph) });
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'
