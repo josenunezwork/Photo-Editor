@@ -271,6 +271,7 @@ import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, 
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
+import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
@@ -2091,46 +2092,10 @@ export function CanvasView() {
     return subscribeLibraryProjectRefresh();
   }, []);
 
-  useEffect(() => {
-    if (tabTransitionRef.current) {
-      return;
-    }
-
-    const activeTabId = activeDocumentTabIdRef.current;
-    const currentTab = documentTabsRef.current.find((tab) => tab.id === activeTabId);
-
-    if (!currentTab) {
-      return;
-    }
-
-    const session = useEditorStore.getState().captureDocumentSession();
-    const nextTab: DocumentTabSession = document
-      ? {
-          ...currentTab,
-          title: documentTabTitle(document.name, savedProjectName),
-          kind: 'document',
-          dirty,
-          memoryBytes: estimateDocumentSessionBytes(session),
-          session,
-        }
-      : createEmptyDocumentTab(currentTab.id);
-
-    if (
-      currentTab.title === nextTab.title
-      && currentTab.kind === nextTab.kind
-      && currentTab.dirty === nextTab.dirty
-      && currentTab.session?.document === nextTab.session?.document
-      && currentTab.session?.history === nextTab.session?.history
-      && currentTab.memoryBytes === nextTab.memoryBytes
-    ) {
-      return;
-    }
-
-    commitDocumentTabState(
-      documentTabsRef.current.map((tab) => tab.id === activeTabId ? nextTab : tab),
-      activeTabId,
-    );
-  }, [activeDocumentTabIdRef, commitDocumentTabState, dirty, document, documentTabsRef, history, savedProjectName, tabTransitionRef]);
+  useActiveDocumentTabSync({
+    document, dirty, history, savedProjectName,
+    activeDocumentTabIdRef, documentTabsRef, tabTransitionRef, commitDocumentTabState,
+  });
 
   useEffect(() => {
     if (!inlineTextEdit) {
