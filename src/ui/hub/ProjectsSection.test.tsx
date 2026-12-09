@@ -274,7 +274,7 @@ describe('what the Library says about its own storage', () => {
   });
 
   it('puts the title, count, scope and one primary action in a single header row', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite' }), project({ id: 'p2', name: 'Shelved', archivedAt: 5_000 })]);
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
     const { container } = renderSection();
     await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
     const header = container.querySelector('[data-projects-header]')!;
@@ -282,13 +282,6 @@ describe('what the Library says about its own storage', () => {
     expect(header.querySelectorAll('nav[data-project-scope] button')).toHaveLength(3);
     expect(header.querySelectorAll('button.bg-action')).toHaveLength(1);
     expect(header.querySelector('button.bg-action')?.textContent).toBe(PROJECTS_SECTION_COPY.importFolder);
-  });
-
-  it('hides the scope switch until a project is archived or deleted', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite' })]);
-    const { container } = renderSection();
-    await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
-    expect(container.querySelector('nav[data-project-scope]')).toBeNull();
   });
 
   it('offers Keep on This Device only when the browser has not been asked, and only on a click', async () => {

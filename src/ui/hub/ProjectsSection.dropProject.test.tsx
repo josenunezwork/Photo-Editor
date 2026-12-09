@@ -211,8 +211,6 @@ describe('importing a folder from Projects', () => {
       await deps.addDocumentsToProject!(id, [ref('saved-photo')]);
       return pending.promise;
     });
-    // The scope switch only shows once something is archived.
-    useLibraryStore.setState((state) => ({ projects: [...state.projects, { id: 'shelved', name: 'Shelved', createdAt: 1, updatedAt: 1, archivedAt: 1, documents: [] }] }));
     renderProjects();
 
     fireEvent.click(screen.getByRole('button', { name: PROJECTS_SECTION_COPY.importFolder }));

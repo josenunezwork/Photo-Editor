@@ -924,12 +924,11 @@ export function CullMode() {
               <button
                 aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                 aria-pressed={filled}
-                key={star}
-                title={`${star === 1 ? '1 star' : star.toString() + ' stars'} (${star.toString()})`}
                 className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-rating-star={star.toString()}
                 aria-disabled={interactionBlocked}
                 data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
+                key={star}
                 // Clicking the current rating clears it (matches the tile control);
                 // clicking a different star sets it. Clicks never auto-advance —
                 // only the keyboard cull keys do — so the user can keep adjusting.
@@ -945,7 +944,6 @@ export function CullMode() {
         <div aria-busy={persistencePending ? true : undefined} className="flex shrink-0 items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
           <button
             aria-label="Flag as pick"
-            title="Flag as pick (P)"
             aria-pressed={flag === 'pick'}
             className={
               'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
@@ -964,7 +962,6 @@ export function CullMode() {
           </button>
           <button
             aria-label="Flag as reject"
-            title="Flag as reject (X)"
             aria-pressed={flag === 'reject'}
             className={
               'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
