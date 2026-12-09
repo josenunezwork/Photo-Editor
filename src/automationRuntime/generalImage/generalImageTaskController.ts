@@ -28,7 +28,7 @@ import {
   ordinaryGeneralImageSupportSetCapability,
 } from './generalImagePreparedReference';
 import { generalImageServiceAvailability } from './generalImageServiceAvailability';
-import { declaredPaidCallsPerTurn } from '@/lib/automation/generalImage/paidTurnCalls';
+import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn } from '@/lib/automation/generalImage/paidTurnCalls';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedReference,
@@ -71,7 +71,7 @@ import {
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { readImageRouteBlocker } from './imageRouteAvailability';
+import { readImageRouteBlocker, regionalImageCallCeilingMicros } from './imageRouteAvailability';
 import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
@@ -88,9 +88,6 @@ import { GeneralImageMethods } from './generalImageMethods';
 // Search for "── N." to jump. Readers that parse this file as text: @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx (authorizeWholePhoto single user-click grant scan).
 
 // ── 1. Contracts and pixel helpers ────────────────────────────────────
-/** Hard ceiling on automatic paid image-service retries after the first paid call per turn. */
-export const GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS = 1;
-
 export type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
@@ -115,15 +112,10 @@ export function createGeneralImageTaskController(
   }
   const taskTimeoutMs = options.taskTimeoutMs ?? GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   const modelCallCap = generalImageModelCallCap(options.maxModelCalls);
-  const autoImageRepairsLimit = options.maxAutoImageRepairs === undefined
-    ? 0
-    : Math.min(GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS, Math.max(0, Math.trunc(options.maxAutoImageRepairs)));
-  // What the routes of a turn begun by Start or a continuation may send together. The paid control shows this
-  // number before the person agrees (`paidCallsPerStart` in the view); corrections and repairs declare one call.
-  const singleTurnPaidImageLimit = declaredPaidCallsPerTurn({
-    autoImageRepairs: autoImageRepairsLimit,
-    graphicPrintRetry: options.paidGraphicPrint === true,
-  });
+  // The extra paid call slots that the routes of a turn begun by Start or a continuation declare beside its first
+  // call. The paid control shows them before the person agrees (`paidStartExtraSlots` in the view); corrections
+  // and repairs are one-call turns.
+  const startTurnExtraSlots = declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint === true });
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
@@ -158,8 +150,8 @@ export function createGeneralImageTaskController(
     transition: null,
   };
   const listeners = new Set<() => void>();
-  const initialView = (): GeneralImageTaskView => singleTurnPaidImageLimit > 1
-    ? { ...initialGeneralImageTaskView(), paidCallsPerStart: singleTurnPaidImageLimit }
+  const initialView = (): GeneralImageTaskView => startTurnExtraSlots.length > 0
+    ? { ...initialGeneralImageTaskView(), paidStartExtraSlots: startTurnExtraSlots }
     : initialGeneralImageTaskView();
   let view: GeneralImageTaskView = initialView();
   let methods = new GeneralImageMethods(makeTaskId);
@@ -315,11 +307,25 @@ export function createGeneralImageTaskController(
         turnPaidImageCallLimit: spend.state.turnPaidImageCallLimit,
       }),
     });
+  /**
+   * What the allowance still covers for planning extra calls. An allowance shared by several tasks is spent by the
+   * others too, and only the worker's ledger sees that: there the last ledger reading bounds it, and with no
+   * reading yet no extra call is planned.
+   */
   const allowanceHeadroom = () => Math.min((input?.maxImageCostMicros ?? 0) - spend.state.taskImageCeilings,
-    spend.state.assignmentAllowance - spend.state.assignmentReserved);
-  /** Plans the turn just started against the largest hold any of its calls may reserve; see `planTurn`. */
+    spend.state.assignmentAllowance - spend.state.assignmentReserved,
+    input?.assignmentTotalAllowanceMicros === undefined || !worker.spendLedger ? Infinity
+      : Math.min(spend.state.spendSnapshot?.remainingMicros ?? 0, spend.state.spendSnapshot?.remainingImageMicros ?? Infinity));
+  /** Plans the turn just started against the largest hold its first call may reserve; see `planTurn`. */
   const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom());
-  const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available';
+  /**
+   * The check a route passes before a paid call: the service is available and covered, and, inside a turn, a call
+   * of this kind fits a slot the person was shown (`mayDispatchPaidCallThisTurn`). The ledger asks again, with the
+   * exact hold, when it reserves.
+   */
+  const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
+    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn(spend.turnSlots(),
+      regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
   /** Why one matte-registered regional image call cannot be offered now; null when it can. */
   const imageRouteBlocker = (forNextTurn = false): GeneralImageImageRouteBlocker | null => {
     const blocker = readImageRouteBlocker({
@@ -340,11 +346,7 @@ export function createGeneralImageTaskController(
       : null;
   };
 
-  const currentPendingPaidTurn = (): NonNullable<GeneralImageTaskView['pendingPaidTurn']> =>
-    Object.freeze({
-      remainingImages: Math.max(0, spend.state.turnPaidImageCallLimit - spend.state.turnPaidImageCalls),
-      pausedProposalImages: null,
-    });
+  const currentPendingPaidTurn = (): NonNullable<GeneralImageTaskView['pendingPaidTurn']> => spend.pendingPaidTurn();
 
   const localAlternativeIsCurrent = (ticket: LocalAlternativeTicket): boolean =>
     !disposed && ticket.epoch === lifecycle.epoch && ticket.taskId === view.taskId
@@ -802,6 +804,11 @@ export function createGeneralImageTaskController(
       }
       if (!live(runEpoch)) return;
       status = checkedStatus;
+      // Extra calls on a shared allowance are planned from a fresh ledger reading (see `allowanceHeadroom`).
+      if (startTurnExtraSlots.length > 0 && input?.assignmentTotalAllowanceMicros !== undefined && worker.spendLedger) {
+        await spend.refresh(view.assignmentId);
+        if (!live(runEpoch)) return;
+      }
       planPaidTurn();
       methods.setPreparedReferenceCapability(ordinaryGeneralImageReferenceCapability(status, input?.assets ?? []));
       methods.setSupportSetCapability(ordinaryGeneralImageSupportSetCapability(status, input?.assets ?? []));
@@ -979,7 +986,7 @@ export function createGeneralImageTaskController(
       candidateDeliveryTargets.clear();
       pendingDirection = null;
       modelTurns.resetTask();
-      spend.startTask(singleTurnPaidImageLimit);
+      spend.startTask(startTurnExtraSlots);
       paidImageCandidateIds.clear();
       status = null;
       layerProgramSession = null;
@@ -1314,7 +1321,7 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, singleTurnPaidImageLimit);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, startTurnExtraSlots);
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1339,7 +1346,7 @@ export function createGeneralImageTaskController(
           ...spend.viewFields(),
           ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}),
           stopSettlement: null,
-          pendingPaidTurn: Object.freeze({ remainingImages: spend.state.turnPaidImageCallLimit, pausedProposalImages: null }),
+          pendingPaidTurn: spend.pendingPaidTurn(),
           modelCostMicros: modelTurns.reserved,
           modelAllowanceMicros: modelTurns.allowance,
           modelReceipts: priorModelReceipts,
