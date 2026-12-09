@@ -64,12 +64,6 @@ export async function readHandleMeta(
 
   switch (kind) {
     case 'raster': {
-      const layered = await readLayeredTiff(file, title);
-      if (layered) {
-        // The thumbnail comes from the flattened first image, as for any TIFF; the count is the layers.
-        const { composite, parsed } = layered;
-        return { title, width: composite.width, height: composite.height, layerCount: parsed.document.layers.length, thumbnailSource: composite };
-      }
       const scaled = await decodeScaledJpegThumbnail(file);
       if (scaled) return { title, width: scaled.width, height: scaled.height, layerCount: 1, thumbnailSource: scaled.pixels };
       // Decode straight to the thumbnail edge — the handle keeps the full pixels.

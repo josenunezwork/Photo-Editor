@@ -25,6 +25,8 @@ const MAX_IFD_ENTRIES = 4_096;
 const BLOCK_HEADER = 'Adobe Photoshop Document Data Block\0';
 /** The TIFF decoder's own ceiling: wider files never reach the layer reader. */
 const MAX_DIMENSION = 32_767;
+/** Per-channel slack, in 8-bit premultiplied levels, between our stack composite and Photoshop's. */
+const COMPOSITE_TOLERANCE = 3;
 
 /** The layer records of a layered TIFF, plus the first-image facts that decide whether they are usable. */
 export interface TiffPhotoshopLayerBlock {
@@ -192,8 +194,8 @@ export function wrapLayerInfoAsPsd(layerInfo: Uint8Array, width: number, height:
 
 /**
  * The layers of a layered TIFF, or `null` to open the flat image. Never throws for file content:
- * every parse doubt (unsupported variant, corrupt records, a reader error, no raster layer, a size
- * that disagrees with the first image) is a `null`.
+ * every parse doubt (unsupported variant, corrupt records, a reader error, a lossy reader warning, no
+ * raster layer, a visible stack that does not composite to the first image) is a `null`.
  */
 export async function readTiffPhotoshopLayers(bytes: Uint8Array, documentName: string): Promise<TiffLayeredImage | null> {
   const block = findTiffPhotoshopLayerBlock(bytes);
@@ -204,13 +206,86 @@ export async function readTiffPhotoshopLayers(bytes: Uint8Array, documentName: s
     const psd = wrapLayerInfoAsPsd(block.layerInfo, decoded.width, decoded.height);
     const { parsePhotoshopBuffer } = await loadPhotoshop();
     const parsed = parsePhotoshopBuffer(psd, { documentName });
-    if (parsed.header.width !== decoded.width || parsed.header.height !== decoded.height) return null;
-    // The reader substitutes its own composite when no raster layer survives; that one is the stand-in.
-    if (parsed.warnings.some((warning) => warning.code === 'composite-fallback')) return null;
+    // Any lossy reader warning means the layers would not reproduce the file (an omitted adjustment, fill
+    // opacity, an unsupported effect, the reader's own composite stand-in); the flat first image is exact.
+    if (parsed.warnings.some((warning) => warning.severity === 'lossy' && warning.code !== 'color-profile-assumed')) return null;
     if (!parsed.document.layers.some((layer) => layer.type === 'raster')) return null;
     const composite = { width: decoded.width, height: decoded.height, data: decoded.data };
-    return { parsed: { ...parsed, compositeAsset: composite }, composite };
+    // Tools that re-render the first image can copy tag 37724 through unchanged; stale layers are not used.
+    if (!layersMatchComposite(parsed, composite)) return null;
+    // The stored name is the title the flat path would store, not the PSD reader's sanitised one.
+    const document = { ...parsed.document, name: documentName };
+    return { parsed: { ...parsed, document, compositeAsset: composite }, composite };
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the visible layer stack composites to the TIFF's first image. Only stacks this can draw
+ * exactly are judged (normal-blend rasters at whole-pixel offsets, no mask, clip, effect or transform,
+ * inside pass-through or opaque normal groups); anything else is a doubt and returns false. Works one
+ * row at a time, so the extra memory is one float row.
+ */
+export function layersMatchComposite(
+  parsed: Pick<ParsedPhotoshopDocument, 'document' | 'layerAssets'>,
+  composite: { readonly width: number; readonly height: number; readonly data: Uint8Array },
+): boolean {
+  const { width, height, data } = composite;
+  const byId = new Map(parsed.document.layers.map((layer) => [layer.id, layer]));
+  const shown = (id: string | null, depth: number): boolean => {
+    if (id === null) return true;
+    const layer = byId.get(id);
+    return layer !== undefined && depth < 256 && layer.visible && shown(layer.parentId, depth + 1);
+  };
+  const painted: { x: number; y: number; w: number; h: number; opacity: number; data: Uint8Array }[] = [];
+  // Document layers run bottom to top, so painting in array order is Photoshop's order.
+  for (const layer of parsed.document.layers) {
+    if (!shown(layer.id, 0)) continue;
+    if (layer.type === 'group') {
+      if (layer.opacity !== 1 || (layer.blendMode !== 'pass-through' && layer.blendMode !== 'normal')) return false;
+      if (layer.hasMask || layer.effects.length > 0 || layer.styles.length > 0 || layer.clipToBelow) return false;
+      continue;
+    }
+    if (layer.type !== 'raster' || layer.blendMode !== 'normal') return false;
+    if (layer.hasMask || layer.clipToBelow || layer.blendIf || layer.quad || layer.rotation !== 0) return false;
+    if (layer.effects.length > 0 || layer.styles.length > 0) return false;
+    const asset = parsed.layerAssets[layer.id];
+    if (!asset || asset.data.length !== asset.width * asset.height * 4) return false;
+    if (layer.size.w !== asset.width || layer.size.h !== asset.height) return false;
+    if (!Number.isInteger(layer.offset.x) || !Number.isInteger(layer.offset.y)) return false;
+    painted.push({ x: layer.offset.x, y: layer.offset.y, w: asset.width, h: asset.height, opacity: layer.opacity, data: asset.data });
+  }
+  const row = new Float32Array(width * 4);
+  for (let y = 0; y < height; y += 1) {
+    row.fill(0);
+    for (const layer of painted) {
+      const ly = y - layer.y;
+      if (ly < 0 || ly >= layer.h) continue;
+      const from = Math.max(0, layer.x);
+      const to = Math.min(width, layer.x + layer.w);
+      for (let x = from; x < to; x += 1) {
+        const at = (ly * layer.w + (x - layer.x)) * 4;
+        const alpha = (layer.data[at + 3]! / 255) * layer.opacity;
+        if (alpha === 0) continue;
+        const out = x * 4;
+        const keep = 1 - alpha;
+        // Premultiplied source-over, in 0..255 units.
+        row[out] = layer.data[at]! * alpha + row[out]! * keep;
+        row[out + 1] = layer.data[at + 1]! * alpha + row[out + 1]! * keep;
+        row[out + 2] = layer.data[at + 2]! * alpha + row[out + 2]! * keep;
+        row[out + 3] = 255 * alpha + row[out + 3]! * keep;
+      }
+    }
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+      const out = x * 4;
+      const alpha = data[at + 3]!;
+      if (Math.abs(alpha - row[out + 3]!) > COMPOSITE_TOLERANCE) return false;
+      for (let channel = 0; channel < 3; channel += 1) {
+        if (Math.abs((data[at + channel]! * alpha) / 255 - row[out + channel]!) > COMPOSITE_TOLERANCE) return false;
+      }
+    }
+  }
+  return true;
 }

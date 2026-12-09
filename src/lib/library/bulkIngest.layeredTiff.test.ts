@@ -38,10 +38,17 @@ describe('project import of a TIFF with Photoshop layers', () => {
     for (const layer of snap.document.layers) expect(snap.readLayerPixels(layer)?.width).toBe(decoded.width);
   });
 
-  it('reports the layer count on a linked file (handle surface)', async () => {
+  it('a linked file stays one flat image (handle surface), as the editor still opens it', async () => {
+    // The editor, export and grid read a linked TIFF flat, and duplicate scans read layerCount > 1 on a
+    // handle as edited, so the handle row must not claim layers it never opens.
     const meta = await readHandleMeta(new File([layeredBytes], 'poster.tif'), 'raster');
-    expect(meta).toMatchObject({ title: 'poster', width: 240, height: 160, layerCount: 2 });
-    expect(meta.thumbnailSource?.width).toBe(240);
+    expect(meta).toMatchObject({ title: 'poster', width: 240, height: 160, layerCount: 1 });
+  });
+
+  it('the stored document is named after the title, as the flat path names it', async () => {
+    const snap = await readSnapshot(new File([layeredBytes], 'shelf (2) #3.final.psd.tif'), 'raster');
+    expect(snap.document.layers).toHaveLength(2);
+    expect(snap.document.name).toBe(snap.title);
   });
 
   it('a damaged layer block imports the flat image as before', async () => {

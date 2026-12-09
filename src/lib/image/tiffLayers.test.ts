@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { initializeCanvas } from 'ag-psd';
+import { initializeCanvas, writePsd } from 'ag-psd';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { decodeTiff } from './tiffDecoder';
+import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '../../../scripts/bench/compat/writers';
 import { findTiffPhotoshopLayerBlock, readTiffPhotoshopLayers, tiffHasPhotoshopLayerTag, wrapLayerInfoAsPsd } from './tiffLayers';
 
 // The compatibility corpus is procedural (scripts/bench/compat/makeCorpus.ts), not photo data.
@@ -116,5 +117,57 @@ describe('Photoshop layers in a TIFF (tag 37724)', () => {
     expect(() => wrapLayerInfoAsPsd(new Uint8Array(4), 40_000, 1)).toThrow(RangeError);
     // 3 channels x (2-byte count + 2 bytes per 128-pixel run) per row, plus fixed headers.
     expect(wrapLayerInfoAsPsd(new Uint8Array(4), 256, 2).length).toBe(26 + 16 + 4 + 4 + 2 + 6 * 2 + 6 * 4);
+  });
+
+  // A tool that re-renders the first image (resize, crop, recolour) may copy tag 37724 through untouched.
+  describe('the layers must describe the first image', () => {
+    const solid = (width: number, height: number, rgba: readonly number[]) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let index = 0; index < width * height; index += 1) data.set(rgba, index * 4);
+      return { width, height, data, colorSpace: 'srgb' } as ImageData;
+    };
+    /** A big-endian RGBA TIFF whose first image is `flat` and whose tag 37724 holds `children`. */
+    const layeredTiff = (width: number, height: number, flat: readonly number[], children: unknown[], psdWidth = width, psdHeight = height) => {
+      const psd = writePsd({ width: psdWidth, height: psdHeight, imageData: solid(psdWidth, psdHeight, [0, 0, 0, 255]), children } as never, { generateThumbnail: false });
+      const samples = new Uint8Array(solid(width, height, flat).data);
+      return writeTiff({ width, height, bitsPerSample: 8, photometric: 2, samplesPerPixel: 4, extraAlpha: 1, samples, compression: 8, bigEndian: true, imageSourceData: photoshopImageSourceData(psdLayerInfo(new Uint8Array(psd))) } as never);
+    };
+    const base = (rgba: readonly number[], extra: Record<string, unknown> = {}) => ({ name: 'Base', top: 0, left: 0, imageData: solid(60, 40, rgba), ...extra });
+
+    it('stale layers from a larger original fall back', async () => {
+      const bytes = layeredTiff(60, 40, [0, 0, 255, 255], [{ name: 'Old', top: 0, left: 0, imageData: solid(240, 160, [0, 255, 0, 255]) }], 240, 160);
+      expect(await readTiffPhotoshopLayers(bytes, 'x')).toBeNull();
+    });
+
+    it('same-size layers that do not composite to the first image fall back', async () => {
+      expect(await readTiffPhotoshopLayers(layeredTiff(60, 40, [0, 0, 255, 255], [base([0, 255, 0, 255])]), 'x')).toBeNull();
+    });
+
+    it('layers that composite to the first image are kept, opacity and offsets included', async () => {
+      // Red at 50% over blue: Photoshop's flattened pixel is (128, 0, 127).
+      const children = [base([0, 0, 255, 255]), { name: 'Half', top: 10, left: 20, opacity: 128 / 255, imageData: solid(20, 10, [255, 0, 0, 255]) }];
+      const psd = writePsd({ width: 60, height: 40, imageData: solid(60, 40, [0, 0, 0, 255]), children } as never, { generateThumbnail: false });
+      const flat = new Uint8Array(solid(60, 40, [0, 0, 255, 255]).data);
+      for (let y = 10; y < 20; y += 1) for (let x = 20; x < 40; x += 1) flat.set([128, 0, 127, 255], (y * 60 + x) * 4);
+      const bytes = writeTiff({ width: 60, height: 40, bitsPerSample: 8, photometric: 2, samplesPerPixel: 4, extraAlpha: 1, samples: flat, compression: 8, bigEndian: true, imageSourceData: photoshopImageSourceData(psdLayerInfo(new Uint8Array(psd))) } as never);
+      const result = await readTiffPhotoshopLayers(bytes, 'x');
+      expect(result?.parsed.document.layers.map((layer) => layer.name)).toEqual(['Base', 'Half']);
+    });
+
+    it('a layer stack the reader cannot represent (a lossy warning) falls back', async () => {
+      const stacks: Record<string, unknown[]> = {
+        adjustment: [base([10, 20, 30, 255]), { name: 'Invert', adjustment: { type: 'invert' } }],
+        fill: [base([10, 20, 30, 255]), base([200, 20, 30, 255], { name: 'Top', fillOpacity: 0 })],
+        satin: [base([10, 20, 30, 255], { effects: { satin: { enabled: true, size: { units: 'Pixels', value: 5 }, distance: { units: 'Pixels', value: 5 }, color: { r: 255, g: 0, b: 0 }, opacity: 1, angle: 10, blendMode: 'multiply' } } })],
+      };
+      for (const [name, children] of Object.entries(stacks)) {
+        expect([name, await readTiffPhotoshopLayers(layeredTiff(60, 40, [10, 20, 30, 255], children), 'x')]).toEqual([name, null]);
+      }
+    });
+  });
+
+  it('the document is named exactly as given, as the flat path names it', async () => {
+    const result = await readTiffPhotoshopLayers(layered, 'shelf (2) #3.final.psd');
+    expect(result?.parsed.document.name).toBe('shelf (2) #3.final.psd');
   });
 });
