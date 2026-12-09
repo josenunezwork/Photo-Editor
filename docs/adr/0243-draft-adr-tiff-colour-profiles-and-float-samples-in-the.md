@@ -1,4 +1,4 @@
-# Draft ADR: TIFF colour profiles and float samples in the decoder, and straight APNG readback
+# ADR 0243 — Draft ADR: TIFF colour profiles and float samples in the decoder, and straight APNG readback
 
 Status: draft (lane compat-r3, 2026-12-06). Builds on `draft-compat-r1.md` and `draft-compat-corpus2.md`.
 

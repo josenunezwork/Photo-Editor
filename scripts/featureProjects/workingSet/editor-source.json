@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9aefe4aa2e6b49ecd0905a7c4d5e27a07429dcaf",
-  "editorRevision": "9aefe4aa2e6b49ecd0905a7c4d5e27a07429dcaf",
+  "qualifiedBase": "8926b721454c8559ba101569cbc5fcbe3da8e954",
+  "editorRevision": "8926b721454c8559ba101569cbc5fcbe3da8e954",
   "files": [
     {
       "path": "index.html",
@@ -5841,8 +5841,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "bfc00e6b084ba99816ee6ddfe904f2e21febf714f6812bd0e845c931fd33abab",
-      "bytes": 14613
+      "sha256": "28ba0c4d2ab3c70c6f25dc786e6e66c4333550ab213e5b9b5892eaa9cdfd8c98",
+      "bytes": 14643
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -8586,8 +8586,8 @@
     },
     {
       "path": "src/lib/image/colorProfile.ts",
-      "sha256": "49b95fd8515e100c2ccffb0b408bc63d2d23d93bbc8e8d7d90753e7e7e6defff",
-      "bytes": 12457
+      "sha256": "d7aceb6c4e35b60c4f698d10a6c743221f1ff506998cb1670fe571d16a800b99",
+      "bytes": 13344
     },
     {
       "path": "src/lib/image/decode.worker.ts",
@@ -8596,8 +8596,8 @@
     },
     {
       "path": "src/lib/image/decodeImageSurface.ts",
-      "sha256": "1453eb2a4f626b46d6cd8d2ac68036af1226ba1fff3be29b381fc3413556a361",
-      "bytes": 5032
+      "sha256": "6696e474b5e3b656c1294a649c698fca79ba64c11946a460b4485d883b8b78cc",
+      "bytes": 5786
     },
     {
       "path": "src/lib/image/decodeWorkerClient.ts",
@@ -8701,8 +8701,18 @@
     },
     {
       "path": "src/lib/image/tiffDecoder.ts",
-      "sha256": "cf36f8b54fc0ff86f5e1990d868d96c012bfc93c52fd186d3683f4bdd45d7e13",
-      "bytes": 25783
+      "sha256": "1083363d85fd0972fa56f264470f0450d0fc04c5ede440e029e78aa2bc62c52c",
+      "bytes": 29586
+    },
+    {
+      "path": "src/lib/image/tiffIcc.testing.ts",
+      "sha256": "3cc47c5b3fdec229f7580ac993ac3289a10eb68c288b65fadb2c02d8d7502416",
+      "bytes": 3478
+    },
+    {
+      "path": "src/lib/image/tiffIcc.ts",
+      "sha256": "0862945e4f87dfdc41d29a02172f6919522afc406365658401bd08e44bbcbfb9",
+      "bytes": 12394
     },
     {
       "path": "src/lib/layer/bakedFilterTarget.ts",

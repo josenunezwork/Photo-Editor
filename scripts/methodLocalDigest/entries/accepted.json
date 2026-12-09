@@ -425,7 +425,7 @@
     {
       "file": "src/lib/image/colorProfile.ts",
       "row": "49b95fd8515e100c2ccffb0b408bc63d2d23d93bbc8e8d7d90753e7e7e6defff",
-      "accepted": "49b95fd8515e100c2ccffb0b408bc63d2d23d93bbc8e8d7d90753e7e7e6defff"
+      "accepted": "d7aceb6c4e35b60c4f698d10a6c743221f1ff506998cb1670fe571d16a800b99"
     },
     {
       "file": "src/lib/image/decode.worker.ts",
@@ -435,7 +435,7 @@
     {
       "file": "src/lib/image/decodeImageSurface.ts",
       "row": "1453eb2a4f626b46d6cd8d2ac68036af1226ba1fff3be29b381fc3413556a361",
-      "accepted": "1453eb2a4f626b46d6cd8d2ac68036af1226ba1fff3be29b381fc3413556a361"
+      "accepted": "6696e474b5e3b656c1294a649c698fca79ba64c11946a460b4485d883b8b78cc"
     },
     {
       "file": "src/lib/image/decodeWorkerClient.ts",
@@ -696,6 +696,10 @@
       "file": "src/engine/ops/presets.ts",
       "row": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae",
       "accepted": "2d4b140db7ab1763c68ad911784aad38d4f000b7edd0739b42f94597b642c0ae"
+    },
+    {
+      "file": "src/lib/image/tiffIcc.ts",
+      "accepted": "0862945e4f87dfdc41d29a02172f6919522afc406365658401bd08e44bbcbfb9"
     }
   ]
 }

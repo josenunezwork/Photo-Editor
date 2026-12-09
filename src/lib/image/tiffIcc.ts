@@ -7,7 +7,7 @@
  * D50 colorants to PCS XYZ, the Bradford-adapted XYZ(D50) -> linear sRGB matrix, clip, sRGB encode.
  * That is what LittleCMS and skcms do for these profiles. LUT-based (A2B*) data, Lab PCS and
  * CMYK/other colour spaces are not converted: the decoder keeps its untagged reading and reports a
- * warning. Why a pure transform and not the browser's colour management: docs/adr/draft-compat-r3.md.
+ * warning. Why a pure transform and not the browser's colour management: docs/adr/0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md.
  *
  * A profile that is sRGB to within half an 8-bit level is reported as `srgb` and not applied, so
  * TIFFs tagged sRGB decode byte-identically to the untagged reading.
