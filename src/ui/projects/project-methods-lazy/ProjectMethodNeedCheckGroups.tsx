@@ -63,6 +63,8 @@ import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
 import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
+import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
+import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethodKeepMyEditCopy';
 
 interface DecisionContext {
   readonly project: LibraryProject;
@@ -328,16 +330,6 @@ function isRowKeepSizeEligible(
   const minFill = lookDefinition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
   return Math.max(source.width / bandW, source.height / bandH) >= minFill;
 }
-
-const EDITED_COPY = {
-  keepMyEdit: 'Keep my edit',
-  keepMyEditHelp: 'Counts your own edit of this photo as the fix. Nothing is saved or changed.',
-  keepFailed: 'Your edit could not be kept on this device. Nothing changed.',
-  fixedSection: (count: number) => `Fixed by you (${count})`,
-  fixedNote: 'You edited these after the run and kept your edit.',
-  fixedPill: 'Fixed by you',
-  takeBack: 'Take back',
-} as const;
 
 export function focusProjectMethodResultCard(card: HTMLElement): void {
   const details = card.closest<HTMLDetailsElement>('details');
@@ -1250,6 +1242,7 @@ export function ProjectMethodNeedCheckGroups({
             </summary>
             <div className="grid gap-2 pt-1">
               <p className="pl-5 text-[13px] text-secondary">{group.fix}</p>
+              {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails /> : null}
               {isMarginTextGroup ? (
                 <div className="grid gap-2" data-project-method-margin-marks-review="true">
                   {currentMarginScan?.loading || !scannedMarginMarks ? (
