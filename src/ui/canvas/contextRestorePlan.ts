@@ -180,6 +180,57 @@ export function contextCheckpointDelayMs(
 }
 
 /**
+ * How long after the last viewport gesture a checkpoint waits, so the
+ * synchronous GPU readback never lands in the middle of a pan or zoom.
+ */
+export const CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS = 1200;
+/** Re-check interval while a pan, pinch or edit gesture is still held. */
+export const CONTEXT_CHECKPOINT_GESTURE_POLL_MS = 250;
+
+/**
+ * Milliseconds to wait before trying the checkpoint again, or 0 to take it now.
+ * A held gesture is polled; a recent viewport gesture waits only for what is
+ * left of its quiet window, not a flat second, so the first checkpoint of a
+ * newly opened document is not pushed out to several seconds.
+ */
+export function contextCheckpointDeferMs(input: {
+  readonly now: number;
+  readonly lastViewportActivityAt: number;
+  readonly gestureActive: boolean;
+}): number {
+  if (input.gestureActive) return CONTEXT_CHECKPOINT_GESTURE_POLL_MS;
+  const quietFor = input.now - input.lastViewportActivityAt;
+  if (!(quietFor < CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS)) return 0;
+  return Math.max(1, Math.ceil(CONTEXT_CHECKPOINT_VIEWPORT_QUIET_MS - quietFor));
+}
+
+export interface ContextViewportSample {
+  readonly panX: number;
+  readonly panY: number;
+  readonly zoom: number;
+  /** The document the viewport belongs to; null with no document. */
+  readonly documentId: string | null;
+}
+
+/**
+ * True when a viewport change is the person moving the view (pan, wheel or
+ * pinch zoom, a zoom command), which is what a checkpoint must not interrupt.
+ * The fit a newly opened or switched-to document gets, and the re-fit of a
+ * view that still follows the canvas box, are the editor's own moves: counting
+ * them held the first checkpoint back by seconds after every open.
+ */
+export function viewportChangeIsUserActivity(
+  previous: ContextViewportSample | null,
+  next: ContextViewportSample,
+  followsCanvas: boolean,
+): boolean {
+  if (!previous) return false;
+  if (previous.panX === next.panX && previous.panY === next.panY && previous.zoom === next.zoom) return false;
+  if (previous.documentId !== next.documentId) return false;
+  return !followsCanvas;
+}
+
+/**
  * True while the editor store is owned by something a fallback must not
  * publish under: an unsettled opacity or effect draft, or a held
  * document-isolation lease. Also keeps such a state out of a checkpoint.

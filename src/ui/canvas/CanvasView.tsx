@@ -104,7 +104,7 @@ import {
   type EngineErrorState,
 } from './engineErrorCopy';
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
-import { contextCheckpointDelayMs, contextRestoreStoreBusy } from './contextRestorePlan';
+import { contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -1598,7 +1598,7 @@ export function CanvasView() {
   const [cullModeAttempt, setCullModeAttempt] = useState(0);
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
-  const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
+  const previousViewportRef = useRef<ContextViewportSample | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
   const pendingPaintFlushRef = useRef<(() => void) | null>(null);
@@ -3613,17 +3613,12 @@ export function CanvasView() {
   prefersReducedMotionRef.current = prefersReducedMotion;
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
-  if (
-    previousViewportRef.current
-    && (
-      previousViewportRef.current.panX !== viewport.panX
-      || previousViewportRef.current.panY !== viewport.panY
-      || previousViewportRef.current.zoom !== viewport.zoom
-    )
-  ) {
+  // Only the person's own view moves count; the fit of a newly landed document does not.
+  const viewportSample: ContextViewportSample = { panX: viewport.panX, panY: viewport.panY, zoom: viewport.zoom, documentId: document?.id ?? null };
+  if (viewportChangeIsUserActivity(previousViewportRef.current, viewportSample, useEditorStore.getState().viewportFollowsCanvas)) {
     lastViewportActivityAtRef.current = Date.now();
   }
-  previousViewportRef.current = viewport;
+  previousViewportRef.current = viewportSample;
 
   useEffect(() => {
     let frame = 0;
@@ -5733,14 +5728,16 @@ export function CanvasView() {
 
     let timer = 0;
     const runOrDefer = () => {
-      if (
-        canvasInteractionState.panRef.current !== null
-        || pinchRef.current !== null
-        || sourceDocumentEditIsActive()
-        || useEditorStore.getState().automationDocumentIsolationActive
-        || Date.now() - lastViewportActivityAtRef.current < 1200
-      ) {
-        timer = window.setTimeout(runOrDefer, 1000);
+      const deferMs = contextCheckpointDeferMs({
+        now: Date.now(),
+        lastViewportActivityAt: lastViewportActivityAtRef.current,
+        gestureActive: canvasInteractionState.panRef.current !== null
+          || pinchRef.current !== null
+          || sourceDocumentEditIsActive()
+          || useEditorStore.getState().automationDocumentIsolationActive,
+      });
+      if (deferMs > 0) {
+        timer = window.setTimeout(runOrDefer, deferMs);
         return;
       }
       void autosaveRecovery();
