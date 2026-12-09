@@ -846,7 +846,7 @@ function textStyleLabel(bold: boolean, italic: boolean): string {
 
 /**
  * The tonal range a Dodge/Burn stroke targets, in the words its own ToggleGroup
- * renders. Kept module-private beside `blendModeLabel`: nothing outside this
+ * renders. Kept module-private: nothing outside this
  * module prints the range.
  */
 const DODGE_BURN_RANGE_LABELS: Record<DodgeBurnRange, string> = {
@@ -865,15 +865,6 @@ export const LIQUIFY_MODE_LABELS: Record<LiquifyMode, string> = {
   shrink: 'Shrink',
   twirl: 'Twirl',
 };
-
-function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
-  const legacyPrefix = 'legacy-';
-  const legacy = mode.startsWith(legacyPrefix);
-  const baseMode = legacy ? mode.slice(legacyPrefix.length) : mode;
-  const words = baseMode.split('-').map((word) => word.slice(0, 1).toUpperCase() + word.slice(1));
-
-  return (legacy ? 'Legacy ' : '') + words.join(' ');
-}
 
 // ── 5. Paint Status Chips ────────────────────────────────────────────────────
 
