@@ -24,7 +24,12 @@ jobs:
   static:
     runs-on: ubuntu-latest
     steps:
+      # Full history, blobs on demand: docs:check resolves retired source pins
+      # at their recorded commit with `git show <sha>:<path>`.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Use Node.js 24.20.0
         uses: actions/setup-node@v4

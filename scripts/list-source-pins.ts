@@ -1414,8 +1414,12 @@ async function productionSourceFiles(repositoryRoot: string): Promise<Set<string
     && !path.includes('.spec.')));
 }
 
-/** Retired evaluator source stays inspectable in the committed pre-retirement tree. */
-const RETIRED_SOURCE_REVISION = 'f9d5487a858bab850c1fa0a7448f195dbf9fc520';
+/**
+ * Retired evaluator source stays inspectable in the committed pre-retirement tree. This is main's copy of
+ * that commit (a history rewrite left the original, f9d5487a, on no branch; the two trees are identical),
+ * so a full-history clone holds it without fetching unreachable objects by hash.
+ */
+export const RETIRED_SOURCE_REVISION = '0f7fcb2113f2c78b75fb8f957240aefb8e018542';
 const RETIRED_SOURCE_SHA256: Readonly<Record<string, string>> = {
   'playwright.agent-live.config.ts': 'c03387cf989be9be2795c631d66b5d1b90f1ebc7d2c7d6b02351eb4b0d0f1257',
   'scripts/agent-run-live-admission.ts': '22947c16ee984ef82372ba7ee4b7cd8218c9fe6c88014b852716553f62b3d803',
