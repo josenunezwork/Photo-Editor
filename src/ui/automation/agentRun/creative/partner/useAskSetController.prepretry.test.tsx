@@ -272,3 +272,102 @@ it('a retried photo gets the same blur check as the rest of the set', async () =
   expect(result.current.view.tiles[0]).toMatchObject({ skipped: true });
   expect(result.current.view.tiles[1]).toMatchObject({ skipped: true });
 });
+
+it('a retried photo comes out with the whole-set words given while it was in error', async () => {
+  storage.composite = (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    return pixelsOf(150);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', prepRetry: true });
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  const t1 = result.current.view.tiles[0]!;
+  expect(t1.warmthScore).toBeGreaterThan(0);
+
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  const t2 = result.current.view.tiles[1]!;
+  expect(t2.warmthScore).toBe(t1.warmthScore);
+  expect(t2.brightnessScore).toBe(t1.brightnessScore);
+});
+
+it('a retried photo comes out with the whole-set words given while it was retrying', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) await hold.opened;
+    return pixelsOf(150);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  await act(() => result.current.handleFollowUp('make them all warmer'));
+  const t1 = result.current.view.tiles[0]!;
+  expect(t1.warmthScore).toBeGreaterThan(0);
+
+  hold.open();
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  expect(result.current.view.tiles[1]!.warmthScore).toBe(t1.warmthScore);
+});
+
+it('Stop during a Retry puts the photo back to its error at once, while its read is still running', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) {
+      await hold.opened;
+      return pixelsOf(30);
+    }
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+
+  // The held read is NOT released: Stop alone must clear the spinner.
+  act(() => result.current.stop());
+  expect(result.current.view.tiles[1]).toMatchObject({
+    status: 'error', prepRetry: true, checked: false, note: ASK_SET_COPY.previewFailed,
+  });
+
+  // Retry is accepted again at once and drafts the photo.
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready' }));
+  expect(storage.calls.get('tile-2')).toBe(3);
+  const landed = result.current.view.tiles[1]!;
+
+  // The stopped Retry's late read changes nothing.
+  await act(async () => {
+    hold.open();
+    await new Promise(resolve => setTimeout(resolve, 30));
+  });
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'ready', afterUrl: landed.afterUrl, note: landed.note });
+});
+
+it('a typed skip during a Retry that then fails keeps its skip note', async () => {
+  const hold = gate();
+  storage.composite = async (id, call) => {
+    if (id === 'tile-2' && call === 1) throw new Error('read failed');
+    if (id === 'tile-2' && call === 2) {
+      await hold.opened;
+      throw new Error('read failed again');
+    }
+    return pixelsOf(200);
+  };
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(brighter()));
+  act(() => { expect(result.current.retryTile(result.current.view.tiles[1]!.id)).toBe(true); });
+  await waitFor(() => expect(storage.calls.get('tile-2')).toBe(2));
+  await act(() => result.current.handleFollowUp('skip #2'));
+  const skipNote = result.current.view.tiles[1]!.note;
+  expect(result.current.view.tiles[1]).toMatchObject({ skipped: true });
+
+  await act(async () => {
+    hold.open();
+    await new Promise(resolve => setTimeout(resolve, 30));
+  });
+  expect(result.current.view.tiles[1]).toMatchObject({ status: 'error', skipped: true, checked: false, note: skipNote });
+});
