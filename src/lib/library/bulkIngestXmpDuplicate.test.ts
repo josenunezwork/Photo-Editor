@@ -134,6 +134,13 @@ describe('setting a sideways record upright', () => {
     expect(after.documents.find((d) => d.id === 'd2')).toMatchObject({ width: 10, height: 20, thumbnail: null });
   });
 
+  it('advances project.updatedAt like every other project write, so sync fences see the change', async () => {
+    stubDb();
+    await saveProject(project(2400, 1600));
+    await reconcileSidewaysRecord('p1', fix, NEW_THUMB);
+    expect((await loadProject('p1'))!.updatedAt).toBeGreaterThan(2);
+  });
+
   it('a stop after the thumbnail write is finished by the next run', async () => {
     stubDb();
     await saveProject(project(2400, 1600));

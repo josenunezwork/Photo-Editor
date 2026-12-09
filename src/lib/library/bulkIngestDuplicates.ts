@@ -7,6 +7,7 @@
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
 import type { PixelBuffer } from '@/lib/export/encode';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { parseImageMetadataDimensionsFromPrefix, type ProbedImageDimensions } from '@/lib/image/fastHeaderProbe';
 import { JPEG_XMP_ORIENTATION_HEAD_BYTES, jpegXmpOnlyOrientation } from '@/lib/image/jpegXmpOrientation';
 import { createId, type Layer } from '@/model/Layer';
 
@@ -26,6 +27,7 @@ import {
   type LoadedProjectDocumentSnapshot,
 } from './projectDocuments';
 import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
+import { isProjectPhotoOpenInThisTab, withProjectPhotoWrite } from './projectPhotoOpenLock';
 import type { LibraryDocumentRef } from './types';
 
 /** Maximum stored candidates (handles and untouched snapshots combined) read per dropped file before importing. */
@@ -34,7 +36,7 @@ export const MAX_DUPLICATE_CANDIDATE_READS = 8;
 /** A lowercase hex SHA-256, the only shape a stored source or composite hash may take. */
 export const SOURCE_BYTE_HASH_PATTERN = /^[0-9a-f]{64}$/u;
 
-type ExistingPhotoCandidate =
+export type ExistingPhotoCandidate =
   | {
       readonly kind: 'handle';
       readonly docId: string;
@@ -313,6 +315,8 @@ export interface SidewaysRecordFix {
   readonly meta: HandleMeta;
   /** Set when the record is a stored snapshot: its proven untouched import head and the file to decode upright. */
   readonly snapshot?: SidewaysSnapshotHead;
+  /** The snapshot candidate that proved the record, so a correction can hand later copies the upright row. */
+  readonly proven?: Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>;
 }
 
 /** The untouched import snapshot a sideways snapshot record holds, as proven against the file. */
@@ -326,11 +330,53 @@ export interface SidewaysSnapshotHead {
   readonly decodeWorker?: ImageWorkerDecoder;
 }
 
-/** True when the file is a JPEG whose only orientation is an XMP tiff:Orientation of 5–8 (a quarter turn). */
-async function hasXmpOnlyQuarterTurn(file: File): Promise<boolean> {
+/**
+ * The JPEG's own frame size (its SOF, before any orientation) when its only orientation is an XMP
+ * tiff:Orientation of 5–8 (a quarter turn); null otherwise. A record stored sideways holds exactly
+ * this size, so which copy is sideways is read from the file, never from what a decoder returns.
+ */
+async function xmpQuarterTurnFrame(file: File): Promise<ProbedImageDimensions | null> {
   const head = new Uint8Array(await file.slice(0, JPEG_XMP_ORIENTATION_HEAD_BYTES).arrayBuffer());
   const orientation = jpegXmpOnlyOrientation(head);
-  return orientation !== null && orientation >= 5;
+  if (orientation === null || orientation < 5) return null;
+  return parseImageMetadataDimensionsFromPrefix(head, file.size);
+}
+
+/** True when `stored` is the file's sideways frame and `decoded` is that frame turned a quarter. */
+async function isStoredSidewaysFrame(
+  file: File,
+  stored: { readonly width: number; readonly height: number },
+  decoded: { readonly width: number; readonly height: number },
+): Promise<boolean> {
+  if (decoded.width !== stored.height || decoded.height !== stored.width) return false;
+  const frame = await xmpQuarterTurnFrame(file);
+  return frame !== null && frame.width === stored.width && frame.height === stored.height;
+}
+
+/**
+ * Snapshot candidates a correction in this tab set upright, keyed by the candidate that proved the sideways
+ * row. A later copy of the file in the same batch, or a later drop that still lists the old row,
+ * tries the upright candidate first; it is proven against storage like any other, so a stale entry
+ * only costs one failed read.
+ */
+const MAX_RECONCILED_CANDIDATES = 256;
+const reconciledCandidates = new Map<string, Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>>();
+
+function candidateKey(candidate: Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>): string {
+  return JSON.stringify([candidate.docId, candidate.tileDocumentId, candidate.revision, candidate.compositeHash, candidate.width, candidate.height]);
+}
+
+function rememberReconciledCandidate(
+  proven: Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>,
+  upright: Extract<ExistingPhotoCandidate, { kind: 'snapshot' }>,
+): void {
+  reconciledCandidates.delete(candidateKey(proven));
+  reconciledCandidates.set(candidateKey(proven), upright);
+  while (reconciledCandidates.size > MAX_RECONCILED_CANDIDATES) {
+    const oldest = reconciledCandidates.keys().next();
+    if (oldest.done) break;
+    reconciledCandidates.delete(oldest.value);
+  }
 }
 
 /**
@@ -357,11 +403,14 @@ export async function reconcileSidewaysRecord(
     && doc.height === fix.storedHeight
   );
   if (thumbnail) await replaceProjectDocumentThumbnail(projectId, fix.docId, stillSideways, thumbnail);
+  const now = Date.now();
   await mutateProject(projectId, (project) => {
     const matches = project.documents.filter((doc) => doc.id === fix.docId);
     if (matches.length !== 1 || !stillSideways(matches[0]!)) return null;
     return {
       ...project,
+      // Like every project write, so sync and expected-updatedAt fences read before it see the change.
+      updatedAt: Math.max(now, project.updatedAt + 1),
       documents: project.documents.map((doc) => (doc.id === fix.docId
         ? { ...doc, width: fix.meta.width, height: fix.meta.height }
         : doc)),
@@ -398,6 +447,11 @@ function holdsSidewaysSnapshot(doc: LibraryDocumentRef, fix: SidewaysRecordFix, 
  * same untouched sideways import. The old head is journaled like any replaced head. A stop before the
  * row write leaves the row sideways, so the next add of the file proves it again and finishes; the
  * unreferenced fresh snapshot stays under its provisioning reservation for tile maintenance.
+ *
+ * Refused (the row stays sideways for a later add) when: no thumbnail could be made, so the record
+ * never turns upright with a sideways thumbnail; the photo is open in an editor in this or another
+ * tab (the row write runs under the photo write gate every head writer takes); the project is in
+ * Recently deleted; or the stored size is not the file's own sideways frame.
  */
 async function reconcileSidewaysSnapshot(
   projectId: string,
@@ -405,6 +459,8 @@ async function reconcileSidewaysSnapshot(
   head: SidewaysSnapshotHead,
   thumbnail: string | null,
 ): Promise<void> {
+  if (!thumbnail) return;
+  if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return;
   const current = await readCurrentProjectDocuments(projectId);
   const matches = current?.filter((doc) => doc.id === fix.docId) ?? [];
   if (matches.length !== 1 || !holdsSidewaysSnapshot(matches[0]!, fix, head)) return;
@@ -413,7 +469,8 @@ async function reconcileSidewaysSnapshot(
   const composite = snap.composite;
   if (!composite || !isUntouchedImportSnapshot(snap)) return;
   const { width, height, revision } = snap.document;
-  if (width !== fix.storedHeight || height !== fix.storedWidth) return;
+  const stored = { width: fix.storedWidth, height: fix.storedHeight };
+  if (!await isStoredSidewaysFrame(head.file, stored, { width, height })) return;
   if (!Number.isSafeInteger(revision) || revision < 0) return;
   const compositeHash = await computeCompositeHash(composite);
   if (compositeHash === undefined || !SOURCE_BYTE_HASH_PATTERN.test(compositeHash)) return;
@@ -427,18 +484,23 @@ async function reconcileSidewaysSnapshot(
   const provisioning = freshProjectSnapshotProvisioning(saved);
   let result = null as ProjectMutationResult | null;
   try {
-    result = await mutateProjectTileReferences(projectId, (project) => {
+    const now = Date.now();
+    const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProjectTileReferences(projectId, (project) => {
+      if (project.deletedAt !== undefined) return null;
+      if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return null;
       const rows = project.documents.filter((doc) => doc.id === fix.docId);
       if (rows.length !== 1 || !holdsSidewaysSnapshot(rows[0]!, fix, head)) return null;
       return {
         ...project,
+        // Like every project write, so sync and expected-updatedAt fences read before it see the change.
+        updatedAt: Math.max(now, project.updatedAt + 1),
         documents: project.documents.map((doc) => {
           if (doc.id !== fix.docId || !isValidImportedSnapshotProvenance(doc.importedSnapshot)) return doc;
           return {
             ...doc,
             width,
             height,
-            ...(thumbnail ? { thumbnail } : {}),
+            thumbnail,
             source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
             revisionAtAdd: revision,
             storageBytes: saved.estimatedBytes,
@@ -446,10 +508,21 @@ async function reconcileSidewaysSnapshot(
           };
         }),
       };
-    }, 'project-replace', Date.now(), undefined, undefined, undefined, provisioning ? [provisioning] : undefined);
+    }, 'project-replace', now, undefined, undefined, undefined, provisioning ? [provisioning] : undefined));
+    if (typeof gated !== 'string') result = gated;
   } finally {
     // A refused or failed row write must not keep the snapshot; a referenced one is never discarded.
     if (result?.status !== 'changed') await discardFreshProjectDocumentSnapshotV1(saved).catch(() => undefined);
+  }
+  if (result?.status === 'changed' && fix.proven) {
+    rememberReconciledCandidate(fix.proven, {
+      ...fix.proven,
+      width,
+      height,
+      tileDocumentId: saved.tileDocumentId,
+      revision,
+      compositeHash,
+    });
   }
 }
 
@@ -469,7 +542,12 @@ export async function proveDuplicateStoredCopy(
   let decodedMeta: HandleMeta | undefined;
   let readsAttempted = 0;
 
-  for (const candidate of candidates) {
+  // A row this tab already set upright is tried as it is now, before the row the caller listed.
+  const attempts = candidates.flatMap((listed) => {
+    const upright = listed.kind === 'snapshot' ? reconciledCandidates.get(candidateKey(listed)) : undefined;
+    return upright ? [upright, listed] : [listed];
+  });
+  for (const candidate of attempts) {
     const expectedHash = candidate.kind === 'handle' ? candidate.hintHash : candidate.sourceByteHash;
     if (expectedHash !== incomingHash) continue;
     if (candidate.kind === 'snapshot' && candidate.byteLength !== source.file.size) continue;
@@ -487,9 +565,7 @@ export async function proveDuplicateStoredCopy(
         const sameSize = decodedMeta.width === candidate.width && decodedMeta.height === candidate.height;
         // Before XMP-only orientation was read, a handle record of such a JPEG stored the sideways size.
         // The bytes and handle are the same file, so the swapped size is accepted only for a quarter turn.
-        const sideways = !sameSize
-          && decodedMeta.width === candidate.height && decodedMeta.height === candidate.width
-          && await hasXmpOnlyQuarterTurn(source.file);
+        const sideways = !sameSize && await isStoredSidewaysFrame(source.file, candidate, decodedMeta);
         if (sameSize || sideways) {
           const currentDocuments = await readCurrentDocuments();
           if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
@@ -518,10 +594,9 @@ export async function proveDuplicateStoredCopy(
       decodedMeta ??= await readHandleMeta(source.file, kind, decodeWorker, incomingHash);
       const sameSize = decodedMeta.width === candidate.width && decodedMeta.height === candidate.height;
       // Before XMP-only orientation was read, an import snapshot of such a JPEG stored sideways pixels.
-      // The bytes are the same file and the snapshot is the untouched import, so only a quarter turn swaps.
-      const sideways = !sameSize
-        && decodedMeta.width === candidate.height && decodedMeta.height === candidate.width
-        && await hasXmpOnlyQuarterTurn(source.file);
+      // The bytes are the same file and the snapshot is the untouched import, so only a quarter turn swaps,
+      // and only a record holding the file's own frame size is the sideways one.
+      const sideways = !sameSize && await isStoredSidewaysFrame(source.file, candidate, decodedMeta);
       if (sameSize || sideways) {
         const currentDocuments = await readCurrentDocuments();
         if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
@@ -543,6 +618,7 @@ export async function proveDuplicateStoredCopy(
                     kind,
                     decodeWorker,
                   },
+                  proven: candidate,
                 },
               }
             : { duplicate: true };
