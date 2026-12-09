@@ -224,9 +224,11 @@ describe('LayerProgram operations offer', () => {
 // tl10-offertrim (2026-12-08, main 5d4a2a42d: plan 21082, plan-narrow 18992, repair 14422, repair-findings 15089, diff 23105;
 // point and review unchanged): `blend` left the patch layer schema (-347 B on every plan, diff and repair turn), and a
 // repair with no tone target offers and declares the five tone adjust ops (schema -131 B, declarations -1799 B).
+// tl11-personselgate (2026-12-08, main 88a6443f5: plan 20735, plan-narrow 18645): a scene without the person's mark
+// (this fixture has none) leaves the person-selection query out of the plan schema, -177 B; every other turn unchanged.
 const PINNED = {
-  plan: { total: 20735, schema: 12499, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 18645, schema: 12368, declarations: 723, metadata: 2830 },
+  plan: { total: 20558, schema: 12322, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 18468, schema: 12191, declarations: 723, metadata: 2830 },
   repair: { total: 12145, schema: 7434, declarations: 723, metadata: 2013 },
   'repair-findings': { total: 12812, schema: 7622, declarations: 723, metadata: 2188 },
   diff: { total: 22758, schema: 14177, declarations: 2522, metadata: 3328 },
@@ -253,7 +255,9 @@ const PINNED = {
 // unscoped 22190, extension 13573): no turn offers `blend` (-347 B each); removal, mark, background and both geometry
 // repairs offer and declare the five tone adjust ops (-1930 B more); a reframe repair drops fill, inpaint and the
 // extension hint (-847 B more), and a frame-extension repair sends reframe null (-2722 B more).
-const FAMILY_PINNED = { removal: 12145, tone: 11909, mark: 13138, background: 12143, geometry: 10294, unscoped: 21843, extension: 8574 };
+// tl11-personselgate (2026-12-08, main 88a6443f5: tone 11909, background 12143): without the person's mark the tone and
+// background repairs leave out person-selection, -177 B each; removal, mark, geometry, unscoped and extension unchanged.
+const FAMILY_PINNED = { removal: 12145, tone: 11732, mark: 13138, background: 11966, geometry: 10294, unscoped: 21843, extension: 8574 };
 
 // tl4-surfacestats (main 23960286c: plan 23664, plan-narrow 21574, diff 23693; tone 13912, background 16076, unscoped
 // 22778): the fixture's locker and backdrop now carry measured luma/rgb (locker also periodic; the corner badge, a mark,
