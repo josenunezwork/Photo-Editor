@@ -9,6 +9,27 @@ import { TooltipProvider } from '@/ui/primitives';
 import { HISTORY_RECORDER_COPY as COPY, historyRecorderRangeRow, historyRecorderSaved } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
+
+type SelectStubProps = {
+  disabled?: boolean;
+  label: string;
+  onChange?: (value: string) => void;
+  options?: ReadonlyArray<{ disabled?: boolean; label: string; value: string }>;
+  value: string;
+};
+
+// Stand in for Radix Select's portal with the same value/options contract.
+vi.mock('@/ui/primitives', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/ui/primitives')>();
+  return {
+    ...original,
+    Select: ({ disabled, label, onChange, options = [], value }: SelectStubProps) => (
+      <select aria-label={label} data-select-primitive="" disabled={disabled} onChange={(event) => onChange?.(event.currentTarget.value)} value={value}>
+        {options.map((option) => <option disabled={option.disabled} key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    ),
+  };
+});
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 
 afterEach(() => {
@@ -49,14 +70,25 @@ function chooseRange(from: number, through: number) {
 }
 
 describe('HistoryRecipeRecorderDialog', () => {
-  it('requires both endpoints and retains the exact saved result for the captured source', () => {
+  it('opens on the whole history through the Select primitive', () => {
+    installHistory();
+    openRecorder();
+    const from = screen.getByLabelText<HTMLSelectElement>(COPY.fromLabel);
+    const through = screen.getByLabelText<HTMLSelectElement>(COPY.throughLabel);
+    expect(from.hasAttribute('data-select-primitive')).toBe(true);
+    expect(through.hasAttribute('data-select-primitive')).toBe(true);
+    expect(from.value).toBe('0');
+    expect(through.value).toBe('1');
+    expect(screen.queryByRole('option', { name: COPY.choose })).toBeNull();
+  });
+
+  it('requires a supported range and retains the exact saved result for the captured source', () => {
     installHistory();
     openRecorder();
     const save = screen.getByRole('button', { name: COPY.save });
+    // The default first → last range includes the unsupported Paint Stroke.
     expect(save.hasAttribute('disabled')).toBe(true);
     fireEvent.change(screen.getByLabelText(COPY.fromLabel), { target: { value: '1' } });
-    expect(save.hasAttribute('disabled')).toBe(true);
-    fireEvent.change(screen.getByLabelText(COPY.throughLabel), { target: { value: '1' } });
     expect(screen.getByText(COPY.values)).toBeTruthy();
     expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
@@ -118,8 +150,8 @@ describe('HistoryRecipeRecorderDialog', () => {
     });
     expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: COPY.refresh }));
-    expect(screen.getByLabelText<HTMLSelectElement>(COPY.fromLabel).value).toBe('');
-    expect(screen.getByLabelText<HTMLSelectElement>(COPY.throughLabel).value).toBe('');
+    expect(screen.getByLabelText<HTMLSelectElement>(COPY.fromLabel).value).toBe('none');
+    expect(screen.getByLabelText<HTMLSelectElement>(COPY.throughLabel).value).toBe('none');
     expect(screen.getByText(COPY.endpointLost)).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
     expect(loadCustomAutomationRecipes()).toEqual([]);
