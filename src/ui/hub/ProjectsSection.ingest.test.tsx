@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as libraryDb from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
@@ -132,6 +133,31 @@ describe('Project card import ownership', () => {
     expect(readSkipped).not.toHaveBeenCalled();
     expect(showToast.mock.calls.filter(([message]) => message === folderScanDepthNotice(1, 6)))
       .toEqual([[folderScanDepthNotice(1, 6), 'info']]);
+  });
+
+  it('re-reads the project after an import that found photos already in it, so a record set upright shows', async () => {
+    const stored = { ...project('first', 'First project'), updatedAt: 5, documents: [{
+      id: 'd1', title: 'big', width: 1600, height: 2400, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'upright' },
+    }] };
+    const read = vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(stored);
+    getHandle.mockResolvedValue(null);
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [], total: 1, stopped: false, alreadyInProject: 1 });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'big.jpg', false);
+
+    await waitFor(() => expect(useLibraryStore.getState().projects.find((p) => p.id === 'first')?.documents[0])
+      .toMatchObject({ width: 1600, height: 2400 }));
+    expect(read).toHaveBeenCalledWith('first');
+
+    read.mockClear();
+    ingest.mockResolvedValueOnce(summary());
+    dropFile('second', 'new.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
   });
 
   it('adds all 1,200 folder photos dropped on an existing card', async () => {

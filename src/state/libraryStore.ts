@@ -767,6 +767,34 @@ export function subscribeLibraryProjectRefresh(): () => void {
   };
 }
 
+/**
+ * Re-reads one cached project from storage after a write that bypassed the store, such as an import
+ * setting a sideways photo record upright, so the grid shows the stored size and thumbnail without a
+ * reload. Only a stored row newer than the cached one replaces it: a store write that landed during the
+ * read keeps its own newer row, and a project no longer cached (deleted, or never hydrated) is never
+ * added back. A failed read leaves the cache as it was. Resolves true when the cached row changed.
+ */
+export async function refreshCachedProjectFromStorage(projectId: string): Promise<boolean> {
+  if (!useLibraryStore.getState().projects.some((project) => project.id === projectId)) return false;
+  let stored = null as LibraryProject | null;
+  try {
+    stored = await loadProjectStrict(projectId);
+  } catch (error) {
+    recordDiagnostic({ kind: 'error', message: `Library project refresh failed: ${describeError(error)}` });
+    return false;
+  }
+  if (!stored) return false;
+  const fresh = stored;
+  let changed = false;
+  useLibraryStore.setState((state) => {
+    const cached = state.projects.find((project) => project.id === projectId);
+    if (!cached || fresh.updatedAt <= cached.updatedAt) return {};
+    changed = true;
+    return { projects: state.projects.map((project) => (project.id === projectId ? fresh : project)) };
+  });
+  return changed;
+}
+
 // ── 5. Store actions and sync projection ─────────────────────────────────────
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({

@@ -92,7 +92,7 @@ import type {
 import { useEditorStore } from '@/state/editorStore';
 import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
+import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -1806,6 +1806,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           signal: owner.controller.signal,
         },
       );
+      // A photo already in the project may have had its stored record set upright, which no store write mirrors.
+      if ((summary.alreadyInProject ?? 0) > 0) void refreshCachedProjectFromStorage(owner.projectId);
       if (isCurrentIngest(owner)) {
         const published = importResults?.publish(owner.resultTicket, {
           kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached,
