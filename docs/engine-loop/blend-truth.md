@@ -92,6 +92,15 @@ The two cutout rows (`ground-composite`, `studio-shadow`) were re-measured on ma
 
 `masked-tone` is an oracle: it is handed the inverse of the planted EV, so its score shows what an exposure-only fix can reach when the answer is known, not what a route earns from the photo. `studio-shadow` MAE on clipped-white floors measures the distance to the photo's own faint shadow; it is a diagnostic, not a quality gate (decision recorded 2026-12-09).
 
+The shape score was first measured on main `9901da5d04f239bf000dc23b226ff216a5797a7e` (2026-12-09), rehearsal commit `c6b27292ee82c5628fece240035bde0913a74208` (empty engine diff), same bank hash `1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d`, over the 40 cutout cases. Receipt SHA-256 `4ededa20bfa382e54eb9e135077340423e4fc9b2578a7b4b1af7f564e923065f`. The studio-shadow MAE and every other number matched the table above (fit 5.48 → 17.49, test 7.76 → 21.08). Means over rendered cases, native publication:
+
+| Split | Correlation | IoU (drop >= 2) | Contact offset, px |
+| --- | ---: | ---: | ---: |
+| Fit | 0.42 | 0.28 | 80.2 |
+| Test | 0.45 | 0.16 | 107.4 |
+
+Reading: the route's shadow is only weakly shaped like the photo's own (correlation about 0.4, low overlap), and its drop peaks far from the truth's (about 80 to 107 px on a 320 × 256 crop). The large offset means it is placed in a different part of the floor, not merely weaker, so the MAE regression is not explained by strength alone. No pass bar is set.
+
 The reference-look route read an unmodified strip of each input and refused all 40 cases because it found no measurable lighting or backdrop adjustment. The `masked-tone` control received the inverse planted EV. Its remaining colour and grain errors reflect the limits of an exposure-only diagnostic. All 40 ground worker requests reached `executeWorkerLayerSource`, executed the prepared local program and reported `groundApplied = 1`.
 
 Before the Keep fix the bank's native Keep skipped the product's rim restore, so `ground-composite` scored a Keep nobody gets: 17 of 40 cases differed between preview and Keep (23/40 matched) and the fit and test halo RMS read 50.99 and 56.93 with inside MAE 14.17 and 15.24. The rehearsal now passes the retained operation's `productInterior` to the publication, as `layerProgramFlow.ts` and `generalImageCanvasHost.ts` do. Preview and Keep now match on 40/40, and the halo is lower on 17 cases and higher on none. Every other route is byte-identical to before (240 rows compared across the cutout and layer-paste cases). The old halo and MAE for this route should not be compared with the new ones.
