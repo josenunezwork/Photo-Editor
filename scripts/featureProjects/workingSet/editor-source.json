@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8ad6290025a98e1bdd5124cbd9fba035e66514f9",
-  "editorRevision": "8ad6290025a98e1bdd5124cbd9fba035e66514f9",
+  "qualifiedBase": "6ba8e752b97f7f0854656adab3eb0a7a040806a0",
+  "editorRevision": "6ba8e752b97f7f0854656adab3eb0a7a040806a0",
   "files": [
     {
       "path": "index.html",
@@ -13241,8 +13241,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "e616e795e15b578f4c537f6e9e526904d41910001a18b079c1d75b06d8caa403",
-      "bytes": 562396
+      "sha256": "0e3f82604e6b2471729eb66517a6870c62fc7b8d10598fcb090c1a90a22b179f",
+      "bytes": 561343
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -13778,6 +13778,11 @@
       "path": "src/ui/canvas/hooks/toolPressBlockCopy.ts",
       "sha256": "af73bf0de947bea77d1a5e34b787e6d92c59b929baaeeecd78b867ce5dc62e51",
       "bytes": 523
+    },
+    {
+      "path": "src/ui/canvas/hooks/useActiveDocumentTabSync.ts",
+      "sha256": "9bf5620e83a24b874ca1488fb21cdb3ff33dc3157754ee95599ac1420490dc77",
+      "bytes": 3090
     },
     {
       "path": "src/ui/canvas/hooks/useAgentCanvasGateway.ts",
