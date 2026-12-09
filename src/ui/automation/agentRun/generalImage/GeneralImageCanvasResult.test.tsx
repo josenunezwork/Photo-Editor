@@ -815,7 +815,7 @@ describe('GeneralImageCanvasResult view restore (u-undoview)', () => {
     expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: true }));
     let closed = false;
     act(() => {
-      closed = reviewRef.current!.closeLoupe();
+      closed = reviewRef.current!.closeLoupe?.() ?? false;
       // Same tick as the close: no render or effect has run yet.
       expect(onViewChange).toHaveBeenLastCalledWith(expect.objectContaining({ loupeOpen: false }));
     });
