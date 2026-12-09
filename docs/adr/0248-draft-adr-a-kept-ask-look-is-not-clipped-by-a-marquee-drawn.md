@@ -1,4 +1,4 @@
-# Draft ADR: a kept Ask look is not clipped by a marquee drawn later
+# ADR 0248 — Draft ADR: a kept Ask look is not clipped by a marquee drawn later
 
 Status: draft (lane j-askmarquee, 2026-12-08)
 

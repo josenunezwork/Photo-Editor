@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4094393935d79d0910c3b47e8b1e2d306be2c4f4",
-  "editorRevision": "4094393935d79d0910c3b47e8b1e2d306be2c4f4",
+  "qualifiedBase": "1845bd3753c166d12bd14e59438f78f411286736",
+  "editorRevision": "1845bd3753c166d12bd14e59438f78f411286736",
   "files": [
     {
       "path": "index.html",
@@ -2971,8 +2971,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "e7ab167257f38b8db1d3a666a02e284197168b1a20e094baee89e48dc9b7f4e0",
-      "bytes": 269378
+      "sha256": "eec7d694cee4bbdabefbe7a123dbee7c2f2cadbf49968567e4ad2ce586deb759",
+      "bytes": 269411
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3191,8 +3191,8 @@
     },
     {
       "path": "src/engine/ops/executor.ts",
-      "sha256": "b362131e2cd95c38f964003da44dc0e368dcb96b51b7cf46e84e673859cb5af3",
-      "bytes": 117366
+      "sha256": "12df9f8080dcfd984a5a4173d572aecfb5bfcf2293a83ad54f84180c6dc92833",
+      "bytes": 117538
     },
     {
       "path": "src/engine/ops/gaussianPyramid.ts",
@@ -3221,8 +3221,8 @@
     },
     {
       "path": "src/engine/ops/registry.ts",
-      "sha256": "79c02531c9958a44fb684b631f41fb3255143779cc52439ce99693b4878e82a7",
-      "bytes": 38149
+      "sha256": "b43167f365a2ff416c01be4355ab42b28506c860f3fe6ddeafd8f9b9724202dd",
+      "bytes": 38305
     },
     {
       "path": "src/engine/ops/shadowsHighlights.ts",
@@ -9776,8 +9776,8 @@
     },
     {
       "path": "src/lib/project/gimpshop.ts",
-      "sha256": "17bbed9b3e0cfb0f38cfec7737ce68195017abf7b1db1e79ba633c5c5820b22b",
-      "bytes": 60462
+      "sha256": "758ed8c46552b43cea5067984b4e88dee553ecfd42208361bb673497c7230da4",
+      "bytes": 60862
     },
     {
       "path": "src/lib/project/layeredExportWorkflow.ts",
@@ -10651,8 +10651,8 @@
     },
     {
       "path": "src/model/AdjustmentNode.ts",
-      "sha256": "d40882b154249f59ce21bf06bea51172e3484467b498517079f6bc4065059302",
-      "bytes": 2438
+      "sha256": "917a92f84f958efa9f845b6846e5c6d57728add123380d1f03016d7d2b17319c",
+      "bytes": 2666
     },
     {
       "path": "src/model/Annotation.ts",
@@ -13281,8 +13281,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerGeometryAndDenoise.ts",
-      "sha256": "8468b82508643d3daa468aeb5d369ce4d630396ae790415c7228d6a2a8eff9b8",
-      "bytes": 23209
+      "sha256": "c732ccd29a7582492fbbb98f79e950e3a2a1b1227a8b0693b138692d81b3b0ab",
+      "bytes": 23345
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerKeepCommits.ts",
@@ -13316,8 +13316,8 @@
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerSelectionContext.ts",
-      "sha256": "9c4e8a8185df0e3f9e168b8ef7566a19ee3e56bc5925008e239622a78c49212a",
-      "bytes": 6694
+      "sha256": "d76a0ef8a74b3acc3dbbe6be6406690ffa78995e5911465dcc1d18d0b3ed0e69",
+      "bytes": 7569
     },
     {
       "path": "src/ui/canvas/agent/creativePartnerSourceOpacity.ts",
