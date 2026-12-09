@@ -10,6 +10,15 @@ import { resamplePermissionMaskAlpha8 } from './wholePhotoScale';
 interface ProductMask {
   readonly size: Size;
   readonly alpha: Uint8Array;
+  /** The matte's own soft edge, present only when the silhouette has partial coverage. */
+  readonly softEdge?: CompositeSoftEdge;
+}
+
+interface CompositeSoftEdge {
+  /** 8-bit matte coverage on the interior grid. */
+  readonly coverage: Uint8Array;
+  /** Widest writable rim in pixels, fixed when the product was resolved so crops agree with the whole. */
+  readonly capPx: number;
 }
 
 interface CompositeProductProtection {
@@ -127,12 +136,13 @@ export function resolveCompositeProduct(
     && collectMatteRefs(where.holesOf).some(ref => ('part' in ref ? ref.part : atlas.getPartMeta?.(ref)?.id) === subjectId))
     || (('part' in where || 'pick' in where) && atlas.getPartMeta?.(where)?.kind === 'interior-hole'));
   const interior = subjectMask(product, size, !editsOpenings);
+  const softEdge = hasMatte && matte && !projectedWorking ? measureSoftEdge(matte, interior, size) : undefined;
   const exterior = interior.map(value => 255 - value);
   const workingMatte = hasMatte && !cropGrid && subjectRef && atlas.getNativeSilhouette
     ? atlas.getMask(subjectRef, 'working') : null;
   const workingExterior = workingMatte && subjectMask(workingMatte, atlas.workingSize, !editsOpenings).map(value => 255 - value);
   return {
-    interior: { size, alpha: interior },
+    interior: softEdge ? { size, alpha: interior, softEdge } : { size, alpha: interior },
     subjectRef: hasMatte ? subjectRef : null,
     writeLimit: (roi, target) => workingExterior && target.width === atlas.workingSize.width
       && target.height === atlas.workingSize.height && (size.width !== target.width || size.height !== target.height)
@@ -145,6 +155,19 @@ export type CompositeProductInterior = ProductMask;
 
 /** Pixels of the anti-aliased rim that may be unmixed; everything deeper stays byte-identical. */
 const COMPOSITE_RIM_PX = 2;
+/** A soft matte may widen the rim by this much per megapixel-scale step (linear size relative to 1 MP). */
+const COMPOSITE_SOFT_RIM_STEP_PX = 2;
+
+/** Interiors keyed by alpha: the runner's preview rebuilds `{ size, alpha }` around the same array. */
+const softEdges = new WeakMap<Uint8Array, CompositeSoftEdge>();
+
+function measureSoftEdge(matte: Uint8Array, interior: Uint8Array, size: Size): CompositeSoftEdge | undefined {
+  if (!interior.some((value, i) => value && matte[i]! > 0 && matte[i]! < 255)) return undefined;
+  const step = Math.max(1, Math.ceil(Math.sqrt(size.width * size.height / 1_000_000)));
+  const softEdge = Object.freeze({ coverage: matte, capPx: COMPOSITE_RIM_PX + COMPOSITE_SOFT_RIM_STEP_PX * step });
+  softEdges.set(interior, softEdge);
+  return softEdge;
+}
 
 function erodeRows(mask: Uint8Array, width: number, height: number, radius: number, vertical: boolean): Uint8Array {
   const out = new Uint8Array(mask.length);
@@ -170,6 +193,38 @@ function erodeRows(mask: Uint8Array, width: number, height: number, radius: numb
 export function compositeProductCore(alpha: Uint8Array, size: Size, radius = COMPOSITE_RIM_PX): Uint8Array {
   if (alpha.length !== size.width * size.height) throw new Error('Composite product grid changed.');
   return erodeRows(erodeRows(alpha, size.width, size.height, radius, false), size.width, size.height, radius, true);
+}
+
+interface CompositeRim {
+  readonly core: Uint8Array;
+  readonly windowPx: number;
+}
+
+/**
+ * The rim follows the matte's measured transition: pixels with partial coverage within the cap
+ * join the fixed 2 px rim. Full-coverage pixels beyond 2 px stay core. Without a soft edge this
+ * is the fixed rim exactly.
+ */
+function compositeRim(interior: CompositeProductInterior): CompositeRim {
+  const { size, alpha } = interior;
+  const core = compositeProductCore(alpha, size);
+  const softEdge = interior.softEdge ?? softEdges.get(alpha);
+  if (!softEdge || softEdge.coverage.length !== alpha.length || softEdge.capPx <= COMPOSITE_RIM_PX) return { core, windowPx: RIM_WINDOW_PX };
+  const { coverage, capPx } = softEdge;
+  const reach = compositeProductCore(alpha, size, capPx);
+  const widened: number[] = [];
+  for (let i = 0; i < core.length; i++) {
+    if (core[i] && !reach[i] && coverage[i]! > 0 && coverage[i]! < 255) { core[i] = 0; widened.push(i); }
+  }
+  if (!widened.length) return { core, windowPx: RIM_WINDOW_PX };
+  // The window must reach both the old ground and the remaining core from the deepest rim pixel.
+  let depth = COMPOSITE_RIM_PX + 1;
+  for (let radius = depth; radius < capPx; radius++) {
+    const deeper = compositeProductCore(alpha, size, radius);
+    if (!widened.some(i => deeper[i])) break;
+    depth = radius + 1;
+  }
+  return { core, windowPx: Math.max(RIM_WINDOW_PX, depth + 1) };
 }
 
 function pixelMatches(a: Uint8Array, b: Uint8Array, offset: number): boolean {
@@ -200,13 +255,13 @@ const RIM_CORE_TEXTURE_MARGIN = 0.05;
  */
 function defringeRimPixel(
   source: Uint8Array, result: Uint8Array, solid: Uint8Array, core: Uint8Array, size: Size,
-  x: number, y: number, out: Uint8Array, offset: number,
+  x: number, y: number, out: Uint8Array, offset: number, windowPx: number,
 ): void {
   const { width, height } = size;
   const f = [0, 0, 0], old = [0, 0, 0], next = [0, 0, 0];
   let coreCount = 0, groundCount = 0;
-  for (let yy = Math.max(0, y - RIM_WINDOW_PX); yy <= Math.min(height - 1, y + RIM_WINDOW_PX); yy++) {
-    for (let xx = Math.max(0, x - RIM_WINDOW_PX); xx <= Math.min(width - 1, x + RIM_WINDOW_PX); xx++) {
+  for (let yy = Math.max(0, y - windowPx); yy <= Math.min(height - 1, y + windowPx); yy++) {
+    for (let xx = Math.max(0, x - windowPx); xx <= Math.min(width - 1, x + windowPx); xx++) {
       const i = yy * width + xx, o = i * 4;
       if (core[i]) {
         if (source[o + 3] !== 255) return;
@@ -236,8 +291,8 @@ function defringeRimPixel(
   const share = along / separation;
   // A pixel matching the old background may be product of the same colour, so it stays.
   if (share <= RIM_MIN_BACKGROUND_SHARE || share >= RIM_MAX_BACKGROUND_SHARE) return;
-  for (let yy = Math.max(0, y - RIM_WINDOW_PX); yy <= Math.min(height - 1, y + RIM_WINDOW_PX); yy++) {
-    for (let xx = Math.max(0, x - RIM_WINDOW_PX); xx <= Math.min(width - 1, x + RIM_WINDOW_PX); xx++) {
+  for (let yy = Math.max(0, y - windowPx); yy <= Math.min(height - 1, y + windowPx); yy++) {
+    for (let xx = Math.max(0, x - windowPx); xx <= Math.min(width - 1, x + windowPx); xx++) {
       const i = yy * width + xx;
       if (!core[i] && solid[i]) continue;
       let spread = 0, coreShare = 0;
@@ -259,7 +314,8 @@ function defringeRimPixel(
 
 /**
  * Restore exact source samples on the eroded product core, including alpha and hidden RGB.
- * The 2 px rim keeps its source bytes unless it unmixes cleanly against the new ground.
+ * The rim (2 px, or the matte's soft edge up to its cap) keeps its source bytes unless it
+ * unmixes cleanly against the new ground.
  * The output depends only on the source and the result outside the silhouette, so a
  * preview and its native Keep agree and repeated restores are stable.
  */
@@ -267,13 +323,13 @@ export function restoreCompositeProduct(source: RgbaImage, result: RgbaImage, in
   if (source.width !== interior.size.width || source.height !== interior.size.height
     || result.width !== source.width || result.height !== source.height) throw new Error('Composite product grid changed.');
   const { size, alpha } = interior;
-  const core = compositeProductCore(alpha, size);
+  const { core, windowPx } = compositeRim(interior);
   const data = result.data.slice();
   for (let i = 0; i < alpha.length; i += 1) {
     if (!alpha[i]) continue;
     const offset = i * 4;
     data.set(source.data.subarray(offset, offset + 4), offset);
-    if (!core[i]) defringeRimPixel(source.data, result.data, alpha, core, size, i % size.width, Math.floor(i / size.width), data, offset);
+    if (!core[i]) defringeRimPixel(source.data, result.data, alpha, core, size, i % size.width, Math.floor(i / size.width), data, offset, windowPx);
   }
   assertCompositeProductBytes(source.data, data, core);
   return data.every((value, i) => value === result.data[i]) ? result : { ...result, data };
@@ -300,5 +356,9 @@ export function hasCompositeProductPreview(pixels: GeneralImagePixels | undefine
 export function compositeProductPreviewCrop(pixels: GeneralImagePixels, size: Size, roi: PixelRect): CompositeProductInterior | undefined {
   const product = previewInteriors.get(pixels);
   if (!product || size.width !== product.size.width || size.height !== product.size.height) return undefined;
-  return { size: roi, alpha: projectWriteScope(product.alpha, product.size, size, roi) };
+  const alpha = projectWriteScope(product.alpha, product.size, size, roi);
+  const softEdge = product.softEdge ?? softEdges.get(product.alpha);
+  return softEdge
+    ? { size: roi, alpha, softEdge: { coverage: projectWriteScope(softEdge.coverage, product.size, size, roi), capPx: softEdge.capPx } }
+    : { size: roi, alpha };
 }
