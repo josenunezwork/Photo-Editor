@@ -1,14 +1,14 @@
 {
-  "base": "b115d754c8955b167426b52bac38cd383321bb95e1336550737ab8921e09de54",
-  "accepted": "95801fa7b5b04ad138c30c053c5f607211363d47ffaccd655f43efb6624f3200",
+  "base": "95801fa7b5b04ad138c30c053c5f607211363d47ffaccd655f43efb6624f3200",
+  "accepted": "f00f5ce45eb1a43317158aaa95d295a889a47df7a61ecbfabbda97533550934b",
   "declarations": [
     {
-      "lane": "askhandoff",
+      "lane": "p-workerbitmap",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts"
+        "src/lib/image/decodeWorkerClient.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only names the existing graph list limits (8 operations, 3 regions) as exported constants and uses them in place of the same literals in planFields; validation results are identical for every input, so no saved Look can produce different output."
+      "reason": "Only the timing of worker.terminate() after a one-shot bitmap reply changes (deferred by FOREIGN_BITMAP_WORKER_GRACE_MS instead of immediate). The decoded payload, its pixels and every reply shape are untouched, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

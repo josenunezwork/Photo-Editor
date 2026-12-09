@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6c1718247a783ac8e62fdda775ae5b15efca374a",
-  "editorRevision": "6c1718247a783ac8e62fdda775ae5b15efca374a",
+  "qualifiedBase": "c9ea569e20e113768326c6557e6b5bb2015a982c",
+  "editorRevision": "c9ea569e20e113768326c6557e6b5bb2015a982c",
   "files": [
     {
       "path": "index.html",
@@ -8606,8 +8606,8 @@
     },
     {
       "path": "src/lib/image/decodeWorkerClient.ts",
-      "sha256": "a1e42b5628fc13b570b671f6010314ee3236f21e5728de61be30ac5666b101b4",
-      "bytes": 9427
+      "sha256": "d671b96cdbe5f859f2027ad07218bcddc525d4e1c704d0a69f3964459303caa4",
+      "bytes": 9858
     },
     {
       "path": "src/lib/image/density.ts",
