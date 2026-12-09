@@ -64,9 +64,12 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
   doneRef.current = onWipeDone;
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    let context: CanvasRenderingContext2D | null = null;
-    try { context = canvas?.getContext('2d') ?? null; } catch { context = null; }
-    if (canvas && context) { context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(before.image, 0, 0); }
+    // A picture closed since it was handed over (a newer read replaced it before this commit) throws on draw. A throw
+    // in this effect leaves through a seat with no Close and replaces the whole editor; an empty layer shows the photo.
+    try {
+      const context = canvas?.getContext('2d') ?? null;
+      if (canvas && context) { context.clearRect(0, 0, canvas.width, canvas.height); context.drawImage(before.image, 0, 0); }
+    } catch { /* Nothing to draw: the layer stays clear over the photo. */ }
   }, [before, host]);
   useLayoutEffect(() => {
     if (mode !== 'wipe' || !host) return undefined;
