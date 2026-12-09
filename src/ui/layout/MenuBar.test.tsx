@@ -655,7 +655,7 @@ describe('lazy command palette launcher', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close command palette' }));
     await new Promise((resolve) => window.setTimeout(resolve, 0));
-    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: new RegExp(`^Open ${ASK_ENTRY_COPY.searchTitle},`) })[1]);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: new RegExp(`^Open ${ASK_ENTRY_COPY.searchTitle},`) }));
   });
 });
 
