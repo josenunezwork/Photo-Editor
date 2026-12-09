@@ -386,7 +386,7 @@ it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a
     evidence: { spend: { jobName: 'batches/test' }, finish: { gridsFinished: 2 } } });
 }, 120_000);
 
-it('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved', async () => {
+it.each([false, true])('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved (saved request deleted: %s)', async requestsDeleted => {
   // An opaque photo: today's planner would choose the hard mask, so only the saved request says it was an envelope.
   const { base, input, out, census } = await routesFixture(true);
   try {
@@ -406,6 +406,8 @@ it('collects a pending batch on the route it was sent with: an envelope batch is
     expect(requests.includes('"maxOutputTokens":3072')).toBe(true);
     expect(models).toEqual(['gemini-nano-banana-2.1']);
     // Collected with no route option: the saved request, not today's default, decides how the reply is registered.
+    // With that file gone, the reservation in the ledger does: the paid reply is still composed, never dropped.
+    if (requestsDeleted) await rm(join(out, 'batch-requests.jsonl'));
     const finished = { run: vi.fn(async (spec: batchService.BatchJobSpec): Promise<batchService.BatchJobOutcome> => ({
       state: 'succeeded', jobName: spec.existingJobName, latencyMs: 2, results: requests.split('\n').filter(Boolean).map(line => {
         const row = JSON.parse(line);

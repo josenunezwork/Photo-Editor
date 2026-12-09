@@ -221,6 +221,9 @@ it('submits one job per model, each its own round and files, and sends nothing o
     const rows = await ledgerOf(dir);
     expect(rows.filter(row => row.event === 'reserved').map(row => [row.id, row.round])).toEqual([[a, 1], [c, 1], [b, 2]]);
     expect(batch.snapshot()).toMatchObject({ openReservedMicros: 0, attempted: 3, stopped: false });
+    // The run record names every job, not only the last.
+    expect(batch.job).toMatchObject({ jobName: 'batches/2', jobs: [{ jobName: 'batches/1', model: 'gemini-nano-banana-3', round: 1, state: 'succeeded' },
+      { jobName: 'batches/2', model: 'gemini-nano-banana-2.1', round: 2, state: 'succeeded' }] });
 
     const failing: BatchJobRunner = { run: vi.fn(async (_spec, hooks) => {
       await hooks?.onJob('batches/late');

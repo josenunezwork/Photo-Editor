@@ -359,7 +359,7 @@ export function selectCleanPlateSamePhotoReference(
  */
 export type CleanPlateRoute = 'hard-mask' | 'envelope';
 /** Why a plate kept the envelope: recorded with the plate so a run shows how often each reason holds. */
-export type CleanPlateEnvelopeReason = 'forced' | 'no-hard-mask-window' | 'crop-over-one-megapixel' | 'crop-is-whole-photo'
+export type CleanPlateEnvelopeReason = 'forced' | 'no-hard-mask-window' | 'crop-over-one-megapixel' | 'crop-over-half-the-photo'
   | 'neighbour-touches-mark' | 'detached-shadow' | 'empty-hard-mask';
 export const CLEAN_PLATE_HARD_MASK_MODEL = GEMINI_NANO_BANANA_3_MODEL;
 /** One planned plate: what is sent (`payload`, and `sent` in numbers), its hold (`quote`) and how the reply is registered. */
@@ -382,8 +382,8 @@ export interface CleanPlatePlan {
 /**
  * The hard-mask form of one plate, or the reason it cannot take it. The window is the envelope's own crop grown with
  * real surrounding photo to 512 px a side (planGeminiHardMaskWindow: never padded, never upscaled, fully opaque). A crop
- * past one megapixel would price as a 2K image, and a crop that is the whole photo would send more than a crop, so both
- * keep the envelope, as does a mark an object touches or a shadow lying apart (the engine's own rule for this mask).
+ * past one megapixel would price as a 2K image, and a crop of more than half the photo's area (a 512 px window on a small
+ * photo) would send most of the photo where the owner approved a crop, so both keep the envelope, as does a mark an object touches or a shadow lying apart (the engine's own rule for this mask).
  */
 function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect): { plan: CleanPlatePlan } | { reason: CleanPlateEnvelopeReason } {
   const identity = createGeminiFrameMapping(roi.width, roi.height, roi.width, roi.height);
@@ -391,7 +391,7 @@ function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect):
   if (!window) return { reason: 'no-hard-mask-window' as const };
   const { x, y, width, height } = window;
   if (geminiHardMaskImageSize(width, height) !== '1K') return { reason: 'crop-over-one-megapixel' as const };
-  if (width === source.width && height === source.height) return { reason: 'crop-is-whole-photo' as const };
+  if (width * height * 2 > source.width * source.height) return { reason: 'crop-over-half-the-photo' as const };
   const window_ = { x, y, width, height };
   const reference = cropCleanPlateRaster(source, window_);
   const cropped = maskCrop(mask, source.width, window_);

@@ -30,9 +30,12 @@ Each clean plate sends Google (gemini-nano-banana-3) one crop of the photo aroun
 at least 512 px a side and at most one megapixel, with a black and white mask of the same size and a fixed instruction.
 A photo that cannot take that crop is sent the earlier way (gemini-nano-banana-2.1): the artwork's box with its margin,
 resampled to at most 1024 px, a mask, and for repeating hardware one clean crop of at most 256 px from the same photo.
-The whole photo is never sent. --clean-plate-envelope sends every clean plate the earlier way. One clean plate holds its
-quoted upper bound of the cap while it runs (up to $0.12 for the crop, up to $0.14 the earlier way) and settles at the cost
-of the usage Google reports (about $0.04 to $0.05). --paid-batch holds and settles the same amounts; no batch discount is assumed.
+The crop is never more than half of the photo. --clean-plate-envelope sends every clean plate the earlier way. One clean
+plate holds its quote of the cap while it runs (about $0.12 for the crop, up to $0.14 the earlier way) and settles at the
+cost of the usage Google reports (about $0.04 to $0.05). The crop's quote is not a ceiling: Nano Banana 3 takes no output
+limit, so a reply that costs more is charged at its real cost and stops further paid work. --paid-batch holds and settles
+the same amounts with no batch discount assumed; a batch job is sent whole, so replies that cost more than their quotes
+can end the run above the cap by that excess.
 Generated clean-plate pilot and continuation also contact Gemini and require --spend-cap USD (maximum $3).
 The default review set is the fixed 48. --review-set FILE may select other registered photos graded shopReady: false.
 Continuation requires --review FILE with eight { id, sha256, shopReady, note } verdicts. Keep writes a separate native PNG.

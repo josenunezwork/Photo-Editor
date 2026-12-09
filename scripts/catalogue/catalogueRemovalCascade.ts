@@ -379,10 +379,18 @@ export async function removeCatalogueClassCascade(input: string, output: string,
  * The plan a queued plate was sent with. Planning is deterministic, so replanning on the recorded route gives the same
  * crop; a plate whose route cannot be reproduced (the planner now chooses differently) has no plan and is not composed.
  */
-function planForRoute(removal: Pick<Removal, 'ground' | 'atlas' | 'support'>, route: CleanPlateRoute | undefined): CleanPlatePlan | undefined {
-  if (!route) return undefined;
+function planForRoute(removal: Pick<Removal, 'ground' | 'atlas' | 'support'>, route: CleanPlateRoute | undefined,
+  reservedQuote?: number): CleanPlatePlan | undefined {
   const { native } = removal.ground;
   const plan = prepareCleanPlate(native, removal.atlas.limit, removal.support);
+  if (!route) {
+    // The saved request is gone (a deleted or unreadable batch file). The ledger still holds what was reserved, and the
+    // two routes quote differently, so the route whose quote equals the reservation is the one that was sent.
+    if (reservedQuote === undefined) return undefined;
+    if (plan?.quote === reservedQuote) return plan;
+    const envelope = prepareCleanPlate(native, removal.atlas.limit, { ...removal.support, route: 'envelope' });
+    return envelope?.quote === reservedQuote ? envelope : undefined;
+  }
   if (plan?.route === route) return plan;
   // Sent as an envelope where today's planner would choose the hard mask (a batch from before it existed, or a forced run).
   return route === 'envelope' ? prepareCleanPlate(native, removal.atlas.limit, { ...removal.support, route }) : undefined;
@@ -405,14 +413,14 @@ async function savedBatchRoutes(out: string, round: number): Promise<Map<string,
 
 /** Folds one settled batch outcome into its case, through the same composition path as a synchronous plate. */
 async function applyBatchOutcome(out: string, row: MaskRow, ink: CohortInk, held: Decision, outcome: PaidBatchOutcome,
-  spendEvidence: unknown, route: CleanPlateRoute | undefined): Promise<Decision> {
+  spendEvidence: unknown, route: CleanPlateRoute | undefined, reservedQuote?: number): Promise<Decision> {
   let attempt: Attempt;
   if (outcome.fallback || !outcome.reply) {
     // The on-device result stands. Never a synchronous paid call.
     attempt = { reason: outcome.fallback ?? 'clean-plate-batch-failed', evidence: spendEvidence };
   } else {
     const removal = await loadRemoval(out, row, ink);
-    const plan = planForRoute(removal, route);
+    const plan = planForRoute(removal, route, reservedQuote);
     attempt = plan ? await composeCleanPlate(removal, plan, outcome.reply, spendEvidence)
       : { reason: 'no-admitted-clean-plate-crop', evidence: spendEvidence };
   }
@@ -449,13 +457,14 @@ export async function collectCatalogueBatch(input: string, output: string, selec
   let collected = 0;
   for (const job of jobs) {
     const routes = await savedBatchRoutes(out, job.round);
+    const quotes = new Map(job.items.map(item => [item.id, item.quote]));
     const payloads = new Map<string, Parameters<PaidBatch['enqueue']>[1]>();
     const payloadOf = async (id: string) => {
       if (!payloads.has(id)) {
         const row = byCase.get(id), model = row?.cohort && cohorts[row.cohort];
         if (row && model) {
           const removal = await loadRemoval(out, row, { rgb: model.inkRgb, opacity: model.opacity });
-          const plan = planForRoute(removal, routes.get(id));
+          const plan = planForRoute(removal, routes.get(id), quotes.get(id));
           if (plan) payloads.set(id, plan.payload);
         }
       }
@@ -467,7 +476,7 @@ export async function collectCatalogueBatch(input: string, output: string, selec
       if (!row || !model || !held) continue;
       const evidence = { micros: outcome.micros, status: outcome.status, batchRateMicros: outcome.batchRateMicros,
         jobName: outcome.jobName, latencyMs: outcome.latencyMs };
-      routing.cases[id] = await applyBatchOutcome(out, row, { rgb: model.inkRgb, opacity: model.opacity }, held, outcome, evidence, routes.get(id));
+      routing.cases[id] = await applyBatchOutcome(out, row, { rgb: model.inkRgb, opacity: model.opacity }, held, outcome, evidence, routes.get(id), quotes.get(id));
       collected++;
     }
   }

@@ -363,6 +363,20 @@ describe('an object that touches the target (touchingObjects)', () => {
     // A tray around the target: one bounded piece holds the whole rim.
     expect(plane(block => block(180, 180, 420, 370, [150, 170, 150]), true)).toMatchObject({ neighbourTouchingPixels: 0, neighbourOverlap: false });
   });
+
+  it('finds a touching object that runs off the frame: to an edge, as a strap, and one on each side', () => {
+    const offFrame: readonly Parameters<typeof plane>[0][] = [
+      block => block(350, 220, w, 330, [120, 60, 20]),
+      block => block(300, 300, 330, h, [120, 60, 20]),
+      block => { block(350, 220, w, 330, [120, 60, 20]); block(0, 220, 250, 330, [40, 90, 40]); },
+    ];
+    for (const paint of offFrame) {
+      const found = plane(paint, true);
+      expect(found.neighbourTouchingPixels).toBeGreaterThanOrEqual(found.marginPx);
+      expect(found.neighbourOverlap).toBe(true);
+      expect(plane(paint, false).neighbourOverlap).toBe(false);
+    }
+  });
 });
 
 describe('batch translation of the hard-mask body', () => {

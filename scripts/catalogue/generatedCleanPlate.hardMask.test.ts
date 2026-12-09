@@ -99,7 +99,9 @@ describe('clean plate on the Nano Banana 3 hard mask', () => {
 
     const cases = [
       ['no-hard-mask-window', photo(480, 400, { x: 200, y: 180, width: 80, height: 30 })],
-      ['crop-is-whole-photo', photo(512, 512, { x: 200, y: 240, width: 80, height: 30 })],
+      ['crop-over-half-the-photo', photo(512, 512, { x: 200, y: 240, width: 80, height: 30 })],
+      // A 512 px window on a 700 x 520 photo is 72% of it: most of the photo, not a crop.
+      ['crop-over-half-the-photo', photo(700, 520, { x: 300, y: 240, width: 80, height: 30 })],
       ['crop-over-one-megapixel', photo(1600, 1400, { x: 200, y: 200, width: 900, height: 800 })],
       ['no-hard-mask-window', photo(900, 700, mark, set => set(mark.x - 90, mark.y + 20, [170, 170, 170, 120]))],
       // A bounded brown block that touches the mark's right edge: the mask boundary would cut it.

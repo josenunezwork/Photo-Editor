@@ -94,9 +94,11 @@ const NEIGHBOUR_TOUCH_PX = 3;
  * The seed is the target grown 2 px so the growth clears the target's own outline, which also carries it over the edge
  * it shares with an object that touches it: that object is then reached and never counted. `touchingObjects` adds a
  * second pass for that case. The frame outside the seed, cut by the same edges, falls into pieces; when the seed's rim
- * lies on more than one piece, every piece that stays inside the frame (an object, not the surface the frame cuts
- * through) except the one holding most of the rim is a touching neighbour. Pieces the target encloses are not counted. The engine leaves it off until its extra
- * envelope calls are measured; the catalogue clean plate turns it on.
+ * lies on more than one piece, every piece except the one holding most of the rim is a touching neighbour: one that
+ * stays inside the frame always, one that runs off the frame (a strap, a product edge the crop cuts) when its colour
+ * beside the target differs from the surround's, so the same surface past a seam is not counted. Pieces the target
+ * encloses are not counted. The engine leaves it off until its extra envelope calls are measured; the catalogue clean
+ * plate turns it on.
  */
 export function geminiHardMaskNeighbours(
   source: Uint8Array,
@@ -173,17 +175,17 @@ export function geminiHardMaskNeighbours(
   if (!touchingObjects) return { neighbour, touchingPixels };
   // What the target encloses (the counter of a letter, the soap in its dish) is part of it, never a neighbour.
   const visited = fillEnclosed(seed, width, height);
-  const pieces: { start: number; end: number; rim: number; bounded: boolean }[] = [];
+  const pieces: { start: number; end: number; rim: number; bounded: boolean; colour: readonly [number, number, number] }[] = [];
   tail = 0;
   for (let start = 0; start < pixels; start++) {
     if (!nearSeed[start] || barrier[start] || visited[start]) continue;
     const first = tail;
     queue[tail++] = start;
     visited[start] = 1;
-    let rim = 0, bounded = true;
+    let rim = 0, bounded = true, red = 0, green = 0, blue = 0;
     for (let head = first; head < tail; head++) {
       const at = queue[head]!, x = at % width;
-      if (nearSeed[at]) rim++;
+      if (nearSeed[at]) { rim++; red += source[at * 4]!; green += source[at * 4 + 1]!; blue += source[at * 4 + 2]!; }
       if (x === 0 || x === width - 1 || at < width || at >= pixels - width) bounded = false;
       for (const next of [at - width, at + width, x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1]) {
         if (next < 0 || next >= pixels || visited[next] || barrier[next]) continue;
@@ -191,12 +193,16 @@ export function geminiHardMaskNeighbours(
         queue[tail++] = next;
       }
     }
-    pieces.push({ start: first, end: tail, rim, bounded });
+    pieces.push({ start: first, end: tail, rim, bounded, colour: [red / rim, green / rim, blue / rim] });
   }
   const widest = pieces.reduce((best, piece) => Math.max(best, piece.rim), 0);
   const surround = pieces.findIndex(piece => piece.rim === widest);
+  const ground = pieces[surround]?.colour ?? [0, 0, 0];
   for (const [index, piece] of pieces.entries()) {
-    if (index === surround || !piece.bounded || piece.rim < marginPx || piece.end - piece.start < minimumArea) continue;
+    if (index === surround || piece.rim < marginPx || piece.end - piece.start < minimumArea) continue;
+    // A piece that leaves the frame is an object running off the crop (a strap, a product edge) when its colour beside
+    // the target differs from the surround's; with the surround's colour it is the same surface past a seam.
+    if (!piece.bounded && piece.colour.every((value, channel) => Math.abs(value - ground[channel]!) < NEIGHBOUR_EDGE_FLOOR)) continue;
     for (let k = piece.start; k < piece.end; k++) if (region[queue[k]!]) neighbour[queue[k]!] = 1;
     touchingPixels += piece.rim;
   }

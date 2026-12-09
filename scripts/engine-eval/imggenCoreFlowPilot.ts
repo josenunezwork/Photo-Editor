@@ -59,7 +59,7 @@ import {
   type GeminiFrameMapping,
 } from '../generalImageWorker/geminiFrameMapping';
 import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
-import { geminiHardMaskRequestBody } from '../generalImageWorker/geminiHardMask';
+import { geminiHardMaskImageSize, geminiHardMaskRequestBody, readGeminiPngGeometry } from '../generalImageWorker/geminiHardMask';
 import { summarizeGeminiResponseEnvelope } from '../generalImageWorker/geminiImageService';
 import {
   GEMINI_SAME_PHOTO_REFERENCE_LABEL,
@@ -1780,7 +1780,13 @@ export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): 
   const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
   if (payload.hardMask) {
     // The engine's own tagged body (geminiHardMaskRequestBody), so the batch translator reaches its hard-mask branch.
-    if (payload.model !== GEMINI_NANO_BANANA_3_MODEL || payload.samePhotoReference !== undefined) {
+    // Both pictures are PNGs of the carrier's own size, at most one megapixel, priced as the 1K image.
+    const sized = [payload.sourcePngBase64, payload.maskPngBase64].every(data => {
+      const geometry = readGeminiPngGeometry(Buffer.from(data.slice(0, 64), 'base64'));
+      return geometry?.width === payload.carrierWidth && geometry.height === payload.carrierHeight;
+    });
+    if (payload.model !== GEMINI_NANO_BANANA_3_MODEL || payload.samePhotoReference !== undefined || !sized
+      || payload.imageSize !== '1K' || geminiHardMaskImageSize(payload.carrierWidth, payload.carrierHeight) !== '1K') {
       throw new Error('Gemini hard-mask payload is not admitted.');
     }
     return geminiHardMaskRequestBody({ model: payload.model, width: payload.carrierWidth, height: payload.carrierHeight,

@@ -342,7 +342,10 @@ export type PaidBatchOutcome = { readonly reply?: SingleCallReply; readonly micr
 
 /**
  * One run's batches. Every queued image holds the FULL synchronous quote inside the run cap, so a batch the remaining cap
- * cannot hold is trimmed at enqueue and the cap holds even at the standard rate. A job that does not succeed holds every
+ * cannot hold is trimmed at enqueue. For a model that takes an output cap (2.1) the quote is a ceiling and the cap holds
+ * even at the standard rate. Nano Banana 3 takes none, so its quote is not a ceiling: a job is sent whole, every reply is
+ * settled at its reported cost, and replies above their quotes can end the run above the cap by that excess (the first
+ * one stops all further paid work). A job that does not succeed holds every
  * reservation and halts further paid work; it never falls back to synchronous paid calls (the caller keeps the on-device
  * result). Several rounds (the empty-reply retry) share one cap.
  *
@@ -364,6 +367,7 @@ export class PaidBatch {
   #rounds = 0;
   #stopped = false;
   #info: { jobName?: string; state?: string; latencyMs?: number } = {};
+  readonly #jobs: { jobName?: string; state?: string; latencyMs?: number; model: string; round: number }[] = [];
 
   constructor(options: { capMicros: number; directory: string; runner: BatchJobRunner; pollIntervalMs?: number; maxWaitMs?: number;
     signal?: AbortSignal }) {
@@ -380,7 +384,8 @@ export class PaidBatch {
     return { capMicros: this.#cap, settledMicros: this.#settled, openReservedMicros: this.#open, attempted: this.#attempted, stopped: this.#stopped };
   }
 
-  get job() { return this.#info; }
+  /** The last job, and under `jobs` every job of the run when there was more than one (one per model and round). */
+  get job() { return this.#jobs.length > 1 ? { ...this.#info, jobs: this.#jobs } : this.#info; }
   get stopped() { return this.#stopped; }
 
   enqueue(id: string, payload: SingleCallPayload, syncQuoteMicros: number): boolean {
@@ -451,6 +456,7 @@ export class PaidBatch {
     }
     const jobName = job?.jobName ?? named;
     this.#info = job ? { jobName, state: job.state, latencyMs: job.latencyMs } : { jobName, state: 'unknown' };
+    this.#jobs.push({ ...this.#info, model, round });
     if (!job || job.state !== 'succeeded') {
       // Unsuccessful, unfinished or unknown: the job may still exist and bill, so every reservation is held and the run
       // stops paid work. Never a synchronous fallback.
