@@ -277,3 +277,48 @@ export function upsampleFaceConfidenceGridAlpha8V1(
   }
   return hasInside && hasOutside ? out : null;
 }
+
+/**
+ * True when a weak face result (no hair or body context) is really a mark on a product: the face lies on the
+ * plain-backdrop product cutout, and the selfie model itself calls most of that object background. A person on a
+ * plain backdrop is mostly person classes (hair, skin, clothes) in the same model, so their face is kept.
+ * `product` and `person` are `width × height` alpha masks; `person` is the selfie model's own subject matte.
+ */
+export function faceGridIsProductMarkV1(
+  face: FaceConfidenceGridV1,
+  width: number,
+  height: number,
+  product: Uint8Array,
+  person: Uint8Array | null,
+): boolean {
+  const n = width * height;
+  if (face.portraitEvidence !== false || !person || product.length !== n || person.length !== n) return false;
+  const faceMask = upsampleFaceConfidenceGridAlpha8V1(face, width, height);
+  if (!faceMask) return false;
+  // The product object is every cutout pixel 4-connected to a face pixel that sits on the cutout.
+  const object = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let tail = 0;
+  let faceOn = 0;
+  let faceOnProduct = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (faceMask[i]! < 128) continue;
+    faceOn += 1;
+    if (product[i]! < 128) continue;
+    faceOnProduct += 1;
+    if (!object[i]) { object[i] = 1; queue[tail++] = i; }
+  }
+  if (faceOn === 0 || faceOnProduct < faceOn * 0.9) return false;
+  for (let head = 0; head < tail; head += 1) {
+    const cur = queue[head]!;
+    const x = cur % width;
+    const visit = (next: number) => { if (!object[next] && product[next]! >= 128) { object[next] = 1; queue[tail++] = next; } };
+    if (x > 0) visit(cur - 1);
+    if (x + 1 < width) visit(cur + 1);
+    if (cur >= width) visit(cur - width);
+    if (cur + width < n) visit(cur + width);
+  }
+  let personOnObject = 0;
+  for (let i = 0; i < tail; i += 1) if (person[queue[i]!]! >= 128) personOnObject += 1;
+  return personOnObject < tail * 0.5;
+}
