@@ -212,10 +212,14 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     if (graph.operationOrder === 'request' && input.attemptOrigin !== 'local') return refused('unsupported');
     // On S3/S4 whole-photo work needs its own adjustment layer above the existing graph. A graph with only area
     // work may leave it out: the layer would carry no effects, and a person would find it, empty, in Layers.
+    // On S0-S2 the adapter also gives whole-photo work its own layer (ADR draft j-askmarquee: photo-layer effects
+    // follow a marquee drawn later, so a kept look vanished outside it). Effects appended to the photo layer stay
+    // admitted there for older callers, such as the series host.
     const layered = tier === 'S3' || tier === 'S4';
+    const hasGlobals = graph.operations.some(operation => operation.scope.kind === 'whole-photo');
     if (ordered !== Boolean(ids.orderedAdjustments) || (!ordered && (layered
-      ? ids.adjustmentLayerId === null && graph.operations.some(operation => operation.scope.kind === 'whole-photo')
-      : ids.adjustmentLayerId !== null))) return refused('ownership-changed');
+      ? ids.adjustmentLayerId === null && hasGlobals
+      : ids.adjustmentLayerId !== null && !hasGlobals))) return refused('ownership-changed');
     const layerIds = adjustmentIds(ids).map(adjustment => adjustment.layerId);
     if (ids.protectionLayerId !== null) layerIds.push(ids.protectionLayerId);
     const baselineIds = new Set(source.layers.flatMap(layer => [layer.id, ...layer.effects.map(effect => effect.id)]));
@@ -293,7 +297,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     if (tier !== 'S0') {
       const snapshot = snapshotCreativePartnerExistingGraphV1(source);
       if (snapshot.code !== 'snapshotted' || !preservesCreativePartnerExistingGraphV1(snapshot, document, {
-        baseEffectIds: tier === 'S2' ? ids.globalEffects.map(entry => entry.effectId) : [],
+        baseEffectIds: tier === 'S2' && ids.adjustmentLayerId === null ? ids.globalEffects.map(entry => entry.effectId) : [],
         layerIds,
       })) return refused('ownership-changed');
     }

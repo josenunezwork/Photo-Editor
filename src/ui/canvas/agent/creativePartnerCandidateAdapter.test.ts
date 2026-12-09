@@ -113,7 +113,7 @@ describe('Creative Partner private native candidate correlation', () => {
       const shown = vi.mocked(h.ports.previewTransientDocument).mock.calls.map(([request]) => request)
         .filter(request => request.kind === 'show').at(-1)!;
       if (shown.kind !== 'show') throw new Error('show');
-      return shown.previewDocument.layers[0]!.effects[0]!.params.stdDevX;
+      return shown.previewDocument.layers.at(-1)!.effects[0]!.params.stdDevX;
     };
     const factor = origin === 'local' ? 2 / 1500 : 1;
     expect(await show(1, origin, 2000)).toBeCloseTo(2 * factor);
@@ -467,8 +467,8 @@ async function keptManualHarness() {
   if ('code' in review) throw new Error(review.reason);
   if ((await h.adapter.keep(review)).code !== 'committed') throw new Error('Fixture Keep');
   const keptSource = h.adapter.getSource();
-  const node = useEditorStore.getState().document!.layers[0]!.effects[0]!;
-  const tune = (temperature: number) => useEditorStore.getState().setEffectParam('base', node.id, 'temperature', temperature);
+  const look = useEditorStore.getState().document!.layers.at(-1)!, node = look.effects[0]!;
+  const tune = (temperature: number) => useEditorStore.getState().setEffectParam(look.id, node.id, 'temperature', temperature);
   return { ...h, keptSource, tune };
 }
 
@@ -698,6 +698,31 @@ describe('render-only audition', () => {
   });
 });
 
+describe('j-askmarquee a kept whole-photo look on a one-layer photo', () => {
+  // A kept "warmer" vanished outside a marquee drawn after Keep: its effects sat on the photo layer, and a layer's
+  // effects follow the live selection. The look now sits on its own adjustment layer that ignores the selection.
+  it('keeps the look on its own layer that a later marquee does not clip', async () => {
+    const h = await harness(); const before = useEditorStore.getState().document!;
+    expect(before.layers).toHaveLength(1); expect(before.selection).toBeNull();
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await vi.waitFor(() => expect(h.waits.size).toBe(1)); h.present();
+    const ready = await pending; if (ready.code !== 'draft-ready') throw new Error(ready.reason);
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    const kept = useEditorStore.getState().document!;
+    expect(kept.layers[0]!.effects).toEqual([]);
+    const look = kept.layers[1]!;
+    expect(look).toMatchObject({ type: 'adjustment', adjustmentSelection: 'ignore', hasMask: false, visible: true, opacity: 1 });
+    expect(look.effects.map(effect => effect.type)).toEqual(['color-temperature']);
+    // Drawing a marquee afterwards leaves the kept look whole: no layer whose effects read the selection remains.
+    useEditorStore.getState().setDocument({ ...kept, selection: rasterizeRectangle({ x: 1, y: 0, w: 1, h: 2 }, { width: 2, height: 2, antialias: false }) });
+    const marquee = useEditorStore.getState().document!;
+    expect(marquee.layers.filter(layer => layer.effects.some(effect => effect.enabled)
+      && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore'))).toEqual([]);
+    h.adapter.dispose();
+  });
+});
+
 describe('MAGIC1 T a photo with a selection', () => {
   it('admits it, drafts, and keeps one command that carries the very same selection; Undo restores it', async () => {
     const h = await harness({}, { selection: true });
@@ -718,7 +743,8 @@ describe('MAGIC1 T a photo with a selection', () => {
     const kept = useEditorStore.getState();
     expect(kept.history.undoStack).toHaveLength(1);
     expect(kept.document!.selection).toBe(selection);
-    expect(kept.document!.layers[0]!.effects.map(effect => effect.type)).toEqual(['color-temperature']);
+    expect(kept.document!.layers[0]!.effects).toEqual([]);
+    expect(kept.document!.layers[1]!.effects.map(effect => effect.type)).toEqual(['color-temperature']);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().document!.selection).toBe(selection);

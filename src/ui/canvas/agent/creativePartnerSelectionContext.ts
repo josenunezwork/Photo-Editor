@@ -84,9 +84,10 @@ export function createCreativePartnerSelectionNeutralCompilerV1(compiler: Creati
       // is the whole photo. A live selection must not clip them now, after the person deselects, or
       // after a Keep made with no selection when the person later draws one (a kept transparent
       // background otherwise showed the old backdrop everywhere outside a new marquee).
-      // Owned means every adjustment layer this compile added: the masked area stages and, on a layered photo, the
-      // whole-photo stage (a kept "warmer" otherwise vanished outside a marquee drawn later). Whole-photo effects
-      // appended to the photo layer itself stay as the editor renders any layer's effects.
+      // Owned means every adjustment layer this compile added: the masked area stages and the whole-photo stage (a
+      // kept "warmer" otherwise vanished outside a marquee drawn later). The adapter gives whole-photo work its own
+      // layer on every tier (ADR draft j-askmarquee); effects a caller still appends to the photo layer itself stay
+      // as the editor renders any layer's effects.
       const owned = new Set([...compiled.proofStages.map(stage => stage.adjustmentLayerId),
         ...compiled.affectedLayerIds.filter(id => compiled.document.layers.some(layer => layer.id === id && layer.type === 'adjustment'))]);
       if (selection === null && owned.size === 0) return compiled;
