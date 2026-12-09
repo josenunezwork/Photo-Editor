@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "53a97ee812df441049fc875207ec6903b90e049b",
-  "editorRevision": "53a97ee812df441049fc875207ec6903b90e049b",
+  "qualifiedBase": "8ad6290025a98e1bdd5124cbd9fba035e66514f9",
+  "editorRevision": "8ad6290025a98e1bdd5124cbd9fba035e66514f9",
   "files": [
     {
       "path": "index.html",
@@ -9091,18 +9091,18 @@
     },
     {
       "path": "src/lib/library/photoMeasurementCache.ts",
-      "sha256": "5116844fe24f2904cea8b624f8e0001ad4589b7cc596d060d843860a190c427f",
-      "bytes": 1110
+      "sha256": "17c61f129162559d9041d1a70907da6b32bb0167d0ccbbece6a840a2dfc26582",
+      "bytes": 1533
     },
     {
       "path": "src/lib/library/photoMeasurementWorker.ts",
-      "sha256": "b9114d9b97da5e1663614ff7dd55600a486428d8c6e04ac12f3a798ef247c6bd",
-      "bytes": 3077
+      "sha256": "f30b864df4bf3ea8ee1e4bb029e215f5ae7b8aba2271330e9de80823c58de0c6",
+      "bytes": 3148
     },
     {
       "path": "src/lib/library/photoMeasurements.ts",
-      "sha256": "10036e05eefb6f650706dea73f87d3257c8ceb5cad8ab40a8dd66399838afd3a",
-      "bytes": 7307
+      "sha256": "6a62e972e9e07def01eace5d5cf296d55d3d1f53abf921f22dc5197657907903",
+      "bytes": 7602
     },
     {
       "path": "src/lib/library/projectDeliveryLedger.ts",
@@ -9161,8 +9161,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoMeasurements.ts",
-      "sha256": "c6add94bb23e0ddd4c72265a16b4181cf718fe8a628e389ed5ff74f3bc1d7bef",
-      "bytes": 7500
+      "sha256": "6a54b8af095c278490f085eedd7b2d112542cf22b896cc38ec921daa7b56d343",
+      "bytes": 7958
     },
     {
       "path": "src/lib/library/projectPhotoNames.ts",
