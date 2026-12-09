@@ -38,11 +38,21 @@ describe('project import of a TIFF with Photoshop layers', () => {
     for (const layer of snap.document.layers) expect(snap.readLayerPixels(layer)?.width).toBe(decoded.width);
   });
 
-  it('a linked file stays one flat image (handle surface), as the editor still opens it', async () => {
-    // The editor, export and grid read a linked TIFF flat, and duplicate scans read layerCount > 1 on a
-    // handle as edited, so the handle row must not claim layers it never opens.
+  it('a linked file records the layers the editor opens (handle surface), with the flat size and thumbnail', async () => {
+    // The editor's File > Open routes this TIFF to its layers (useDocumentIO.layeredTiff.test.tsx), so
+    // the handle row counts them as a linked PSD's row does; the thumbnail is the flat first image.
     const meta = await readHandleMeta(new File([layeredBytes], 'poster.tif'), 'raster');
-    expect(meta).toMatchObject({ title: 'poster', width: 240, height: 160, layerCount: 1 });
+    expect(meta).toMatchObject({ title: 'poster', width: 240, height: 160, layerCount: 2 });
+    const snap = await readSnapshot(new File([layeredBytes], 'poster.tif'), 'raster');
+    expect(meta.layerCount).toBe(snap.document.layers.length);
+    // The thumbnail is the flat path's: the same first image with its layer block damaged (so it reads
+    // flat, as main read every linked TIFF) gives the same size and pixels.
+    const damaged = layeredBytes.slice();
+    damaged.set([0x4d, 0x49, 0x42, 0x38], Buffer.from(damaged).indexOf('8BIMLayr', 0, 'latin1'));
+    const flatMeta = await readHandleMeta(new File([damaged], 'poster.tif'), 'raster');
+    expect(flatMeta.layerCount).toBe(1);
+    expect(meta.thumbnailSource).toEqual(flatMeta.thumbnailSource);
+    expect(meta.thumbnailSource).not.toBeNull();
   });
 
   it('the stored document is named after the title, as the flat path names it', async () => {

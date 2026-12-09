@@ -65,8 +65,12 @@ export async function readHandleMeta(
 
   switch (kind) {
     case 'raster': {
+      // A layered TIFF the editor opens as layers records its layer count, as a linked PSD does, so the
+      // project row and the opened document agree. Its size and thumbnail are the flat path's, unchanged.
+      // Only the count is kept: the decoded layers are released before the thumbnail decode.
+      const layerCount = (await readLayeredTiff(file, title))?.parsed.document.layers.length ?? 1;
       const scaled = await decodeScaledJpegThumbnail(file);
-      if (scaled) return { title, width: scaled.width, height: scaled.height, layerCount: 1, thumbnailSource: scaled.pixels };
+      if (scaled) return { title, width: scaled.width, height: scaled.height, layerCount, thumbnailSource: scaled.pixels };
       // Decode straight to the thumbnail edge — the handle keeps the full pixels.
       const opened = await (await import('@/lib/image/open')).openImageFile(file, {
         maxTextureSize: LIBRARY_THUMBNAIL_MAX_EDGE,
@@ -78,7 +82,7 @@ export async function readHandleMeta(
           title,
           width: opened.originalWidth,
           height: opened.originalHeight,
-          layerCount: 1,
+          layerCount,
           thumbnailSource: opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
         };
       } finally {
@@ -236,11 +240,10 @@ export async function readSnapshot(
  * for any layered TIFF the layer reader doubts, which then opens flat as before.
  */
 async function readLayeredTiff(file: File, title: string): Promise<TiffLayeredImage | null> {
+  // The 4-byte signature check stays here so a non-TIFF never loads the layer reader's chunk.
   if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
-  const { readTiffPhotoshopLayers, tiffHasPhotoshopLayerTag } = await import('@/lib/image/tiffLayers');
-  // Two small directory reads: a flat TIFF is never loaded whole or decoded here.
-  if (!(await tiffHasPhotoshopLayerTag(file))) return null;
-  return readTiffPhotoshopLayers(new Uint8Array(await file.arrayBuffer()), title);
+  const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+  return readTiffPhotoshopLayersFromFile(file, title);
 }
 
 async function readRasterSnapshot(
