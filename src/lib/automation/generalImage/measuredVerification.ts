@@ -39,6 +39,8 @@ import { latestBackgroundReviewEdit, measureBackgroundReview, type BackgroundRev
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { computePhotoPhysicsProfile, encodedLuma, photoGradientTolerance } from './photoPhysicsProfile';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
+import { isDeterministicOnlyProgram, NORM_RECT_GRID, normRectToPixelRect, REFRAME_LAYER_ID } from './measuredVerificationGeometry';
+export { isDeterministicOnlyProgram, NORM_RECT_GRID, normRectToPixelRect, REFRAME_LAYER_ID };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Check derivation and geometry — Translate layer operations into measurable checks and grid coordinates.
@@ -48,12 +50,6 @@ export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 // Search for "── N." to jump.
 
 // ── 1. Check derivation and geometry ──────────────────────────────────
-/** Canonical `0..10000` normalized grid extent shared by SceneModel, mark removal, and Doubt boxes. */
-export const NORM_RECT_GRID = 10_000;
-
-/** Canonical synthetic layer id for `LayerProgram.reframe` checks and doubts. */
-export const REFRAME_LAYER_ID = '__reframe__';
-
 const STRAIGHTEN_SAMPLE_EDGE = 512;
 const STRAIGHTEN_RESIDUAL_FAIL_DEGREES = 1.25;
 const STRAIGHTEN_MIN_VERTICAL_SAMPLES = 50;
@@ -80,16 +76,6 @@ const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = 
   'background-flat-fill': COPY.backgroundFlatFill,
   'background-residue': COPY.backgroundResidue,
 };
-
-/** Converts a `0..10000` `NormRect` to a clamped integer `PixelRect` within `(width, height)`. */
-export function normRectToPixelRect(rect: NormRect, width: number, height: number): PixelRect {
-  if (width < 1 || height < 1) return Object.freeze({ x: 0, y: 0, width: 0, height: 0 });
-  const x0 = Math.max(0, Math.min(width - 1, Math.floor((rect.left / NORM_RECT_GRID) * width)));
-  const y0 = Math.max(0, Math.min(height - 1, Math.floor((rect.top / NORM_RECT_GRID) * height)));
-  const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil((rect.right / NORM_RECT_GRID) * width)));
-  const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil((rect.bottom / NORM_RECT_GRID) * height)));
-  return Object.freeze({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
-}
 
 function sourceNeedsSurfaceCheck(source: Source): boolean {
   if ('inpaint' in source || 'generative' in source) return true;
@@ -298,17 +284,6 @@ export function deriveProgramChecks(program: LayerProgram): readonly Check[] {
   if (program.reframe) append(deriveReframeChecks(program.reframe));
   for (const layer of program.post) append(deriveChecks(layer));
   return Object.freeze(checks);
-}
-
-/**
- * True when a program consists solely of deterministic non-destructive adjustments (and no patches or upscaling),
- * allowing single-turn visual model review to be skipped once deterministic checks pass.
- */
-export function isDeterministicOnlyProgram(program: LayerProgram): boolean {
-  const allLayers = [...program.pre, ...program.post];
-  if (allLayers.some(layer => layer.kind !== 'adjust')) return false;
-  if (program.reframe && program.reframe.kind === 'upscale') return false;
-  return allLayers.length > 0 || program.reframe !== null;
 }
 
 /**

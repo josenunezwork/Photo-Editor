@@ -6,6 +6,7 @@ import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
   GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   generalImageVerificationMaxCropPairs,
+  pixelRectToNormRect,
   type UncoveredChange,
 } from './criticCoverageKernel';
 import type {
@@ -40,8 +41,7 @@ import {
   REFRAME_LAYER_ID,
   isDeterministicOnlyProgram,
   normRectToPixelRect,
-  pixelRectToNormRect,
-} from './measuredVerification';
+} from './measuredVerificationGeometry';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Review Vocabulary and Layer Eligibility — Primitive and layer kinds, calibration bars, and review skip rules.
 //   2. Review Prompts and Model Findings — Builds review inputs and validates returned defects.
