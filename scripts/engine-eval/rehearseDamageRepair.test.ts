@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import * as jpeg from 'jpeg-js';
 import { existsSync, readFileSync } from 'node:fs';
@@ -34,6 +34,9 @@ import {
   synthesizeHonestSurgicalCarrier,
   type DevelopmentContextFrame,
 } from './rehearseDamageRepair';
+
+// Development photos are git-ignored: resolve them from this checkout (or GIMPSHOP_PHOTO_ROOT for a lane worktree).
+const PHOTO_ROOT = process.env.GIMPSHOP_PHOTO_ROOT ?? fileURLToPath(new URL('../../tests/fixtures/photos', import.meta.url));
 
 const MODEL = 'gemini-nano-banana-3';
 const SECRET_KEY = 'AIzaSyFakeTestSecretNeverLogged999';
@@ -329,7 +332,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   });
 
   it('dispatches surgical cropOnly on full-size photos via runLayerProgramFlow while 256x256 ROIs reject cropOnly', async () => {
-    const devPhotoPath = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/stores/eatfishwife.com/fishwife-fish-knife-1.jpg`;
+    const devPhotoPath = `${PHOTO_ROOT}/stores/eatfishwife.com/fishwife-fish-knife-1.jpg`;
     let working: Raster;
     if (existsSync(devPhotoPath)) {
       const raw = jpeg.decode(readFileSync(devPhotoPath), { useTArray: true });
@@ -717,8 +720,8 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   it('registers shifted and scaled cropOnly surgical replies on real locker context while rejecting rotated replies', async () => {
     const item = makeRailCase();
     const request = makeGenerativeRequest(item);
-    // Use the real development locker photo when present; fall back to a deterministic studio-white frame otherwise.
-    const devLockerPath = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/06-66016TN-A_f.jpg`;
+    // Use the real development locker photo when present; fall back to a deterministic textured frame otherwise.
+    const devLockerPath = `${PHOTO_ROOT}/smb/lockers-1000/06-66016TN-A_f.jpg`;
     let ctxData: Uint8Array;
     let ctxW = 1000;
     let ctxH = 1000;
@@ -730,10 +733,20 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
       ctxH = decoded.height;
       ctxData = new Uint8Array(decoded.data);
     } else {
-      ctxData = new Uint8Array(ctxW * ctxH * 4).fill(255);
+      // Registration needs aperiodic texture in both axes around the ROI, as the real photo has; a flat or periodic
+      // frame lets shift trade against scale. Deterministic value noise (hashed 9 px lattice, bilinear) stands in.
+      ctxData = new Uint8Array(ctxW * ctxH * 4);
+      const lattice = (gx: number, gy: number) => {
+        let h = Math.imul(gx, 374761393) + Math.imul(gy, 668265263) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+      };
       for (let y = 0; y < ctxH; y++) for (let x = 0; x < ctxW; x++) {
-        if (x < 312) ctxData.set([188, 174, 152, 255], (y * ctxW + x) * 4);
-        else if (y < 240 && y >= 220) ctxData.set([110, 110, 110, 255], (y * ctxW + x) * 4);
+        const gx = Math.floor(x / 9), gy = Math.floor(y / 9), fx = x / 9 - gx, fy = y / 9 - gy;
+        const n = lattice(gx, gy) * (1 - fx) * (1 - fy) + lattice(gx + 1, gy) * fx * (1 - fy)
+          + lattice(gx, gy + 1) * (1 - fx) * fy + lattice(gx + 1, gy + 1) * fx * fy;
+        const v = Math.round(60 + 140 * n);
+        ctxData.set([v, Math.round(v * 0.93), Math.round(v * 0.81), 255], (y * ctxW + x) * 4);
       }
     }
     const contextFrame: DevelopmentContextFrame = { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: offX, roiOffsetY: offY };

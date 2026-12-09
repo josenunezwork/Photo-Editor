@@ -3,7 +3,7 @@ import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createEmptyDocumentTab, MAX_DOCUMENT_TABS, type DocumentTabSession } from '@/lib/document/documentTabs';
-import { createBlankDocument } from '@/model/document';
+import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useDocumentIO } from '@/ui/canvas/hooks/useDocumentIO';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { UniformValue } from '@/engine/gl/Program';
+import type { UniformValue } from '@/engine/gl/program';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { OpExecutor } from './executor';
 import { createAdjustmentNode } from './registry';
