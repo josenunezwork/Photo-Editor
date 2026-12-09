@@ -1,10 +1,12 @@
 import { memo, useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 
-import { Columns2, Maximize2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
+import { Columns2, Grid3X3, Maximize2, Ruler, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
 import {
+  canvasHudToggleLabel,
+  canvasHudToggleTooltip,
   canvasHudZoomActionLabel,
   canvasHudZoomActionTooltip,
   canvasHudZoomInputMeta,
@@ -23,7 +25,7 @@ import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
  * The canvas's bottom-right view bar: zoom out, the zoom field, zoom in, Fit,
- * 100 %, Compare and Guides. Rulers and the pixel grid live in the View menu.
+ * 100 %, Compare, Rulers, Guides and Pixel grid.
  *
  * View values arrive through store selectors. `useViewportZoomDraft` owns
  * edited input lifetimes without capturing pan or replaying an older zoom.
@@ -46,7 +48,7 @@ export interface CanvasViewBarProps {
 }
 
 /**
- * A pressed view toggle (Compare) is the tinted accent
+ * A pressed view toggle (Compare, Rulers, Pixel grid) is the tinted accent
  * surface, not the icon button's shared active slab with its blue edge: on a
  * floating bar over a photo that slab reads as a second selection.
  */
@@ -139,10 +141,14 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
     return [meta.disabled, meta.hudLabel, meta.hudTooltip] as const;
   }));
   const zoom = useEditorStore((state) => state.viewport.zoom);
+  const showRulers = useEditorStore((state) => state.showRulers);
+  const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
+  const toggleRulers = useEditorStore((state) => state.toggleRulers);
+  const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const zoomDraft = useViewportZoomDraft({
@@ -195,6 +201,14 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
     tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
   const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
+  const rulersMeta = {
+    label: canvasHudToggleLabel('rulers', showRulers, hasDocument),
+    tooltip: canvasHudToggleTooltip('rulers', showRulers, SHORTCUTS.showRulers, hasDocument),
+  };
+  const pixelGridMeta = {
+    label: canvasHudToggleLabel('pixel-grid', showPixelGrid, hasDocument),
+    tooltip: canvasHudToggleTooltip('pixel-grid', showPixelGrid, SHORTCUTS.showPixelGrid, hasDocument),
+  };
 
   return (
     <div
@@ -281,7 +295,9 @@ export const CanvasViewBar = memo(function CanvasViewBar({ onZoomReadout, guideE
           ? 'Showing Before effects. Release \\ to return to After.'
           : comparisonHudTooltip}
       />
+      <ViewBarButton active={showRulers} className={clsx(COARSE_BUTTON_CLASS, showRulers && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!hasDocument} icon={Ruler} label={rulersMeta.label} onClick={toggleRulers} tooltip={rulersMeta.tooltip} />
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
+      <ViewBarButton active={showPixelGrid} className={clsx(COARSE_BUTTON_CLASS, showPixelGrid && PRESSED_VIEW_TOGGLE_CLASS)} disabled={!hasDocument} icon={Grid3X3} label={pixelGridMeta.label} onClick={togglePixelGrid} tooltip={pixelGridMeta.tooltip} />
       {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
     </div>
   );

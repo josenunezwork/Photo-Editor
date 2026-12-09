@@ -4,7 +4,6 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { clsx } from 'clsx';
 
 import {
-  ArrowLeftRight,
   Bandage,
   Blend,
   Brush,
@@ -28,6 +27,7 @@ import {
   Pipette,
   RotateCcw,
   Shapes,
+  Shuffle,
   SquareDashed,
   Stamp,
   SunMedium,
@@ -686,7 +686,7 @@ export function Toolbar() {
               onClick={swapColors}
               type="button"
             >
-              <ArrowLeftRight aria-hidden="true" className="h-3 w-3" />
+              <Shuffle aria-hidden="true" className="h-3 w-3" />
             </button>
           </Tooltip>
           <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="right">

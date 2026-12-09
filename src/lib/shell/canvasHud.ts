@@ -48,7 +48,7 @@ export function canvasHudToggleTooltip(toggle: CanvasHudToggle, enabled: boolean
   }
 
   if (toggle === 'pixel-grid') {
-    return base + shortcutSuffix(shortcut) + ' - visible at 800% and above';
+    return base + shortcutSuffix(shortcut) + ' - appears at 800%+';
   }
 
   return base + shortcutSuffix(shortcut);

@@ -26,9 +26,9 @@ describe('canvas HUD toggle labels', () => {
   });
 
   it('explains the pixel grid zoom threshold', () => {
-    expect(canvasHudToggleTooltip('pixel-grid', false)).toBe('Show pixel grid - visible at 800% and above');
-    expect(canvasHudToggleTooltip('pixel-grid', true)).toBe('Hide pixel grid - visible at 800% and above');
-    expect(canvasHudToggleTooltip('pixel-grid', false, "Cmd+'")).toBe("Show pixel grid (Cmd+') - visible at 800% and above");
+    expect(canvasHudToggleTooltip('pixel-grid', false)).toBe('Show pixel grid - appears at 800%+');
+    expect(canvasHudToggleTooltip('pixel-grid', true)).toBe('Hide pixel grid - appears at 800%+');
+    expect(canvasHudToggleTooltip('pixel-grid', false, "Cmd+'")).toBe("Show pixel grid (Cmd+') - appears at 800%+");
   });
 });
 

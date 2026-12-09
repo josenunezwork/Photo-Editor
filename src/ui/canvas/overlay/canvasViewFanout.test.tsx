@@ -79,9 +79,9 @@ it('a layer click, a visibility change or a re-render of its owner does not re-r
   act(() => { rerenderOwner(); });
   // The Profiler sits inside the owner, so it reports the owner's own render; no tooltip in the bar re-renders.
   expect(tooltipRenders).toEqual([]);
-  // Nothing went stale: the bar still follows the store (the zoom readout tracks the viewport).
-  act(() => { useEditorStore.getState().setViewport({ panX: 0, panY: 0, zoom: 2 }); });
-  expect((screen.getByRole('textbox', { name: /zoom percentage/i }) as HTMLInputElement).value).toBe('200');
+  // Nothing went stale: the rulers toggle still follows the store.
+  act(() => { useEditorStore.getState().toggleRulers(); });
+  expect(screen.getByRole('button', { name: /hide rulers/i }).getAttribute('aria-pressed')).toBe('true');
 });
 
 it('a closed dialog skips its owner\'s re-renders; it still opens with the owner\'s latest content', () => {
