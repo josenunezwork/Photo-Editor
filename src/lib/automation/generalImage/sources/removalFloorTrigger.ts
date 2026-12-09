@@ -784,6 +784,7 @@ export type RemovalDraftDefectKind =
   | 'interior-smear'
   | 'cast-shadow'
   | 'tonal-ring'
+  | 'chroma-seam-absolute'
   | 'contour-segment'
   | 'seam-local'
   | 'blur-local'
@@ -889,6 +890,11 @@ export interface RemovalDraftDefectWitness {
   readonly scores: RemovalDraftDefectScores;
   /** Present only when a local-hotspot read fires (so a witness without one is unchanged); advisory ones add no kind. */
   readonly localHotspots?: readonly RemovalDraftHotspot[];
+  /**
+   * Present only with the 'chroma-seam-absolute' kind: the (a*, b*) seam step and the floor it cleared (the larger of
+   * the both-axes surround floor and the floor read outward on the crossings' own lines).
+   */
+  readonly chromaSeamAbsolute?: Readonly<{ step: number; floor: number }>;
 }
 
 // ── 5. Draft defect measurement ──────────────────────────────────────────
@@ -1424,6 +1430,15 @@ function measureRemovalDraftDefectsIn(
   if (castShadow) kinds.push('cast-shadow');
   if (tonal.ring) kinds.push('tonal-ring');
   for (const spot of localHotspots) if (!spot.advisory) kinds.push(spot.kind);
+  // The absolute chroma seam, read only on a draft no other kind flags (so every flagged draft is unchanged): enough
+  // crossings and floor samples, a step of at least 2.91, and at least 1.5x the larger of the both-axes surround floor
+  // and the floor read one pixel further out on the crossings' own lines (directional grain reads as its own floor).
+  const absoluteFloor = round4(Math.max(labSeam.chromaFloor, labSeam.chromaFloorOutward));
+  const absoluteStep = round4(labSeam.chromaStep);
+  const chromaSeamAbsolute = kinds.length === 0 && labSeam.pairs >= WITNESS_SEAM_MIN_PAIRS
+    && labSeam.floorPairs >= WITNESS_SEAM_MIN_PAIRS && absoluteStep >= WITNESS_ABSOLUTE_CHROMA_SEAM
+    && absoluteStep >= WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO * absoluteFloor;
+  if (chromaSeamAbsolute) kinds.push(ABSOLUTE_CHROMA_SEAM_REASON);
   const scores: RemovalDraftDefectScores = {
     maskPixels,
     maxInscribedRadius: round4(maxInscribedRadius),
@@ -1453,7 +1468,8 @@ function measureRemovalDraftDefectsIn(
     tonalRingDepth: round4(tonal.depth),
   };
   return Object.freeze({ defect: kinds.length > 0, kinds: Object.freeze(kinds), scores: Object.freeze(scores),
-    ...(localHotspots.length ? { localHotspots: Object.freeze(localHotspots) } : {}) });
+    ...(localHotspots.length ? { localHotspots: Object.freeze(localHotspots) } : {}),
+    ...(chromaSeamAbsolute ? { chromaSeamAbsolute: Object.freeze({ step: absoluteStep, floor: absoluteFloor }) } : {}) });
 }
 
 // ── 6. Local hotspots ────────────────────────────────────────────────────
@@ -1736,14 +1752,13 @@ export const removalDraftDefectsForTest = {
 /** Absolute (a*, b*) seam bar that escalates a witness-clean draft; compared on the rounded score. */
 export const WITNESS_ABSOLUTE_CHROMA_SEAM = 2.91;
 /**
- * The same step must also clear the surround's own chroma floor by this ratio: on colour grain a perfect fill reads a
- * step near the floor (~0.93x), so an absolute bar alone would escalate every grained surface and no paid draft could
- * read as fixed there.
+ * The same step must also clear the surround's own chroma floor by this ratio: a perfect fill on colour grain reads a
+ * step near its floor (iid grain ~0.93x; uniform colour stripes along the edge up to ~1.47x of the outward floor on a
+ * sweep of 2,017 perfect fills), so an absolute bar alone would escalate every grained surface.
  */
-export const WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO = 1.3;
-/** The escalation reason name for that bar; it leads the reason string, so it reaches the trace and receipt. */
+export const WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO = 1.5;
+/** The witness kind for that bar; it leads its reason string, so it reaches kinds, the trace and the receipt. */
 export const ABSOLUTE_CHROMA_SEAM_REASON = 'chroma-seam-absolute' as const;
-export type RemovalEscalationOnlyReason = typeof ABSOLUTE_CHROMA_SEAM_REASON;
 
 /**
  * The one escalation decision the removal flow calls after its local draft: escalate to a paid
@@ -1752,18 +1767,8 @@ export type RemovalEscalationOnlyReason = typeof ABSOLUTE_CHROMA_SEAM_REASON;
 export function shouldEscalateRemoval(
   draftSignals: RemovalDraftDefectWitness,
 ): Readonly<{ escalate: boolean; reason: string }> {
+  if (!draftSignals.defect) return Object.freeze({ escalate: false, reason: 'clean-local-draft' });
   const s = draftSignals.scores;
-  if (!draftSignals.defect) {
-    // A draft the witness calls clean but whose (a*, b*) seam is past an absolute bar, and past 1.3x the surround's own
-    // chroma floor, still escalates: the relative bar (1.8x floor + 3) misses moderate coloured seams (q5-escalwire:
-    // fresh 93->98/107, v3 159->173/273 unfixable caught, false escalation unchanged on both banks).
-    if (s.chromaSeamStep >= WITNESS_ABSOLUTE_CHROMA_SEAM
-      && s.chromaSeamStep >= WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO * s.chromaSeamFloor) {
-      return Object.freeze({ escalate: true, reason: `${ABSOLUTE_CHROMA_SEAM_REASON} ${s.chromaSeamStep} >= `
-        + `${WITNESS_ABSOLUTE_CHROMA_SEAM} (floor ${s.chromaSeamFloor} x ${WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO})` });
-    }
-    return Object.freeze({ escalate: false, reason: 'clean-local-draft' });
-  }
   const detail = draftSignals.kinds.map((kind) => {
     switch (kind) {
       case 'contour': return s.invertedContour !== null && !(s.retainedContour !== null && s.retainedContour > MARK_CONTOUR_LIMIT)
@@ -1776,6 +1781,11 @@ export function shouldEscalateRemoval(
       case 'cast-shadow': return `cast shadow ${Math.round(s.castShadowFraction * 100)}% of the exterior band`;
       case 'tonal-ring': return `tonal ring ${Math.round(s.tonalRingFraction * 100)}% of the outline`
         + ` (null ${Math.round(s.tonalRingNullFraction * 100)}%, depth ${s.tonalRingDepth})`;
+      case 'chroma-seam-absolute': {
+        const absolute = draftSignals.chromaSeamAbsolute;
+        return `${kind} ${absolute?.step ?? s.chromaSeamStep} >= ${WITNESS_ABSOLUTE_CHROMA_SEAM}`
+          + ` (floor ${absolute?.floor ?? s.chromaSeamFloor} x ${WITNESS_ABSOLUTE_CHROMA_SEAM_FLOOR_RATIO})`;
+      }
       case 'texture-collapse':
         return `texture-collapse ${s.interiorHighPassStd} vs surround ${s.surroundHighPassStd}${s.thinRegion ? ' (thin region)' : ''}`;
       case 'contour-segment':

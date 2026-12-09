@@ -128,6 +128,12 @@ export interface BoundarySeam {
   /** Mean |(a,b) step| across the edge after removing the outward chroma slope. */
   readonly chromaStep: number;
   readonly chromaFloor: number;
+  /**
+   * Mean source (a*, b*) second difference one pixel further out on each crossing's own line (j, k, l): the floor read
+   * on exactly the lines the seam crosses, so grain running along the edge reads as its own floor. 0 with no samples.
+   */
+  readonly chromaFloorOutward: number;
+  readonly outwardPairs: number;
   /** |Mean signed inward step| in luma: a coherent tone offset of the whole fill. */
   readonly lumaCoherent: number;
   readonly pairs: number;
@@ -158,7 +164,8 @@ export function measureBoundarySeam(input: BoundarySeamInput): BoundarySeam {
   const { draft, source, mask, width, height } = input;
   let lumaSum = 0, chromaSum = 0, signedSum = 0, pairs = 0;
   let lumaFloorSum = 0, chromaFloorSum = 0, floorPairs = 0;
-  const crossing = (i: number, j: number, k: number) => {
+  let outwardSum = 0, outwardPairs = 0;
+  const crossing = (i: number, j: number, k: number, l: number) => {
     if (!input.exteriorIsSurround(j) || mask[k] || !input.exteriorIsSurround(k)) return;
     const sl = (draft.l[i]! - draft.l[j]!) - (draft.l[j]! - draft.l[k]!);
     const sa = (draft.a[i]! - draft.a[j]!) - (draft.a[j]! - draft.a[k]!);
@@ -167,6 +174,12 @@ export function measureBoundarySeam(input: BoundarySeamInput): BoundarySeam {
     chromaSum += Math.hypot(sa, sb);
     signedSum += sl;
     pairs += 1;
+    if (l >= 0 && !mask[l] && input.exteriorIsSurround(l)) {
+      const oa = (source.a[j]! - source.a[k]!) - (source.a[k]! - source.a[l]!);
+      const ob = (source.b[j]! - source.b[k]!) - (source.b[k]! - source.b[l]!);
+      outwardSum += Math.hypot(oa, ob);
+      outwardPairs += 1;
+    }
   };
   const floor = (p: number, q: number, r: number) => {
     if (mask[p] || mask[q] || mask[r] || !input.surround(p) || !input.surround(q) || !input.surround(r)) return;
@@ -191,7 +204,10 @@ export function measureBoundarySeam(input: BoundarySeamInput): BoundarySeam {
       const j = i + dy * width + dx;
       const k = j + dy * width + dx;
       if (inside) {
-        if (!mask[j]) crossing(i, j, k);
+        if (!mask[j]) {
+          const x3 = x + 3 * dx, y3 = y + 3 * dy;
+          crossing(i, j, k, x3 < 0 || y3 < 0 || x3 >= width || y3 >= height ? -1 : k + dy * width + dx);
+        }
       } else if (dx + dy > 0) floor(i, j, k);
     }
   }
@@ -200,6 +216,8 @@ export function measureBoundarySeam(input: BoundarySeamInput): BoundarySeam {
     lumaFloor: floorPairs ? lumaFloorSum / floorPairs : 0,
     chromaStep: pairs ? chromaSum / pairs : 0,
     chromaFloor: floorPairs ? chromaFloorSum / floorPairs : 0,
+    chromaFloorOutward: outwardPairs ? outwardSum / outwardPairs : 0,
+    outwardPairs,
     lumaCoherent: pairs ? Math.abs(signedSum / pairs) : 0,
     pairs,
     floorPairs,

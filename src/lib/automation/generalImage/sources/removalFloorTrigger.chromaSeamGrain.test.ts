@@ -36,3 +36,21 @@ describe('chroma-seam-absolute on a perfect result', () => {
     });
   }
 });
+
+describe('chroma-seam-absolute on tiny marks (review 1 low: sampling noise)', () => {
+  it('a perfect fill under a radius-3 mark on colour grain amplitude 16 stays clean over 80 seeds', () => {
+    const tiny = (x: number, y: number) => Math.hypot(x - 80, y - 60) <= 3;
+    const tinyAlpha = new Uint8Array(W * H);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (tiny(x, y)) tinyAlpha[y * W + x] = 255;
+    const tinyMatte: ResolvedMatte = { ...matte, alpha: tinyAlpha };
+    const fired: string[] = [];
+    for (let seed = 1; seed <= 80; seed += 1) {
+      const surface = grain(16, seed);
+      const before = raster((x, y) => (tiny(x, y) ? [214, 36, 40] : surface(x, y)));
+      const witness = measureRemovalDraftDefects({ before, draft: raster(surface), matte: tinyMatte });
+      const decision = shouldEscalateRemoval(witness);
+      if (!witness.kinds.some(kind => kind !== 'chroma-seam-absolute') && decision.escalate) fired.push(`seed ${seed}: ${decision.reason}`);
+    }
+    expect(fired).toEqual([]);
+  });
+});
