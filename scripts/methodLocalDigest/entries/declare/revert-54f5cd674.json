@@ -1,0 +1,8 @@
+{
+  "lane": "revert-54f5cd674",
+  "files": [
+    "src/lib/marketplace/plainBackgroundCutout.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 54f5cd674 (Merge branch cx/mtc-beige) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}
