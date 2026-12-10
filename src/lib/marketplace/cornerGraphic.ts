@@ -62,3 +62,26 @@ export function proposeCornerGraphics(photo: { readonly width: number; readonly 
   }
   return found;
 }
+
+/**
+ * True when a corner badge of the source is still drawn in a framed render: at least a fifth of the pixels its box
+ * maps to (output = source x scale + translate) are still ink. A badge the outline left out renders as background.
+ */
+export function cornerGraphicRendered(
+  source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray },
+  transform: { readonly scale: number; readonly translateX: number; readonly translateY: number },
+  output: { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray },
+): boolean {
+  return proposeCornerGraphics(source).some(({ box }) => {
+    const x0 = Math.max(0, Math.floor(box.x * transform.scale + transform.translateX));
+    const y0 = Math.max(0, Math.floor(box.y * transform.scale + transform.translateY));
+    const x1 = Math.min(output.width, Math.ceil((box.x + box.width) * transform.scale + transform.translateX));
+    const y1 = Math.min(output.height, Math.ceil((box.y + box.height) * transform.scale + transform.translateY));
+    let ink = 0;
+    for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
+      const p = (y * output.width + x) * 4;
+      if (Math.max(output.rgba[p]!, output.rgba[p + 1]!, output.rgba[p + 2]!) - Math.min(output.rgba[p]!, output.rgba[p + 1]!, output.rgba[p + 2]!) >= INK_CHROMA) ink += 1;
+    }
+    return x1 > x0 && y1 > y0 && ink * 5 >= (x1 - x0) * (y1 - y0);
+  });
+}

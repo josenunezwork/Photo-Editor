@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { proposeCornerGraphics } from './cornerGraphic';
+import { cornerGraphicRendered, proposeCornerGraphics } from './cornerGraphic';
 
 // A reconstruction, with no photo: a flat red badge in the bottom-right corner, sitting on the product's soft
 // shadow rather than on plain backdrop, which is what let the released one through.
@@ -36,5 +36,17 @@ describe('corner badge proposal', () => {
     for (let y = 240; y < 280; y += 1) for (let x = 250; x < 390; x += 1) part.rgba.set([200, 30, 40], (y * W + x) * 4);
     expect(proposeCornerGraphics(rule)).toEqual([]);
     expect(proposeCornerGraphics(part)).toEqual([]);
+  });
+
+  it('tells a badge drawn in the framed render from one the outline left out', () => {
+    const source = photo(true), transform = { scale: 0.5, translateX: 10, translateY: 20 };
+    const out = { width: 220, height: 180, rgba: new Uint8Array(220 * 180 * 4).fill(255) };
+    expect(cornerGraphicRendered(source, transform, out)).toBe(false);
+    for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) {
+      const sx = Math.round((x - 10) / 0.5), sy = Math.round((y - 20) / 0.5);
+      if (sx >= 0 && sy >= 0 && sx < W && sy < H) out.rgba.set(source.rgba.subarray((sy * W + sx) * 4, (sy * W + sx) * 4 + 4), (y * out.width + x) * 4);
+    }
+    expect(cornerGraphicRendered(source, transform, out)).toBe(true);
+    expect(cornerGraphicRendered(photo(false), transform, out)).toBe(false);
   });
 });

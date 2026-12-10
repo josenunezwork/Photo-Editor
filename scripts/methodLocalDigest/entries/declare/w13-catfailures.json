@@ -1,0 +1,8 @@
+{
+  "lane": "w13-catfailures",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A saved Look now holds a photo as adjacent-text-or-marks when a flat corner badge left in the cleaned source is still drawn in the framed result; such photos were released before. Photos without a corner badge render the same bytes."
+}
