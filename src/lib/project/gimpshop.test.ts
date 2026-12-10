@@ -1003,7 +1003,7 @@ describe('project asset and identifier validation', () => {
     // Duplicate Layer once shared the source's effect and style lists with the copy, so this app
     // saved such files itself; refusing them locked people out of their own projects.
     const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
-      const copy = { ...manifest.layers[0]!, id: 'group-copy', name: 'Group copy' };
+      const copy: Record<string, unknown> = { ...manifest.layers[0]!, id: 'group-copy', name: 'Group copy' };
       manifest.layers[0]!.effects = [
         { id: 'same-effect', type: 'levels', params: {} },
         { id: 'same-effect', type: 'curves', params: {} },
