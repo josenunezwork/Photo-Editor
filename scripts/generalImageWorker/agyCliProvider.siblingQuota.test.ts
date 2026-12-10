@@ -50,7 +50,7 @@ it('D: a sibling turn that was mid-reply when another turn met the 429 is not ma
   await chmod(path, 0o700);
   const s = await stat(path);
   vi.mocked(verifyAgyExecutable).mockResolvedValue({ path, requestedPath: path, identity: [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode].join(':') });
-  let started = 0;
+  const started = 0;
   let firstStreaming!: () => void;
   const streaming = new Promise<void>(resolve => { firstStreaming = resolve; });
   const backend = createAgyCliGeneralImageProviderBackend({ executablePath: path, workerId: 'worker', turnTimeoutMs: 20_000 });
