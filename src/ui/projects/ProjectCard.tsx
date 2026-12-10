@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal } from 'lucide-react';
@@ -8,7 +8,8 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
@@ -16,6 +17,7 @@ import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
@@ -166,6 +168,27 @@ function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbou
   target?.focus();
 }
 
+/** A small name dialog for the card's Rename…; the caller refuses empty and unchanged names. */
+function CardRenameDialog({ name, onClose, onSubmit }: { name: string; onClose: () => void; onSubmit: (name: string) => void }) {
+  const [draft, setDraft] = useState(name);
+  const input = useRef<HTMLInputElement>(null);
+  return <Dialog description={PROJECT_RENAME_COPY.description} initialFocusRef={input}
+    onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RENAME_COPY.title}>
+    <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); onSubmit(draft); }}>
+      <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
+        <label className="text-[11px] text-muted" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
+        <input className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary"
+          data-project-card-rename-name="true" id="project-card-rename-name" ref={input}
+          onChange={(event) => setDraft(event.currentTarget.value)} value={draft} />
+      </div>
+      <div className={DIALOG_FOOTER_CLASS}>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{PROJECT_RENAME_COPY.cancel}</button>
+        <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="submit">{PROJECT_RENAME_COPY.rename}</button>
+      </div>
+    </form>
+  </Dialog>;
+}
+
 /**
  * A single project tile in the Projects-browser grid. The card body is a `button`
  * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
@@ -192,10 +215,12 @@ export function ProjectCard({
   onCardDrop,
 }: ProjectCardProps) {
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
+  const [renaming, setRenaming] = useState(false);
   const actions = useCanvasActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const duplicateHandoff = useRef(false);
+  const renameHandoff = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
   // The project the open menu belongs to: a different project under the same id is not it.
   const menuProjectCreatedAt = useRef(project.createdAt);
@@ -217,6 +242,25 @@ export function ProjectCard({
     }).catch(() => {
       actions?.showToast(PROJECT_CARD_COPY.colorSaveFailed(project.name), 'error');
     });
+  };
+
+  // Empty or unchanged names close quietly; a failed save toasts like colour and archive.
+  const handleRename = (draft: string) => {
+    setRenaming(false);
+    const name = draft.trim();
+    if (!name || name === project.name) return;
+    void useLibraryStore.getState().renameProject(project.id, name).then((result) => {
+      if (result.status === 'missing') actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
+    }).catch(() => {
+      actions?.showToast(PROJECT_CARD_COPY.renameFailed(project.name), 'error');
+    });
+  };
+
+  // Right-click opens the same menu (one item list) instead of the browser's.
+  const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    menuProjectCreatedAt.current = project.createdAt;
+    setMenuOpen(true);
   };
 
   const addingProgress = ingestProgress?.total != null ? ingestProgress : null;
@@ -260,6 +304,7 @@ export function ProjectCard({
       onDragLeave={onCardDragLeave}
       onDragOver={onCardDragOver}
       onDrop={onCardDrop}
+      onContextMenu={handleContextMenu}
     >
       <button
         className="focus-ring flex w-full flex-col rounded-floating text-left"
@@ -341,8 +386,16 @@ export function ProjectCard({
             sideOffset={4}
             onCloseAutoFocus={event => {
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
+              if (renameHandoff.current) { event.preventDefault(); renameHandoff.current = false; }
             }}
           >
+            <DropdownMenu.Item
+              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              data-project-card-rename={project.id}
+              onSelect={() => { renameHandoff.current = true; setRenaming(true); }}
+            >
+              {PROJECT_CARD_COPY.renameAction}
+            </DropdownMenu.Item>
             <DropdownMenu.Item
               className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
               data-project-duplicate={project.id}
@@ -371,6 +424,8 @@ export function ProjectCard({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+
+      {renaming ? <CardRenameDialog name={project.name} onClose={() => setRenaming(false)} onSubmit={handleRename} /> : null}
 
       {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (
