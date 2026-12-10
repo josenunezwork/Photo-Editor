@@ -39,7 +39,7 @@ vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPrep
 
 function idleSession() {
   const fixture = creativeAssignmentViewFixtureV1({ brief: null });
-  let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } };
+  let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
   const listeners = new Set<() => void>();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const client = {
