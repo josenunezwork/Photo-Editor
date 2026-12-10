@@ -16,6 +16,12 @@
  * advertised the `generative` Source and its hint sentence, which the live planner never saw (about 1.6 kB more prompt
  * on the re-recorded livebank). The bank now stamps the capture's `imageServicesAllowed` from the live receipt and the
  * replay rebuilds from it (`--image-services capture`, the default); an unstamped capture keeps the service on.
+ *
+ * Fixed (q4-promptoffset): the replayed prompt was still 19 bytes shorter than live on all 19 livebank-reply2 captures:
+ * with the service off, the live plan turn refuses `source:generative` (`layerProgramFlow.ts` runInitialPlanCall), so
+ * its context reads `"refusedRungs":["source:generative"]` where the rebuild sent `[]`. The rebuild now refuses it
+ * whenever the service is off. New captures also carry the plan request's own facts (`planRequest`), which the replay
+ * uses verbatim: a paid run may allow the service yet refuse generative on its first plan.
  */
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -65,12 +71,12 @@ function program(source: unknown, attempts: readonly unknown[]): LayerProgram {
 interface RecordedTurnOne { readonly root: string; readonly applied: unknown; readonly reply: unknown; readonly replyFile: string | undefined }
 
 /** Records one live task: the plan reply, then each program the task held, then writes the capture. */
-async function recordTurnOne(views: readonly LayerProgram[]): Promise<RecordedTurnOne> {
+async function recordTurnOne(views: readonly LayerProgram[], request: Request = { role: 'planner' } as unknown as Request): Promise<RecordedTurnOne> {
   const root = await mkdtemp(join(tmpdir(), 'planner-replay-fidelity-'));
   tempDirs.push(root);
   const recorder = createFrozenReplayRecorder({ runKey: 'r', workingWidth: SIZE, workingHeight: SIZE, workingSourceSha256: SHA });
   const turn = recorder.beginTurn();
-  expect(recorder.observeProposal(turn, { role: 'planner' } as unknown as Request, planReply as unknown as Turn['proposal'])).toBe(true);
+  expect(recorder.observeProposal(turn, request, planReply as unknown as Turn['proposal'])).toBe(true);
   for (const view of views) recorder.observeView({ layerProgram: view });
   const capture = await recorder.write(join(root, 'runs', 'r'), { layerProgram: views.at(-1) ?? null });
   await writeFile(join(root, 'runs', 'r', 'capture.json'), JSON.stringify(capture));
@@ -167,15 +173,18 @@ describe('planner replay asks the live question', () => {
     await writeCaptureRecord(recorded.root, { imageServicesAllowed: false });
     const rebuilt = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal);
     if (!rebuilt.ok) throw new Error(`rebuild failed: ${rebuilt.reason}`);
-    expect(rebuilt.turn.imageServices).toEqual({ allowed: false, from: 'capture' });
+    expect(rebuilt.turn.imageServices).toEqual({ allowed: false, from: 'capture', generativeEditAvailable: false, refusedRungs: ['source:generative'] });
     const text = promptText(rebuilt.turn.request);
     // The live no-provider turn offers only on-device Sources.
     expect(text).toContain('Use deterministic on-device Sources');
     expect(text).not.toContain('"generative"');
+    // ...and its plan context refuses the generative rung, as the live task's first plan does with the service off.
+    expect(rebuilt.turn.request.layerProgram?.refusedRungs).toEqual(['source:generative']);
+    expect(text).toContain('"refusedRungs":["source:generative"]');
     // `--image-services on` asks the old question on the same capture.
     const forced = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal, 'on');
     if (!forced.ok) throw new Error(`rebuild failed: ${forced.reason}`);
-    expect(forced.turn.imageServices).toEqual({ allowed: true, from: 'override' });
+    expect(forced.turn.imageServices).toEqual({ allowed: true, from: 'override', generativeEditAvailable: true, refusedRungs: [] });
     expect(promptText(forced.turn.request)).toContain('"generative"');
   });
 
@@ -187,11 +196,29 @@ describe('planner replay asks the live question', () => {
     const on = await rebuildFirstTurn(recorded.root, 'r', signal, 'on');
     const off = await rebuildFirstTurn(recorded.root, 'r', signal, 'off');
     if (!byDefault.ok || !on.ok || !off.ok) throw new Error('rebuild failed');
-    expect(byDefault.turn.imageServices).toEqual({ allowed: true, from: 'default' });
+    expect(byDefault.turn.imageServices).toEqual({ allowed: true, from: 'default', generativeEditAvailable: true, refusedRungs: [] });
+    expect(byDefault.turn.request.layerProgram?.refusedRungs).toEqual([]);
     expect(byDefault.turn.request.imageServicesAllowed).toBe(true);
     expect(byDefault.turn.request.layerProgram?.scene.generativeEditAvailable).toBe(true);
     expect(promptText(byDefault.turn.request)).toBe(promptText(on.turn.request));
     expect(off.turn.request.layerProgram?.scene).not.toHaveProperty('generativeEditAvailable');
     expect(promptText(off.turn.request)).not.toContain('"generative"');
+    expect(off.turn.request.layerProgram?.refusedRungs).toEqual(['source:generative']);
+  });
+
+  it('the plan request stamp wins over the receipt stamp: a paid run that allowed the service but refused generative on its first plan', async () => {
+    const live = { imageServicesAllowed: true, layerProgram: { mode: 'plan', scene: { generativeEditAvailable: true }, refusedRungs: ['source:generative'] } };
+    const recorded = await recordTurnOne([program(planReply.pre[0].source, [])], live as unknown as Request);
+    // The receipt-inferred stamp disagrees (the allowance was spent by the end): the plan stamp is what was asked.
+    await writeCaptureRecord(recorded.root, { imageServicesAllowed: false });
+    const rebuilt = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal);
+    if (!rebuilt.ok) throw new Error(`rebuild failed: ${rebuilt.reason}`);
+    expect(rebuilt.turn.imageServices).toEqual({ allowed: true, from: 'plan', generativeEditAvailable: true, refusedRungs: ['source:generative'] });
+    expect(rebuilt.turn.request.imageServicesAllowed).toBe(true);
+    expect(rebuilt.turn.request.layerProgram?.scene.generativeEditAvailable).toBe(true);
+    expect(rebuilt.turn.request.layerProgram?.refusedRungs).toEqual(['source:generative']);
+    // An override still overrides the stamp.
+    const off = await rebuildFirstTurn(recorded.root, 'r', new AbortController().signal, 'off');
+    expect(off.ok && off.turn.imageServices.from).toBe('override');
   });
 });

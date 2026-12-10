@@ -46,6 +46,14 @@ const PINNED_REPLY_FILES: Record<string, string> = {
   'runs/capture-parity/programs/1.reply.json': 'c0271e53025a91a6272b2805c4e9b88ee66511e241b19272002fc868480aa454',
 };
 
+/**
+ * Added by q4-promptoffset: a plan turn's image-service facts as sent (`planRequest`). It is additive in the same
+ * way: the record above is hashed with `planRequest` removed, and the stamp itself is pinned here by value.
+ */
+const PINNED_PLAN_REQUESTS: Record<number, unknown> = {
+  1: { imageServicesAllowed: false, generativeEditAvailable: false, refusedRungs: ['source:generative'] },
+};
+
 it('writes the same capture bytes and record as the writer that lived inside run.ts', async () => {
   const out = await mkdtemp(join(tmpdir(), 'capture-parity-'));
   tempDirs.push(out);
@@ -149,8 +157,13 @@ it('writes the same capture bytes and record as the writer that lived inside run
       ? sha256(bytes.toString('utf8').replace(/("programId": "lp-eval-capture-parity-)\d+"/, '$1T"'))
       : sha256(bytes);
   }
-  const withoutReplies = { ...capture, programs: capture.programs.map(({ replyFile: _reply, ...entry }) => entry) };
-  const actual = { record: sha256(JSON.stringify(withoutReplies)), files };
+  const withoutAdditions = {
+    ...capture,
+    programs: capture.programs.map(({ replyFile: _reply, planRequest: _planRequest, ...entry }) => entry),
+  };
+  const actual = { record: sha256(JSON.stringify(withoutAdditions)), files };
+  const planRequests: Record<number, unknown> = {};
+  for (const entry of capture.programs) if (entry.planRequest) planRequests[entry.turnIndex] = entry.planRequest;
   const replyFiles: Record<string, string> = {};
   for (const path of capture.programs.flatMap(entry => entry.replyFile ? [entry.replyFile] : [])) {
     replyFiles[path] = sha256(await readFile(join(out, path)));
@@ -162,4 +175,5 @@ it('writes the same capture bytes and record as the writer that lived inside run
   expect(capture.atlasMetaFile).toBe('runs/capture-parity/scene/atlas-meta.json');
   expect(actual).toEqual(PINNED_RUN_CAPTURE);
   expect(replyFiles).toEqual(PINNED_REPLY_FILES);
+  expect(planRequests).toEqual(PINNED_PLAN_REQUESTS);
 }, 30_000);

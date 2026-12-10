@@ -35,6 +35,7 @@ import type {
   RecordedFrozenReplayCapture,
   RecordedLayerMatteCapture,
   RecordedLayerProgramTurnCapture,
+  RecordedPlanRequestStamp,
 } from './types';
 
 const execFileAsync = promisify(execFile);
@@ -134,6 +135,8 @@ export interface FrozenReplayCaptureInput {
   readonly capturedPrograms: ReadonlyMap<number, Readonly<{ mode: CapturedProgramTurnMode | 'final'; program: LayerProgram }>>;
   /** Plan turns: the planner's parsed reply as it arrived, before the host rebound the turn to what it applied. */
   readonly capturedReplies?: ReadonlyMap<number, LayerProgram>;
+  /** Plan turns: the image-service facts of the request the planner was sent. */
+  readonly capturedPlanRequests?: ReadonlyMap<number, RecordedPlanRequestStamp>;
   readonly capturedRankPicks: readonly RecordedCompetitionRankPick[];
   readonly pendingProgramTurn: Readonly<{ turnIndex: number; mode: CapturedProgramTurnMode }> | null;
   /** The program the task ended with. */
@@ -185,11 +188,13 @@ export async function writeFrozenReplayCapture(input: FrozenReplayCaptureInput):
       lastSerialized = serialized;
       programTurnIndex = turnIndex;
       const replyFile = entry.mode === 'plan' ? await writeReplyProgram(runDir, runKey, turnIndex, input.capturedReplies?.get(turnIndex)) : undefined;
+      const planRequest = entry.mode === 'plan' ? input.capturedPlanRequests?.get(turnIndex) : undefined;
       recordedPrograms.push({
         turnIndex,
         mode: entry.mode,
         file: `runs/${runKey}/programs/${turnIndex}.json`,
         ...(replyFile ? { replyFile } : {}),
+        ...(planRequest ? { planRequest } : {}),
       });
     }
     if (view.layerProgram) {
@@ -307,6 +312,24 @@ export async function writeFrozenReplayCapture(input: FrozenReplayCaptureInput):
 type ProposeRequest = Parameters<GeneralImageWorkerPort['propose']>[0];
 type Proposal = Awaited<ReturnType<GeneralImageWorkerPort['propose']>>['proposal'];
 
+/** The image-service facts of a plan-mode request, as sent; null for any other request. */
+export function planRequestStamp(request: ProposeRequest): RecordedPlanRequestStamp | null {
+  const context = request.layerProgram;
+  if (context?.mode !== 'plan' || typeof request.imageServicesAllowed !== 'boolean') return null;
+  return {
+    imageServicesAllowed: request.imageServicesAllowed,
+    generativeEditAvailable: context.scene.generativeEditAvailable === true,
+    refusedRungs: context.refusedRungs.filter((rung): rung is string => typeof rung === 'string')
+      .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRefusedRungs),
+  };
+}
+
+/** The first plan turn's stamp in a capture, or null when the capture predates stamping. */
+export function firstPlanRequestStamp(capture: Pick<RecordedFrozenReplayCapture, 'programs'>): RecordedPlanRequestStamp | null {
+  const plan = capture.programs.filter(entry => entry.mode === 'plan').sort((a, b) => a.turnIndex - b.turnIndex)[0];
+  return plan?.planRequest ?? null;
+}
+
 export interface FrozenReplayRecorder {
   /** Counts a model turn; call before the request is sent, as failed turns keep their number. */
   beginTurn(): number;
@@ -345,6 +368,7 @@ export function createFrozenReplayRecorder(options: {
   const capturedPrograms = new Map<number, { mode: CapturedProgramTurnMode | 'final'; program: LayerProgram }>();
   // observeView rebinds capturedPrograms to what the host applied; the planner's own plan replies stay here.
   const capturedReplies = new Map<number, LayerProgram>();
+  const capturedPlanRequests = new Map<number, RecordedPlanRequestStamp>();
   const capturedRankPicks: RecordedCompetitionRankPick[] = [];
   const observedWorkingMattes = new Map<string, ResolvedMatte>();
   const framed = new WeakMap<object, GeneralImageRetainedFrame>();
@@ -372,6 +396,8 @@ export function createFrozenReplayRecorder(options: {
         if (candidateProgram) {
           capturedPrograms.set(turnIndex, { mode: 'plan', program: candidateProgram });
           capturedReplies.set(turnIndex, candidateProgram);
+          const stamp = planRequestStamp(request);
+          if (stamp) capturedPlanRequests.set(turnIndex, stamp);
         }
         pendingProgramTurn = { turnIndex, mode: 'plan' };
         return candidateProgram !== null;
@@ -448,6 +474,7 @@ export function createFrozenReplayRecorder(options: {
       workingHeight,
       capturedPrograms,
       capturedReplies,
+      capturedPlanRequests,
       capturedRankPicks,
       pendingProgramTurn,
       finalProgram: view.layerProgram,
@@ -518,6 +545,8 @@ export interface LiveTaskCaptureRecord extends Pick<EvalTaskRunRecord,
   readonly engineRevision: string | null;
   readonly contractDigest: string;
   readonly capturedAt: string;
+  /** The first plan request's `imageServicesAllowed` (see `RecordedPlanRequestStamp`); absent on older captures. */
+  readonly imageServicesAllowed?: boolean;
 }
 
 /**
@@ -566,7 +595,9 @@ export async function writeLiveTaskReplayCapture(input: {
     capturedAt: input.capturedAt,
     capturedReplay,
   };
+  const planRequest = firstPlanRequestStamp(capturedReplay);
+  const stamped: LiveTaskCaptureRecord = planRequest ? { ...record, imageServicesAllowed: planRequest.imageServicesAllowed } : record;
   const file = `runs/${runKey}.json`;
-  await writeFile(join(out, file), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+  await writeFile(join(out, file), `${JSON.stringify(stamped, null, 2)}\n`, 'utf8');
   return file;
 }
