@@ -327,6 +327,27 @@ function abortEngineRuns(runs: Set<AbortController>): void {
   runs.clear();
 }
 
+/**
+ * Whether a photo shows a state of its own (a draft, even one a failed change left with Retry; a product choice; the
+ * engine queue or an engine error) rather than the stopped run's unprepared placeholder or a Retry preparing it.
+ */
+function showsOwnState(tile: AskSetTileView, internal: InternalTileData): boolean {
+  if (tile.status === 'preparing') return false;
+  return !(tile.status === 'error' && tile.prepRetry && !internal.drafted);
+}
+
+/** What bringing skipped photos back into the set did, by ordinal. */
+interface AskSetUnskipResult {
+  /** Back in the set, as a draft, a product choice or an error with Retry. */
+  readonly included: readonly number[];
+  /** Back in the paid engine queue: the bar offers Run again. */
+  readonly requeued: readonly number[];
+  /** Left as they are: kept (or keeping, undoing), or queued while a run dispatches or their task is open. */
+  readonly held: readonly number[];
+  /** Waiting for the image engine and skipped: words never put them back in the paid queue. */
+  readonly engineSkipped: readonly number[];
+}
+
 /** The note a photo shows when the person includes it again: its error cause, its queue note, or its draft note. */
 function includedTileNote(tile: AskSetTileView, internal: InternalTileData | undefined): string {
   if (tile.status === 'error') return internal?.errorNote ?? tile.note;
@@ -1709,8 +1730,9 @@ export function useAskSetController(options: {
    * Prepares one photo of the set on this device: reads it, cuts it out when asked, analyses it and renders its
    * draft. The set run calls it per photo; a preparation Retry calls it again for one photo ('retry' plans tone
    * against the frozen set instead of joining the provisional plan). 'measure' is the run's own pass for a photo it
-   * never reached (Stop): read as a Retry reads, it ends where the run would have joined the tone pool, without a
-   * draft, so the first Retry after that Stop can settle the set's one target first.
+   * never reached (Stop) that still shows the run's placeholder: read as a Retry reads, it ends where the run would
+   * have joined the tone pool, without a draft, so the first Retry after that Stop can settle the set's one target
+   * first. A photo that shows a state of its own is never passed here (settleRetryTone reads its sample instead).
    */
   const prepareSetTile = useCallback(
     async (
@@ -1749,7 +1771,12 @@ export function useAskSetController(options: {
             const cut = await cutTileSubject(segmentationMod, working, entry.id, signal, chosen?.point);
             if (signal.aborted) return 'aborted';
             ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
-            if (chosen?.faceOverridden) hasFace = false;
+            // The person's click overrode the face flag: the cutout stores that, exactly as the point fix stored it,
+            // so follow-up renders, Keep and the inspection read the same flag the draft was rendered with.
+            if (chosen?.faceOverridden) {
+              hasFace = false;
+              if (cutoutSeed) cutoutSeed = { ...cutoutSeed, hasFace: false };
+            }
           } catch {
             if (signal.aborted) return 'aborted';
           }
@@ -2032,9 +2059,14 @@ export function useAskSetController(options: {
         continue;
       }
       const internal = internalMapRef.current.get(entry.id);
-      if (internal && isTileFrozen(entry.id)) {
+      const live = tilesRef.current.find(tile => tile.id === entry.id);
+      if (internal && (isTileFrozen(entry.id) || (live && showsOwnState(live, internal)))) {
+        // Read only: a kept photo, or one that already shows a draft, a product choice or the engine queue (a kept
+        // photo undone after Stop, say), gives the sample it was drafted from. Its draft state and view stay as they
+        // are, so later words still reach it.
         if (internal.toneSample) ctx.collectedToneSamples.set(entry.id, internal.toneSample);
       } else if (internal) {
+        // The photo is still the run's placeholder: measured as the run would have measured it.
         const outcome = await prepareSetTile(entry, ctx, inputs, signal, 'measure');
         if (outcome === 'aborted' || signal.aborted || prepContextRef.current !== ctx) return false;
       }
@@ -3358,60 +3390,85 @@ export function useAskSetController(options: {
     [captureReply, refuseWhileBusy, undoSingleTileInternal],
   );
 
+  /**
+   * The one way a skipped photo comes back into the set: a click, a typed include, words given to it by its number,
+   * and a failure reported on a photo a message named all go through here.
+   * - A kept (keeping, undoing) photo, or a queued photo while a run dispatches or its task is open, stays as it is.
+   * - A skipped photo waiting for the image engine goes back in the paid engine queue only when the person includes
+   *   it (`by: 'include'`); the bar then offers Run again. Words (`by: 'words'`) never put it back: it stays skipped,
+   *   and the caller's reply says so and how to include it.
+   * - Any other photo is included with its error, queue or draft note; `checkedFor` decides its Keep All box.
+   */
+  const unskipTiles = useCallback((
+    tileIds: readonly string[],
+    by: 'include' | 'words',
+    checkedFor: (tile: AskSetTileView) => boolean,
+  ): AskSetUnskipResult => {
+    const included: number[] = [];
+    const requeued: number[] = [];
+    const held: number[] = [];
+    const engineSkipped: number[] = [];
+    const admitted = new Set<string>();
+    for (const tile of tilesRef.current) {
+      if (!tileIds.includes(tile.id) || !tile.skipped) continue;
+      const engineLocked = tile.status === 'needs-engine'
+        && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
+      if (isTileFrozen(tile.id) || engineLocked) held.push(tile.ordinal);
+      else if (tile.status === 'needs-engine' && by === 'words') engineSkipped.push(tile.ordinal);
+      else {
+        (tile.status === 'needs-engine' ? requeued : included).push(tile.ordinal);
+        admitted.add(tile.id);
+      }
+    }
+    if (admitted.size > 0) {
+      commitTiles(current => current.map(tile => admitted.has(tile.id) ? {
+        ...tile, skipped: false, checked: checkedFor({ ...tile, skipped: false }), note: includedTileNote(tile, internalMapRef.current.get(tile.id)),
+      } : tile));
+    }
+    if (requeued.length > 0) setEngineStarted(false);
+    return { included, requeued, held, engineSkipped };
+  }, [commitTiles, isTileFrozen]);
+
   const toggleChecked = useCallback((tileId: string, checked: boolean) => {
     if (refuseWhileBusy()) return;
-    commitTiles(current =>
-      current.map(tile => {
-        if (tile.id !== tileId || isTileFrozen(tile.id) || (checked && !canKeepSetTile({ ...tile, skipped: false }))) return tile;
-        const internal = internalMapRef.current.get(tileId);
-        followUpStateRef.current = {
-          ...followUpStateRef.current,
-          lastFocusedOrdinals: [tile.ordinal],
-        };
-        return {
-          ...tile,
-          checked,
-          skipped: checked ? false : tile.skipped,
-          note: checked && tile.skipped ? internal?.defaultNote ?? tile.note : tile.note,
-        };
-      }),
-    );
-  }, [commitTiles, isTileFrozen, refuseWhileBusy]);
-
-  const toggleSkipTile = useCallback((tileId: string) => {
-    if (refuseWhileBusy()) return;
-    // Including a skipped queued photo puts it back in the engine queue: the bar offers Run again, as
-    // queueTileForEngine does. Not while a run dispatches or the photo's task is open (the photo is held then).
     const before = tilesRef.current.find(tile => tile.id === tileId);
-    const requeued = before?.skipped === true && before.status === 'needs-engine' && !isTileFrozen(tileId)
-      && !engineRunActiveRef.current && !internalMapRef.current.get(tileId)?.engineController;
-    // A click is newer than the typed message running now, if any: that message never overwrites it.
-    if (before && !isTileFrozen(tileId)
-      && !(before.status === 'needs-engine' && (engineRunActiveRef.current || internalMapRef.current.get(tileId)?.engineController))) {
-      recordSkipToggle(tileId, before.skipped, ++followUpSeqRef.current);
+    if (checked && before?.skipped && !isTileFrozen(tileId) && canKeepSetTile({ ...before, skipped: false })) {
+      followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: [before.ordinal] };
+      unskipTiles([tileId], 'include', () => true);
+      return;
     }
     commitTiles(current =>
       current.map(tile => {
-        if (tile.id !== tileId || isTileFrozen(tile.id)) return tile;
-        const nextSkipped = !tile.skipped;
-        const internal = internalMapRef.current.get(tileId);
-        // A photo queued for the engine can leave the queue before the run, not while a run or its task is open.
-        if (tile.status === 'needs-engine' && (engineRunActiveRef.current || internal?.engineController)) return tile;
-        if (nextSkipped && tile.status === 'needs-engine' && internal) internal.queuedNote = tile.note;
+        // A skipped photo is ticked back in through unskipTiles above, never here.
+        if (tile.id !== tileId || isTileFrozen(tile.id) || (checked && (tile.skipped || !canKeepSetTile(tile)))) return tile;
         followUpStateRef.current = {
           ...followUpStateRef.current,
           lastFocusedOrdinals: [tile.ordinal],
         };
-        return {
-          ...tile,
-          skipped: nextSkipped,
-          checked: !nextSkipped && tile.status === 'ready' && Boolean(tile.afterUrl) && !needsSetProductChoice(tile) && tile.matteConfidence !== 'low',
-          note: nextSkipped ? COPY.noteSkippedManual : includedTileNote(tile, internal),
-        };
+        return { ...tile, checked };
       }),
     );
-    if (requeued) setEngineStarted(false);
-  }, [commitTiles, isTileFrozen, recordSkipToggle, refuseWhileBusy]);
+  }, [commitTiles, isTileFrozen, refuseWhileBusy, unskipTiles]);
+
+  const toggleSkipTile = useCallback((tileId: string) => {
+    if (refuseWhileBusy()) return;
+    const before = tilesRef.current.find(tile => tile.id === tileId);
+    if (!before || isTileFrozen(tileId)) return;
+    // A photo queued for the engine can leave or rejoin the queue before the run, not while a run or its task is open.
+    if (before.status === 'needs-engine' && (engineRunActiveRef.current || internalMapRef.current.get(tileId)?.engineController)) return;
+    // A click is newer than the typed message running now, if any: that message never overwrites it.
+    recordSkipToggle(tileId, before.skipped, ++followUpSeqRef.current);
+    followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: [before.ordinal] };
+    if (before.skipped) {
+      // Including a skipped queued photo puts it back in the engine queue (the one un-skip rule).
+      unskipTiles([tileId], 'include',
+        tile => tile.status === 'ready' && Boolean(tile.afterUrl) && !needsSetProductChoice(tile) && tile.matteConfidence !== 'low');
+      return;
+    }
+    const internal = internalMapRef.current.get(tileId);
+    if (before.status === 'needs-engine' && internal) internal.queuedNote = before.note;
+    commitTiles(current => current.map(tile => tile.id === tileId ? { ...tile, skipped: true, checked: false, note: COPY.noteSkippedManual } : tile));
+  }, [commitTiles, isTileFrozen, recordSkipToggle, refuseWhileBusy, unskipTiles]);
 
   /** Puts one photo back in the engine queue: its stopped task is closed and the person runs the engine again. */
   const queueTileForEngine = useCallback((tileId: string, admit: (tile: AskSetTileView, internal: InternalTileData) => boolean) => {
@@ -3853,33 +3910,25 @@ export function useAskSetController(options: {
         return;
       }
 
-      // A skipped photo back in the engine queue: the bar offers Run again, as queueTileForEngine does.
-      const requeued = matchedTiles.some(tile => canToggle(tile) && tile.skipped && tile.status === 'needs-engine');
+      // The one un-skip rule: a skipped queued photo goes back in the engine queue (the bar offers Run again) and
+      // the reply says so. A photo already in the set gets its Keep All box ticked where it can be kept.
+      const unskipped = unskipTiles(matchedTiles.filter(tile => canToggle(tile) && tile.skipped).map(tile => tile.id), 'include', canKeepSetTile);
       if (mutable.length > 0) {
-        commitTiles(current =>
-          current.map(tile => {
-            if (!ordSet.has(tile.ordinal) || !canToggle(tile)) return tile;
-            const internal = internalMapRef.current.get(tile.id);
-            return {
-              ...tile,
-              skipped: false,
-              checked: canKeepSetTile({ ...tile, skipped: false }),
-              note: tile.skipped ? includedTileNote(tile, internal) : tile.note,
-            };
-          }),
-        );
+        commitTiles(current => current.map(tile => ordSet.has(tile.ordinal) && canToggle(tile) && !tile.skipped
+          ? { ...tile, checked: canKeepSetTile(tile) } : tile));
       }
-      if (requeued) setEngineStarted(false);
-      const included = matchedTiles.filter(tile => mutable.includes(tile.ordinal) && canKeepSetTile({ ...tile, skipped: false }));
-      const pending = mutable.filter(ordinal => !included.some(tile => tile.ordinal === ordinal));
+      const included = tilesRef.current.filter(tile => mutable.includes(tile.ordinal) && canKeepSetTile(tile)).map(tile => tile.ordinal);
+      const pending = mutable.filter(ordinal => !included.includes(ordinal) && !unskipped.requeued.includes(ordinal));
+      const heldAll = [...new Set([...held, ...unskipped.held])].sort((a, b) => a - b);
       const parts = [
-        ...(included.length > 0 ? [COPY.replyIncludedTiles(included.map(tile => tile.ordinal))] : []),
+        ...(included.length > 0 ? [COPY.replyIncludedTiles(included)] : []),
+        ...(unskipped.requeued.length > 0 ? [COPY.replyRequeuedTiles(unskipped.requeued)] : []),
         ...(pending.length > 0 ? [COPY.replyNeedsSubject(pending)] : []),
-        ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
+        ...(heldAll.length > 0 ? [COPY.replyKeptUnchanged(heldAll)] : []),
       ];
       reply?.(parts.join(' '), mutable.length > 0);
     },
-    [commitTiles, isTileFrozen, recordSkipToggle],
+    [commitTiles, isTileFrozen, recordSkipToggle, unskipTiles],
   );
 
   /** The skip state a message saw when it was sent: a toggle sent after it does not change what it reads. */
@@ -4010,9 +4059,8 @@ export function useAskSetController(options: {
           // with Retry (a skip clicked after the message still wins).
           if (outcome === 'failed' && named?.has(tile.id) && !toggledSince(tile.id, seq)) {
             notUpdated.push(tile.ordinal);
-            commitTiles(current => current.map(item => item.id === tile.id && item.skipped && item.status === 'error' ? {
-              ...item, skipped: false, checked: false, note: includedTileNote(item, internalMapRef.current.get(item.id)),
-            } : item));
+            const live = tilesRef.current.find(item => item.id === tile.id);
+            if (live?.skipped && live.status === 'error') unskipTiles([tile.id], 'words', () => false);
           } else if (outcome === 'failed' && !skippedAsSent(tile, seq)) notUpdated.push(tile.ordinal);
         }
         return changed;
@@ -4066,7 +4114,11 @@ export function useAskSetController(options: {
       if (action.type === 'adjust') {
         const { words } = action;
         const heldOrdinals = matchedTiles.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        const openTiles = matchedTiles.filter(tile => !isTileFrozen(tile.id));
+        // A skipped photo waiting for the image engine never takes words: they would put it back in the paid queue
+        // (unskipTiles). It stays skipped, and the reply says so and how to include it.
+        const waitsSkipped = (tile: AskSetTileView) => tile.skipped && tile.status === 'needs-engine';
+        const engineSkipped = matchedTiles.filter(tile => !isTileFrozen(tile.id) && waitsSkipped(tile)).map(tile => tile.ordinal);
+        const openTiles = matchedTiles.filter(tile => !isTileFrozen(tile.id) && !waitsSkipped(tile));
         // A photo whose preview failed takes the words through the log; its Retry drafts with them.
         const failedOrdinals = openTiles.filter(tile => {
           const live = tilesRef.current.find(item => item.id === tile.id);
@@ -4074,20 +4126,17 @@ export function useAskSetController(options: {
         }).map(tile => tile.ordinal);
         // Words that apply to no open photo are never logged; logged words stay in effect until Undo marks them.
         const entry = openTiles.length > 0 ? appendSetFollowUpWords(log, openTiles.map(tile => tile.ordinal), words) : null;
-        // Words given to a photo by its number bring it back into the set, as a draft or as its error with Retry:
-        // a photo that could not take them (a failed preview, a worker failure now) says so rather than hiding
-        // behind its skip, and "undo that" next reaches it. A skip clicked after the message still wins.
+        // Words given to a photo by its number bring it back into the set (unskipTiles), as a draft or as its error
+        // with Retry: a photo that could not take them (a failed preview, a worker failure now) says so rather than
+        // hiding behind its skip, and "undo that" next reaches it. A skip clicked after the message still wins.
         if (entry) {
-          const named = new Set(openTiles.filter(tile => !toggledSince(tile.id, seq)).map(tile => tile.id));
-          commitTiles(current => current.map(item => named.has(item.id) && item.skipped && !isTileFrozen(item.id) ? {
-            ...item, skipped: false, checked: false, note: includedTileNote(item, internalMapRef.current.get(item.id)),
-          } : item));
+          const unskipped = unskipTiles(openTiles.filter(tile => !toggledSince(tile.id, seq)).map(tile => tile.id), 'words', () => false);
+          engineSkipped.push(...unskipped.engineSkipped);
         }
         if (entry) {
           followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: openTiles.map(tile => tile.ordinal) };
         }
         const changed = entry ? await syncAll((internal, _words, item) => ({
-          skipped: false,
           checked: item.matteConfidence !== 'low' ? true : item.checked,
           note: `${internal.defaultNote} · ${words}`,
         }), new Set(openTiles.map(tile => tile.id))) : [];
@@ -4099,6 +4148,7 @@ export function useAskSetController(options: {
         const parts = [
           ...(updatedOrdinals.length > 0 ? [COPY.replyAdjustedTiles(updatedOrdinals, words)] : []),
           ...(heldOrdinals.length > 0 ? [COPY.replyKeptUnchanged(heldOrdinals.sort((a, b) => a - b))] : []),
+          ...(engineSkipped.length > 0 ? [COPY.replySkippedForEngine([...new Set(engineSkipped)].sort((a, b) => a - b))] : []),
         ];
         replyWith(parts.join(' ') || (notUpdated.length > 0 ? '' : COPY.replyNoAdjustments), updatedOrdinals.length > 0);
         return;
@@ -4174,7 +4224,7 @@ export function useAskSetController(options: {
 
     },
     [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, skippedAsSent,
-      syncTileWords, toggledSince, undoSingleTileInternal],
+      syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles],
   );
   /**
    * Sorts a message the moment it is sent, against the set as the person sees it: not a set message (the host

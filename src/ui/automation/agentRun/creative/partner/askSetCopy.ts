@@ -215,6 +215,10 @@ export const ASK_SET_REVIEW_COPY = {
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
   replyNothingToUndo: 'There was nothing to undo.',
+  replyRequeuedTiles: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
+  replySkippedForEngine: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
     `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
