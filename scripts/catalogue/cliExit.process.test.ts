@@ -13,7 +13,10 @@ async function run(body: string) {
   roots.push(root);
   const script = join(root, 'run.ts');
   await writeFile(script, `import { exitIfStillHeld } from '${resolve('scripts/catalogue/cliExit.ts')}';\n${body}\n`);
-  return promisify(execFile)(process.execPath, ['node_modules/vite-node/vite-node.mjs', script], { timeout: 60_000 })
+  // Plain Node (type stripping), not vite-node: vite-node closes its Vite server after the script returns, and under
+  // load that close holds file and esbuild pipe handles for up to seconds, which outlasted the 200 ms grace and made
+  // the drain case fail about 9 runs in 10 at load 30.
+  return promisify(execFile)(process.execPath, [script], { timeout: 60_000 })
     .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
 }
 
