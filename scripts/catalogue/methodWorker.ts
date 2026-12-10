@@ -201,7 +201,8 @@ export const SHARED_SAM_RESERVE_BYTES = 6.75 * GIB;
 /**
  * The most workers a default count gives a run that shares one SAM 3.1 child. Measured on the same 12 photos: main
  * (a child per worker) 134 s at 4 jobs; shared 148 s at 4 jobs and 165 s at 8, because the one child answers one
- * request at a time. Four is the fastest shared count measured. An explicit job count is not capped.
+ * request at a time. Four is the fastest shared count measured. An explicit job count is not capped; a run with more
+ * workers than this starts a further shared child per group of this many (`shareMethodSegmenters`).
  */
 export const SHARED_SAM_MAX_WORKERS = 4;
 
@@ -305,6 +306,37 @@ export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMEN
       lastPhoto = photo;
       try { return await port.segment(request, signal); } finally { release(); }
     },
+  };
+}
+
+/**
+ * The SAM 3.1 ports for a run's workers. One child is shared by at most `perChild` workers, so a photo never queues
+ * behind more photos than the default count measured: each photo's 180 s SAM budget (methodLocalSam) also runs while
+ * its request waits in the queue, and an explicit job count is not capped. Workers past the first group share a
+ * further child each, opened with `open` on their first request and closed by `close`.
+ */
+export function shareMethodSegmenters(first: MethodSamPort,
+  open: () => Promise<{ readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> }>,
+  perChild = SHARED_SAM_MAX_WORKERS) {
+  const ports: MethodSamPort[] = [];
+  const opened: Promise<{ readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> }>[] = [];
+  const later = (): MethodSamPort => {
+    let support: (typeof opened)[number] | undefined;
+    return {
+      async segment(request, signal) {
+        if (!support) opened.push(support = open());
+        const port = (await support).support.segmenter;
+        if (!port) throw new Error('sam31-unavailable');
+        return port.segment(request, signal);
+      },
+    };
+  };
+  return {
+    forWorker(index: number): MethodSamPort {
+      const group = Math.floor(index / Math.max(1, perChild));
+      return ports[group] ??= shareMethodSegmenter(group === 0 ? first : later());
+    },
+    async close() { await Promise.allSettled(opened.map(support => support.then(done => done.close()))); },
   };
 }
 

@@ -22,7 +22,7 @@ import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketpla
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
-import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenter, SHARED_SAM_MAX_WORKERS, SHARED_SAM_RESERVE_BYTES, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, SHARED_SAM_RESERVE_BYTES, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
@@ -743,20 +743,25 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // An explicit job count is final and is refused before any path is read; the automatic count waits for the sources.
   const requestedJobs = options.jobs === undefined ? undefined : methodWorkerCount(options.jobs);
   const workers: MethodWorkerSlot[] = [];
-  // The run's subject support, kept open so every worker asks its one SAM 3.1 child (started on the first request).
+  // The run's subject support, kept open so its first workers ask its one SAM 3.1 child (started on the first request).
   const shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> } = {};
+  // Up to SHARED_SAM_MAX_WORKERS workers share one child; a larger explicit count starts one more per group.
+  let segmenters = null as ReturnType<typeof shareMethodSegmenters> | undefined | null;
   try {
-    let segmenter = null as ReturnType<typeof shareMethodSegmenter> | undefined | null;
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
-      if (segmenter === null) {
+      if (segmenters === null) {
         const port = shared.subject?.support.segmenter;
-        segmenter = port ? shareMethodSegmenter(port) : undefined;
+        segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method })) : undefined;
       }
-      while (workers.length < count) workers.push(options.execute ? undefined : createMethodWorker(segmenter ? { segmenter } : {}));
+      while (workers.length < count) {
+        const segmenter = segmenters?.forWorker(workers.length);
+        workers.push(options.execute ? undefined : createMethodWorker(segmenter ? { segmenter } : {}));
+      }
       return workers;
     }, shared);
   } finally {
     await Promise.all(workers.map(worker => worker?.close()));
+    await segmenters?.close();
     await shared.subject?.close();
   }
 }

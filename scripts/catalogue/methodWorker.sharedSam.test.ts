@@ -45,7 +45,7 @@ import { METHOD_SAM_VERSION, type MethodSamRequest } from '@/lib/automation/gene
 import { openCatalogueSubjectSupport } from './localMethod';
 import { methodSubjectAdmission } from './methodSubjectAdmission';
 import {
-  createMethodWorker, serveMethodWorker, shareMethodSegmenter, type executeMethodWork, type MethodWorkResult,
+  createMethodWorker, serveMethodWorker, shareMethodSegmenter, shareMethodSegmenters, type executeMethodWork, type MethodWorkResult,
   type MethodWorkerChild, type MethodWorkerParent,
 } from './methodWorker';
 
@@ -241,4 +241,27 @@ it('keeps the shared admission equal to the parent\'s when SAM 3.1 is configured
     expect(run.subjectAdmission.sam31.enabled).toBe(true);
     expect(await run.run(0, 'h1')).toEqual({ answers: ['method-h1'], sam31: true });
   } finally { await run.close(); }
+});
+
+it('gives each four workers their own shared child, so a fifth photo does not spend its SAM budget queued', async () => {
+  // Each photo's SAM budget also runs while its request waits, so the fifth worker of an explicit 8-job run must not
+  // wait behind four other photos. Its own request takes 50 ms against an 80 ms budget.
+  const answer = (port: string) => ({ segment: (request: MethodSamRequest) => new Promise(resolve => setTimeout(
+    () => resolve({ version: METHOD_SAM_VERSION, requestId: `${port}:${request.requestId}`, masks: [] }), 50)) }) as never;
+  let opened = 0, closed = 0;
+  const segmenters = shareMethodSegmenters(answer('first'), async () => {
+    opened++;
+    return { support: { segmenter: answer(`more${opened}`) }, close: async () => { closed++; } };
+  });
+  try {
+    expect(segmenters.forWorker(3)).toBe(segmenters.forWorker(0));
+    expect(segmenters.forWorker(4)).not.toBe(segmenters.forWorker(0));
+    expect(opened).toBe(0);
+    const firstFour = [0, 1, 2, 3].map(worker => segmenters.forWorker(worker).segment(samRequest(`w${worker}`, `p${worker}`), new AbortController().signal));
+    const fifth = segmenters.forWorker(4).segment(samRequest('w4', 'p4'), AbortSignal.timeout(80));
+    await expect(fifth).resolves.toMatchObject({ requestId: 'more1:method-w4' });
+    expect((await Promise.all(firstFour)).map(response => response.requestId)).toEqual([0, 1, 2, 3].map(worker => `first:method-w${worker}`));
+    expect(opened).toBe(1);
+  } finally { await segmenters.close(); }
+  expect(closed).toBe(1);
 });
