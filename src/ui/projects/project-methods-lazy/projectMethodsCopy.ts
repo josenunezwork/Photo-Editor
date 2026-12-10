@@ -19,6 +19,7 @@ import type {
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { projectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
+import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
 
 const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 });
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
@@ -553,7 +554,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   done: 'Done',
   loadingPreview: 'Loading result preview…',
   previewUnavailable: 'The result preview couldn’t be loaded.',
-  openInAsk: 'Ask about this photo',
+  openInAsk: PROJECT_METHOD_FIX_COPY.ask,
   openInAskHelp: 'Opening a photo sends nothing. Ask shows its own sharing choice before anything leaves this device.',
   stalePhoto: 'This photo changed after the look read it.',
   editorConflictNext: 'Open the photo in the editor and choose Reload Latest or Save as New Version.',
