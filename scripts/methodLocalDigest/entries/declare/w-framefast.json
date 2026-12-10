@@ -1,0 +1,6 @@
+{
+  "lane": "w-framefast",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "Speed only: encodeLinear served from a bisected step table with an exact fallback within 1e-12 of each step, and opaque frame pixels encode once for both planes. subjectBackgroundFill.frameFast.test.ts proves byte equality against the plain path on 900k+ encode inputs (both sides of all 255 steps) and 200 seeded synthetic frames (frame, replace, decontaminate; rgba, alpha, shadow footprint, resampled source)."
+}
