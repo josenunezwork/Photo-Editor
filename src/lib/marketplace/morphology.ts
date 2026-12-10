@@ -68,6 +68,64 @@ export function squaredDistanceTransform(sites: Uint8Array, width: number, heigh
   return out;
 }
 
+/** What `squaredDistanceTransformInto` writes where the image holds no site (the Float64 transform gives `Infinity`). */
+export const SQUARED_DISTANCE_NO_SITE = 2147483647;
+
+/**
+ * The same transform as `squaredDistanceTransform`, written into a caller-given Int32Array (4 B/px instead of 8).
+ * Every finite value is an integer squared distance, so the values equal the Float64 result exactly; where the image has
+ * no site the entry is `SQUARED_DISTANCE_NO_SITE` (the Float64 function's `Infinity`). The largest finite value is
+ * (width-1)^2 + (height-1)^2; a frame where that reaches the sentinel throws instead of wrapping.
+ */
+export function squaredDistanceTransformInto(sites: Uint8Array, width: number, height: number, out: Int32Array): Int32Array {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 0 || height < 0) throw new RangeError('squaredDistanceTransformInto: size must be non-negative integers');
+  if ((width - 1) * (width - 1) + (height - 1) * (height - 1) >= SQUARED_DISTANCE_NO_SITE) throw new RangeError('squaredDistanceTransformInto: frame too large for Int32 squared distances');
+  if (out.length < width * height) throw new RangeError('squaredDistanceTransformInto: output is smaller than the frame');
+  const NO_SITE = SQUARED_DISTANCE_NO_SITE, INF = 1e20;
+  const n = Math.max(width, height);
+  const f = new Float64Array(n), d = new Float64Array(n), z = new Float64Array(n + 1), v = new Int32Array(n);
+  const pass = (length: number): void => {
+    let k = 0;
+    v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < length; q += 1) {
+      let s = ((f[q]! + q * q) - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      while (s <= z[k]!) {
+        k -= 1;
+        s = ((f[q]! + q * q) - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+      }
+      k += 1; v[k] = q; z[k] = s; z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < length; q += 1) {
+      while (z[k + 1]! < q) k += 1;
+      d[q] = (q - v[k]!) * (q - v[k]!) + f[v[k]!]!;
+    }
+  };
+  // Column pass: `out` first holds the distance (not squared) to the nearest site above, `NO_SITE` when none.
+  const last = new Int32Array(width).fill(-1);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (sites[row + x]) { last[x] = y; out[row + x] = 0; } else out[row + x] = last[x]! < 0 ? NO_SITE : y - last[x]!;
+    }
+  }
+  last.fill(-1);
+  for (let y = height - 1; y >= 0; y -= 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (sites[row + x]) last[x] = y;
+      const below = last[x]! < 0 ? NO_SITE : last[x]! - y, nearest = Math.min(out[row + x]!, below);
+      out[row + x] = nearest === NO_SITE ? NO_SITE : nearest * nearest;
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) { const c = out[y * width + x]!; f[x] = c === NO_SITE ? INF : c; }
+    pass(width);
+    for (let x = 0; x < width; x += 1) out[y * width + x] = d[x]! >= INF / 2 ? NO_SITE : d[x]!;
+  }
+  return out;
+}
+
 /**
  * The smallest rectangle holding every site, grown by `margin` and clipped to the frame; null when there is no site.
  * Nothing outside it is within `margin` of a site, so a dilation by `margin` only has to look inside it.
