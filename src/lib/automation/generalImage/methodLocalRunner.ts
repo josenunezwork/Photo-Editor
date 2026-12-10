@@ -1000,7 +1000,7 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
     : requiresSubject && rendered.bodyAltered ? 'product-body-altered'
     // A vendor badge still in the cleaned source and drawn in the frame would be released as part of the product;
     // only a Look that removes logos is checked.
-    : requiresSubject && (rendered.shadowStrokeDetected || logosRemoved && cornerGraphicRendered(cleanSource, candidate.transform, rendered)) ? 'adjacent-text-or-marks'
+    : requiresSubject && (rendered.shadowStrokeDetected || logosRemoved && cornerGraphicRendered(cleanSource, candidate.transform, rendered, background)) ? 'adjacent-text-or-marks'
     : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)
       ? 'detached-ink-islands' : null;
   if (failure) return { values, failure, count: 0, localMax: 0 };

@@ -1,6 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { reviewCatalogueSegmentation } from './segmentationReview';
-import { outlineRenderHolds } from './renderHolds';
+import { outlineRenderHolds, speckSetsFraming } from './renderHolds';
 import { createAnalysisCache, resolveAnalysisCacheMaxBytes, type CachedRenderAnalysis } from './analysisCache';
 import { Compositor } from '@/engine/Compositor';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -667,6 +667,8 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       mark: request.markBinding, markSize: request.markSize ?? null,
     });
 
+    // The speck check reads only the source outline: computed once, on the first size that needs it.
+    let sourceSpeck: boolean | undefined;
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
       const shadow = cached.segmentationStatus === 'ok' ? request.shadow : 'none';
@@ -755,8 +757,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         putBinary(target.footprintPutUrl, framed.shadowFootprint),
       ]);
 
-      const renderHolds = cached.cutoutMethod !== 'none' && cached.cutoutMethod !== 'alpha-input'
-        ? outlineRenderHolds({ source: { width, height }, sourceAlpha: fullAlpha, output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }) : [];
+      const renderHolds = outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
+        speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
+        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha });
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),

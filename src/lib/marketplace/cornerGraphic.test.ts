@@ -49,4 +49,19 @@ describe('corner badge proposal', () => {
     expect(cornerGraphicRendered(source, transform, out)).toBe(true);
     expect(cornerGraphicRendered(photo(false), transform, out)).toBe(false);
   });
+
+  it('does not take a saturated new backdrop for the badge, and still finds the badge drawn on it', () => {
+    const source = photo(true), transform = { scale: 0.5, translateX: 10, translateY: 20 };
+    const teal = [0, 150, 136] as const;
+    const out = { width: 220, height: 180, rgba: new Uint8Array(220 * 180 * 4) };
+    for (let p = 0; p < out.rgba.length; p += 4) out.rgba.set([...teal, 255], p);
+    // Without the backdrop colour every pixel of the badge's box reads as ink.
+    expect(cornerGraphicRendered(source, transform, out)).toBe(true);
+    expect(cornerGraphicRendered(source, transform, out, teal)).toBe(false);
+    for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) {
+      const sx = Math.round((x - 10) / 0.5), sy = Math.round((y - 20) / 0.5);
+      if (Math.hypot(sx - 360, sy - 262) <= 14) out.rgba.set(source.rgba.subarray((sy * W + sx) * 4, (sy * W + sx) * 4 + 4), (y * out.width + x) * 4);
+    }
+    expect(cornerGraphicRendered(source, transform, out, teal)).toBe(true);
+  });
 });

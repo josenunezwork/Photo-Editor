@@ -63,14 +63,19 @@ export function proposeCornerGraphics(photo: { readonly width: number; readonly 
   return found;
 }
 
+/** Least per-channel distance from the new backdrop at which a rendered pixel is ink rather than the backdrop itself. */
+const BACKDROP_DISTANCE = 40;
+
 /**
  * True when a corner badge of the source is still drawn in a framed render: at least a fifth of the pixels its box
- * maps to (output = source x scale + translate) are still ink. A badge the outline left out renders as background.
+ * maps to (output = source x scale + translate) are still ink. A badge the outline left out renders as background,
+ * and a saturated backdrop (pass it as `background`) is not ink however strong its colour.
  */
 export function cornerGraphicRendered(
   source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray },
   transform: { readonly scale: number; readonly translateX: number; readonly translateY: number },
   output: { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray },
+  background?: readonly [number, number, number] | null,
 ): boolean {
   return proposeCornerGraphics(source).some(({ box }) => {
     const x0 = Math.max(0, Math.floor(box.x * transform.scale + transform.translateX));
@@ -79,8 +84,10 @@ export function cornerGraphicRendered(
     const y1 = Math.min(output.height, Math.ceil((box.y + box.height) * transform.scale + transform.translateY));
     let ink = 0;
     for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
-      const p = (y * output.width + x) * 4;
-      if (Math.max(output.rgba[p]!, output.rgba[p + 1]!, output.rgba[p + 2]!) - Math.min(output.rgba[p]!, output.rgba[p + 1]!, output.rgba[p + 2]!) >= INK_CHROMA) ink += 1;
+      const p = (y * output.width + x) * 4, r = output.rgba[p]!, g = output.rgba[p + 1]!, b = output.rgba[p + 2]!;
+      if (Math.max(r, g, b) - Math.min(r, g, b) < INK_CHROMA) continue;
+      if (background && Math.max(Math.abs(r - background[0]), Math.abs(g - background[1]), Math.abs(b - background[2])) < BACKDROP_DISTANCE) continue;
+      ink += 1;
     }
     return x1 > x0 && y1 > y0 && ink * 5 >= (x1 - x0) * (y1 - y0);
   });
