@@ -1,14 +1,14 @@
 {
-  "base": "7acf2d6bc9764e1a8cf809dee8621faa8e83a7ceab2a2ab4bb26e416cd76faa6",
-  "accepted": "f039ece0f195f629f956703e47551e3c2862dc8793546a2d69f1bca36c67c060",
+  "base": "f039ece0f195f629f956703e47551e3c2862dc8793546a2d69f1bca36c67c060",
+  "accepted": "e7489b5918f0ca3348752bd677e4c85371eb023be0e088274cc8027ef87d7874",
   "declarations": [
     {
-      "lane": "w-decontamlean",
+      "lane": "w-jpegrgba",
       "files": [
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "scripts/marketplaceBatch/decode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Memory-only change to decontaminateSubjectForeground (planes allocated later or not at all, Int32 distance planes with a Float64 fallback, enclosed mask reuses its diff plane). subjectBackgroundFill.leanPlanes.test.ts proves foreground, alpha, glassModified and bodyAltered byte-identical to a private copy of the old function on 200 seeded synthetic frames plus reach-edge and wide-strip frames."
+      "reason": "decodeSource's JPEG path now calls a vendored jpeg-js 0.4.4 decoder that writes RGBA straight from the component planes instead of building an RGB copy first. jpegDecodeRgba.test.ts decodes 306 synthetic JPEGs (baseline, progressive, 4:4:4/4:2:2/4:2:0, greyscale, CMYK/YCCK, Adobe transforms, restart intervals, truncated, 1x1, odd sizes) and compares every byte and error with jpeg-js itself."
     }
   ],
   "legacyIdentity": []
