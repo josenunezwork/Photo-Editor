@@ -18,6 +18,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   showUnusual: (count: number) => `Unusual (${count})`,
   selectHeldInProject: 'Select Held in Project',
   tryHeldAgain: 'Try Held Again with Other Settings…',
+  runRest: (count: number) => `Run the ${count} Left`,
+  runRestHelp: 'Open Run for only the photos this run did not reach.',
   notYetSeen: (count: number) => `${count} not yet seen · seen means scrolled past, not inspected`,
   showUnseen: 'Show Those',
   heldSegment: (count: number) => `Held (${count})`,
