@@ -260,3 +260,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0251 | [Draft ADR g-nearmissui: the near-miss second call is on in the product screens](0251-draft-adr-g-nearmissui-the-near-miss-second-call-is-on-in.md) |
 | 0252 | [Draft ADR catnb3: the catalogue clean plate is a Nano Banana 3 hard-mask crop](0252-draft-adr-catnb3-the-catalogue-clean-plate-is-a-nano-banana-3-hard-mask-crop.md) |
 | 0253 | [Draft ADR bannerprint: seller banners are removed only as a targeted step that keeps the product's print](0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md) |
+| 0254 | [Draft ADR: the .gimpshop reader opens what the writer saves](0254-draft-adr-the-gimpshop-reader-opens-what-the-writer-saves.md) |

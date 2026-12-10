@@ -1,6 +1,0 @@
-{
-  "lane": "w13-nativereplay",
-  "files": ["src/lib/automation/generalImage/matteEdge.ts"],
-  "kind": "equivalent",
-  "reason": "copyLayerEdgeReplay copies one new optional field (donorRegion) of a component-local replay. Only the competition's mixed speck-heal candidate sets it; a replay without the field is copied byte for byte as before, so no saved Look output or hold changes."
-}

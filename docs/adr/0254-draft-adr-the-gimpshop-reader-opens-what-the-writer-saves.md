@@ -1,4 +1,4 @@
-# Draft ADR: the .gimpshop reader opens what the writer saves
+# ADR 0254 — Draft ADR: the .gimpshop reader opens what the writer saves
 
 Status: draft, 2026-12-07; amended 2026-12-10. The integrator numbers it on landing.
 

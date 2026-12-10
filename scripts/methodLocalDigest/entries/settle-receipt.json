@@ -1,14 +1,14 @@
 {
-  "base": "bc5022e4880b7394bfe14cf0df78a41f90c458f548f1c70ddb3bb1fed73c8a08",
-  "accepted": "a120bd3d57a948f7c240ec65c464477a49a95535400c2bc6f9121bba9cc07974",
+  "base": "a120bd3d57a948f7c240ec65c464477a49a95535400c2bc6f9121bba9cc07974",
+  "accepted": "227faf469378dde86fd71ef341d84d167d0c7b4a32dcec04c8a6c8c14a9168ca",
   "declarations": [
     {
-      "lane": "ux2-device-draft-first-runtime",
+      "lane": "w13-nativereplay",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts"
+        "src/lib/automation/generalImage/matteEdge.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds an optional display-only frame (paidWaitDraft / onPaidWaitPreview) that executeLayerProgram emits once before a generative layer's image-service call when the caller passes a local draft. It reads the current raster and never writes it, the cache, retained patches, traces or the result; catalogue and Method runs never pass paidWaitDraft, so no saved Look can produce different output or holds."
+      "reason": "copyLayerEdgeReplay copies one new optional field (donorRegion) of a component-local replay. Only the competition's mixed speck-heal candidate sets it; a replay without the field is copied byte for byte as before, so no saved Look output or hold changes."
     }
   ],
   "legacyIdentity": []
