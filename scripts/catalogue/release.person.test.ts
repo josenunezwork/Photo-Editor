@@ -37,7 +37,7 @@ describe('release person check', () => {
     const personCheck = vi.fn(async () => readings);
     const report = await runCatalogueRelease(options, { prepare: PREPARE, method: METHOD, personCheck });
     expect(personCheck).toHaveBeenCalledTimes(1);
-    expect(personCheck).toHaveBeenCalledWith(expect.objectContaining({ input: expect.any(String), sources: ['a.jpg', 'b.jpg', 'd.jpg'] }));
+    expect(personCheck).toHaveBeenCalledWith(expect.objectContaining({ input: expect.any(String), sources: ['a.jpg', 'b.jpg', 'd.jpg'], jobs: expect.any(Number) }));
     expect(report).toMatchObject({ count: 4, released: 1, held: 3, exitCode: 2 });
     const [a, b, c, d] = report.rows;
     expect(a).toMatchObject({ status: 'held', route: null, outputs: [], reasons: [LIFESTYLE_SOURCE_HOLD], personCheck: { verdict: 'person' } });

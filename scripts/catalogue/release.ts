@@ -78,7 +78,7 @@ interface ReleaseDependencies {
   /** Only called with `--paid-outline`. */
   outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
   /** The person check over the originals about to be released, whatever stage released them. */
-  personCheck?: (options: { input: string; method: unknown; sources: readonly string[] }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
+  personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
 }
 const dependencies: ReleaseDependencies = {
   prepare: async options => {
@@ -98,10 +98,11 @@ const dependencies: ReleaseDependencies = {
     return runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, send: sendPaidOutlineViaAiKeys, log: line => console.error(line) });
   },
   personCheck: async options => {
-    const { openReleasePersonCheck } = await import('./releasePersonCheck');
-    console.error(`Person check: ${options.sources.length} photo(s) about to be released.`);
-    const check = await openReleasePersonCheck(options.method);
-    try { return await check.run(options.input, options.sources); } finally { await check.close(); }
+    const { runReleasePersonCheck } = await import('./releasePersonCheck');
+    const started = performance.now();
+    console.error(`Person check: ${options.sources.length} photo(s) about to be released, ${Math.min(options.jobs, options.sources.length)} worker(s).`);
+    try { return await runReleasePersonCheck(options.input, options.method, options.sources, options.jobs); }
+    finally { console.error(`Person check: done in ${((performance.now() - started) / 1000).toFixed(1)} s.`); }
   },
 };
 
@@ -499,7 +500,7 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       let releasing: string[] = [];
       try {
         releasing = combineReleaseReport(prepared, method, failure, skipped, outline, frame).rows.filter(row => row.status === 'released').map(row => row.source);
-        if (releasing.length) person = await ports.personCheck({ input, method: invocation.method, sources: releasing });
+        if (releasing.length) person = await ports.personCheck({ input, method: invocation.method, sources: releasing, jobs: workers.jobs });
       } catch (error) {
         const reason = message(error).split('\n', 1)[0]!;
         person = new Map(releasing.map(source => [source, { verdict: 'unavailable' as const, error: reason }]));

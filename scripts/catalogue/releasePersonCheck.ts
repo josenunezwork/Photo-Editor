@@ -1,4 +1,6 @@
+import { fork, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { confidentExclusions, withCorroboratedPeople, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import { METHOD_SAM_VERSION, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -99,39 +101,138 @@ export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame):
   }
 }
 
+/** Reads one original at a time; a reading it cannot make is `unavailable`, never thrown. */
+export interface ReleasePersonReader {
+  read(source: string): Promise<ReleasePersonReading>;
+  close(): Promise<void>;
+}
+
+const unavailable = (error: unknown): ReleasePersonReading =>
+  ({ verdict: 'unavailable', error: error instanceof Error ? error.message.split('\n', 1)[0]! : String(error) });
+
 /**
- * The release's person check over the originals about to be released. Models load on first need: the object model
- * only for a photo with a person mask, SAM 3.1 only for a mask lying on the product. A photo the check cannot read is
- * `unavailable` (held).
+ * The check over `sources` on up to `workers` readers at once, each taking the next photo as it finishes one. The map
+ * lists the sources in the order given, whatever order the readers finished in, so the result equals a serial run.
  */
-export async function openReleasePersonCheck(method: unknown) {
-  const [{ openLocalPersonModel }, { openCatalogueSubjectSupport }] = await Promise.all([import('./localPersonEvidence'), import('./localMethod')]);
-  const person = openLocalPersonModel();
-  const { support, close } = await openCatalogueSubjectSupport({ method });
+export async function runReleasePersonPool(sources: readonly string[], workers: number,
+  open: () => ReleasePersonReader): Promise<Map<string, ReleasePersonReading>> {
+  const readings: ReleasePersonReading[] = [];
+  const readers: ReleasePersonReader[] = [];
+  let next = 0;
+  try {
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(workers, sources.length)) }, async () => {
+      if (next >= sources.length) return;
+      const reader = open();
+      readers.push(reader);
+      while (next < sources.length) {
+        const index = next++;
+        readings[index] = await reader.read(sources[index]!).catch(unavailable);
+      }
+    }));
+  } finally {
+    await Promise.allSettled(readers.map(reader => reader.close()));
+  }
+  return new Map(sources.map((source, index) => [source, readings[index]!]));
+}
+
+/**
+ * The person check in this process. Models load on first need: the object model only for a photo with a person mask,
+ * SAM 3.1 only for a mask lying on the product.
+ */
+export function openReleasePersonReader(input: string, method: unknown): ReleasePersonReader {
+  let opened: Promise<{ ports: ReleasePersonPorts; close(): Promise<void> }> | undefined;
   let decoder: Promise<BrowserColorDecoder> | undefined;
-  const segmenter = support.segmenter;
-  const ports: ReleasePersonPorts = {
-    segmentPeople: frame => person.segmentPeople(frame),
-    ...(support.objectModel ? { segmentObject: support.objectModel.segmentObject } : {}),
-    ...(segmenter ? { samSeesPerson: (source: Frame) => samSeesPersonOrAnimal(segmenter, source) } : {}),
+  const open = async () => {
+    const [{ openLocalPersonModel }, { openCatalogueSubjectSupport }] = await Promise.all([import('./localPersonEvidence'), import('./localMethod')]);
+    const person = openLocalPersonModel();
+    const { support, close } = await openCatalogueSubjectSupport({ method });
+    const segmenter = support.segmenter;
+    const ports: ReleasePersonPorts = {
+      segmentPeople: frame => person.segmentPeople(frame),
+      ...(support.objectModel ? { segmentObject: support.objectModel.segmentObject } : {}),
+      ...(segmenter ? { samSeesPerson: (source: Frame) => samSeesPersonOrAnimal(segmenter, source) } : {}),
+    };
+    return { ports, close: async () => { await Promise.all([person.close(), close()]); } };
   };
   return {
-    async run(input: string, sources: readonly string[]): Promise<Map<string, ReleasePersonReading>> {
-      const readings = new Map<string, ReleasePersonReading>();
-      for (const source of sources) {
-        try {
-          const decoded = await decodeSourceSrgb(new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2)),
-            () => decoder ??= startBrowserColorDecoder());
-          if (!decoded.ok) throw new Error(decoded.reason);
-          readings.set(source, await readReleasePerson(decoded.source, ports));
-        } catch (error) {
-          readings.set(source, { verdict: 'unavailable', error: error instanceof Error ? error.message.split('\n', 1)[0]! : String(error) });
-        }
+    async read(source) {
+      try {
+        const { ports } = await (opened ??= open());
+        const decoded = await decodeSourceSrgb(new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2)),
+          () => decoder ??= startBrowserColorDecoder());
+        if (!decoded.ok) throw new Error(decoded.reason);
+        return await readReleasePerson(decoded.source, ports);
+      } catch (error) {
+        return unavailable(error);
       }
-      return readings;
     },
     async close() {
-      await Promise.all([person.close(), close(), (await decoder?.catch(() => undefined))?.close()]);
+      await Promise.all([opened?.then(models => models.close(), () => undefined), decoder?.then(opened => opened.close(), () => undefined)]);
     },
   };
+}
+
+type WorkerRequest = { readonly type: 'read'; readonly input: string; readonly method: unknown; readonly source: string };
+
+/** The same reader in a child process, started on first read and started again if it exits. */
+export function forkReleasePersonReader(input: string, method: unknown): ReleasePersonReader {
+  let child: ChildProcess | undefined;
+  let exited: Promise<void> = Promise.resolve();
+  const launch = () => {
+    const started = fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
+      [fileURLToPath(import.meta.url), '--release-person-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
+    exited = new Promise<void>(resolve => {
+      started.once('exit', () => resolve());
+      if (started.pid === undefined) started.once('error', () => resolve());
+    });
+    return started;
+  };
+  return {
+    async read(source) {
+      if (!child?.connected) { await exited; child = launch(); }
+      const worker = child;
+      return new Promise<ReleasePersonReading>(resolve => {
+        const cleanup = () => { worker.off('message', message); worker.off('disconnect', gone); worker.off('error', failed); };
+        const message = (reading: ReleasePersonReading) => { cleanup(); resolve(reading); };
+        const gone = () => { cleanup(); resolve(unavailable(new Error('person-check-worker-exited'))); };
+        const failed = (cause: Error) => { cleanup(); resolve(unavailable(cause)); };
+        worker.once('message', message); worker.once('disconnect', gone); worker.once('error', failed);
+        worker.send({ type: 'read', input, method, source } satisfies WorkerRequest, cause => { if (cause) failed(cause); });
+      });
+    },
+    async close() {
+      if (child?.connected) child.disconnect();
+      await exited;
+    },
+  };
+}
+
+/**
+ * The release's person check over the originals about to be released, on up to `jobs` worker processes (the release's
+ * --jobs, itself bounded by cores and memory unless given). One job, or one photo, reads in this process.
+ */
+export function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1) {
+  const workers = Math.max(1, Math.min(jobs, sources.length));
+  return runReleasePersonPool(sources, workers, workers === 1
+    ? () => openReleasePersonReader(input, method) : () => forkReleasePersonReader(input, method));
+}
+
+if (process.argv.includes('--release-person-worker')) {
+  let reader: ReleasePersonReader | undefined;
+  let closing = false;
+  const close = async () => {
+    if (closing) return;
+    closing = true;
+    await reader?.close().catch(() => undefined);
+    process.exit();
+  };
+  process.once('disconnect', () => { void close(); });
+  process.once('SIGTERM', () => { void close(); });
+  process.once('SIGINT', () => { void close(); });
+  process.on('message', (request: WorkerRequest) => {
+    reader ??= openReleasePersonReader(request.input, request.method);
+    void reader.read(request.source).then(reading => {
+      if (process.connected) process.send?.(reading, error => { if (error && process.connected) process.disconnect?.(); });
+    });
+  });
 }
