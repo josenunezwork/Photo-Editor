@@ -102,7 +102,7 @@ export function useAskAreaHint(): AskAreaHint {
   // A primitive key, not the document: a slider tick replaces the document and
   // must not re-render the chrome (Toolbar.fanout.test.tsx pins that).
   const photoKey = useEditorStore((state) => (state.document
-    ? state.document.id + ':' + String(state.document.width) + 'x' + String(state.document.height)
+    ? state.document.id + ':' + String(state.document.width) + '/' + String(state.document.height)
     : null));
   useEffect(() => {
     if (askMounted) connect();
@@ -110,6 +110,6 @@ export function useAskAreaHint(): AskAreaHint {
   const current = useSyncExternalStore(subscribe, read, () => IDLE_SNAPSHOT);
   if (!askMounted || current.toolMode === 'idle') return IDLE;
   const hasMark = current.marked !== null
-    && photoKey === current.marked.documentId + ':' + String(current.marked.width) + 'x' + String(current.marked.height);
+    && photoKey === current.marked.documentId + ':' + String(current.marked.width) + '/' + String(current.marked.height);
   return { askAreaToolMode: current.toolMode, askAreaFinder: current.finder, askAreaHasMark: hasMark };
 }
