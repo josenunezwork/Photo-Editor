@@ -474,9 +474,11 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
       },
     };
   } catch (error) {
-    await browser?.close();
-    await sink?.close();
-    await new Promise<void>(done => server.close(() => done()));
+    try { await browser?.close(); } finally {
+      try { await sink?.close(); } finally {
+        await new Promise<void>(done => server.close(() => done()));
+      }
+    }
     throw error;
   }
 }
