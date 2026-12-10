@@ -14,6 +14,11 @@ export const GHOST_OPTION_BUTTON_CLASS =
   'focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-pressed:bg-accent-surface aria-pressed:text-primary';
 
 export const toolOptionsBarCopy = {
+  /** While Ask's Point or Brush has the canvas, the bar names Ask's mode instead of the tool's. */
+  askModeLabel: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask · Point' : 'Ask · Brush'),
+  askModeRegion: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask Point marking' : 'Ask Brush marking'),
+  /** Point ends itself on a click, so its button only cancels; Brush ends and keeps what was brushed. */
+  askModeEnd: (mode: 'point' | 'brush') => (mode === 'point' ? 'Cancel' : 'Done'),
   maskHide: 'Hide · Black',
   maskReveal: 'Reveal · White',
   maskSwap: 'Swap Hide and Reveal (X)',
