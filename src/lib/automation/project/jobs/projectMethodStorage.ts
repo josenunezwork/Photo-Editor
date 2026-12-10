@@ -5,6 +5,8 @@ import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryProject } from '@/lib/library/types';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
+import { recordReviewLedgerEntry, type ReviewLedgerEntry } from '@/lib/automation/project/context/reviewLedgerStore';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import {
   AUTOMATION_JOBS_STORE,
@@ -113,6 +115,39 @@ interface ProjectMethodStoragePorts {
   validateRecord(record: AutomationJobRecord): AutomationJobRecord;
   advanceJournalRevision(record: AutomationJobRecord): AutomationJobRecord;
   readProject?: (projectId: string) => Promise<LibraryProject | null>;
+  /**
+   * Records a committed Review promotion in the review ledger (`reviewLedgerStore.ts`). Defaults to localStorage when
+   * the runtime has one, otherwise nothing. Called only after the promotion committed; its failure is ignored.
+   */
+  recordReviewLedger?: (projectId: string, jobId: string, entry: ReviewLedgerEntry) => unknown;
+}
+
+/** The held run's first failure token (`holdFailureReason`'s rule), read from the stored failure receipt. */
+function reviewFailureToken(reviewFailure: string): string {
+  try {
+    const parsed = JSON.parse(reviewFailure) as { failures?: unknown; failedCapability?: { code?: unknown } } | null;
+    const first = Array.isArray(parsed?.failures) ? parsed.failures[0] : undefined;
+    if (typeof first === 'string') return first;
+    const code = parsed?.failedCapability?.code;
+    return typeof code === 'string' ? code : '';
+  } catch { return ''; }
+}
+
+/**
+ * The ledger entry for a promotion the staging guard admitted. Margin text and the two size overrides record the token
+ * the guard checked for (as `readProjectContextEvents` reports them from the candidate); a product click records the
+ * held photo's own reason, which promotion drops from the item.
+ */
+export function reviewLedgerEntryFor(candidate: ProjectMethodCandidateRecord, reviewFailure: string, at: number): ReviewLedgerEntry | null {
+  const override = candidate.reviewOverride;
+  if (isMarginTextReviewOverride(override)) return { ordinal: candidate.ordinal, kind: 'margin-text-leave-out', holdReason: 'margin-text', at };
+  if (override === 'keep-size' || override === 'smaller-result') {
+    return { ordinal: candidate.ordinal, kind: override, holdReason: 'source-enlargement-required', at };
+  }
+  if (candidate.receipt.subject?.route === 'product-click') {
+    return { ordinal: candidate.ordinal, kind: 'product-click', holdReason: normalizeHoldReason(reviewFailureToken(reviewFailure)), at };
+  }
+  return null;
 }
 
 export interface PrefetchedMethodUndoTarget {
@@ -258,6 +293,8 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       }
       const { row: storedRow, storedBytes: bytes } = encoded;
       const reviewing = 'reviewFailure' in authority;
+      // The promoted item's `endedAt`, set only by a transaction that reached its writes.
+      let committedAt = null as number | null;
       const runCommit = () => ports.transact<ProjectMethodStageResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
@@ -321,6 +358,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         await requestResult(candidates.put({ id: CANDIDATE_STORAGE_TOTAL_ID, bytes: storedBytes + bytes }));
         await requestResult(items.put(nextItem));
         await requestResult(jobs.put(next));
+        committedAt = now;
         return { status: 'updated', job: next };
       }).catch((error: unknown) => {
         if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.draft, bytes);
@@ -343,6 +381,14 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         result = await runCommit();
       }
       if (result.status === 'updated' && reviewing) {
+        // After the commit resolved, never inside it: a rolled-back promotion never reaches the ledger, and a ledger
+        // failure leaves the promotion as it is (the reader falls back to the candidate).
+        const projectId = checkedPlan.target.kind === 'project' ? checkedPlan.target.projectId : null;
+        const entry = committedAt === null ? null : reviewLedgerEntryFor(candidate, authority.reviewFailure, committedAt);
+        if (projectId && entry) {
+          try { (ports.recordReviewLedger ?? ((p, j, e) => recordReviewLedgerEntry(p, j, e)))(projectId, jobId, entry); }
+          catch { /* The ledger is an index; the candidate still carries the override. */ }
+        }
         publishLibraryChange({ kind: 'look-results-changed', jobId });
       }
       return result;

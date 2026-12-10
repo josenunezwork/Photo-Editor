@@ -1,5 +1,6 @@
 import { normalizeHoldReason, type ContextOutcomeKind } from '@/lib/automation/project/context/contextTypes';
 import type { ProjectContextEvent } from '@/lib/automation/project/context/projectContext';
+import { readReviewLedger, type ReviewLedgerEntry, type ReviewLedgerKind } from '@/lib/automation/project/context/reviewLedgerStore';
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodJobs } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
@@ -15,16 +16,24 @@ import { createProjectMethodGroupDecisions, holdFailureReason, type GroupDecisio
 /**
  * The person's own decisions after a run of one Look, as `buildProjectContext` events, from the three places they are
  * stored: group decisions (`loadProjectHistory`), the Fix ledger joined to the check that held each photo (through
- * `projectMethodFixGroups`, as Teach a Step reads it), and Review overrides on the run's candidate records. Reads only;
- * writes nothing and sends nothing. Nothing imports it yet.
+ * `projectMethodFixGroups`, as Teach a Step reads it), and Review overrides: from the review ledger
+ * (`reviewLedgerStore.ts`) where it names the promotion, else from the run's candidate records. Reads only; writes
+ * nothing and sends nothing.
  */
 
 export interface ProjectContextSourceDeps {
   readonly database: Pick<AutomationJobsDatabase, 'list' | 'listItems' | 'readMethodCandidate'>;
   readonly decisions?: Pick<GroupDecisionStore, 'loadProjectHistory'>;
   readonly loadFixes?: (project: Pick<LibraryProject, 'id' | 'createdAt'>) => LoadedFixes;
+  /** One job's review ledger, newest entry per ordinal. Defaults to `readReviewLedger` (localStorage). */
+  readonly reviewLedger?: (projectId: string, jobId: string) => ReadonlyMap<number, ReviewLedgerEntry>;
   readonly signal?: AbortSignal;
 }
+
+const LEDGER_OUTCOME: Readonly<Record<ReviewLedgerKind, ContextOutcomeKind>> = {
+  'keep-size': 'keep-size', 'smaller-result': 'smaller-result', 'margin-text-leave-out': 'margin-text-leave-out',
+  'product-click': 'point-override',
+};
 
 const FIX_OUTCOME: Readonly<Record<ProjectMethodFixKind, ContextOutcomeKind>> = {
   'by-hand': 'fixed-by-hand', ask: 'fixed-in-ask', original: 'original', 'left-out': 'omit',
@@ -111,10 +120,20 @@ export async function readProjectContextEvents(
       outcome: record.kind, at: record.decidedAt });
   }
 
+  const readLedger = deps.reviewLedger ?? ((projectId: string, jobId: string) => readReviewLedger(projectId, jobId));
   for (const { job, items, rows, fixes: jobFixes } of runs) {
     if (jobFixes.length) events.push(...fixEvents(job.id, rows, jobFixes, project.documents));
+    const ledger = readLedger(project.id, job.id);
     for (const item of items) {
       if (item.status !== 'succeeded' || !item.methodResult || item.endedAt === null) continue;
+      // The ledger names this promotion only when its time is the item's own end time: a later run of the photo, or
+      // an entry whose promotion did not stick, reads the candidate as before.
+      const recorded = ledger.get(item.ordinal);
+      if (recorded && recorded.at === item.endedAt) {
+        events.push({ jobId: job.id, ordinal: item.ordinal, reason: recorded.holdReason,
+          outcome: LEDGER_OUTCOME[recorded.kind], at: item.endedAt });
+        continue;
+      }
       signal?.throwIfAborted();
       const candidate = await database.readMethodCandidate(job.id, item.ordinal);
       if (!candidate) continue;

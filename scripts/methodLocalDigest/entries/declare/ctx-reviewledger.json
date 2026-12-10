@@ -1,0 +1,6 @@
+{
+  "lane": "ctx-reviewledger",
+  "files": ["src/lib/automation/project/jobs/projectMethodStorage.ts"],
+  "kind": "equivalent",
+  "reason": "Adds a localStorage review-ledger write after a committed Review promotion (stageMethodCandidate, reviewing branch only) and an exported pure helper. The IndexedDB transaction, the candidate and item records, the staging guards and the result returned are unchanged; no pixels, holds, proofs or saved-Look output are read from or affected by the ledger."
+}
