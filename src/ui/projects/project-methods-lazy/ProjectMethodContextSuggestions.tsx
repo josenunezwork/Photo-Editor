@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { readContextNotes } from '@/lib/automation/project/context/contextNotesStore';
+import { contextNotesKey, readContextNotes } from '@/lib/automation/project/context/contextNotesStore';
 import { preselectCandidates, preselectChoices, type PreselectHeldRow, type PreselectOverride } from '@/lib/automation/project/context/contextPreselect';
 import { readContextPreselect, writeContextPreselect } from '@/lib/automation/project/context/contextPreselectSetting';
 import type { ScoredDecisionInput } from '@/lib/automation/project/context/shadowNoteScore';
@@ -28,6 +28,14 @@ const heldRowOf = (row: ProjectMethodResultRow): PreselectHeldRow => ({
 });
 
 /**
+ * This job's stored notes value, read on every render (one `getItem`): the run records notes while Review stays
+ * mounted, in this tab, which fires no storage event, so memos over notes key on this value to see them.
+ */
+function jobNotesStamp(projectId: string, jobId: string): string | null {
+  try { return globalThis.localStorage.getItem(contextNotesKey(projectId, jobId)); } catch { return null; }
+}
+
+/**
  * The project's switch, read once per project and written on toggle, and whether this job has a held photo a note
  * could turn into a suggestion (`offered`); Review shows the switch only then.
  */
@@ -38,7 +46,9 @@ export function useContextPreselect(projectId: string, jobId: string, rows: read
     const next = !readContextPreselect(projectId);
     if (writeContextPreselect(projectId, next, Date.now())) setOn(next);
   }, [projectId]);
-  const notes = useMemo(() => readContextNotes(projectId).jobs.filter(job => job.jobId === jobId), [projectId, jobId]);
+  const stamp = jobNotesStamp(projectId, jobId);
+  const notes = useMemo(() => { void stamp; return readContextNotes(projectId).jobs.filter(job => job.jobId === jobId); },
+    [projectId, jobId, stamp]);
   const offered = notes.length > 0 && preselectCandidates({ notes, jobId, heldRows: rows.map(heldRowOf), switchOn: true }).length > 0;
   return { on, toggle, offered } as const;
 }
@@ -67,7 +77,8 @@ export function ProjectMethodContextSuggestions({ project, jobId, lookId, rows, 
   readEvents = defaultReadEvents }: ProjectMethodContextSuggestionsProps): ReactNode {
   const [dismissedJob, setDismissedJob] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(null as { readonly key: string; readonly events: readonly ScoredDecisionInput[] } | null);
-  const notes = useMemo(() => (switchOn ? readContextNotes(project.id).jobs : []), [project.id, switchOn]);
+  const stamp = jobNotesStamp(project.id, jobId);
+  const notes = useMemo(() => { void stamp; return switchOn ? readContextNotes(project.id).jobs : []; }, [project.id, stamp, switchOn]);
   const heldRows = useMemo(() => rows.map(heldRowOf), [rows]);
   // Read decisions only when this job has a note that could become a suggestion (bar not yet applied).
   const wanted = useMemo(() => switchOn && terminal && !!lookId

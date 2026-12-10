@@ -124,6 +124,26 @@ describe('Review: suggestions from past choices', () => {
     expect(latest!.offered).toBe(false);
   });
 
+  it('offers the switch once this job records its first note while Review stays mounted', () => {
+    let latest = null as ReturnType<typeof useContextPreselect> | null;
+    function Probe() { latest = useContextPreselect('proj', 'now', rows); return null; }
+    const { rerender } = render(<Probe />);
+    expect(latest!.offered).toBe(false);
+    recordContextNote(project.id, note('now', 0), 300);
+    rerender(<Probe />);
+    expect(latest!.offered).toBe(true);
+  });
+
+  it('shows the strip once this job records its notes while Review stays mounted', async () => {
+    const events = seed(6, 5, 1, []);
+    const { rerender, props } = mount(events);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('group')).toBeNull();
+    for (let i = 0; i < 4; i++) recordContextNote(project.id, note('now', i), 300);
+    rerender(<ProjectMethodContextSuggestions {...props} />);
+    expect(await screen.findByText(LINE)).toBeTruthy();
+  });
+
   it('the More item shows the stored switch and toggles it', () => {
     let latest = null as ReturnType<typeof useContextPreselect> | null;
     function Probe() { latest = useContextPreselect('proj', 'now', []); return null; }
