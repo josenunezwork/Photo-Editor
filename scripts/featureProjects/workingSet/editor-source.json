@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "af2890387e78ec18d3632d5d330036c41b0c4d3a",
-  "editorRevision": "af2890387e78ec18d3632d5d330036c41b0c4d3a",
+  "qualifiedBase": "00b20b78e89c4670b1da934aa2ddd43542b1ffe7",
+  "editorRevision": "00b20b78e89c4670b1da934aa2ddd43542b1ffe7",
   "files": [
     {
       "path": "index.html",
@@ -17356,8 +17356,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckStripCopy.ts",
-      "sha256": "f750b1375f32cb691860a3dc2ba970ef1c5b00865ee0a32c89255b04a9f9ee97",
-      "bytes": 5879
+      "sha256": "6dcacb23fc049c7af0a92bbcfd41f538d03028d1d4fa27e862b9e998a9069dbe",
+      "bytes": 6310
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueKeepAllReady.ts",
@@ -17916,8 +17916,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFixCopy.ts",
-      "sha256": "01f46b3228ae88a5fe1e11433dbb41a251ddd9c734b82eb87e0913a7da309a25",
-      "bytes": 671
+      "sha256": "9631c23733d10463ede4756005f7dcedd3c287b7dc97c9d8193a05be70f69579",
+      "bytes": 666
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodFixGroups.ts",
@@ -18146,8 +18146,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsCopy.ts",
-      "sha256": "202da5d65dcc16e5b0382f8f4b4fd0fc311b0b0a07cd8858dfec1df7f0634b05",
-      "bytes": 68159
+      "sha256": "309e7921a38ce9d8305afeb099bfb6b8cd3b7a6e9c45deb4c87c69e8f9bca0ac",
+      "bytes": 68263
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodsRunScopeCopy.ts",
