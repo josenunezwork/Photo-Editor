@@ -20,10 +20,13 @@
  *   plus the `whole-photo` part the task adds), the operation scene (backdrop, subject, tilt, corners, upscale), the
  *   compression flag (`measureSceneCompressionArtefacts`), the source and numbered-parts previews, the plan context,
  *   and the prompt and schema (`prepareGeneralImageModelContract`, inside the provider's projection).
- * - Image service (`imageServicesAllowed` and the scene's `generativeEditAvailable`, which add the `generative` Source
- *   and its hint to the prompt): `--image-services capture` (default) takes the capture's own `imageServicesAllowed`
- *   stamp (captureBank sets it from a live task's receipt); a capture with no stamp is rebuilt with the service on, as
- *   before, and counted under `imageServices.default`. `on` / `off` override every capture.
+ * - Image service (`imageServicesAllowed`, the scene's `generativeEditAvailable`, which add the `generative` Source
+ *   and its hint to the prompt, and the plan's `refusedRungs`): `--image-services capture` (default) takes, in order,
+ *   the plan turn's own request stamp (`programs[].planRequest`, written by the capture recorder when the turn was
+ *   asked; counted under `imageServices.plan`), else the capture's `imageServicesAllowed` stamp (captureBank infers it
+ *   from a live task's receipt; counted under `capture`), else the service on, as before (`default`). Without a plan
+ *   stamp, the service off means what the live task does then: no `generativeEditAvailable` and `source:generative`
+ *   refused on the plan turn. `on` / `off` override every capture the same way.
  * - Defaulted (the capture does not record them): worker capability flags as a paired worker with SAM, the remover,
  *   local skills, LaMa and (see above) an image service reports them; native size = working size; one requirement =
  *   the goal; no reference asset; no method memory; budget fields omitted.
@@ -35,10 +38,11 @@
  */
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { createRequire } from 'node:module';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, type GeneralImageLayerProgramContext, type LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildWirePartsFromSceneModel, renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { measureSceneCompressionArtefacts } from '@/lib/automation/generalImage/compressionRepair';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
@@ -54,6 +58,7 @@ import type { AgyCliProjectedRequest } from '../generalImageWorker/agyCliProtoco
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
 import { assertCaptureDevelopmentPath } from './frozenCapture';
+import type { RecordedPlanRequestStamp } from './types';
 import { readImageRgba } from './imageIo';
 import {
   countKinds, exactSignTest, median, referenceAgreement, replySignature, scoreAttempt, selfAgreement,
@@ -153,7 +158,7 @@ export interface RebuiltTurn {
   /** Which program `reference` came from: the recorded planner reply, or (older captures) the host's applied program. */
   readonly referenceSource: ReferenceSource;
   /** Whether the rebuilt request offers the image service, and where that came from. */
-  readonly imageServices: Readonly<{ allowed: boolean; from: ImageServicesFrom }>;
+  readonly imageServices: Readonly<{ allowed: boolean; from: ImageServicesFrom; generativeEditAvailable: boolean; refusedRungs: readonly string[] }>;
   readonly sceneParts: Readonly<{ rebuilt: number; matchedCaptured: number; captured: number }>;
 }
 
@@ -162,10 +167,20 @@ export type ReferenceSource = 'reply' | 'applied';
 /** `capture`: the capture's own stamp, else on; `on` / `off`: every capture. */
 export type ImageServicesMode = 'capture' | 'on' | 'off';
 export const IMAGE_SERVICES_MODES: readonly ImageServicesMode[] = ['capture', 'on', 'off'];
-/** Where a rebuilt turn's image-service flag came from. */
-export type ImageServicesFrom = 'capture' | 'override' | 'default';
+/** Where a rebuilt turn's image-service flag came from: the plan request stamp, the capture's stamp, an override, or on. */
+export type ImageServicesFrom = 'plan' | 'capture' | 'override' | 'default';
+/** As the live task builds the plan turn: refused when the first plan may not generate (`layerProgramFlow.ts`). */
+const GENERATIVE_RUNG = 'source:generative';
 
 export type RebuildResult = Readonly<{ ok: true; turn: RebuiltTurn }> | Readonly<{ ok: false; captureId: string; reason: string }>;
+
+/** A capture's plan request stamp (`RecordedPlanRequestStamp`), or null when absent or malformed. */
+function readPlanRequestStamp(value: unknown): RecordedPlanRequestStamp | null {
+  if (!isRec(value) || typeof value.imageServicesAllowed !== 'boolean' || typeof value.generativeEditAvailable !== 'boolean'
+    || !Array.isArray(value.refusedRungs) || value.refusedRungs.length > GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRefusedRungs
+    || !value.refusedRungs.every(rung => typeof rung === 'string')) return null;
+  return { imageServicesAllowed: value.imageServicesAllowed, generativeEditAvailable: value.generativeEditAvailable, refusedRungs: [...value.refusedRungs as string[]] };
+}
 
 const turn0Routing = Object.freeze({ route: 'routine', reason: 'routine' } as const);
 const isRec = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -190,13 +205,18 @@ export async function rebuildFirstTurn(
   const goal = typeof record.prompt === 'string' ? record.prompt.trim() : '';
   if (!goal) return fail('no-goal');
   if (record.approvedArea !== 'engine-finds-it') return fail('scoped-area-not-banked');
-  const imageServices: RebuiltTurn['imageServices'] = imageServicesMode !== 'capture'
-    ? { allowed: imageServicesMode === 'on', from: 'override' }
-    : typeof record.imageServicesAllowed === 'boolean' ? { allowed: record.imageServicesAllowed, from: 'capture' } : { allowed: true, from: 'default' };
   const replay = isRec(record.capturedReplay) ? record.capturedReplay : null;
   const programs = Array.isArray(replay?.programs) ? replay.programs.filter(isRec) : [];
   const firstPlan = programs.filter(entry => entry.mode === 'plan' && typeof entry.file === 'string')
     .sort((a, b) => Number(a.turnIndex) - Number(b.turnIndex))[0];
+  const planStamp = imageServicesMode === 'capture' ? readPlanRequestStamp(firstPlan?.planRequest) : null;
+  const inferred = (allowed: boolean, from: ImageServicesFrom): RebuiltTurn['imageServices'] => ({
+    allowed, from, generativeEditAvailable: allowed, refusedRungs: allowed ? [] : [GENERATIVE_RUNG],
+  });
+  const imageServices: RebuiltTurn['imageServices'] = imageServicesMode !== 'capture'
+    ? inferred(imageServicesMode === 'on', 'override')
+    : planStamp ? { allowed: planStamp.imageServicesAllowed, from: 'plan', generativeEditAvailable: planStamp.generativeEditAvailable, refusedRungs: planStamp.refusedRungs }
+      : typeof record.imageServicesAllowed === 'boolean' ? inferred(record.imageServicesAllowed, 'capture') : inferred(true, 'default');
   const prefix = `runs/${captureId}/`;
   if (typeof record.sourceFile !== 'string' || !record.sourceFile.startsWith(prefix)) return fail('no-source');
   let reference: ReplySignature | null = null;
@@ -229,7 +249,7 @@ export async function rebuildFirstTurn(
     native: opScene.native, working: opScene.working, backdrop: opScene.backdrop, subject: opScene.subject, tilt: opScene.tilt,
     corners: opScene.corners, logoReference: false, upscale: opScene.upscale,
     markRemoval: true, localSkills: 'qualified', localSkillSegmentation: true, semanticSegmentation: true,
-    ...(imageServices.allowed ? { generativeEditAvailable: true as const } : {}), inpaintDonorAvailable: true, inpaintLamaAvailable: true,
+    ...(imageServices.generativeEditAvailable ? { generativeEditAvailable: true as const } : {}), inpaintDonorAvailable: true, inpaintLamaAvailable: true,
     ...(compressionArtefacts ? { compressionArtefacts: true as const } : {}),
     parts,
   };
@@ -238,7 +258,7 @@ export async function rebuildFirstTurn(
   if (perspective === 'crop' || typeof perspective === 'object' && perspective !== null) {
     scene = { ...scene, perspective: true, ...(typeof perspective === 'object' ? { perspectiveCompound: perspective } : {}) };
   }
-  const context: GeneralImageLayerProgramContext = { mode: 'plan', scene, refusedRungs: [] };
+  const context: GeneralImageLayerProgramContext = { mode: 'plan', scene, refusedRungs: [...imageServices.refusedRungs] };
   const overlay = renderNumberedPartsOverlayPreview(source, scene.parts, { sceneModel });
   let capturedIds: string[] = [];
   if (typeof replay?.atlasMetaFile === 'string' && replay.atlasMetaFile.startsWith(prefix)) {
@@ -345,7 +365,7 @@ export interface ReplaySummary {
 }
 
 export const FIELDS = Object.freeze({
-  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program (planner reply, else applied)', 'captured part ids (check only)', 'image service (stamp, else on)'],
+  fromCapture: ['goal', 'source pixels', 'working size', 'approved area', 'reference plan program (planner reply, else applied)', 'captured part ids (check only)', 'image service and plan refused rungs (plan stamp, else capture stamp, else on)'],
   rebuilt: ['scene parts', 'operation scene', 'perspective flag', 'compression flag', 'previews', 'plan context', 'prompt and schema'],
   defaulted: ['worker capability flags', 'native size = working', 'requirements = goal', 'no reference asset', 'no method memory', 'budget fields'],
 });
@@ -575,6 +595,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           mode: imageServicesMode,
           on: turns.filter(turn => turn.imageServices.allowed).length,
           off: turns.filter(turn => !turn.imageServices.allowed).length,
+          plan: turns.filter(turn => turn.imageServices.from === 'plan').length,
           capture: turns.filter(turn => turn.imageServices.from === 'capture').length,
           override: turns.filter(turn => turn.imageServices.from === 'override').length,
           default: turns.filter(turn => turn.imageServices.from === 'default').length,
@@ -591,14 +612,36 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
   };
 }
 
-/** Loads `--variant`: a module whose default export (or `variant`) maps a request to a request. */
-export async function loadVariant(path: string): Promise<LoadedVariant> {
+/**
+ * Loads `--variant`: a module whose default export (or `variant`) maps a request to a request. A module inside the
+ * working directory (vite-node's root) loads through vite, with `@/` aliases and full TypeScript. vite-node cannot
+ * import a file outside its root, so such a module loads with Node's own loader instead: plain JavaScript (`.mjs`,
+ * `.js`) or erasable-only TypeScript, relative or package imports only. When that fails the error says so.
+ */
+export async function loadVariant(path: string, root: string = process.cwd()): Promise<LoadedVariant> {
   const absolute = await assertDevelopmentPath(resolve(path));
-  const module = await import(pathToFileURL(absolute).href) as { default?: unknown; variant?: unknown; projection?: unknown };
+  const inside = await isInsideRoot(absolute, root);
+  let module: { default?: unknown; variant?: unknown; projection?: unknown };
+  try {
+    module = inside
+      ? await import(/* @vite-ignore */ pathToFileURL(absolute).href) as typeof module
+      : createRequire(import.meta.url)(absolute) as typeof module;
+  } catch (error) {
+    if (inside) throw error;
+    const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
+    throw new Error(`--variant ${absolute} lies outside the working directory, so it was loaded with Node's own loader (plain JavaScript or erasable TypeScript, no '@/' aliases), which failed: ${reason}. Move it under the working directory (e.g. .lane/scratch/) to load it through vite.`);
+  }
   const fn = typeof module.default === 'function' ? module.default : module.variant;
   const projection = typeof module.projection === 'function' ? module.projection as ProjectionVariant : null;
   if (typeof fn !== 'function' && !projection) throw new Error('--variant must export a function (request) => request or a projection.');
   return { request: typeof fn === 'function' ? fn as RequestVariant : request => request, projection };
+}
+
+/** Whether `path` (resolved through symlinks where it exists) lies under `root`. */
+async function isInsideRoot(path: string, root: string): Promise<boolean> {
+  const [real, realRoot] = await Promise.all([resolvedPath(path), resolvedPath(resolve(root))]);
+  const rel = relative(realRoot, real);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
 /** The backend hook for a loaded variant: rewrites arm-B projections only; null when the variant has no projection. */
