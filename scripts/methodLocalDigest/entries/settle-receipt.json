@@ -1,14 +1,14 @@
 {
-  "base": "3834e9619d3c534a0506bfacce735f18189db5c5adab87e180d0abbb466b450b",
-  "accepted": "bd18993c724b75f91f41d0fa944fd62f5cf109a3252fb3bc641fce93ae134d51",
+  "base": "bd18993c724b75f91f41d0fa944fd62f5cf109a3252fb3bc641fce93ae134d51",
+  "accepted": "d1bc45c66800dab4c28299803d1a3a8a832d10ef6d59ce9daf0e14a7ed459f6b",
   "declarations": [
     {
-      "lane": "w-alphacover",
+      "lane": "w-pmpersonfix",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts"
+        "src/lib/automation/project/jobs/projectMethodTypes.ts"
       ],
-      "kind": "identity-change",
-      "reason": "deriveClassicalSubject admits a source-alpha cut-out (>= 1% of the frame at alpha <= 16) whose matte covers more than MASK_COVERAGE_MAX; such photos were held with 'mask covers ... of the frame' and now pass the source-alpha route. Opaque sources and the remaining sanity checks are unchanged."
+      "kind": "equivalent",
+      "reason": "Only isMethodPointCutoutFailure (and a new isMethodPersonFlagFailure) changed: they decide which held rows the review screen offers a product click for and which product-click promotions storage accepts. Neither is called by the method runner, so no saved Look produces different pixels, mattes, holds or receipts."
     }
   ],
   "legacyIdentity": []
