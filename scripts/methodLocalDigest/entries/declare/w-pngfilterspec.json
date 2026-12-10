@@ -1,0 +1,1 @@
+{ "lane": "w-pngfilterspec", "files": ["src/lib/export/pngWriter.ts"], "kind": "equivalent", "reason": "filterScanlines split into per-filter loops; byte-identical PNG output proven by a 500-image parity test against main's writer at levels 0, 1 and 6" }

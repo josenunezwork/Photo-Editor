@@ -426,12 +426,13 @@ describe('encodeRgba8Png', () => {
     });
     const encoded = encodeRgba8Png({ data: observedData, height, width });
 
-    // None is scored directly from raw bytes. Row zero then reads one raw byte
-    // each for Sub and Average; later rows read raw plus up for every remaining
-    // pruned candidate because their generic loop still loads the up neighbour.
+    // None is scored directly from raw bytes. Each specialised scorer checks
+    // the limit once per pixel: row zero reads the first pixel (4 raw bytes)
+    // for Sub and Average; later rows read 4 for Sub and raw plus up (8) for
+    // Up, Average and Paeth before pruning.
     // This observes production work deterministically,
     // rather than elapsed time.
-    expect(indexedReads).toBe(stride + 2 + (height - 1) * (stride + 8));
+    expect(indexedReads).toBe(stride + 8 + (height - 1) * (stride + 28));
     expect(indexedReads).toBeLessThan(5 * (2 * stride - 4) + (height - 1) * 5 * (4 * stride - 8));
     expect([...filteredScanlinesFromPng(encoded)]).toEqual([...referenceAdaptiveScanlines(data, width, height)]);
   });
