@@ -100,6 +100,29 @@ export interface ContextWhyV1 {
   };
 }
 
+/** What a photo's backdrop looks like, from its border ring (`photoSceneClass`). */
+export const PHOTO_SCENE_BACKDROPS = ['plain-light', 'plain-dark', 'plain-colour', 'textured'] as const;
+export type PhotoSceneBackdrop = typeof PHOTO_SCENE_BACKDROPS[number];
+/** How a photo is lit, from its frame (`photoSceneClass`). */
+export const PHOTO_SCENE_LIGHTING = ['even', 'gradient', 'dim', 'bright'] as const;
+export type PhotoSceneLighting = typeof PHOTO_SCENE_LIGHTING[number];
+
+/** A photo's scene class: two closed values, measured on device and used only by shadow records. */
+export interface PhotoSceneV1 {
+  readonly backdrop: PhotoSceneBackdrop;
+  readonly lighting: PhotoSceneLighting;
+}
+
+const BACKDROPS: ReadonlySet<string> = new Set(PHOTO_SCENE_BACKDROPS);
+const LIGHTING: ReadonlySet<string> = new Set(PHOTO_SCENE_LIGHTING);
+/** True for an object whose `backdrop` and `lighting` are both closed values (other keys are left alone). */
+export function isPhotoScene(value: unknown): value is PhotoSceneV1 {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const scene = value as Partial<Record<keyof PhotoSceneV1, unknown>>;
+  return typeof scene.backdrop === 'string' && BACKDROPS.has(scene.backdrop)
+    && typeof scene.lighting === 'string' && LIGHTING.has(scene.lighting);
+}
+
 export interface ContextSize {
   readonly width: number;
   readonly height: number;
@@ -124,6 +147,8 @@ export interface PhotoContextV1 {
   readonly markEvidence?: boolean;
   readonly faceEvidence?: boolean;
   readonly holdReason?: ContextHoldReason;
+  /** The photo's backdrop and light, measured only for a held photo. */
+  readonly scene?: PhotoSceneV1;
 }
 
 /** Counts per outcome for one hold reason, over the capped event window. */
@@ -153,4 +178,6 @@ export interface ContextNoteV1 {
   readonly holdReason: ContextHoldReason;
   readonly wouldApply: ContextOutcomeKind | 'none';
   readonly why: ContextWhyV1;
+  /** The held photo's scene class; absent when unknown (and in every note written before it existed). */
+  readonly scene?: PhotoSceneV1;
 }

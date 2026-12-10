@@ -123,7 +123,7 @@ export function projectMethodContextNote(jobId: string, ordinal: number, input: 
   };
   // A check-first adjustment changes nothing for a photo that is already held.
   const wouldApply = adjustment?.kind === 'relax' && adjustment.override ? adjustment.override : 'none';
-  return { jobId, ordinal, holdReason, wouldApply, why };
+  return { jobId, ordinal, holdReason, wouldApply, why, ...(photo.scene ? { scene: photo.scene } : {}) };
 }
 
 /** The longest a finished run waits for its shadow notes before its terminal write; later notes are dropped. */
