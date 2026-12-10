@@ -71,6 +71,7 @@ import {
   loadGeneralImageTaskMethods, prepareGeneralImageApprovedTaskReferences, validateGeneralImageTaskInput,
 } from './generalImageTaskAdmission';
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
+import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
 import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
@@ -92,13 +93,22 @@ import { GeneralImageMethods } from './generalImageMethods';
 // ── 1. Contracts and pixel helpers ────────────────────────────────────
 export type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
+/**
+ * Engine option, off unless set: `true` (the page's shared memory) or a given memory gives the planner the earlier
+ * Ask turns on the same document (goal plus outcome word, askTurnMemory.ts). That sends earlier text the person typed
+ * to the planner provider again, so a default of on is the owner's decision.
+ */
+export interface GeneralImageAskTurnMemoryOption {
+  readonly askTurnMemory?: AskTurnMemory | boolean;
+}
+
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
 /** Coordinates the bounded, non-publishing LayerProgram flow for one submitted image task. */
 // ── 2. Assignment state and request lifetime ──────────────────────────
 export function createGeneralImageTaskController(
   worker: GeneralImageWorkerPort,
   canvas: GeneralImageCanvasPort,
-  options: GeneralImageTaskControllerOptions = {},
+  options: GeneralImageTaskControllerOptions & GeneralImageAskTurnMemoryOption = {},
 ): GeneralImageTaskController {
   const now = options.now ?? Date.now;
   const makeTaskId = options.createTaskId ?? newGeneralImageTaskId;
@@ -434,13 +444,30 @@ export function createGeneralImageTaskController(
 
   const live = (run: number): boolean => !disposed && run === lifecycle.epoch && lifecycle.abort !== null && !lifecycle.abort.signal.aborted && now() < deadline;
   const activeTaskId = () => view.taskId;
-  const { beginRequest, endRequest, recordTask, journal } = createGeneralImageTaskTrace({
+  const { beginRequest, endRequest, recordTask: traceRecordTask, journal } = createGeneralImageTaskTrace({
     view: () => view,
     set,
     now,
     lifecycle,
     endDeadline: () => endDeadline(),
   });
+  // Ask turn memory (off by default): never written while off, read only for this document and never for this task.
+  const turnMemory = options.askTurnMemory === true ? sharedAskTurnMemory : options.askTurnMemory || null;
+  const turnDocumentId = () => input?.binding?.documentId ?? null;
+  const recordTask: typeof traceRecordTask = (outcome, keptStep) => {
+    traceRecordTask(outcome, keptStep);
+    const documentId = turnDocumentId();
+    const taskId = view.taskId;
+    if (!turnMemory || !documentId || !taskId) return;
+    // The trace's own record decides (a Keep is final, a stop is not overwritten by a late result).
+    const recorded = view.tasks.find(task => task.taskId === taskId)?.outcome;
+    const turnOutcome = recorded ? askTurnOutcomeOfPhase(recorded, view.candidates.length > 0) : null;
+    if (turnOutcome) turnMemory.record(documentId, { taskId, goal: view.goal, outcome: turnOutcome, at: now() });
+  };
+  const priorTurns = () => {
+    const documentId = turnDocumentId();
+    return turnMemory && documentId ? turnMemory.turns(documentId, view.taskId) : [];
+  };
 
   const releaseHeld = () => {
     const waiter = held;
@@ -1092,6 +1119,7 @@ export function createGeneralImageTaskController(
   });
 
   const runLayerProgram = createGeneralImageProgramTask(worker, canvas, options, {
+    ...(turnMemory ? { priorTurns } : {}),
     lifecycle,
     spend,
     modelTurns,
