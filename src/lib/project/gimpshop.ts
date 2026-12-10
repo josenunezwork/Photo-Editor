@@ -39,7 +39,7 @@ import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
-import { validateProjectDimension } from '@/lib/dimensions';
+import { MAX_PROJECT_DIMENSION, validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';
 import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import {
@@ -1099,12 +1099,15 @@ function parseSize(value: unknown): Size {
   };
 }
 
+/** Display geometry may be fractional or past the canvas limit, but a file cannot ask for 1e300 px. */
 function parseDisplaySize(value: unknown): Size {
   const record = expectRecord(value, 'size');
-  return {
-    w: positiveNumber(record.w, 'size.w'),
-    h: positiveNumber(record.h, 'size.h'),
+  const bounded = (side: unknown, label: string) => {
+    const length = positiveNumber(side, label);
+    if (length > MAX_PROJECT_DIMENSION * 16) throw new Error(`${label} exceeds 16 times the maximum supported size of ${String(MAX_PROJECT_DIMENSION)}px.`);
+    return length;
   };
+  return { w: bounded(record.w, 'size.w'), h: bounded(record.h, 'size.h') };
 }
 
 function parseBounds(value: unknown): SelectionBounds | null {

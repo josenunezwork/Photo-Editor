@@ -636,6 +636,13 @@ describe('project raster source geometry', () => {
       size: { w: 10, h: 5 },
       sourceSize: { w: 40, h: 20 },
     });
+
+    // Display size may be fractional or past the canvas limit, but stays bounded.
+    const withSize = (w: number) => projectFile(rewriteProjectArchive(archive, (manifest) => {
+      manifest.layers[0]!.size = { w, h: 5 };
+    }));
+    await expect(parseGimpshopProject(withSize(20_000.5))).resolves.toBeDefined();
+    await expect(parseGimpshopProject(withSize(1e300))).rejects.toThrow(/size\.w exceeds 16 times/);
   });
 
   it('migrates v1 manifests that predate sourceSize by using display size', async () => {

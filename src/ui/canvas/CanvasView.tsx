@@ -125,7 +125,7 @@ import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/plat
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
-import { keepOfferedCheckpointUntilTabIsProtected, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -5780,15 +5780,12 @@ export function CanvasView() {
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
         if (cleanupWitness) {
-          // Not yet: the restored tab has no checkpoint of its own until its first autosave.
-          keepOfferedCheckpointUntilTabIsProtected(activeDocumentTabIdRef.current, () => {
-            void clearRecoveryCheckpointAfterCompletedAction(
-              session.tabId ?? 'current',
-              cleanupRecoveryCheckpoint,
-              (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
-              cleanupWitness,
-            );
-          });
+          void clearRecoveryCheckpointAfterCompletedAction(
+            session.tabId ?? 'current',
+            cleanupRecoveryCheckpoint,
+            (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
+            cleanupWitness,
+          );
         }
       }
       return opened ? 'restored' : 'unconfirmed';
@@ -5800,7 +5797,7 @@ export function CanvasView() {
       showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 ? 'error' : 'info');
     }
     return { retained: result.retained, unattempted: result.unattempted, notice };
-  }, [activeDocumentTabIdRef, documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
+  }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
   const recoveryReview = useRecoveryReview(restoreSessions, showToast);
   const { observeHandled: observeRecoveryHandled } = recoveryReview;
