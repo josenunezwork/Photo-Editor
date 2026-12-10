@@ -40,7 +40,14 @@ type TaskOpenRequest = Readonly<{ goal: string; localUpscale?: true; localFrameC
 type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; confirm?: boolean }>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, onExportKept, exportKeptEnabled = false, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
+  /**
+   * The next step after a kept result, as Ask's own kept row offers it: opens the editor's Export. The host reads the
+   * command when it is pressed; a throw or rejection says Export could not open. Shown only with `exportKeptEnabled`.
+   */
+  onExportKept?: () => unknown;
+  /** The export command is there and enabled, and no other kept row in the thread already offers Export. */
+  exportKeptEnabled?: boolean;
   /**
    * A follow-up from Ask reuses the kept task only while its History command still owns the photo. `send: false` only
    * fills in the direction, as without a remembered setup (a held continuation the person opened).
@@ -78,6 +85,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const launchSection = useRef<HTMLElement>(null);
   const task = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
+  const [exportFailed, setExportFailed] = useState(false);
   const [completion, setCompletion] = useState<(GeneralImageTaskCompletion & { readonly localFrame?: true }) | null>(null);
   const [conversation, setConversation] = useState<HTMLElement | null>(null);
   const askRoot = useRef<HTMLElement | null>(null);
@@ -185,6 +193,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (opening.current || !replace && Host && hostVisible && !scopeChanged) return;
     if (!replace && Host && !scopeChanged && !next) { setHostVisible(true); onOpenChange?.(true); return; }
     setCompletion(null);
+    setExportFailed(false);
     keptUndo.retire();
     setContinueGoal(null);
     setRequest(next);
@@ -214,6 +223,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
     askRoot.current = root;
     setConversation(root?.querySelector<HTMLElement>('[data-ask-conversation-scroll]') ?? null);
+    setExportFailed(false);
     if (result.outcome === 'kept') { keptUndo.admit(result.before, result.layerId); onKept?.(result); }
     setCompletion(request?.localFrameCapture ? { ...result, localFrame: true } : result);
     restoreFocus.current = true;
@@ -233,10 +243,21 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       else if (retryHasFocus && (document.activeElement === focused || document.activeElement === document.body)) restoreFocus.current = true;
     });
   }
+  function exportKept() {
+    if (!onExportKept) return;
+    const fail = () => { if (mounted.current) setExportFailed(true); };
+    setExportFailed(false);
+    try {
+      const result = onExportKept();
+      if (result instanceof Promise) void result.catch(fail);
+    } catch { fail(); }
+  }
   const notice = completion && !scopeChanged && !(completionUndone && undoAnswered) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
+    {completion.outcome === 'kept' && !completionUndone && onExportKept && exportKeptEnabled ? <button type="button" data-general-image-export-kept="true" className={ASK_CONTROL_CLASS} onClick={exportKept}>{COPY.exportKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
+    {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
   </p> : null;
   const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
