@@ -41,8 +41,7 @@ import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { projectMethodCheckListName } from './projectMethodCheckListName';
-import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
-import { PROJECT_CONTEXT_WHY_COPY } from './projectContextWhyCopy';
+import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 import { useProjectContextNotes } from './useProjectContextNotes';
 import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
@@ -833,11 +832,6 @@ export function ProjectMethodNeedCheckGroups({
     const heading = <h4 aria-label={title} className="min-w-0 truncate text-[12px] font-medium text-primary" title={title}>{shortTitle}</h4>;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
-    // Shadow only: the note must be this job's, this ordinal's and for this row's own hold reason.
-    const contextNote = contextNotes.get(row.ordinal);
-    const contextLine = contextNote && row.state === 'needs-check'
-      && contextNote.holdReason === normalizeHoldReason(holdFailureReason(row.failure))
-      ? PROJECT_CONTEXT_WHY_COPY.line(contextNote) : null;
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
     const canKeepMyEdit = group.kind === 'source-changed' && terminal && fixRead.ok && Boolean(row.recordedHead)
       && Boolean(ref && ref.source.kind !== 'placeholder' && projectMethodFixHead(ref));
@@ -948,13 +942,8 @@ export function ProjectMethodNeedCheckGroups({
               {showsOriginal && metaDetail ? ' · ' : null}
               {metaDetail ? <span>{metaDetail}</span> : null}
             </p> : null}
-            {contextLine && contextNote ? (
-              <p aria-describedby={`${groupId}-why-${row.ordinal}`} className={`text-[12px] text-secondary${tickable ? ' pl-[1.375rem]' : ''}`}
-                data-project-method-context-why={row.documentRefId}>
-                {contextLine}
-                <span className="sr-only" id={`${groupId}-why-${row.ordinal}`}>{contextNote.why.sentence}</span>
-              </p>
-            ) : null}
+            <ProjectContextWhyLine note={contextNotes.get(row.ordinal)} holdReason={holdFailureReason(row.failure)} needsCheck={row.state === 'needs-check'}
+              documentRefId={row.documentRefId} id={`${groupId}-why-${row.ordinal}`} indented={tickable} />
           </div>
         </figure>
         {!pointCutoutOpen && inspectableMask ? (
