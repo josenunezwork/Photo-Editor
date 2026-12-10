@@ -650,7 +650,7 @@
     {
       "file": "scripts/catalogue/localMethod.ts",
       "row": "f0204a3db835560ccabe16a9841f3b3310ffe195d77ec5bb747a3d5fdf5d8479",
-      "accepted": "f0204a3db835560ccabe16a9841f3b3310ffe195d77ec5bb747a3d5fdf5d8479"
+      "accepted": "6ad5c978fd21ef913163d03cb3fa8978432d6762df314f4a3172076d70ef3bbe"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
@@ -660,7 +660,7 @@
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
       "row": "5c87e22d9141a806990ac451374752428b6d80eda20e289a7553bb33ddfce9d7",
-      "accepted": "5c87e22d9141a806990ac451374752428b6d80eda20e289a7553bb33ddfce9d7"
+      "accepted": "634e5aba7c5123941729f6ee2c902837d3c9f42a0c33c0d5b760dfea12dce107"
     },
     {
       "file": "scripts/catalogue/methodSubjectAdmission.ts",
@@ -670,7 +670,7 @@
     {
       "file": "scripts/catalogue/methodWorker.ts",
       "row": "82e05f59d680bbc3faea05d59cc7f7362f5dc302d4fce16ea1ddb5213b70b3fc",
-      "accepted": "82e05f59d680bbc3faea05d59cc7f7362f5dc302d4fce16ea1ddb5213b70b3fc"
+      "accepted": "1519358cac787af4e606cf0fa6db2d009804284b1b0507b8f7fa3fdb281775fc"
     },
     {
       "file": "scripts/catalogue/lifestyleSource.ts",

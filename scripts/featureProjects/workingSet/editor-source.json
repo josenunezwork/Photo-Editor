@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2c3f55219bbaed99242b6b1e69fbed475f7d4425",
-  "editorRevision": "2c3f55219bbaed99242b6b1e69fbed475f7d4425",
+  "qualifiedBase": "ef4d1a538cdc1608a1c066e499a8b2c86a7f0657",
+  "editorRevision": "ef4d1a538cdc1608a1c066e499a8b2c86a7f0657",
   "files": [
     {
       "path": "index.html",
@@ -17776,8 +17776,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "48603c07ec6bf0079ad9e8e1a040493d40647d5f59945ee6586335b2e5a63773",
-      "bytes": 84442
+      "sha256": "93e43b7946a4a01fa95ddb63c4fdc60228d1b274392029295913a8398a4a4caa",
+      "bytes": 85557
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -17893,6 +17893,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectContextSources.ts",
       "sha256": "78bdb5d782cf994c3128f5e954cee80d656956c564712ae2a03b26610aa9ac2d",
       "bytes": 8298
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectContextWhyCopy.ts",
+      "sha256": "2ea9e6de1d8ef20337903e032560b2385aca8de383f79d716a38353f478933c1",
+      "bytes": 1236
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodAffectedScope.ts",
@@ -18218,6 +18223,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
       "sha256": "a21ff4a69156dcc194d095a1b880fb76900058b2447f7b8f73f92b3aa499883e",
       "bytes": 3583
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/useProjectContextNotes.ts",
+      "sha256": "eeff350d0580d4003199583d24c80eb9f6cf462c475136dd44c279aeffbc80bb",
+      "bytes": 1287
     },
     {
       "path": "src/ui/projects/project-methods-lazy/useProjectMethodRunControls.ts",
