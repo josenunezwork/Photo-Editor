@@ -1596,9 +1596,12 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       && !frame.data.subarray(i * 4, i * 4 + 4).every((byte, c) => byte === source.data[i * 4 + c])))) return;
     const encoded = encodeGeneralImagePixels(frame.width, frame.height, frame.data);
     if (!encoded) return;
+    // The canvas dims early step indexes; the draft is a finished on-device fill, so it takes the last index
+    // (drawn near-opaque, no ghost of the removed object) and never shares an index with a real step frame.
+    const waitIndex = Math.max(totalPartialSteps, 2);
     emitFencedPartialPreview(
       listener,
-      { layerId, steerEpoch: program.steerEpoch, index: completedSteps, total: totalPartialSteps, pixels: encoded },
+      { layerId, steerEpoch: program.steerEpoch, index: waitIndex, total: waitIndex + 1, pixels: encoded },
       { expectedSize: { width: frame.width, height: frame.height }, productInterior, signal, isSteerEpochCurrent },
     );
   };

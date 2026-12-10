@@ -39,6 +39,9 @@ it.each(['single', 'union'] as const)('shows the %s on-device removal while its 
   expect(live.framesAtDispatch).toBe(live.repairStartedAt + 1);
   const wait = live.frames[live.repairStartedAt]!;
   expect(wait.layerId).toBe('s1');
+  // Drawn near-opaque by the canvas, and on an index none of the paid render's own step frames uses.
+  expect(wait.index).toBeGreaterThanOrEqual(2);
+  expect(live.frames.slice(live.repairStartedAt + 1).map(frame => frame.index)).not.toContain(wait.index);
   const pixels = decode(wait);
   const local = live.f.local!.raster;
   let markPixels = 0;

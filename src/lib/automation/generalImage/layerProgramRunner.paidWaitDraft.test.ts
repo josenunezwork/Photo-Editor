@@ -104,7 +104,7 @@ describe('on-device draft while the image service works', () => {
     await settle();
     // Before the paid source resolves: exactly one frame, the on-device draft, under the paid layer's id.
     expect(frames).toHaveLength(1);
-    expect(frames[0]).toMatchObject({ layerId: 'mark', index: 0, total: 1, steerEpoch: 0 });
+    expect(frames[0]).toMatchObject({ layerId: 'mark', index: 2, total: 3, steerEpoch: 0 });
     const waitFrame = decode(frames[0]!);
     expect(Array.from(waitFrame.data)).toEqual(Array.from(local.raster.data));
     expect(at(waitFrame, mark.x + 2, mark.y + 2)).toEqual([...LOCAL_TONE]);
