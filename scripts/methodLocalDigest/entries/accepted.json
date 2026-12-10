@@ -1,16 +1,16 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 22,
+  "epoch": 23,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "0e51649ac443e00ebbff9e69ee6bc8ae1e7ff833f4f8771f207adf2d187801f7",
-      "accepted": "0e51649ac443e00ebbff9e69ee6bc8ae1e7ff833f4f8771f207adf2d187801f7"
+      "row": "603ef7046ca81c512381b025a096d66863c29c95148c458242033ab6decc91bf",
+      "accepted": "603ef7046ca81c512381b025a096d66863c29c95148c458242033ab6decc91bf"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "row": "6f465a1c89f00bab58382fb4bc10d42c2f124592570662724b4819ff5d9ade19",
-      "accepted": "6f465a1c89f00bab58382fb4bc10d42c2f124592570662724b4819ff5d9ade19"
+      "row": "ca2ab2fb19a76b51ee77bebc657e632c25db580cfffb5dc916710351d3a4ed5b",
+      "accepted": "ca2ab2fb19a76b51ee77bebc657e632c25db580cfffb5dc916710351d3a4ed5b"
     },
     {
       "file": "src/lib/automation/generalImage/methodBrandMarks.ts",
@@ -424,7 +424,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",
-      "row": "a66ff833b15845934ab2fbea3f3fdf332b869376772652ce0721d4f72e00295f",
+      "row": "876282d13f1ae8579ea04830b4e933849f4f036dee167479ff06b04b47e28319",
       "accepted": "876282d13f1ae8579ea04830b4e933849f4f036dee167479ff06b04b47e28319"
     },
     {
@@ -544,7 +544,7 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
-      "row": "6a353a47212900460c4e1a4080bcdf131da52c0e913875481c565fb0695ff082",
+      "row": "63a7664f84ad07f71ade4f77cc29bc45b399e658e5b32d6b8d209f7285b67d57",
       "accepted": "63a7664f84ad07f71ade4f77cc29bc45b399e658e5b32d6b8d209f7285b67d57"
     },
     {

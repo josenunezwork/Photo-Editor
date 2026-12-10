@@ -1,14 +1,15 @@
 {
-  "base": "d1bc45c66800dab4c28299803d1a3a8a832d10ef6d59ce9daf0e14a7ed459f6b",
-  "accepted": "67f137af0f29189f5a6653b7b930f4b70993cafbe0fb9b1a9db727d4e2cde3b2",
+  "base": "67f137af0f29189f5a6653b7b930f4b70993cafbe0fb9b1a9db727d4e2cde3b2",
+  "accepted": "30a5870a234711237df9bbc7a7aa80f830557b5fa94577adc8cc2f530294fbe8",
   "declarations": [
     {
-      "lane": "w-clickface",
+      "lane": "w-alphaedge",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Comment only: the review-time product-click face check is back to the base refusal (any face in the click cut refuses, person-or-animal holds included). No runtime change to saved-Look runs, proofs, runner output or holds."
+      "kind": "identity-change",
+      "reason": "A transparent source-alpha cut-out whose matte touches all four frame edges and leaves at least two frame corners clear (trimmed to its own outline) is now admitted past the border-contact and cropped-at-source-frame refusals, carries trimmedCutout on its evidence, and is framed as a whole product with the Look margin (not anchored, not source-clipped, also on an anchor-flush Look). A source-alpha matte supplied as admitted evidence on a real cut-out is now judged by the same classical cut-out rules. Saved Looks that held such cut-outs can now pass them."
     }
   ],
   "legacyIdentity": []
