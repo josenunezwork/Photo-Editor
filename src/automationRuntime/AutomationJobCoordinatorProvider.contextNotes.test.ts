@@ -14,7 +14,10 @@ function memoryStorage(seed: Record<string, string> = {}) {
   const map = new Map(Object.entries(seed));
   return {
     map,
-    storage: { getItem: (k: string) => map.get(k) ?? null, setItem: vi.fn((k: string, v: string) => { map.set(k, v); }) },
+    storage: {
+      getItem: (k: string) => map.get(k) ?? null, setItem: vi.fn((k: string, v: string) => { map.set(k, v); }),
+      get length() { return map.size; }, key: (i: number) => [...map.keys()][i] ?? null,
+    },
   };
 }
 
@@ -83,24 +86,26 @@ describe('context notes store', () => {
   it('fix 2: a project at the job cap refuses a new job and never drops a stored one', () => {
     const { storage, map } = memoryStorage();
     for (let j = 0; j < MAX_CONTEXT_NOTE_JOBS; j++) expect(recordContextNote('p1', note(`job-${j}`, 0), 200 + j, () => storage)).toBe(true);
-    const before = map.get(contextNotesKey('p1'));
+    const before = new Map(map);
     expect(recordContextNote('p1', note('job-new', 0), 300, () => storage)).toBe(false);
-    expect(map.get(contextNotesKey('p1'))).toBe(before);
+    expect(map).toEqual(before);
     expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toEqual(['job-4', 'job-3', 'job-2', 'job-1', 'job-0']);
-    // A job already kept still takes notes.
+    // A job already kept still takes notes; another project is not counted against this one.
     expect(recordContextNote('p1', note('job-0', 1), 301, () => storage)).toBe(true);
     expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId).sort()).toEqual(['job-0', 'job-1', 'job-2', 'job-3', 'job-4']);
-    expect(map.get(contextNotesKey('p1'))!.length).toBeLessThan(200_000);
+    expect(recordContextNote('p10', note('job-new', 0), 302, () => storage)).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs).toHaveLength(MAX_CONTEXT_NOTE_JOBS);
+    expect(map.get(contextNotesKey('p1', 'job-0'))!.length).toBeLessThan(200_000);
   });
 
   it('writes nothing when storage is full or the note is malformed, and leaves every other key as it was', () => {
     const other = { 'gimpshop.projectMethodGroupDecisions:["p1",90]': '{"version":1,"records":[]}' };
     const { storage, map } = memoryStorage({ ...other });
     expect(recordContextNote('p1', note('job-a', 0), 10, () => storage)).toBe(true);
-    const before = map.get(contextNotesKey('p1'));
+    const before = map.get(contextNotesKey('p1', 'job-a'));
     storage.setItem.mockImplementationOnce(() => { throw new DOMException('full', 'QuotaExceededError'); });
     expect(recordContextNote('p1', note('job-a', 1), 11, () => storage)).toBe(false);
-    expect(map.get(contextNotesKey('p1'))).toBe(before);
+    expect(map.get(contextNotesKey('p1', 'job-a'))).toBe(before);
     expect(recordContextNote('p1', { ...note('job-a', 2), holdReason: 'not-a-reason' as never }, 12, () => storage)).toBe(false);
     expect(recordContextNote('p1', note('job-a', 2), 12, () => { throw new Error('no storage'); })).toBe(false);
     for (const [key, value] of Object.entries(other)) expect(map.get(key)).toBe(value);
@@ -108,17 +113,39 @@ describe('context notes store', () => {
   });
 
   it('fix 3: reports a malformed or foreign value as corrupt and never writes over it', () => {
-    const valid = (notes: unknown[]) => JSON.stringify({ version: 1, jobs: [{ jobId: 'job-1', updatedAt: 1, notes }] });
-    for (const raw of ['not json', '{"version":2,"jobs":[]}', valid([{ bad: 1 }]), valid([note('job-1', 0), { ...note('job-1', 1), holdReason: 'x' }]),
-      JSON.stringify({ version: 1, jobs: [{ jobId: 'job-1', updatedAt: 1, notes: [] }, { jobId: 'job-1', updatedAt: 2, notes: [] }] })]) {
-      const { storage, map } = memoryStorage({ [contextNotesKey('p1')]: raw });
+    const valid = (notes: unknown[], jobId = 'job-1') => JSON.stringify({ version: 1, jobId, updatedAt: 1, notes });
+    for (const raw of ['not json', '{"version":2,"jobId":"job-1","updatedAt":1,"notes":[]}', valid([{ bad: 1 }]),
+      valid([note('job-1', 0), { ...note('job-1', 1), holdReason: 'x' }]), valid([note('job-1', 0), note('job-1', 0)]), valid([], 'job-9')]) {
+      const { storage, map } = memoryStorage({ [contextNotesKey('p1', 'job-1')]: raw });
+      expect(readContextNotes('p1', () => storage)).toEqual({ corrupt: true, jobs: [] });
+      expect(recordContextNote('p1', note('job-1', 1), 5, () => storage)).toBe(false);
+      expect(map.get(contextNotesKey('p1', 'job-1'))).toBe(raw);
+      // Another job writes its own key; the corrupt one stays byte for byte and is still reported.
+      expect(recordContextNote('p1', note('job-2', 0), 6, () => storage)).toBe(true);
+      expect(map.get(contextNotesKey('p1', 'job-1'))).toBe(raw);
       const read = readContextNotes('p1', () => storage);
       expect(read.corrupt).toBe(true);
-      expect(recordContextNote('p1', note('job-2', 0), 5, () => storage)).toBe(false);
-      expect(map.get(contextNotesKey('p1'))).toBe(raw);
+      expect(read.jobs.map(entry => entry.jobId)).toEqual(['job-2']);
     }
-    const { storage } = memoryStorage({ [contextNotesKey('p1')]: valid([note('job-1', 0)]) });
+    const { storage } = memoryStorage({ [contextNotesKey('p1', 'job-1')]: valid([note('job-1', 0)]) });
     expect(readContextNotes('p1', () => storage)).toEqual({ corrupt: false, jobs: [{ jobId: 'job-1', updatedAt: 1, notes: [note('job-1', 0)] }] });
     expect(readContextNotes('none', () => memoryStorage().storage)).toEqual({ corrupt: false, jobs: [] });
+  });
+
+  it('fix round 2: two tabs writing different jobs at once both keep their notes', () => {
+    const { storage } = memoryStorage();
+    let interleaved = false;
+    // Tab A reads; before it writes, tab B commits its own job's note (the reviewer's interleaving).
+    const tabA = { ...storage, get length() { return storage.length; }, getItem: (k: string) => {
+      const value = storage.getItem(k);
+      if (!interleaved) {
+        interleaved = true;
+        expect(recordContextNote('p1', note('job-b', 0), 20, () => storage)).toBe(true);
+      }
+      return value;
+    } };
+    expect(recordContextNote('p1', note('job-a', 0), 21, () => tabA)).toBe(true);
+    expect(interleaved).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId).sort()).toEqual(['job-a', 'job-b']);
   });
 });
