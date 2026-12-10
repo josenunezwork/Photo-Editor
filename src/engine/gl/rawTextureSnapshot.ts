@@ -713,6 +713,10 @@ export async function refreshRawTextureSnapshotRegionAsync(
     region = await readRawTextureRectAsync(gl, texture, storage, transfer, left, glY, width, height, signal);
   }
   const readBytes = region.byteLength;
+  // A half snapshot whose edit left only 8-bit codes may now be exact as a whole (paint, then
+  // undo by region): rescanned after the patch, so it stays equal to a full capture.
+  const rescanForBytes = snapshot.storage === 'rgba16f-half' && role === 'resource-color'
+    && exactHalfColorAsBytes(region as Uint16Array) !== null;
   if (heldAsBytes) {
     const regionBytes = exactHalfColorAsBytes(region as Uint16Array);
     if (regionBytes) {
@@ -732,6 +736,16 @@ export async function refreshRawTextureSnapshotRegionAsync(
       region.subarray(row * rowValues, (row + 1) * rowValues) as Uint8Array,
       ((glY + row) * texture.width + left) * channels,
     );
+  }
+  if (rescanForBytes) {
+    // No signal: the patch is already in, so this scan must not end the call with a throw.
+    // A non-exact layer stops at its first non-code value; only a nearly exact one scans far.
+    const bytes = await exactHalfColorAsBytesAsync(snapshot.data as Uint16Array);
+    if (bytes) {
+      const downgraded = snapshot as unknown as { storage: CheckpointTextureStorage; data: Uint8Array | Uint16Array };
+      downgraded.data = bytes;
+      downgraded.storage = 'rgba16f-u8';
+    }
   }
   return readBytes;
 }

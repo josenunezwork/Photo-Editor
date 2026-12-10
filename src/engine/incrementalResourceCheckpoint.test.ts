@@ -124,7 +124,7 @@ function harness() {
       }
     }
   };
-  return { capture, checkpoint, expectEqualsFullCapture, fullEdit, onRead, regionEdit, resources, revisions, revisionOf };
+  return { capture, checkpoint, expectEqualsFullCapture, gl, fullEdit, onRead, regionEdit, resources, revisions, revisionOf };
 }
 
 /** RGBA16F colour is checkpointed as native half bits: 8 B/px. */
@@ -308,6 +308,64 @@ describe('incremental context checkpoint', () => {
     await expect(h.capture(2 * LAYER_BYTES - 1)).rejects.toThrow(/configured limit/);
     const next = await h.capture();
     expect(next.stats.texturesRead).toBe(2);
+    expect(next.snapshot.byteLength).toBe(2 * LAYER_BYTES);
+  });
+
+  it('goes back to 8-bit when a region edit makes a half snapshot exact again (paint then undo)', async () => {
+    const h = harness();
+    const exact = fakeTexture(8, 6);
+    for (let index = 0; index < exact.pixels.length; index += 1) exact.pixels[index] = (index % 256) / 255;
+    h.resources.set('photo', { texture: exact });
+    await h.capture();
+    h.regionEdit('photo', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 0.3);
+    expect((await h.capture()).snapshot.resources[0]!.source.storage).toBe('rgba16f-half');
+    h.regionEdit('photo', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 64 / 255);
+    const undone = await h.capture();
+    expect(undone.stats.texturesPatched).toBe(1);
+    expect(undone.snapshot.resources[0]!.source.storage).toBe('rgba16f-u8');
+    h.expectEqualsFullCapture(undone.snapshot);
+  });
+
+  it('does not refuse after paint-then-undo a document whose full capture fits the limit', async () => {
+    const h = harness();
+    for (const id of ['a', 'b', 'c']) {
+      const exact = fakeTexture(8, 6);
+      for (let index = 0; index < exact.pixels.length; index += 1) exact.pixels[index] = (index % 256) / 255;
+      h.resources.set(id, { texture: exact });
+    }
+    const limit = 2 * LAYER_BYTES; // two 8-bit layers + one half layer
+    await h.capture(limit);
+    h.regionEdit('a', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 0.3);
+    await h.capture(limit);
+    h.regionEdit('a', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 64 / 255); // undo: a is exact again
+    h.regionEdit('b', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 0.3);
+    const full = [...h.resources.values()].reduce(
+      (sum, resource) => sum + captureCheckpointTextureSnapshot(h.gl, resource.texture as unknown as Texture, 'resource-color', MAX_BYTES).data.byteLength,
+      0,
+    );
+    expect(full).toBeLessThanOrEqual(limit);
+    const next = await h.capture(limit);
+    expect(next.snapshot.byteLength).toBe(full);
+    h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('refuses an unchanged document it already refused after readback without reading it again', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    let reads = 0;
+    h.onRead.hook = () => { reads += 1; };
+    await expect(h.capture(2 * LAYER_BYTES - 1)).rejects.toThrow(/configured limit/);
+    const afterFirst = reads;
+    expect(afterFirst).toBeGreaterThan(0);
+    await expect(h.capture(2 * LAYER_BYTES - 1)).rejects.toThrow(/configured limit/);
+    expect(reads).toBe(afterFirst);
+    // A change to one layer forgets only what was known about that layer: still over, still no readback.
+    h.fullEdit('a', 0.3);
+    await expect(h.capture(LAYER_BYTES - 1)).rejects.toThrow(/configured limit/);
+    expect(reads).toBe(afterFirst);
+    // A limit the known sizes fit reads again.
+    const next = await h.capture();
     expect(next.snapshot.byteLength).toBe(2 * LAYER_BYTES);
   });
 });
