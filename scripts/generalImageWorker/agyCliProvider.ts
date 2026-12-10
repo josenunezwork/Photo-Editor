@@ -412,7 +412,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             if (stateKind) providerState = { kind: stateKind, since: Date.now() };
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
             const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
-            const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null;
+            // Decided from THIS turn's own prompt response (never the shared server diagnostics): a sibling failed by another
+            // turn's error, or a turn whose reply had started, keeps its hold.
+            const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && result.ownPromptRefused === true;
             throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause);
           }
           stage = 'admission';

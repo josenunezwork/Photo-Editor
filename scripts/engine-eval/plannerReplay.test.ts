@@ -554,7 +554,7 @@ describe('agy 429 quota refusal through the real agy provider (q4-replayerrors)'
 
   it.each([
     ['an AGY_ERROR reply notice', () => stream(QUOTA)],
-    ['a prompt JSON-RPC error', () => processFailure('protocol-error', { usageLimited: true, quotaExhausted: true })],
+    ['a prompt JSON-RPC error on its own prompt', () => processFailure('protocol-error', { usageLimited: true, quotaExhausted: true, ownPromptRefused: true })],
   ] as const)('a first-dispatch 429 as %s: outcome names provider-quota, the run stops at once, the hold is released', async (_shape, result) => {
     turn.mockImplementation(async () => result());
     const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, backend: backend() });
@@ -562,6 +562,15 @@ describe('agy 429 quota refusal through the real agy provider (q4-replayerrors)'
     expect(attempts.map(attempt => attempt.reason)).toEqual(['provider-refused/provider-quota']);
     expect(summary.stoppedEarly).toBe('provider-quota');
     expect(summary.spentMicros).toBe(0);
+  });
+
+  it('D: a sibling failed by another turn\'s 429 (shared server diagnostics, not its own prompt) is named quota but keeps its hold', async () => {
+    turn.mockImplementation(async () => processFailure('protocol-error', { usageLimited: true, quotaExhausted: true }));
+    const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 1, concurrency: 1, backend: backend() });
+    expect(turn).toHaveBeenCalledTimes(1);
+    expect(attempts.map(attempt => attempt.reason)).toEqual(['provider-refused/provider-quota']);
+    expect(summary.stoppedEarly).toBe('provider-quota');
+    expect(summary.spentMicros).toBe(1000);
   });
 
   it('with three workers, nothing launches after the quota stop', async () => {
