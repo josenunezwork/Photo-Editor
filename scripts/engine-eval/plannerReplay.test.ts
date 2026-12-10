@@ -8,7 +8,7 @@ import type { GeneralImageModelRequest, GeneralImageProposal } from '@/lib/autom
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { admitAgyStream } from '../generalImageWorker/agyCliProtocol';
 import {
-  assertDevelopmentPath, assertPrivateOutDir, loadVariant, readManifest, rebuildFirstTurn, runPlannerReplay, serializePrivateAttempts,
+  assertDevelopmentPath, assertPrivateOutDir, readManifest, rebuildFirstTurn, runPlannerReplay, serializePrivateAttempts,
   type PlannerBackend,
 } from './plannerReplay';
 
@@ -164,7 +164,7 @@ describe('runPlannerReplay with a fake provider', () => {
     expect(backend.calls.every(({ request }) => request.routingPolicyId === 'policy-1' && request.maxModelCostMicros === 1000)).toBe(true);
     expect(summary.captures).toEqual({ selected: 3, rebuilt: 2, unrebuildable: { 'scoped-area-not-banked': 1 }, references: { reply: 0, applied: 2 },
       // Unstamped synthetic captures: rebuilt with the service on, as before, and counted as defaulted.
-      imageServices: { mode: 'capture', on: 2, off: 0, plan: 0, capture: 0, override: 0, default: 2 } });
+      imageServices: { mode: 'capture', on: 2, off: 0, capture: 0, override: 0, default: 2 } });
     expect(backend.calls.every(({ request }) => request.imageServicesAllowed === true)).toBe(true);
     expect(summary.perCapture.every(row => row.reference === 'applied')).toBe(true);
     const a = summary.perCapture.find(row => row.captureId === 'cap-a')!;
@@ -515,42 +515,6 @@ describe('agreement reference: the recorded planner reply when present', () => {
     await expect(rebuildFirstTurn(bank, 'cap-reply-hidden', new AbortController().signal)).rejects.toThrow(/held-out/u);
     await addReplyCapture('cap-reply-escape', 'runs/cap-reply-escape/../../../etc/passwd');
     await expect(rebuildFirstTurn(bank, 'cap-reply-escape', new AbortController().signal)).rejects.toThrow(/plain bank path/u);
-  });
-});
-
-describe('--variant outside the working directory', () => {
-  it('loads a plain module outside the root with Node\'s own loader (vite-node cannot import it)', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'planner-replay-variant-'));
-    try {
-      await writeFile(join(dir, 'variant.mjs'), [
-        'export default (request) => ({ ...request, goal: `${request.goal} (variant)` });',
-        'export const projection = (projected) => projected;',
-      ].join('\n'));
-      // The root is the repository (vite-node's root); the module lies outside it.
-      const loaded = await loadVariant(join(dir, 'variant.mjs'), process.cwd());
-      expect(await loaded.request({ goal: 'g' } as GeneralImageModelRequest)).toEqual({ goal: 'g (variant)' });
-      expect(typeof loaded.projection).toBe('function');
-    } finally { await rm(dir, { recursive: true, force: true }); }
-  });
-
-  it('refuses an outside module Node cannot load with a message that names why and what to do', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'planner-replay-variant-'));
-    try {
-      await writeFile(join(dir, 'aliased.mjs'), "import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';\nexport default (request) => ({ ...request, version: GENERAL_IMAGE_PROTOCOL });\n");
-      await expect(loadVariant(join(dir, 'aliased.mjs'), process.cwd())).rejects.toThrow(/outside the working directory.*no '@\/' aliases.*Move it under the working directory/su);
-      await expect(loadVariant(join(dir, 'heldout-variant.mjs'), process.cwd())).rejects.toThrow(/development paths only/u);
-    } finally { await rm(dir, { recursive: true, force: true }); }
-  });
-
-  it('a module inside the root still loads through vite, with aliases', async () => {
-    // `.tmp/` is git-ignored scratch inside the repository (vite-node's root).
-    await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
-    const dir = await mkdtemp(join(process.cwd(), '.tmp', 'planner-replay-variant-'));
-    try {
-      await writeFile(join(dir, 'aliased.ts'), "import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';\nexport default (request: object) => ({ ...request, version: GENERAL_IMAGE_PROTOCOL });\n");
-      const loaded = await loadVariant(join(dir, 'aliased.ts'));
-      expect((await loaded.request({} as GeneralImageModelRequest)).version).toBeTypeOf('string');
-    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });
 
