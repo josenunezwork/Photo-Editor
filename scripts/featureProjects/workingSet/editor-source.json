@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4755dcac75b278194a5452c13f72df6390f563a5",
-  "editorRevision": "4755dcac75b278194a5452c13f72df6390f563a5",
+  "qualifiedBase": "8418b507df4cf3cd71325037cde3fa2a3ee8e38e",
+  "editorRevision": "8418b507df4cf3cd71325037cde3fa2a3ee8e38e",
   "files": [
     {
       "path": "index.html",
@@ -1801,8 +1801,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
-      "sha256": "3d2684e764ac85a77c7760ae4cfe2f19b961ec410ed78d2622f168dbf5ac16ce",
-      "bytes": 25358
+      "sha256": "8f4ec755498c60afa640ecfd2fa787d563e9051b94140b1ac7ad96db5a214f34",
+      "bytes": 26025
     },
     {
       "path": "scripts/generalImageWorker/samCleanup.ts",
@@ -10071,8 +10071,8 @@
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
-      "sha256": "2f4c9b5a9a1684708dd4b1c49008adb3d5fb82d1e4f269f0932f6f8c092366ae",
-      "bytes": 15330
+      "sha256": "5fd9ad7735bf329dfdd64da7c3cdfcc4f8a5cd4869ed386072fe5471ef740744",
+      "bytes": 16318
     },
     {
       "path": "src/lib/segmentation/samSelectionProtocol.ts",

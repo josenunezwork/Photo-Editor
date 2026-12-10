@@ -50,7 +50,7 @@
     {
       "file": "src/lib/segmentation/sam31Protocol.ts",
       "row": "2f4c9b5a9a1684708dd4b1c49008adb3d5fb82d1e4f269f0932f6f8c092366ae",
-      "accepted": "2f4c9b5a9a1684708dd4b1c49008adb3d5fb82d1e4f269f0932f6f8c092366ae"
+      "accepted": "5fd9ad7735bf329dfdd64da7c3cdfcc4f8a5cd4869ed386072fe5471ef740744"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalPixels.ts",
@@ -690,7 +690,7 @@
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
       "row": "3d2684e764ac85a77c7760ae4cfe2f19b961ec410ed78d2622f168dbf5ac16ce",
-      "accepted": "3d2684e764ac85a77c7760ae4cfe2f19b961ec410ed78d2622f168dbf5ac16ce"
+      "accepted": "8f4ec755498c60afa640ecfd2fa787d563e9051b94140b1ac7ad96db5a214f34"
     },
     {
       "file": "scripts/generalImageWorker/samCleanup.ts",

@@ -1,14 +1,15 @@
 {
-  "base": "8683b95c9a3422a8790e8ab95b5ab71bd5104d7aa8a39be837d7f9345b58c587",
-  "accepted": "bb29c78433d3dc23a87e58f10d379c344f0214644aaa5393bc7ec0c85b1361d4",
+  "base": "bb29c78433d3dc23a87e58f10d379c344f0214644aaa5393bc7ec0c85b1361d4",
+  "accepted": "8451343e81846b38941654f65f9abf99ce2263b6a95ce3523cbd100ec45133be",
   "declarations": [
     {
-      "lane": "ctx-reviewledger",
+      "lane": "w-samparseonce",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodStorage.ts"
+        "src/lib/segmentation/sam31Protocol.ts",
+        "scripts/generalImageWorker/sam31Runner.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds a localStorage review-ledger write after a committed Review promotion (stageMethodCandidate, reviewing branch only) and an exported pure helper. The IndexedDB transaction, the candidate and item records, the staging guards and the result returned are unchanged; no pixels, holds, proofs or saved-Look output are read from or affected by the ledger."
+      "reason": "parseSam31Request gains an optional verifiedSource argument and the runner caches the last verified source; both only skip repeating a base64 length check and sha256 on bytes already verified. With the option absent or on any mismatch accept/reject and parsed values are unchanged (2,000-request parity test)."
     }
   ],
   "legacyIdentity": []
