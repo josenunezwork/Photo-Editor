@@ -1,14 +1,14 @@
 {
-  "base": "373ebb64f7b0fff04a2035d3c5596c7f1a13dbc56fc983cf8b419fe682b6a30f",
-  "accepted": "7acf2d6bc9764e1a8cf809dee8621faa8e83a7ceab2a2ab4bb26e416cd76faa6",
+  "base": "7acf2d6bc9764e1a8cf809dee8621faa8e83a7ceab2a2ab4bb26e416cd76faa6",
+  "accepted": "f039ece0f195f629f956703e47551e3c2862dc8793546a2d69f1bca36c67c060",
   "declarations": [
     {
-      "lane": "w-archiveencode",
+      "lane": "w-decontamlean",
       "files": [
-        "src/lib/automation/generalImage/methodOutputs.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "result.png bytes unchanged (sha256 pinned); the hidden source layer and mask in result.gimpshop decode through the strict native reader to byte-identical pixels (tested at four synthetic sizes); only the archive's PNG entry bytes and size change."
+      "reason": "Memory-only change to decontaminateSubjectForeground (planes allocated later or not at all, Int32 distance planes with a Float64 fallback, enclosed mask reuses its diff plane). subjectBackgroundFill.leanPlanes.test.ts proves foreground, alpha, glassModified and bodyAltered byte-identical to a private copy of the old function on 200 seeded synthetic frames plus reach-edge and wide-strip frames."
     }
   ],
   "legacyIdentity": []
