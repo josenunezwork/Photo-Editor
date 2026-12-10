@@ -12,6 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 import { askComposerEnergy } from './askEnergy';
+import { askEmptyBoxHistory } from './askBoxHistory';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
 
@@ -200,6 +201,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           return;
         }
         if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) return;
+        // Undo or redo in an empty box with no words of its own to take back goes up to Ask, which gives it to the photo.
+        if (askEmptyBoxHistory(event, event.currentTarget)) return;
         event.stopPropagation();
         if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
           && event.key === 'ArrowUp' && requestCount > 0

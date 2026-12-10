@@ -27,7 +27,8 @@ import {
   setAskAreaToolMode,
   useActiveAskArea,
 } from './area/askAreaState';
-import { AskConversation, AskRefusalChips, AskRequestOptions, askEmptyBoxUndo, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
+import { askEmptyBoxHistory, watchAskBox } from './askBoxHistory';
+import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
@@ -171,7 +172,7 @@ export function AskExperience(props: AskExperienceProps) {
   const [failure, setFailure] = useState<Readonly<{ revision: number; message: string; eventId: number }> | null>(null);
   const [setAsideQuestion, setSetAsideQuestion] = useState<string | null>(null);
   const bindComposer = useCallback((node: HTMLTextAreaElement | null) => {
-    inputRef.current = node; assignRef(composerRef, node);
+    inputRef.current = watchAskBox(node); assignRef(composerRef, node);
   }, [composerRef]);
   const displayBody: AskBodyView = taskWorkspaceActive ? 'conversation' : activeBody;
   const decisionId = taskWorkspaceActive ? undefined : view.decision?.decisionId;
@@ -396,8 +397,8 @@ export function AskExperience(props: AskExperienceProps) {
   const removalTarget = retouchTarget?.target ?? askRemovalTarget(latestWords);
   const pointRequest = !activeAskArea.hasArea && askPointRequest(latestWords), engineAvailable = onOpenEngine !== undefined || onConnectEngine !== undefined;
   // Ask's own sentence for a request the on-device edits cannot serve: first person, naming the tool that can.
-  const sayFailure = (text: string | null): string | null => text !== ASK_REFUSAL_COPY.unsupported || activeAskArea.hasArea ? text
-    : pointRequest ? ASK_THREAD_COPY.pointCannot : removalTarget ? ASK_THREAD_COPY.removeCannot(removalTarget, engineAvailable) : ASK_THREAD_COPY.cannot;
+  const sayFailure = (text: string | null, engine = engineAvailable): string | null => text !== ASK_REFUSAL_COPY.unsupported || activeAskArea.hasArea ? text
+    : pointRequest ? ASK_THREAD_COPY.pointCannot : removalTarget ? ASK_THREAD_COPY.removeCannot(removalTarget, engine) : ASK_THREAD_COPY.cannot;
   const markRemovalWorking = markRemovalRequest !== null && (view.execution !== 'idle' || view.successor !== null);
   const engineWords = !retouchTarget && draft.text.trim().length > 0 ? draft.text : latestWords;
   const needsAreaClauses = view.brief?.clauses.filter(clause => clause.support === 'needs-target') ?? [];
@@ -743,7 +744,7 @@ export function AskExperience(props: AskExperienceProps) {
   // Ask's own sentence about the draft in view ("already at maximum"), so it is said verbatim, never as a request that
   // was not applied; a refusal or failure with no hint, or one the engine offer answers instead, is wrapped.
   const unservedReason = subjectBackgroundFailure ?? (enginePrompt.kind === 'full' ? enginePrompt.message
-    : view.reply?.kind === 'hint' ? null : sayFailure(currentFailure));
+    : view.reply?.kind === 'hint' ? null : sayFailure(currentFailure, false)); // wrapped without chips, so it offers no engine
   const markRemovalReply = markRemovalRequest && retouchTarget
     ? view.refusal === 'mark-removal-not-isolated'
       ? (activeAskArea.hasArea ? ASK_COPY.markedAreaRemovalDeclined : ASK_COPY.markRemovalDeclined(retouchTarget.target))
@@ -967,7 +968,7 @@ export function AskExperience(props: AskExperienceProps) {
   const needsAreaPromptShown = needsAreaHint && openDocument !== null && hasOpenPhoto && replyLine !== null && activeAskArea.toolMode !== 'idle' && activeAskArea.pendingRequest?.prompt === replyLine;
   // Under a refusal: Healing Brush then the engine for a removal, or Point for "this", then three starting points.
   const threadRefusalChips = (refused: boolean): ReactNode => !refused || !hasOpenPhoto || activeAskArea.hasArea || setReviewOpen || taskWorkspaceActive ? null
-    : <AskRefusalChips point={pointRequest ? () => {
+    : <AskRefusalChips removal={removalTarget !== null && !pointRequest} point={pointRequest ? () => {
       if (draft.text.trim().length === 0 && latestWords.trim().length > 0) onDraftChange({ text: latestWords, context: view.inputContext });
       setAskAreaToolMode('point');
     } : null} heal={removalTarget && !pointRequest ? (props.editorCommands ?? []).find(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled) ?? null : null}
@@ -1182,8 +1183,9 @@ export function AskExperience(props: AskExperienceProps) {
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
     // Cmd+Z in an empty box has no words to undo, so it undoes the photo's last step, as it does on the canvas.
-    const photoUndo = askEmptyBoxUndo(event, inputRef.current) && !draftOnPhoto ? props.getEditorCommands?.().find(command => command.id === 'editor.edit.undo' && command.enabled) : undefined;
-    if (photoUndo) { event.preventDefault(); void photoUndo.run(); return; }
+    const history = view.currentDraft !== null && view.publication !== 'committed' ? null : askEmptyBoxHistory(event, inputRef.current);
+    const photoStep = history ? props.getEditorCommands?.().find(command => command.id === `editor.edit.${history}` && command.enabled) : undefined;
+    if (photoStep) { event.preventDefault(); void photoStep.run(); return; }
     const keyEvent = { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode };
     const action = askKeyAction(keyEvent, event.currentTarget);

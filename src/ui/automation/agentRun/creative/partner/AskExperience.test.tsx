@@ -10,6 +10,7 @@ import { ASK_SET_REVIEW_COPY } from './askSetCopy';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCandidateCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { creativeAssignmentRefusalExamplesV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
@@ -670,6 +671,59 @@ describe('Ask controlled continuity and admission', () => {
       for (const example of examples) expect(sentence).toContain(`“${example.text}”`);
     }
     act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+  });
+
+  it('answers an unhandled removal in its own words, and its Healing Brush, engine and Point chips do what they say', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+    act(() => useEditorStore.setState({ document: doc }));
+    const heal = { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
+    const onOpenEngine = vi.fn();
+    const refused = { ...view, currentDraft: null, refusal: 'unsupported' as const, reply: { kind: 'hint' as const, reason: 'not-understood' as const, text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood } };
+    const removal = render(<AskExperience {...props({ view: refused, editorCommands: [heal], getEditorCommands: () => [heal], onOpenEngine,
+      messages: [{ id: 'm1', role: 'user', text: 'remove the cable' } as AskMessage] })} />);
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_THREAD_COPY.removeCannot('cable', true));
+    fireEvent.click(screen.getByRole('button', { name: ASK_THREAD_COPY.healingBrush }));
+    expect(heal.run).toHaveBeenCalledOnce();
+    // The sentence offers the engine, so a control for it is in view (the reply's own, or the chip under the sentence).
+    fireEvent.click(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })[0]!);
+    expect(onOpenEngine).toHaveBeenCalledWith('remove the cable');
+    // With the Healing Brush unavailable the sentence still offers the engine, so the engine chip stays.
+    const off = { ...heal, enabled: false } as PaletteCommand;
+    removal.rerender(<AskExperience {...props({ view: refused, editorCommands: [off], getEditorCommands: () => [off], onOpenEngine,
+      messages: [{ id: 'm1', role: 'user', text: 'remove the cable' } as AskMessage] })} />);
+    expect(screen.queryByRole('button', { name: ASK_THREAD_COPY.healingBrush })).toBeNull();
+    expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine }).length).toBeGreaterThan(0);
+    removal.unmount();
+    render(<AskExperience {...props({ view: refused, messages: [{ id: 'm2', role: 'user', text: 'remove this' } as AskMessage] })} />);
+    expect(document.querySelector('[data-ask-reply="true"]')?.textContent).toBe(ASK_THREAD_COPY.pointCannot);
+    fireEvent.click(screen.getByRole('button', { name: ASK_THREAD_COPY.point }));
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    act(() => { resetAskAreaState(); useEditorStore.setState({ document: null }); });
+  });
+
+  it('gives Cmd+Z and Cmd+Shift+Z in an empty box to the photo, but leaves a box emptied by hand its own undo', async () => {
+    const view = await creativeAssignmentCheckedViewFixtureV1();
+    const undo = { id: 'editor.edit.undo', title: 'Undo', group: 'Edit', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
+    const redo = { id: 'editor.edit.redo', title: 'Redo', group: 'Edit', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
+    const kept = { ...view, currentDraft: null };
+    const rendered = render(<AskExperience {...props({ view: kept, getEditorCommands: () => [undo, redo] })} />);
+    const box = screen.getByRole('textbox');
+    fireEvent.keyDown(box, { key: 'z', metaKey: true });
+    expect(undo.run).toHaveBeenCalledOnce();
+    fireEvent.keyDown(box, { key: 'z', metaKey: true, shiftKey: true });
+    expect(redo.run).toHaveBeenCalledOnce();
+    // An open, unkept draft is never undone from under it.
+    rendered.rerender(<AskExperience {...props({ view, getEditorCommands: () => [undo, redo] })} />);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'z', metaKey: true });
+    expect(undo.run).toHaveBeenCalledOnce();
+    rendered.rerender(<AskExperience {...props({ view: kept, getEditorCommands: () => [undo, redo] })} />);
+    // Typed, then emptied by hand: Cmd+Z brings the words back (the box's own undo), not a photo step.
+    const typed = screen.getByRole('textbox');
+    fireEvent.input(typed, { target: { value: 'warmer' } });
+    fireEvent.input(typed, { target: { value: '' } });
+    fireEvent.keyDown(typed, { key: 'z', metaKey: true });
+    expect(undo.run).toHaveBeenCalledOnce();
   });
 
   it('does not offer area marking before the first request', () => {

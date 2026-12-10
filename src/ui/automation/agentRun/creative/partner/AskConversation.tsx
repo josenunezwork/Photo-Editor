@@ -10,7 +10,7 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { askOperationChangesNothing } from './useAskKeep';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { EnergyMark, playEnergyDrain } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
@@ -176,17 +176,13 @@ export function useAskWorkingLine(line: string | null): string | null {
   return shown;
 }
 
-/** Cmd+Z (Ctrl+Z) pressed in Ask's empty box: there are no words to undo, so the press belongs to the photo. */
-export function askEmptyBoxUndo(event: KeyboardEvent<HTMLElement>, box: HTMLTextAreaElement | null): boolean {
-  return (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z'
-    && box !== null && event.target === box && box.value === '' && !event.nativeEvent.isComposing;
-}
-
 /**
  * What sits under Ask's refusal so it always has something to click: Point when the request names its object by
  * pointing, the Healing Brush (then the engine, when there is one) for a removal, then the starting points.
  */
-export function AskRefusalChips({ point, heal, getCommands, engine, starters }: Readonly<{ point: (() => void) | null; heal: PaletteCommand | null;
+export function AskRefusalChips({ point, removal, heal, getCommands, engine, starters }: Readonly<{ point: (() => void) | null; heal: PaletteCommand | null;
+  /** A named removal: the engine chip sits under it, so the sentence that offers the engine always has its control, Healing Brush or not. */
+  removal: boolean;
   getCommands?: (() => readonly PaletteCommand[]) | undefined; engine: Readonly<{ label: string; open: () => void }> | null; starters: readonly ReactNode[] }>) {
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-refusal-starters="true" className="flex flex-wrap gap-2">
     {point ? <button type="button" className={ASK_CHIP_CLASS} data-ask-refusal-point="true" onClick={point}>{ASK_THREAD_COPY.point}</button> : null}
@@ -194,7 +190,7 @@ export function AskRefusalChips({ point, heal, getCommands, engine, starters }: 
       const live = getCommands?.().find(command => command.id === heal.id) ?? heal;
       if (live.enabled) void live.run();
     }}>{ASK_THREAD_COPY.healingBrush}</button> : null}
-    {heal && engine ? <button type="button" className={ASK_CHIP_CLASS} onClick={engine.open}>{engine.label}</button> : null}
+    {removal && engine ? <button type="button" className={ASK_CHIP_CLASS} data-ask-refusal-engine="true" onClick={engine.open}>{engine.label}</button> : null}
     {starters}
   </div>;
 }
@@ -253,11 +249,19 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
   }, [root]);
 }
 
-/** An earlier reply reads in two lines; a click shows all of it, so history never hides what Ask said. */
+/** An earlier reply reads in two lines; one that runs longer becomes a button that shows all of it, so history never hides what Ask said. */
 function AskEarlierReply({ text }: Readonly<{ text: string }>) {
   const [open, setOpen] = useState(false);
-  return <button type="button" aria-expanded={open} title={text} aria-description={open ? undefined : ASK_THREAD_COPY.showFullReply} onClick={() => setOpen(value => !value)}
-    className={`focus-ring justify-self-stretch whitespace-pre-wrap break-words rounded px-1 text-left text-[12px] leading-5 text-secondary ${open ? '' : 'line-clamp-2'}`}>{text}</button>;
+  const [clipped, setClipped] = useState(false);
+  const lineRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const line = lineRef.current;
+    if (line && !open) setClipped(line.scrollHeight > line.clientHeight + 1);
+  }, [text, open]);
+  const className = `justify-self-stretch whitespace-pre-wrap break-words rounded px-1 text-left text-[12px] leading-5 text-secondary ${open ? '' : 'line-clamp-2'}`;
+  return clipped || open ? <button ref={node => { lineRef.current = node; }} type="button" aria-expanded={open} title={text}
+    aria-description={open ? undefined : ASK_THREAD_COPY.showFullReply} onClick={() => setOpen(value => !value)} className={`focus-ring ${className}`}>{text}</button>
+    : <p ref={node => { lineRef.current = node; }} title={text} className={className}>{text}</p>;
 }
 
 export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null }: AskConversationProps) {

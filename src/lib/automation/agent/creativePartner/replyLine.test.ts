@@ -51,6 +51,9 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
     expect(reply).not.toBe('Less pop');
     expect(reply).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.recipeEased('More pop'));
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'less pop', before: strong, after: once })?.text).toBe('Less pop');
+    // "too" alone is not a request for less: "make it pop too" is still a forward request.
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'make it pop too', before: strong, after: once })?.text).not.toBe('Less pop');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'that is too much pop', before: strong, after: once })?.text).toBe('Less pop');
   });
   it('names corrections as corrections, with the size the person asked for', () => {
     const warm = graphFor('Make it warmer');

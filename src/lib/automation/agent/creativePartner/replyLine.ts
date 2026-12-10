@@ -592,7 +592,7 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
       && Math.sign(item.to - item.from) === Math.sign(step))) : true;
     const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(repairedInput.text) ? creativeAssignmentLookV1('bw-film') : null;
     // Only words that ask for less may be answered with the opposite label ("less pop" → "Less pop"); "make it pop" never is.
-    const asksForLess = /\b(?:less|reduce|lower|tone(?:d)?\s+(?:it\s+)?down|weaker|undo|too)\b/iu.test(repairedInput.text);
+    const asksForLess = /\b(?:less|reduce|lower|tone(?:d)?\s+(?:it\s+)?down|weaker|undo|too\s+(?:much|strong|far|harsh|heavy))\b/iu.test(repairedInput.text);
     const said = forward ? named.label : asksForLess ? REVERSED_RECIPES[named.label] ?? named.label : copy.recipeEased(named.label);
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }

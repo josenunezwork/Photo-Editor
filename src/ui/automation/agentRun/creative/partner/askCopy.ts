@@ -33,7 +33,7 @@ export const ASK_COPY = Object.freeze({
   /** Chip title for starters that always use the image service. */
   starterUsesPaid: 'Uses paid image generation',
   photoEditsOnly: 'I can help with photo edits.',
-  requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
+  requestNotApplied: (reason: string) => `I didn’t apply that. ${reason} The draft you see is still ready to keep; try another request to change it.`,
   previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
@@ -568,6 +568,12 @@ export const ASK_THREAD_COPY = Object.freeze({
   showFullReply: 'Show the whole reply',
 });
 
+/**
+ * Head words that name a tone, a colour, a whole-photo quality or a document part rather than an object in the photo: "remove
+ * the shadows" or "delete the layer" is not a Healing Brush job, so those requests get the plain sentence instead.
+ */
+const ASK_REMOVE_NOT_OBJECT_RE = /(?:^|\s)(?:shadows?|highlights?|noise|grain|cast|tint|hue|saturation|contrast|exposure|brightness|darkness|warmth|yellowness|redness|blueness|greenness|blur|haze|fog|vignette|glow|sharpness|skin|layers?|background|backdrop|filters?|effects?|edits?|changes?|looks?|photo|image|colou?rs?|red\s+eyes?)$/iu;
+
 const ASK_REMOVE_VERB_RE = /^(?:please\s+)?(?:can you\s+)?(?:remove|erase|delete|get\s+rid\s+of|take\s+(?:out|away|off)|wipe\s+out|clean\s+up)\s+/iu;
 
 /**
@@ -579,7 +585,8 @@ export function askRemovalTarget(words: string): string | null {
   if (!ASK_REMOVE_VERB_RE.test(spoken) || /[,;]|\b(?:and|then|also|but|while)\b/iu.test(spoken)) return null;
   const object = spoken.replace(ASK_REMOVE_VERB_RE, '').split(/\s+\b(?:in|from|on|at|near|over|across|behind|above|below)\b/iu, 1)[0] ?? '';
   const target = object.replace(/^(?:the|a|an|my|that|those|all(?:\s+the)?)\s+/iu, '').trim().toLowerCase();
-  if (!target || /^(?:this|these|it|them)$/u.test(target) || target.split(/\s+/u).length > 4 || !/^[\p{L}\p{N}\s'’-]+$/u.test(target)) return null;
+  if (!target || /^(?:this|these|it|them)$/u.test(target) || target.split(/\s+/u).length > 4 || !/^[\p{L}\p{N}\s'’-]+$/u.test(target)
+    || ASK_REMOVE_NOT_OBJECT_RE.test(target)) return null;
   return target;
 }
 

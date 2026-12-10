@@ -9,6 +9,10 @@ describe('thread-truth: Ask names what it cannot remove and when it needs a poin
     ['remove this', null],
     ['remove the cable and the plug', null],
     ['make it warmer', null],
+    ['remove the blue cup', 'blue cup'],
+    ['remove the picture frame', 'picture frame'],
+    ['remove the shadows', null], ['remove the noise', null], ['remove the colour cast', null], ['clean up the skin', null],
+    ['delete the layer', null], ['remove the background', null], ['remove the red eye', null], ['remove the yellow tint', null],
   ] as const)('%s → %s', (words, target) => {
     expect(askRemovalTarget(words)).toBe(target);
   });
