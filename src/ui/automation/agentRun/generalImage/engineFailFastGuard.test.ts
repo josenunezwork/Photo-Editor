@@ -109,6 +109,45 @@ describe('engineFailFastGuard pause expiry (fix round 1)', () => {
   });
 });
 
+describe('engineFailFastGuard with a wall clock set back (fix round 3)', () => {
+  afterEach(() => { engineFailFastGuard.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  const trip = () => { engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); engineFailFastGuard.recordFailure(); };
+
+  for (const back of [50, 10_000, 90_000, 10 * MINUTE]) {
+    it(`a clock set back ${back} ms keeps the pause, and lifts it pauseMs after the newest failure`, () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(100 * MINUTE);
+      const listener = vi.fn();
+      const unsubscribe = engineFailFastGuard.subscribe(listener);
+      trip();
+      vi.setSystemTime(100 * MINUTE - back);
+      expect(engineFailFastGuard.isPaused()).toBe(true);
+      vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs - 1_000);
+      expect(engineFailFastGuard.isPaused()).toBe(true);
+      const before = listener.mock.calls.length;
+      vi.advanceTimersByTime(1_000);
+      expect(engineFailFastGuard.isPaused()).toBe(false);
+      expect(listener.mock.calls.length).toBeGreaterThan(before);
+      // The wall clock comes back inside the old window: the pause does not return.
+      vi.advanceTimersByTime(back);
+      expect(engineFailFastGuard.isPaused()).toBe(false);
+      unsubscribe();
+    });
+  }
+
+  it('a failure stamped after now (the clock went back between stamp and record) never pauses longer than pauseMs', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100 * MINUTE);
+    const at = 100 * MINUTE + 5 * MINUTE;
+    engineFailFastGuard.recordFailure(at);
+    engineFailFastGuard.recordFailure(at);
+    engineFailFastGuard.recordFailure(at);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+});
+
 describe('isEngineProviderFailure', () => {
   it('does not count a refusal of the request itself (fix round 1), only the provider failing', () => {
     const refused = { phase: 'failed', terminalReason: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;

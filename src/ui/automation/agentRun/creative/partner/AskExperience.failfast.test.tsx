@@ -29,17 +29,64 @@ const base = creativeAssignmentViewFixtureV1();
 const hintFor = (revision: number): CreativeAssignmentViewV1 => ({ ...base, viewRevision: revision, currentDraft: null, refusal: 'unsupported', execution: 'idle',
   reply: { kind: 'hint', reason: 'not-understood', text: describeImageEngineFallback(words) ?? 'Not drafted.' } });
 
-/** The auto hand-off harness from AskExperience.test.tsx ('leaves an engine that is offered…'), with the pause as a prop. */
-function Offered({ paused, onOpenEngine }: { paused: boolean | undefined; onOpenEngine: (text: string) => void }) {
+type Held = Readonly<{ goal: string; express: boolean; onOpen: () => void }>;
+type Harness = Readonly<{ hold: boolean; open: (text: string) => void; express?: boolean }>;
+/**
+ * Stands in for the host: Ask's automatic hand-offs (`onAutoOpenEngine`, `onReviewDeclinedRemoval`) reach `hold`, which
+ * either makes the hand-off (`open`) or holds it as `enginePaused`, whose click makes the same hand-off.
+ */
+function useHost({ hold, open, express = false }: Harness) {
+  const [held, setHeld] = useState<Held | null>(null);
+  const handOff = (text: string) => {
+    if (hold) setHeld({ goal: text, express, onOpen: () => { setHeld(null); open(text); } });
+    else open(text);
+  };
+  return { held, handOff };
+}
+
+/** The auto hand-off harness from AskExperience.test.tsx ('leaves an engine that is offered…'). */
+function Offered({ hold, open, onOpenEngine = vi.fn(), express }: Harness & { onOpenEngine?: (text: string) => void }) {
+  const host = useHost({ hold, open, express });
   const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
   const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, engineAutoOpenPaused: paused, onInput: input => {
+  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onAutoOpenEngine: host.handOff, enginePaused: host.held, onInput: input => {
     if (input.type !== 'submit' && input.type !== 'steer') return;
     setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
     setDraft({ text: '', context: null });
     setView(hintFor(2));
   } })} />;
+}
+
+/** A removal the device declines is handed to the engine's review on its own. */
+const removal = 'Remove the red promotional text';
+function DeclinedRemoval({ hold, open, onOpenEngine = vi.fn() }: Harness & { onOpenEngine?: (text: string) => void }) {
+  const host = useHost({ hold, open });
+  const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+  const [draft, setDraft] = useState<AskDraft>({ text: removal, context: base.inputContext });
+  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onReviewDeclinedRemoval: host.handOff, enginePaused: host.held, onInput: input => {
+    if (input.type !== 'submit' && input.type !== 'steer') return;
+    setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+    setDraft({ text: '', context: null });
+    setView({ ...base, viewRevision: 2, brief: null, currentDraft: null, refusal: 'mark-removal-not-isolated', execution: 'idle' });
+  } })} />;
+}
+
+/** The editor-tools harness: the words match an editor command and a remembered setup offers Send to the Engine. */
+function ToolsOffered({ held, onOpenEngine = vi.fn() }: { held: Held | null; onOpenEngine?: (text: string) => void }) {
+  const tools = 'rotate left';
+  const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+  const [draft, setDraft] = useState<AskDraft>({ text: tools, context: base.inputContext });
+  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+  const editorCommands = [{ id: 'rotate', title: 'Rotate Layer 90° CCW', group: 'Layer', enabled: true, run: vi.fn() }];
+  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onSendToEngine: vi.fn(), enginePaused: held,
+    editorCommands, onInput: input => {
+      if (input.type !== 'submit' && input.type !== 'steer') return;
+      setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+      setDraft({ text: '', context: null });
+      setView({ ...base, viewRevision: 2, brief: null, currentDraft: null, refusal: 'unsupported', execution: 'idle', reply: { kind: 'hint', reason: 'not-understood', text: 'Not drafted.' } });
+    } })} />;
 }
 
 const send = async (container: HTMLElement) => {
@@ -53,134 +100,99 @@ function visibleOccurrences(text: string) {
   clone.querySelectorAll('.sr-only, [hidden]').forEach(node => node.remove());
   return (clone.textContent ?? '').split(text).length - 1;
 }
+/** The one paused answer: its line once, Ask's own engine sentence gone, one Open in engine. Returns that button. */
+function expectOnePausedAnswer() {
+  expect(visibleOccurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+  expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+  expect(occurrences(ASK_COPY.engineReply)).toBe(0);
+  expect(occurrences('optional image engine')).toBe(0);
+  const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
+  expect(buttons).toHaveLength(1);
+  return buttons[0]!;
+}
 
-describe('Ask stops handing requests to an engine that keeps failing', () => {
-  it('while paused, a send does not open the engine; one status line says why and Open in engine retries', async () => {
+describe('Ask routes the same paused or not; a held hand-off is one line and one button (fix round 3)', () => {
+  it('Ask\'s own open after a send goes through onAutoOpenEngine once, never onOpenEngine', async () => {
+    const open = vi.fn();
     const onOpenEngine = vi.fn();
-    const mounted = render(<Offered paused onOpenEngine={onOpenEngine} />);
+    const mounted = render(<Offered hold={false} open={open} onOpenEngine={onOpenEngine} />);
     await send(mounted.container);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(words);
     expect(onOpenEngine).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe(ENGINE_FAIL_FAST_COPY.paused);
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
-    expect(occurrences(ASK_COPY.engineReply)).toBe(0);
-    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
-    expect(buttons).toHaveLength(1);
-    fireEvent.click(buttons[0]!);
-    expect(onOpenEngine).toHaveBeenCalledTimes(1);
-    expect(onOpenEngine).toHaveBeenCalledWith(words);
-  });
-
-  it('while not paused, a send opens the engine once and says the engine can try it', async () => {
-    const onOpenEngine = vi.fn();
-    const mounted = render(<Offered paused={false} onOpenEngine={onOpenEngine} />);
-    await send(mounted.container);
-    expect(onOpenEngine).toHaveBeenCalledTimes(1);
-    expect(onOpenEngine).toHaveBeenCalledWith(words);
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
     expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
   });
 
-  it('a recovery after the send does not open the engine for the send already made', async () => {
+  it('without onAutoOpenEngine, the automatic open falls back to onOpenEngine (other hosts unchanged)', async () => {
     const onOpenEngine = vi.fn();
-    const mounted = render(<Offered paused onOpenEngine={onOpenEngine} />);
+    function Plain() {
+      const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
+      const [draft, setDraft] = useState<AskDraft>({ text: words, context: base.inputContext });
+      const [messages, setMessages] = useState<readonly AskMessage[]>([]);
+      return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onInput: input => {
+        if (input.type !== 'submit' && input.type !== 'steer') return;
+        setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
+        setDraft({ text: '', context: null });
+        setView(hintFor(2));
+      } })} />;
+    }
+    const mounted = render(<Plain />);
     await send(mounted.container);
-    mounted.rerender(<Offered paused={false} onOpenEngine={onOpenEngine} />);
-    for (let i = 0; i < 3; i += 1) await act(async () => {});
-    expect(onOpenEngine).not.toHaveBeenCalled();
-    expect(screen.getByRole('status').textContent).toBe(ASK_COPY.engineReply);
-  });
-});
-
-/** A removal the device declines is handed to the engine's review on its own; the pause holds that back too (fix round 1). */
-function DeclinedRemoval({ paused, onReviewDeclinedRemoval, onOpenEngine = vi.fn() }: { paused: boolean; onReviewDeclinedRemoval: (text: string) => void; onOpenEngine?: (text: string) => void }) {
-  const removal = 'Remove the red promotional text';
-  const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
-  const [draft, setDraft] = useState<AskDraft>({ text: removal, context: base.inputContext });
-  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onReviewDeclinedRemoval, engineAutoOpenPaused: paused, onInput: input => {
-    if (input.type !== 'submit' && input.type !== 'steer') return;
-    setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
-    setDraft({ text: '', context: null });
-    setView({ ...base, viewRevision: 2, brief: null, currentDraft: null, refusal: 'mark-removal-not-isolated', execution: 'idle' });
-  } })} />;
-}
-
-describe('AskExperience declined-removal hand-off while the engine is failing', () => {
-  it('does not open the engine review for a declined removal while paused, nor for that send after recovery', async () => {
-    const onReviewDeclinedRemoval = vi.fn();
-    const mounted = render(<DeclinedRemoval paused onReviewDeclinedRemoval={onReviewDeclinedRemoval} />);
-    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
-    for (let i = 0; i < 6; i += 1) await act(async () => {});
-    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
-    mounted.rerender(<DeclinedRemoval paused={false} onReviewDeclinedRemoval={onReviewDeclinedRemoval} />);
-    for (let i = 0; i < 3; i += 1) await act(async () => {});
-    expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+    expect(onOpenEngine).toHaveBeenCalledTimes(1);
   });
 
-  it('still opens it when not paused (control)', async () => {
-    const onReviewDeclinedRemoval = vi.fn();
-    const mounted = render(<DeclinedRemoval paused={false} onReviewDeclinedRemoval={onReviewDeclinedRemoval} />);
-    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
-    for (let i = 0; i < 6; i += 1) await act(async () => {});
-    expect(onReviewDeclinedRemoval).toHaveBeenCalledTimes(1);
-    expect(onReviewDeclinedRemoval).toHaveBeenCalledWith('Remove the red promotional text');
+  for (const express of [false, true]) {
+    it(`held auto-open (express ${String(express)}): one paused line, one button carrying the flag; its click makes the same hand-off`, async () => {
+      const open = vi.fn();
+      const onOpenEngine = vi.fn();
+      const mounted = render(<Offered hold open={open} onOpenEngine={onOpenEngine} express={express} />);
+      await send(mounted.container);
+      expect(open).not.toHaveBeenCalled();
+      const button = expectOnePausedAnswer();
+      expect(button.closest('[data-ask-engine-paused]')?.getAttribute('data-express')).toBe(String(express));
+      fireEvent.click(button);
+      for (let i = 0; i < 3; i += 1) await act(async () => {});
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(words);
+      expect(onOpenEngine).not.toHaveBeenCalled();
+      // Once made, Ask's own engine sentence and button come back, and nothing opens a second time.
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      expect(open).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('a declined removal reaches its hand-off the same way paused or not; held, its click makes it with the words', async () => {
+    const open = vi.fn();
+    const mounted = render(<DeclinedRemoval hold open={open} />);
+    await send(mounted.container);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(expectOnePausedAnswer());
+    expect(open).toHaveBeenCalledWith(removal);
+
+    cleanup();
+    const unheld = vi.fn();
+    const control = render(<DeclinedRemoval hold={false} open={unheld} />);
+    await send(control.container);
+    expect(unheld).toHaveBeenCalledTimes(1);
+    expect(unheld).toHaveBeenCalledWith(removal);
+    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
   });
-});
 
-/** The editor-tools harness: the words match an editor command and a remembered setup offers Send to the Engine. */
-function ToolsOffered({ paused, onOpenEngine }: { paused: boolean; onOpenEngine: (text: string) => void }) {
-  const tools = 'rotate left';
-  const [view, setView] = useState(creativeAssignmentViewFixtureV1({ brief: null }));
-  const [draft, setDraft] = useState<AskDraft>({ text: tools, context: base.inputContext });
-  const [messages, setMessages] = useState<readonly AskMessage[]>([]);
-  const editorCommands = [{ id: 'rotate', title: 'Rotate Layer 90° CCW', group: 'Layer', enabled: true, run: vi.fn() }];
-  return <AskExperience {...props({ view, draft, messages, onDraftChange: setDraft, onOpenEngine, onSendToEngine: vi.fn(), engineAutoOpenPaused: paused,
-    editorCommands, onInput: input => {
-      if (input.type !== 'submit' && input.type !== 'steer') return;
-      setMessages(current => [...current, { id: `m${current.length}`, role: 'user', text: input.text }]);
-      setDraft({ text: '', context: null });
-      setView({ ...base, viewRevision: 2, brief: null, currentDraft: null, refusal: 'unsupported', execution: 'idle', reply: { kind: 'hint', reason: 'not-understood', text: 'Not drafted.' } });
-    } })} />;
-}
-
-describe('the paused line is the one answer on every path that offers the engine (fix round 2)', () => {
-  it('editor tools offered: the paused line replaces the engine sentence, once, and Open in engine retries', async () => {
+  it('editor tools offered with a held hand-off: the paused line replaces the engine sentence, once', async () => {
+    const onOpen = vi.fn();
     const onOpenEngine = vi.fn();
-    const mounted = render(<ToolsOffered paused onOpenEngine={onOpenEngine} />);
+    const mounted = render(<ToolsOffered held={{ goal: 'rotate left', express: true, onOpen }} onOpenEngine={onOpenEngine} />);
     await send(mounted.container);
+    fireEvent.click(expectOnePausedAnswer());
+    expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpenEngine).not.toHaveBeenCalled();
-    expect(visibleOccurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
-    expect(occurrences(ASK_COPY.engineReply)).toBe(0);
-    expect(occurrences('optional image engine')).toBe(0);
-    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
-    expect(buttons).toHaveLength(1);
-    fireEvent.click(buttons[0]!);
-    expect(onOpenEngine).toHaveBeenCalledWith('rotate left');
   });
 
-  it('editor tools offered, not paused: the engine sentence stays (control)', async () => {
-    const mounted = render(<ToolsOffered paused={false} onOpenEngine={vi.fn()} />);
+  it('editor tools offered, nothing held: the engine sentence stays (control)', async () => {
+    const mounted = render(<ToolsOffered held={null} />);
     await send(mounted.container);
     expect(occurrences(ASK_COPY.engineReply)).toBeGreaterThan(0);
-    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
-  });
-
-  it('a declined removal: the paused line once, and Open in engine retries with the words', async () => {
-    const onOpenEngine = vi.fn();
-    const mounted = render(<DeclinedRemoval paused onReviewDeclinedRemoval={vi.fn()} onOpenEngine={onOpenEngine} />);
-    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
-    for (let i = 0; i < 6; i += 1) await act(async () => {});
-    expect(visibleOccurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
-    const buttons = screen.getAllByRole('button', { name: ASK_COPY.openInEngine });
-    expect(buttons).toHaveLength(1);
-    fireEvent.click(buttons[0]!);
-    expect(onOpenEngine).toHaveBeenCalledWith('Remove the red promotional text');
-  });
-
-  it('a declined removal, not paused: no paused line (control)', async () => {
-    const mounted = render(<DeclinedRemoval paused={false} onReviewDeclinedRemoval={vi.fn()} />);
-    fireEvent.click(mounted.container.querySelector('form button[type="submit"]')!);
-    for (let i = 0; i < 6; i += 1) await act(async () => {});
     expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
   });
 });

@@ -54,16 +54,19 @@ export function engineProviderOutcome(view: GeneralImageTaskView | null | undefi
 
 let current = EMPTY;
 let pausedUntil = 0;
+/** The same deadline on the monotonic clock: a wall clock set back can neither drop the pause nor stretch it. */
+let monotonicUntil = 0;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of listeners) listener(); };
+const monotonicNow = () => globalThis.performance.now();
 /**
- * Read from the clock each time, never from a stored flag: a tripped streak pauses for `pauseMs` from its newest
- * failure, and a wall clock set back can never stretch what is left beyond `pauseMs`.
+ * Read from the clocks each time, never from a stored flag. A tripped streak pauses until `pauseMs` after its newest
+ * failure on both clocks: the wall clock (a sleep or a clock set forward ends it) and the monotonic clock fixed when it
+ * tripped (a wall clock set back neither drops it nor keeps it past `pauseMs`).
  */
-function pausedAt(now: number): boolean {
-  const remaining = pausedUntil - now;
-  return current.paused && remaining > 0 && remaining <= ENGINE_FAIL_FAST.pauseMs;
+function pausedAt(now: number, monotonic: number): boolean {
+  return current.paused && now < pausedUntil && monotonic < monotonicUntil;
 }
 /**
  * The timer is only a nudge for `useSyncExternalStore` readers. It is cleared and set again on each change, and when it
@@ -73,18 +76,21 @@ function nudge() {
   if (expiry !== null) clearTimeout(expiry);
   expiry = null;
   const now = Date.now();
-  if (!pausedAt(now)) return;
+  const monotonic = monotonicNow();
+  if (!pausedAt(now, monotonic)) return;
   expiry = setTimeout(() => {
     expiry = null;
-    if (pausedAt(Date.now())) nudge();
+    if (pausedAt(Date.now(), monotonicNow())) nudge();
     else notify();
-  }, Math.max(1, pausedUntil - now));
+  }, Math.max(1, Math.min(pausedUntil - now, monotonicUntil - monotonic)));
 }
 function apply(event: EngineFailFastEvent) {
   const next = nextEngineFailFastState(current, event);
   if (next.paused === current.paused && next.failures.length === current.failures.length && next.failures.every((at, index) => at === current.failures[index])) return;
   current = next;
   pausedUntil = next.paused ? next.failures[next.failures.length - 1]! + ENGINE_FAIL_FAST.pauseMs : 0;
+  // What is left of the pause, never more than `pauseMs` (a failure stamped after now reads as a clock set back).
+  monotonicUntil = next.paused ? monotonicNow() + Math.min(ENGINE_FAIL_FAST.pauseMs, Math.max(0, pausedUntil - Date.now())) : 0;
   nudge();
   notify();
 }
@@ -94,7 +100,7 @@ export const engineFailFastGuard = {
   recordFailure(at: number = Date.now()) { apply({ kind: 'failure', at }); },
   recordSuccess() { apply({ kind: 'success' }); },
   clear() { apply({ kind: 'clear' }); },
-  isPaused(): boolean { return pausedAt(Date.now()); },
+  isPaused(): boolean { return pausedAt(Date.now(), monotonicNow()); },
   subscribe(listener: () => void): () => void {
     listeners.add(listener);
     return () => { listeners.delete(listener); };

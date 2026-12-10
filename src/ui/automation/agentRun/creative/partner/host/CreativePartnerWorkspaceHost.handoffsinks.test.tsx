@@ -1,0 +1,345 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
+import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
+import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { ENGINE_FAIL_FAST_COPY, engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
+import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
+import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+
+type CanvasEngine = NonNullable<CanvasActions['generalImage']>;
+const effects = vi.hoisted(() => ({
+  createSession: vi.fn(),
+  discover: vi.fn(async () => {}),
+  capture: vi.fn<CanvasEngine['capture']>(async () => null),
+  propose: vi.fn<GeneralImageWorkerPort['propose']>(),
+  experiment: vi.fn<GeneralImageWorkerPort['experiment']>(),
+  imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(),
+  log: [] as string[],
+  seen: new Set<string>(),
+}));
+
+const status: GeneralImageWorkerStatus = {
+  version: GENERAL_IMAGE_PROTOCOL, workerId: 'sinks-repro', runtime: 'ready',
+  provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true,
+  modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+};
+vi.mock('./afterNextPaint', () => ({ afterNextPaint: (work: () => void) => work() }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
+  return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: effects.discover } };
+});
+vi.mock('@/lib/automation/generalImage/client', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/generalImage/client')>();
+  return {
+    ...actual,
+    createGeneralImageWorkerClient: (): GeneralImageWorkerPort => ({
+      status: async () => status,
+      deliveryGateStatus: async () => ({
+        version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1,
+      }),
+      propose: effects.propose, experiment: effects.experiment, imageEdit: effects.imageEdit, cancel: vi.fn(async () => {}),
+    }),
+  };
+});
+vi.mock('@/ui/canvas/CanvasActionsContext', () => {
+  const actions = {
+    createCreativePartnerSession: effects.createSession, sampleMergedPixels: () => null,
+    generalImage: { capture: effects.capture },
+  };
+  return { useCanvasActions: () => actions };
+});
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry')>();
+  return { GeneralImageTaskEntry: (props: Parameters<typeof actual.GeneralImageTaskEntry>[0]) => {
+    // Each request once, in the order the host made it: the hand-offs a send ends in.
+    const record = (kind: string, request: { id: number; goal: string; localUpscale?: true } | null | undefined) => {
+      if (!request || effects.seen.has(`${kind}:${request.id}`)) return;
+      effects.seen.add(`${kind}:${request.id}`);
+      effects.log.push(`${kind}:${request.goal}${request.localUpscale ? ':local-upscale' : ''}`);
+    };
+    record('open', props.openRequest);
+    record('express', props.expressRequest);
+    record('continue', props.continueRequest);
+    return <actual.GeneralImageTaskEntry {...props} />;
+  } };
+});
+vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
+
+function RegisteredTools() {
+  const registry = useEditorCommandRegistry();
+  useLayoutEffect(() => registry.registerCommands([
+    { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+    { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+    { id: 'rotate', title: 'Rotate Layer 90° CCW', group: 'Layer', enabled: true, run: vi.fn() },
+  ]).release, [registry]);
+  return null;
+}
+
+function realSession(photo: ReturnType<typeof createBlankDocument>, options?: { declineText?: string }) {
+  const source = { ...creativeAssignmentSourceFixtureV1(), documentId: photo.id, width: photo.width, height: photo.height };
+  let branch = 0;
+  const controller = createCreativeAssignmentCoordinatorV1({
+    sessionId: 'sinks-session',
+    assignmentId: 'sinks-a1',
+    source: null,
+    graph: null,
+    coverage: {
+      getSnapshot: () => ({ allowanceId: null, status: 'none', requestsSpent: 0, requestsLimit: 0, modelAttemptsSpent: 0, modelAttemptsLimit: 0,
+        automaticRevisionsSpent: 0, automaticRevisionsLimit: 0, activeMillisecondsSpent: 0, activeMillisecondsLimit: 0, expiresAt: null }),
+      admit: () => ({ code: 'admitted' }),
+      revoke: () => {},
+      continue: () => ({ code: 'covered' }),
+    },
+    stages: {
+      observe: async request => ({ code: 'observed', source: request.attempt.source }),
+      interpret: async request => options?.declineText && request.text === options.declineText
+        ? { code: 'refused', reason: 'mark-removal-not-isolated' } : interpretCreativeAssignmentLocallyV1(request),
+      propose: async request => {
+        if (!request.brief.clauses.some(clause => clause.support === 'executable')) return { code: 'refused', reason: 'unsupported' };
+        const draft = await createCreativeAssignmentDraftV1({ assignmentId: request.attempt.assignmentId, branchId: `b-${++branch}`,
+          parentBranchId: request.attempt.parentBranchId, intentRevision: request.attempt.intentRevision, graph: request.graph });
+        return draft ? { code: 'proposed', drafts: [draft] } : { code: 'refused', reason: 'invalid-input' };
+      },
+      render: async request => {
+        const frame = { frameId: `f-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+          attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' as const };
+        const evidence = { evidenceId: `proof-${request.attempt.attemptId}`, binding: { attempt: request.attempt, branchId: frame.branchId,
+          graphDigest: frame.graphDigest, frameId: frame.frameId, renderGeneration: frame.renderGeneration, quality: 'exact' as const,
+          contextManifestDigest: null }, clauseIds: [], channel: 'mechanical' as const, kind: 'native-operations' as const,
+          status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null };
+        return { code: 'draft-ready', draft: request.draft, frame, evidence: [evidence] };
+      },
+      evaluate: async request => ({ code: 'evaluated', evaluation: {
+        disposition: request.currentDraft?.graphDigest === request.draft.graphDigest ? 'no-change' : 'present',
+        branchId: request.draft.branchId, clauseIds: [], evidence: request.evidence } }),
+      showRetained: async request => {
+        const frame = { frameId: `f-${request.attempt.attemptId}`, branchId: request.draft.branchId, graphDigest: request.draft.graphDigest,
+          attempt: request.attempt, renderGeneration: request.attempt.source.rendererGeneration, quality: 'exact' as const };
+        return { code: 'draft-ready', draft: request.draft, frame, evidence: [] };
+      },
+      dismissPreview: () => {},
+      release: () => {},
+    },
+  });
+  const prepareReviewIfReady = () => {
+    const current = controller.client.getView();
+    if (!current.currentDraft || !current.displayedFrame || !current.source || current.publicationReview || current.execution !== 'idle') return;
+    controller.host.notify({
+      type: 'publication-review-prepared',
+      review: {
+        reviewId: `review-${current.currentDraft.branchId}`,
+        branchId: current.currentDraft.branchId,
+        graphDigest: current.currentDraft.graphDigest,
+        source: current.source,
+        finalFrameId: current.displayedFrame.frameId,
+        proofDigests: ['d'.repeat(64)],
+        destination: 'active-document',
+        count: 1,
+      },
+    });
+  };
+  controller.client.subscribe(() => queueMicrotask(prepareReviewIfReady));
+  const recovery = Object.freeze({ retirement: null, busy: false, failure: null, notice: null });
+  const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
+  const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
+  const admitSource = vi.fn(async () => {
+    controller.host.notify({ type: 'source-changed', source });
+    const res = controller.client.dispatch({ type: 'reconcile-source', source });
+    return res.code === 'refused' ? res : { code: 'admitted' as const };
+  });
+  const session: CreativePartnerCanvasSessionV1 = {
+    client: controller.client,
+    getTasteReview: () => null,
+    reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
+    context: {
+      admission: { begin: () => null },
+      recovery: { getView: () => recovery, subscribe: () => () => undefined, startFresh: async () => false },
+      getConsumed: () => null, install: () => false, invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null,
+    },
+    demonstration: createCreativePartnerDemonstrationAdapterV1({
+      native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false,
+      assignment: controller,
+    }),
+    provider: { getView: () => provider, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: () => false, cancel: vi.fn() },
+    protection: { getView: () => protection, subscribe: () => () => undefined, protect: async () => false, proposeUpdate: async () => false, acceptUpdate: async () => false, cancelUpdate: vi.fn(), release: () => false },
+    admitSource,
+    keep: async review => ({ code: 'refused', reviewId: review.reviewId, reason: 'publication-refused' }),
+    createRegionReview: () => null, markRegion: async () => false, cancelRegionReview: vi.fn(), cancelRegionMark: () => false,
+    dispose: vi.fn(),
+  };
+  effects.createSession.mockResolvedValue(session);
+  return { controller };
+}
+
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+
+afterEach(() => {
+  cleanup();
+  engineFailFastGuard.clear();
+  generalImageSessionSetup.clear();
+  resetAskAreaState();
+  useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
+  useEditorStore.setState({ document: null, hubOpen: false });
+  useEditorStore.getState().clearHistory();
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null, editorAskBeforeHub: null, hubAskTransientLeaseCount: 0, automatic: false, surface: 'legacy', editorPanelsVisible: false, open: false });
+  useLibraryStore.setState({ projects: [] });
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+  effects.log.length = 0;
+  effects.seen.clear();
+});
+
+
+const pause = () => {
+  engineFailFastGuard.recordFailure();
+  engineFailFastGuard.recordFailure();
+  engineFailFastGuard.recordFailure();
+};
+const occurrences = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
+const token = 'a'.repeat(64);
+const remembered = {
+  pairingAddress: `http://127.0.0.1:48732/#${token}`, sharePreviews: true, maxModelCostMicros: 900_000,
+  pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null,
+} as const;
+
+/** One request family from review rounds 1-3: how the photo, engine and area are set up, and the words sent. */
+type Family = Readonly<{
+  name: string;
+  engine: 'remembered' | 'offered';
+  words: readonly string[];
+  size?: readonly [number, number];
+  brushed?: boolean;
+  declineText?: string;
+  /** Ask took the send and made the hand-off itself (its automatic open or declined-removal review), not the host. */
+  viaAsk?: true;
+}>;
+/** The sink each family's unpaused send ends in (checked by each family's test). */
+const FAMILY_SINKS: string[] = [];
+const FAMILIES: readonly Family[] = [
+  { name: 'removal', engine: 'remembered', words: ['Remove the logo'], viaAsk: true },
+  { name: 'marked-area removal', engine: 'remembered', words: ['Remove this'], size: [4, 1], brushed: true, declineText: 'Remove this', viaAsk: true },
+  { name: 'glass', engine: 'remembered', words: ['Make the glass look realistic'] },
+  { name: 'compound perspective (crop)', engine: 'remembered', words: ['Straighten the verticals and crop to 1200 × 900'], size: [1600, 1200] },
+  { name: 'compound perspective (tone)', engine: 'remembered', words: ['Fix the perspective and brighten the photo.'], size: [1600, 1200] },
+  { name: 'express', engine: 'remembered', words: ['Put it on a beach'] },
+  { name: 'auto-open', engine: 'remembered', words: ['Make it brighter', 'Put it on a beach'], viaAsk: true },
+  { name: 'editor-tools', engine: 'remembered', words: ['rotate left'] },
+  { name: 'editor-tools, offered', engine: 'offered', words: ['rotate left'] },
+  { name: 'offer without a remembered setup', engine: 'offered', words: ['Put it on a beach'] },
+];
+
+/**
+ * The engine requests the send ended in, in order, each with its kind (review `open`, `express` or `continue`) and goal.
+ * The engine's panel acts on these props alone, so equal requests mean equal behaviour; what the panel then shows is
+ * left out because its lazy parts load on their own timing.
+ */
+const handOffs = () => [...effects.log];
+/** Whether anything began a run: the photo captured for a send, or the provider called. */
+const started = () => effects.capture.mock.calls.length > 0 || effects.propose.mock.calls.length > 0;
+/** Lets the engine's panel load and act on a request (its parts load lazily), so a started run would show. */
+async function settle(times = 12) {
+  for (let i = 0; i < times; i += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+}
+async function run(family: Family, paused: boolean) {
+  const [width, height] = family.size ?? [100, 100];
+  const photo = createBlankDocument(width, height, 'Product');
+  if (family.brushed) {
+    const asset: GeneralImageAsset = {
+      id: 'source', name: 'Product.png', role: 'source',
+      ...encodeGeneralImagePixels(4, 1, new Uint8Array([60, 70, 80, 255, 60, 70, 80, 255, 60, 70, 80, 255, 60, 70, 80, 255]))!,
+    };
+    effects.capture.mockResolvedValue({ binding: { documentId: photo.id, revision: photo.revision, generation: 1 }, sourceKey: 's1', asset });
+  }
+  effects.propose.mockRejectedValue(new Error('no provider in tests'));
+  useEditorStore.setState({ document: photo });
+  if (family.brushed) setAskMarkedArea({ documentId: photo.id, revision: photo.revision, width, height }, new Float32Array(width * height).fill(0.8));
+  if (family.engine === 'remembered') generalImageSessionSetup.set(remembered);
+  else generalImageSessionSetup.offer(token);
+  realSession(photo, family.declineText ? { declineText: family.declineText } : undefined);
+  render(<EditorCommandRegistryProvider><TooltipProvider>
+    <RegisteredTools />
+    <CreativePartnerWorkspaceHost active presentation="column" />
+  </TooltipProvider></EditorCommandRegistryProvider>);
+  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  for (const [index, words] of family.words.entries()) {
+    // The pause starts just before the last send, so an earlier one sets the scene the same way in both runs.
+    if (paused && index === family.words.length - 1) pause();
+    fireEvent.change(composer, { target: { value: words } });
+    fireEvent.click(composer.closest('form')!.querySelector('button[type="submit"]')!);
+    await settle();
+  }
+}
+function reset() {
+  cleanup();
+  engineFailFastGuard.clear();
+  generalImageSessionSetup.clear();
+  resetAskAreaState();
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
+  useEditorStore.setState({ document: null, hubOpen: false });
+  useEditorStore.getState().clearHistory();
+  vi.clearAllMocks();
+  effects.log.length = 0;
+  effects.seen.clear();
+}
+
+describe('the pause holds only at the sinks: a paused send then Open in engine is the unpaused send (fix round 3)', () => {
+  for (const family of FAMILIES) {
+    it(family.name, async () => {
+      await run(family, false);
+      // Every family hands off once unpaused, through the route the review rounds named.
+      const unpaused = handOffs();
+      expect(unpaused).toHaveLength(1);
+      FAMILY_SINKS.push(unpaused[0]!.split(':')[0]!);
+      if (family.viaAsk) expect(document.body.textContent).toContain(`“${family.words.at(-1)!}”`);
+      reset();
+
+      await run(family, true);
+      await settle(20);
+      // While paused, nothing reaches the engine's panel and no run starts.
+      expect(handOffs()).toEqual([]);
+      expect(started()).toBe(false);
+      // The one paused line, once, with one Open in engine carrying the hand-off's express flag.
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
+      expect(block.dataset.express).toBe(String(unpaused.some(entry => entry.startsWith('express:'))));
+      expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })).toHaveLength(1);
+      fireEvent.click(block.querySelector('button')!);
+      await settle();
+      // The click makes the hand-off the unpaused send made, and is the retry.
+      expect(handOffs()).toEqual(unpaused);
+      expect(engineFailFastGuard.isPaused()).toBe(false);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+    });
+  }
+
+  it('between them the families reach both kinds of sink a send can end in: the review and an express send', () => {
+    // The third kind, a continuation of a kept engine result, goes through the same helper; it needs a kept result.
+    expect(new Set(FAMILY_SINKS)).toEqual(new Set(['open', 'express']));
+  });
+});

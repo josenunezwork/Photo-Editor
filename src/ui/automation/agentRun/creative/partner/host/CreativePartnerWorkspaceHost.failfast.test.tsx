@@ -199,7 +199,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     expect(screen.queryByTestId('engine-task')).toBeNull();
   });
 
-  it('hands the same request to Ask instead of the engine while paused (no silent express start)', async () => {
+  it('holds the express hand-off its unpaused send makes, behind the one paused line (no silent express start; fix round 3)', async () => {
     installSession();
     pause();
     generalImageSessionSetup.set(remembered);
@@ -207,8 +207,10 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     mount();
     await submit('Put it on a beach');
     expect(screen.queryByTestId('engine-task')).toBeNull();
-    // Ask's own route took it: the request shows in Ask's conversation, and the pause holds.
-    expect(document.body.textContent).toContain('“Put it on a beach”');
+    // The route is the unpaused one (Ask never sees the send); only its hand-off waits, flagged express.
+    expect(document.body.textContent).not.toContain('“Put it on a beach”');
+    expect((document.body.textContent ?? '').split(ENGINE_FAIL_FAST_COPY.paused).length - 1).toBe(1);
+    expect(document.querySelector('[data-ask-engine-paused]')?.getAttribute('data-express')).toBe('true');
     expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 

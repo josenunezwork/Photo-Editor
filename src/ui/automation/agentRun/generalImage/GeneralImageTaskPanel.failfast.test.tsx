@@ -402,7 +402,8 @@ describe('readers see the pause lift however the timer runs (fix round 2, carbon
     expect(screen.getByTestId('paused').textContent).toBe('true');
     let now = start - 60 * 60_000;
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-    expect(engineFailFastGuard.isPaused()).toBe(false);
+    // Capped, not dropped (fix round 3): the clock set back keeps the pause until a minute after the failures.
+    expect(engineFailFastGuard.isPaused()).toBe(true);
     act(() => { vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs + 10); now += ENGINE_FAIL_FAST.pauseMs + 10; });
     clock.mockRestore();
     expect(screen.getByTestId('paused').textContent).toBe('false');
