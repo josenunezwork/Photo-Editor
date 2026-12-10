@@ -96,7 +96,7 @@ function harness() {
     selection: null,
   });
   const revisionOf = (id: string) => revisions.get(id) ?? 0;
-  const capture = () => checkpoint.capture(gl, targets, revisionOf, MAX_BYTES);
+  const capture = (maxBytes = MAX_BYTES) => checkpoint.capture(gl, targets, revisionOf, maxBytes);
   /** Region edit as the compositor reports it: note the region, then advance the revision. */
   const regionEdit = (id: string, kind: 'layer' | 'mask', rect: { x: number; y: number; w: number; h: number }, value: number) => {
     const resource = resources.get(id)!;
@@ -272,5 +272,42 @@ describe('incremental context checkpoint', () => {
     const next = await h.capture();
     expect(next.stats).toEqual({ bytesRead: 4 * 4 * 4 * 2, texturesKept: 1, texturesPatched: 0, texturesRead: 1 });
     h.expectEqualsFullCapture(next.snapshot);
+  });
+
+  it('holds 8-bit-exact colour at 4 B/px, upgrades it on a non-exact region edit, and counts the actual bytes', async () => {
+    const h = harness();
+    const exact = fakeTexture(8, 6);
+    for (let index = 0; index < exact.pixels.length; index += 1) exact.pixels[index] = (index % 256) / 255;
+    h.resources.set('photo', { texture: exact });
+    h.resources.set('filtered', { texture: fakeTexture(8, 6) });
+
+    const first = await h.capture();
+    expect(first.snapshot.resources.map((resource) => resource.source.storage)).toEqual(['rgba16f-u8', 'rgba16f-half']);
+    expect(first.snapshot.byteLength).toBe(LAYER_BYTES / 2 + LAYER_BYTES);
+    h.expectEqualsFullCapture(first.snapshot);
+
+    h.regionEdit('photo', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 64 / 255);
+    const stillExact = await h.capture();
+    expect(stillExact.stats.texturesPatched).toBe(1);
+    expect(stillExact.snapshot.resources[0]!.source.storage).toBe('rgba16f-u8');
+    h.expectEqualsFullCapture(stillExact.snapshot);
+
+    h.regionEdit('photo', 'layer', { x: 1, y: 1, w: 2, h: 2 }, 0.3);
+    const upgraded = await h.capture();
+    expect(upgraded.stats.texturesPatched).toBe(1);
+    expect(upgraded.snapshot.resources[0]!.source.storage).toBe('rgba16f-half');
+    expect(upgraded.snapshot.byteLength).toBe(2 * LAYER_BYTES);
+    h.expectEqualsFullCapture(upgraded.snapshot);
+  });
+
+  it('refuses whole, keeping no pixels, when the actual total passes the limit after readback', async () => {
+    const h = harness();
+    h.resources.set('a', { texture: fakeTexture(8, 6) });
+    h.resources.set('b', { texture: fakeTexture(8, 6) });
+    // The targets' floor (half of LAYER_BYTES each) fits; the non-exact layers' half bits do not.
+    await expect(h.capture(2 * LAYER_BYTES - 1)).rejects.toThrow(/configured limit/);
+    const next = await h.capture();
+    expect(next.stats.texturesRead).toBe(2);
+    expect(next.snapshot.byteLength).toBe(2 * LAYER_BYTES);
   });
 });

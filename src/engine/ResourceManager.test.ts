@@ -9,6 +9,8 @@ import {
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
+import { checkedRawTextureSnapshotByteLength, HALF_BITS_OF_BYTE, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
+import { CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES } from '@/ui/canvas/snapshot/snapshotEncode';
 import { planRegionTileHistoryFromRects } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -759,14 +761,87 @@ describe('ResourceManager raw recovery snapshots', () => {
     expect(snapshotArrays(roundTrip)).toEqual(snapshotArrays(snapshot));
   });
 
-  it('fails the aggregate bound before performing any GPU readback', () => {
+  it('fails the aggregate floor before performing any GPU readback', () => {
     const harness = fakeGlHarness();
     const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
     manager.createLayerTexture('layer', 2, 1);
     manager.createMaskTexture('layer', 2, 1);
 
-    // 2 px of half-bit colour (16 B) + 2 px of RGBA8 mask (8 B) = 24 stored bytes.
-    expect(() => manager.captureSnapshot(23)).toThrow(/configured limit/);
+    // Floor: 2 px of colour at its 8-bit size (8 B) + 2 px of RGBA8 mask (8 B) = 16 stored bytes.
+    expect(() => manager.captureSnapshot(15)).toThrow(/configured limit/);
+    expect(() => manager.residentCheckpointTargets(15)).toThrow(/configured limit/);
+    expect(harness.readPixels).not.toHaveBeenCalled();
+    // The zero layer is 8-bit exact, so the actual total is the floor.
+    expect(manager.captureSnapshot(16).byteLength).toBe(16);
+  });
+
+  it('holds 8-bit-exact colour at 4 B/px, keeps a non-exact layer as half, and restores byte-identical', async () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    // An RGBA16F texture holds half bits; an 8-bit photo's are exactly the codes' halves.
+    const codes = (count: number, seed: number) => Uint16Array.from({ length: count * 4 }, (_, index) => HALF_BITS_OF_BYTE[(index * 29 + seed) % 256]!);
+    for (let layer = 0; layer < 4; layer += 1) {
+      manager.createLayerTexture('layer-' + layer, 3, 2).uploadPixels(codes(6, layer), harness.gl.RGBA, harness.gl.HALF_FLOAT);
+    }
+    manager.uploadMaskData('layer-0', 3, 2, new Float32Array([0, 0.5, 1, 0.25, 0.75, 1]));
+    manager.updateSelectionTexture(3, 2, new Float32Array([0, 0.25, 0.5, 0.75, 1, 1]));
+
+    // 4 x 6 px x 4 B colour + 6 px x 4 B mask + 6 px x 2 B selection; all-half colour would need 4 x 48 + 36 = 228 B.
+    const exactTotal = 4 * 24 + 24 + 12;
+    const snapshot = manager.captureSnapshot(exactTotal);
+    expect(snapshot.byteLength).toBe(exactTotal);
+    expect(snapshot.resources.map((resource) => resource.source.storage)).toEqual(Array(4).fill('rgba16f-u8'));
+    expect(() => manager.captureSnapshot(exactTotal - 1)).toThrow(/configured limit/);
+    const asyncSnapshot = await manager.captureSnapshotAsync(exactTotal);
+    expect(asyncSnapshot.byteLength).toBe(exactTotal);
+    expect(snapshotArrays(asyncSnapshot)).toEqual(snapshotArrays(snapshot));
+
+    const restoredHarness = fakeGlHarness();
+    const restored = new ResourceManager(restoredHarness.gl, floatFormats(restoredHarness.gl));
+    restored.restoreSnapshot(snapshot, exactTotal);
+    const roundTrip = restored.captureSnapshot(exactTotal);
+    expect(roundTrip.byteLength).toBe(exactTotal);
+    expect(snapshotArrays(roundTrip)).toEqual(snapshotArrays(snapshot));
+    // The restored RGBA16F textures hold the same values the originals did, read as plain Float32.
+    for (let layer = 0; layer < 4; layer += 1) {
+      const id = 'layer-' + layer;
+      expect(Array.from(restored.captureLayerResourceSnapshot(id, 1024)!.source.data))
+        .toEqual(Array.from(manager.captureLayerResourceSnapshot(id, 1024)!.source.data));
+    }
+
+    // One value a filter left between codes: that layer alone stays half bits.
+    manager.getTexture('layer-2')!.uploadPixels(Uint16Array.from(codes(6, 2), (bits, index) => (index === 5 ? bits + 1 : bits)), harness.gl.RGBA, harness.gl.HALF_FLOAT);
+    const mixed = manager.captureSnapshot(exactTotal + 24);
+    expect(mixed.resources.map((resource) => resource.source.storage)).toEqual(['rgba16f-u8', 'rgba16f-u8', 'rgba16f-half', 'rgba16f-u8']);
+    expect(mixed.byteLength).toBe(exactTotal + 24);
+    const mixedRestored = new ResourceManager(fakeGlHarness().gl, floatFormats(harness.gl));
+    mixedRestored.restoreSnapshot(mixed, exactTotal + 24);
+    expect(snapshotArrays(mixedRestored.captureSnapshot(exactTotal + 24))).toEqual(snapshotArrays(mixed));
+
+    // Over the cap once the non-exact layer is counted at its real size: refused whole, sync and async.
+    expect(() => manager.captureSnapshot(exactTotal + 23)).toThrow(/configured limit/);
+    await expect(manager.captureSnapshotAsync(exactTotal + 23)).rejects.toThrow(/configured limit/);
+  });
+
+  it('admits a 12 MP x 4-layer 8-bit document (plus a history backup and mask) under the context checkpoint cap', () => {
+    const harness = fakeGlHarness();
+    // No pixel storage: this measures the pre-readback floor only.
+    (harness.gl as unknown as { texImage2D: () => void }).texImage2D = () => undefined;
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    for (const id of ['a', 'b', 'c', 'd', 'history-backup:1']) manager.createLayerTexture(id, 4000, 3000);
+    manager.createMaskTexture('a', 4000, 3000);
+    const cap = CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES;
+    const colour8 = checkedRawTextureSnapshotByteLength(4000, 3000, 'rgba16f-u8', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    const colourHalf = checkedRawTextureSnapshotByteLength(4000, 3000, 'rgba16f-half', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    const mask = 4000 * 3000 * 4;
+    expect(colour8).toBe(48_000_000);
+    // Before: five half-bit colour textures + the mask = 528 MB > 384 MiB, so the checkpoint was refused.
+    expect(5 * colourHalf + mask).toBeGreaterThan(cap);
+    // Now: the floor is admitted, and five 8-bit-exact textures hold 288 MB.
+    expect(manager.residentCheckpointTargets(cap).byteLength).toBe(5 * colour8 + mask);
+    expect(5 * colour8 + mask).toBeLessThanOrEqual(cap);
+    // If one of the four layers is not 8-bit exact the actual total is 336 MB: still under the cap.
+    expect(4 * colour8 + colourHalf + mask).toBeLessThanOrEqual(cap);
     expect(harness.readPixels).not.toHaveBeenCalled();
   });
 

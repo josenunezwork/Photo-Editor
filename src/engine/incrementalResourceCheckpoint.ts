@@ -39,7 +39,11 @@ export interface CheckpointRect {
 }
 
 export interface ResidentCheckpointTargets {
-  /** Bytes a full snapshot of these textures holds; already checked against the caller's limit. */
+  /**
+   * The fewest bytes a full snapshot of these textures can hold (RGBA16F colour
+   * at its exact 8-bit size); already checked against the caller's limit. The
+   * capture checks the actual stored total, known only after readback.
+   */
   readonly byteLength: number;
   readonly resources: ReadonlyArray<{
     readonly id: string;
@@ -230,6 +234,22 @@ export class IncrementalResourceCheckpoint {
       return { witness, snapshot };
     };
 
+    // Actual stored bytes, checked as each texture lands: a colour texture that is not
+    // exact 8-bit holds twice its floor, so the floor check alone does not bound the total.
+    let byteLength = 0;
+    const hold = (bytes: number) => {
+      byteLength += bytes;
+      if (byteLength > maxBytes) {
+        this.cached.clear();
+        throw new Error(
+          'GPU resource snapshot requires at least '
+            + byteLength.toLocaleString('en-US')
+            + ' bytes; the configured limit is '
+            + maxBytes.toLocaleString('en-US')
+            + ' bytes.',
+        );
+      }
+    };
     const next = new Map<string, CachedResource>();
     const resources: CheckpointLayerResourceSnapshot[] = [];
     for (let index = 0; index < started.length; index += 1) {
@@ -249,6 +269,7 @@ export class IncrementalResourceCheckpoint {
         ? await refresh(targetMask, 'resource-mask', previous?.mask, revisionUnchanged, regions, 'mask',
           () => captureRawTextureSnapshotAsync(gl, targetMask, 'resource-mask', maxBytes, signal))
         : null;
+      hold(source.snapshot.data.byteLength + (mask?.snapshot.data.byteLength ?? 0));
       assertUnchanged();
       next.set(before.id, { revision: before.revision, source, mask });
       resources.push({ id: before.id, source: source.snapshot, mask: mask?.snapshot ?? null });
@@ -261,6 +282,7 @@ export class IncrementalResourceCheckpoint {
     if (selection) {
       bytesRead += selection.data.byteLength;
       texturesRead += 1;
+      hold(selection.data.byteLength);
     }
     assertUnchanged();
 
@@ -268,7 +290,7 @@ export class IncrementalResourceCheckpoint {
     // Every captured resource now matches its revision, so earlier runs are spent.
     this.regionRuns.clear();
     return {
-      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength: targets.byteLength, resources, selection },
+      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection },
       stats: { bytesRead, texturesKept, texturesPatched, texturesRead },
     };
   }
