@@ -142,6 +142,20 @@ export function applyOrientation(rgba: Uint8Array, width: number, height: number
   return { rgba: out, width: outWidth, height: outHeight };
 }
 
+/**
+ * Frees a full-size source raster the moment an orientation copy replaced it. `applyOrientation`
+ * returns the same buffer for orientation 1, which stays live. Otherwise the pre-orientation buffer
+ * is dead, and detaching its backing store releases 36-48 MB at 12 MP now instead of at whenever
+ * the next collection runs (it would otherwise sit beside the oriented copy through the render).
+ * Only whole, private ArrayBuffers are detached; a view into a larger or shared buffer is left alone.
+ */
+export function releaseReplacedRaster(source: Uint8Array, upright: { rgba: Uint8Array }, owner: Uint8Array = source): void {
+  if (upright.rgba === source) return;
+  const buffer = owner.buffer;
+  if (!(buffer instanceof ArrayBuffer) || owner.byteOffset !== 0 || owner.byteLength !== buffer.byteLength) return;
+  (buffer as ArrayBuffer & { transfer?: (length?: number) => ArrayBuffer }).transfer?.(0);
+}
+
 export function decodeSource(bytes: Uint8Array): DecodeResult {
   const format = sniffFormat(bytes);
   if (format === null && sniffHeic(bytes)) return { ok: false, reason: HEIC_NEEDS_DECODER };
@@ -168,6 +182,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
     catch { return { ok: false, reason: 'decode-failed: invalid JPEG data' }; }
     const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
     const upright = applyOrientation(decoded.data, decoded.width, decoded.height, orientation);
+    releaseReplacedRaster(decoded.data, upright);
     if (icc.kind === 'rgb-matrix') icc.apply(upright.rgba);
     return {
       ok: true,
@@ -303,10 +318,11 @@ async function decodeProfiledCmykJpeg(bytes: Uint8Array, profileName: string): P
   }
   const rgba = new Uint8Array(output.buffer, output.byteOffset + 8, output.length - 8);
   const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
+  const upright = applyOrientation(rgba, frame.width, frame.height, orientation);
+  releaseReplacedRaster(rgba, upright, output);
   return {
     ok: true,
-    source: { format: 'jpeg', ...applyOrientation(rgba, frame.width, frame.height, orientation),
-      orientation, alphaInput: false, colorProfile: profileName },
+    source: { format: 'jpeg', ...upright, orientation, alphaInput: false, colorProfile: profileName },
   };
 }
 
