@@ -1,0 +1,9 @@
+{
+  "lane": "w-candhash",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+    "src/lib/automation/project/jobs/projectMethodCandidate.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Hashing reuse only: the candidate check hashes the source plane once (witness pixel digest and payload source digest share it), takes the plane digests packing just computed for the same record object, and takes an already-parsed plan; the run worker compresses without per-slice timer waits. Same digest values, same refusals, same stored bytes, same record shape (projectMethodCandidate.hashOnce.test.ts, projectMethodCandidateCodec.workerFeed.test.ts)."
+}

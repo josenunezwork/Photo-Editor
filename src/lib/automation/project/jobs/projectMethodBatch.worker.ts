@@ -16,7 +16,7 @@ import type {
 } from './projectMethodBatchProtocol';
 import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
 import { encodeStoredCandidate, encodedCandidateTransfers } from './projectMethodCandidateCodec';
-import { createMethodCandidateRecord, materializeProjectMethodCandidate, validateMethodCandidate } from './projectMethodCandidate';
+import { materializeProjectMethodCandidate, packMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
@@ -85,7 +85,9 @@ function request<T extends ProjectMethodWorkerCallValue>(call: ProjectMethodWork
 
 async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' }>): Promise<ProjectMethodWorkerResult> {
   if (!config) throw new Error('The method worker has no job.');
-  const { scope, version, proof } = plan ??= await readProjectMethodPlan(config.plan);
+  const planSource = config.plan;
+  const parsedPlan = plan ??= await readProjectMethodPlan(planSource);
+  const { scope, version, proof } = parsedPlan;
   const target = scope.targets[task.ordinal];
   if (!target || target.documentRefId !== task.source.id) throw new Error('The method worker target is invalid.');
   const expected = projectMethodSource(target);
@@ -144,13 +146,16 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
   if (prepared.kind !== 'passed') return prepared;
   try {
     const { jobId, plan: expectedPlan } = config;
-    const record = await measureProjectMethodTiming('prepare.pack-candidate',
-      () => createMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
-    if (!await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record))) {
+    const { record, digests } = await measureProjectMethodTiming('prepare.pack-candidate',
+      () => packMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
+    // The record was packed just above on this thread: its plane digests and the parsed plan are reused, not recomputed.
+    if (!await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record, {
+      packed: digests, ...(expectedPlan === planSource ? { parsedPlan } : {}),
+    }))) {
       return { kind: 'skip', reason: COPY.storageRefused };
     }
     // Compress here, off the main thread; a compression failure refuses the photo like any other packing failure.
-    const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record));
+    const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record, { yieldBetweenSlices: false }));
     return { kind: 'candidate', record, stored };
   } catch {
     return { kind: 'skip', reason: COPY.storageRefused };
