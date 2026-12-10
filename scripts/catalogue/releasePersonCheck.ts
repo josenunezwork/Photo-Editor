@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from 'node:child_process';
+import { freemem } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -157,9 +158,10 @@ export function openReleasePersonReader(input: string, method: unknown): Release
   return {
     async read(source) {
       try {
+        // The file first: a photo that cannot be read fails on its own account, before any model is loaded.
+        const bytes = new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2));
         const { ports } = await (opened ??= open());
-        const decoded = await decodeSourceSrgb(new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2)),
-          () => decoder ??= startBrowserColorDecoder());
+        const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         return await readReleasePerson(decoded.source, ports);
       } catch (error) {
@@ -174,13 +176,22 @@ export function openReleasePersonReader(input: string, method: unknown): Release
 
 type WorkerRequest = { readonly type: 'read'; readonly input: string; readonly method: unknown; readonly source: string };
 
-/** The same reader in a child process, started on first read and started again if it exits. */
-export function forkReleasePersonReader(input: string, method: unknown): ReleasePersonReader {
+const forkPersonWorker = () => fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
+  [fileURLToPath(import.meta.url), '--release-person-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
+
+/** A worker that exits this many times running without one answer is not started again: each start costs 35-45 s. */
+export const RELEASE_PERSON_WORKER_EXITS = 2;
+
+/**
+ * The same reader in a child process, started on first read and started again if it exits. After
+ * `RELEASE_PERSON_WORKER_EXITS` exits in a row with no answer between them, every later photo is `unavailable` at once.
+ */
+export function forkReleasePersonReader(input: string, method: unknown, start: () => ChildProcess = forkPersonWorker): ReleasePersonReader {
   let child: ChildProcess | undefined;
   let exited: Promise<void> = Promise.resolve();
+  let exits = 0;
   const launch = () => {
-    const started = fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-      [fileURLToPath(import.meta.url), '--release-person-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
+    const started = start();
     exited = new Promise<void>(resolve => {
       started.once('exit', () => resolve());
       if (started.pid === undefined) started.once('error', () => resolve());
@@ -189,13 +200,17 @@ export function forkReleasePersonReader(input: string, method: unknown): Release
   };
   return {
     async read(source) {
-      if (!child?.connected) { await exited; child = launch(); }
+      if (!child?.connected) {
+        if (exits >= RELEASE_PERSON_WORKER_EXITS) return unavailable(new Error('person-check-worker-exited'));
+        await exited;
+        child = launch();
+      }
       const worker = child;
       return new Promise<ReleasePersonReading>(resolve => {
         const cleanup = () => { worker.off('message', message); worker.off('disconnect', gone); worker.off('error', failed); };
-        const message = (reading: ReleasePersonReading) => { cleanup(); resolve(reading); };
-        const gone = () => { cleanup(); resolve(unavailable(new Error('person-check-worker-exited'))); };
-        const failed = (cause: Error) => { cleanup(); resolve(unavailable(cause)); };
+        const message = (reading: ReleasePersonReading) => { exits = 0; cleanup(); resolve(reading); };
+        const gone = () => { exits++; cleanup(); resolve(unavailable(new Error('person-check-worker-exited'))); };
+        const failed = (cause: Error) => { exits++; cleanup(); resolve(unavailable(cause)); };
         worker.once('message', message); worker.once('disconnect', gone); worker.once('error', failed);
         worker.send({ type: 'read', input, method, source } satisfies WorkerRequest, cause => { if (cause) failed(cause); });
       });
@@ -207,12 +222,26 @@ export function forkReleasePersonReader(input: string, method: unknown): Release
   };
 }
 
+/** Past 4 workers the check gains little: 165 photos took 221 s on 4 and 203 s on 8. */
+export const RELEASE_PERSON_MAX_WORKERS = 4;
+/** One worker's own person model, object model and SAM 3.1 child: 10,600 MB peak across 4 workers, rounded up. */
+const RELEASE_PERSON_WORKER_BYTES = 2.75 * 1024 ** 3;
+
 /**
- * The release's person check over the originals about to be released, on up to `jobs` worker processes (the release's
- * --jobs, itself bounded by cores and memory unless given). One job, or one photo, reads in this process.
+ * Person-check workers for `count` photos: the release's --jobs, at most `RELEASE_PERSON_MAX_WORKERS`, and no more than
+ * fit the memory free now after 1 GiB of headroom. --jobs is sized for Method's workers, which are smaller.
+ */
+export function releasePersonWorkerCount(jobs: number, count: number, available = process.availableMemory?.() ?? freemem()): number {
+  const fit = Math.floor((available - 1024 ** 3) / RELEASE_PERSON_WORKER_BYTES);
+  return Math.max(1, Math.min(jobs, count, RELEASE_PERSON_MAX_WORKERS, fit));
+}
+
+/**
+ * The release's person check over the originals about to be released, on `releasePersonWorkerCount` worker processes.
+ * One worker, or one photo, reads in this process.
  */
 export function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1) {
-  const workers = Math.max(1, Math.min(jobs, sources.length));
+  const workers = releasePersonWorkerCount(jobs, sources.length);
   return runReleasePersonPool(sources, workers, workers === 1
     ? () => openReleasePersonReader(input, method) : () => forkReleasePersonReader(input, method));
 }

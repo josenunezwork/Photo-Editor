@@ -1,8 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { fork } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { forkReleasePersonReader, runReleasePersonPool, type ReleasePersonReader, type ReleasePersonReading } from './releasePersonCheck';
+import { forkReleasePersonReader, releasePersonWorkerCount, RELEASE_PERSON_MAX_WORKERS, RELEASE_PERSON_WORKER_EXITS, runReleasePersonPool,
+  type ReleasePersonReader, type ReleasePersonReading } from './releasePersonCheck';
 
 const reading = (source: string): ReleasePersonReading =>
   source.startsWith('p') ? { verdict: 'person', personShare: source.length / 100 } : { verdict: 'clear' };
@@ -65,11 +67,40 @@ describe('release person check pool', () => {
     try {
       const first = await reader.read('missing.jpg');
       expect(first.verdict).toBe('unavailable');
+      // The message names the photo, so a missing model file cannot stand in for it.
       expect(first.error).toMatch(/ENOENT|no such file/i);
+      expect(first.error).toContain('missing.jpg');
       expect((await reader.read('also-missing.jpg')).verdict).toBe('unavailable');
     } finally {
       await reader.close();
       await rm(input, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('caps the workers at four, at the photos, and at what free memory holds', () => {
+    const GIB = 1024 ** 3;
+    expect(releasePersonWorkerCount(8, 165, 64 * GIB)).toBe(RELEASE_PERSON_MAX_WORKERS);
+    expect(releasePersonWorkerCount(2, 165, 64 * GIB)).toBe(2);
+    expect(releasePersonWorkerCount(8, 3, 64 * GIB)).toBe(3);
+    expect(releasePersonWorkerCount(8, 165, 8 * GIB)).toBe(2);
+    expect(releasePersonWorkerCount(8, 165, 1 * GIB)).toBe(1);
+    expect(releasePersonWorkerCount(8, 0, 64 * GIB)).toBe(1);
+  });
+
+  it('stops starting a worker that keeps exiting without an answer', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'release-person-crash-'));
+    const crash = join(dir, 'crash.mjs');
+    await writeFile(crash, "process.on('message', () => process.exit(1));\n");
+    let starts = 0;
+    const reader = forkReleasePersonReader(dir, null, () => { starts++; return fork(crash, [], { serialization: 'advanced' }); });
+    try {
+      for (let photo = 0; photo < 5; photo++) {
+        expect(await reader.read(photo + '.jpg')).toEqual({ verdict: 'unavailable', error: 'person-check-worker-exited' });
+      }
+      expect(starts).toBe(RELEASE_PERSON_WORKER_EXITS);
+    } finally {
+      await reader.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

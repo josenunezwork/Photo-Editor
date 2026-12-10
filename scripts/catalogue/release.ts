@@ -98,9 +98,9 @@ const dependencies: ReleaseDependencies = {
     return runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, send: sendPaidOutlineViaAiKeys, log: line => console.error(line) });
   },
   personCheck: async options => {
-    const { runReleasePersonCheck } = await import('./releasePersonCheck');
+    const { runReleasePersonCheck, releasePersonWorkerCount } = await import('./releasePersonCheck');
     const started = performance.now();
-    console.error(`Person check: ${options.sources.length} photo(s) about to be released, ${Math.min(options.jobs, options.sources.length)} worker(s).`);
+    console.error(`Person check: ${options.sources.length} photo(s) about to be released, up to ${releasePersonWorkerCount(options.jobs, options.sources.length)} worker(s).`);
     try { return await runReleasePersonCheck(options.input, options.method, options.sources, options.jobs); }
     finally { console.error(`Person check: done in ${((performance.now() - started) / 1000).toFixed(1)} s.`); }
   },
