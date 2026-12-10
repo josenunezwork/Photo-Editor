@@ -1,7 +1,9 @@
+import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { decodeProjectMethodSourceHead, type ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { useMemo, useSyncExternalStore } from 'react';
+import type { ProjectMethodFailureSummary } from './projectMethodFlow';
 
 export type ExportReviewedSelection = (
   keptIds: readonly string[], originalIds: readonly string[], lookName: string, hasTransparency: boolean,
@@ -277,6 +279,13 @@ export function createProjectMethodGroupDecisions(
 
 export type GroupDecisionStore = ReturnType<typeof createProjectMethodGroupDecisions>;
 
+type HoldFailure = Pick<ProjectMethodFailureSummary, 'failures' | 'failedCapability'>;
+
+/** The run's own hold reason for a held row: its first recorded failure token, as the run wrote it (not normalised). */
+export function holdFailureReason(failure: HoldFailure | undefined): string {
+  return failure?.failures[0] ?? failure?.failedCapability?.code ?? '';
+}
+
 /**
  * The one-photo delivery decision that Use the original and Leave it out stand for. Review's card menu and the
  * project page's check strip both record it here, so a photo decided in one place reads as decided in the other
@@ -285,10 +294,13 @@ export type GroupDecisionStore = ReturnType<typeof createProjectMethodGroupDecis
 export function decideOnePhoto(
   store: Pick<GroupDecisionStore, 'setGroupDecision'>,
   jobId: string,
-  row: GroupDecisionRow,
+  row: GroupDecisionRow & { readonly failure?: HoldFailure },
   kind: 'original' | 'left-out',
 ) {
-  return store.setGroupDecision(captureGroupDecision(jobId, 'fix-this-photo', kind === 'original' ? 'original' : 'omit',
+  // The photo's own hold reason, as a closed token (never the raw failure text); the group key when there is none.
+  const held = row.failure ? normalizeHoldReason(holdFailureReason(row.failure)) : 'unknown';
+  const reason = held === 'unknown' ? 'fix-this-photo' : held;
+  return store.setGroupDecision(captureGroupDecision(jobId, reason, kind === 'original' ? 'original' : 'omit',
     [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }]));
 }
 

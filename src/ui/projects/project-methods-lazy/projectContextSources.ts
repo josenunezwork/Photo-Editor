@@ -10,7 +10,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { loadFixes, type LoadedFixes } from '@/ui/projects/projectMethodFixes';
 import { projectMethodFixGroups } from './projectMethodFixGroups';
 import { projectMethodRowsFromItems, type ProjectMethodResultRow } from './projectMethodFlow';
-import { createProjectMethodGroupDecisions, type GroupDecisionStore } from './projectMethodGroupDecisions';
+import { createProjectMethodGroupDecisions, holdFailureReason, type GroupDecisionStore } from './projectMethodGroupDecisions';
 
 /**
  * The person's own decisions after a run of one Look, as `buildProjectContext` events, from the three places they are
@@ -34,10 +34,7 @@ const EDITED_KINDS: readonly ProjectMethodFixKind[] = ['by-hand', 'ask'];
 const sameFixHead = (a: ProjectMethodFixHead, b: ProjectMethodFixHead) =>
   a.tileDocumentId === b.tileDocumentId && a.revisionAtAdd === b.revisionAtAdd && a.versionCount === b.versionCount;
 
-/** The run's own hold reason for a held row: its first recorded failure token, as the run wrote it. */
-function rowHoldReason(row: ProjectMethodResultRow): string {
-  return row.failure?.failures[0] ?? row.failure?.failedCapability?.code ?? '';
-}
+const rowHoldReason = (row: ProjectMethodResultRow) => holdFailureReason(row.failure);
 
 function fixEvents(jobId: string, rows: readonly ProjectMethodResultRow[], fixes: readonly ProjectMethodFix[],
   documents: LibraryProject['documents']): ProjectContextEvent[] {
@@ -101,8 +98,9 @@ export async function readProjectContextEvents(
     runs.push({ job, items, rows: needsRows ? await projectMethodRowsFromItems(items) : [], fixes: jobFixes });
   }
 
-  // A group decision's reason is the run's own hold reason for that photo; the stored Review group key is only the
-  // fallback (a missing row, or a row whose failure maps to nothing), since group keys are Review kinds, not tokens.
+  // A group decision's reason is the run's own hold reason for that photo. The stored reason is the fallback (a missing
+  // row, or a row whose failure maps to nothing): a one-photo decision stores the hold token itself, while a group
+  // decision, or one saved before that, stores Review's group key, which normalises to 'unknown'.
   const rowsByJob = new Map(runs.map(run => [run.job.id, run.rows]));
   for (const record of decisions) {
     const row = rowsByJob.get(record.jobId)
