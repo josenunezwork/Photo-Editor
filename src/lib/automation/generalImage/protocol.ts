@@ -59,7 +59,7 @@ import { GENERAL_IMAGE_REGION_LIMITS } from './regionTypes';
 import { GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageRegionChainProposal, type GeneralImageRegionChainRequest, type GeneralImageRegionChainResult } from './types';
 import { parseGeneralImageRegionOperation, parseGeneralImageRegionPrompt, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
-import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageBrowserGeometryMeasurement, type GeneralImageInspectionRect, type GeneralImageLocalRepairScope, type GeneralImageOpenFindingBox, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
+import { generalImageModelCallCap, isGeneralImageModelCallCap, GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageBrowserGeometryMeasurement, type GeneralImageInspectionRect, type GeneralImageLocalRepairScope, type GeneralImageOpenFindingBox, type GeneralImagePriorOpenFinding, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageImageEditDispatch, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageRegionMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePartialPreview, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementProof, type GeneralImageMethodRequirement, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageVerifiedFacts, type GeneralImageWorkerStatus } from './types';
 
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
 export const GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS = 3;
@@ -981,8 +981,10 @@ export function parseGeneralImageServiceResult(value: unknown): GeneralImageServ
   return { ...result, ...receipt, ...(localCritic ? { localCritic } : {}), ...(pixelLock ? { pixelLock } : {}), ...(workingOutput ? { workingOutput } : {}), ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
 }
 export type GeneralImageServiceStreamEvent =
+  | Readonly<{ kind: 'dispatched'; dispatch: GeneralImageImageEditDispatch }>
   | Readonly<{ kind: 'partial'; partial: GeneralImagePartialPreview }>
-  | Readonly<{ kind: 'result'; result: unknown }>
+  /** `rasters`: worker-cached raster ids announced in-band (a stream's headers are sent before the result exists). */
+  | Readonly<{ kind: 'result'; result: unknown; rasters?: readonly string[] }>
   | Readonly<{ kind: 'error'; status: number; body: unknown }>;
 export function parseGeneralImagePartialPreview(value: unknown, expected?: Readonly<{ width: number; height: number }>): GeneralImagePartialPreview | null {
   const v = readExactDataRecord(value, { required: ['index', 'total', 'pixels'] });
@@ -991,16 +993,53 @@ export function parseGeneralImagePartialPreview(value: unknown, expected?: Reado
   if (!pixels || (expected && (pixels.width !== expected.width || pixels.height !== expected.height))) return null;
   return Object.freeze({ index: v.index, total: v.total, pixels });
 }
+/** The sent pixel size is the provider's canvas, which may magnify a small crop; 8192 covers every reviewed canvas. */
+const MAX_DISPATCH_SENT_EDGE = 8192;
+/** Same coordinate bound as the worker's image disclosure record. */
+const MAX_DISPATCH_COORDINATE = 65_535;
+/**
+ * Closed dispatch fact: the rectangle lies inside the source, and `scope` is 'whole-photo' exactly when it covers the
+ * whole source. Without a source size the rectangle is checked on its own and `scope` is taken as written.
+ */
+export function parseGeneralImageImageEditDispatch(value: unknown, source?: Readonly<{ width: number; height: number }>): GeneralImageImageEditDispatch | null {
+  const v = readExactDataRecord(value, { required: ['rect', 'sentWidth', 'sentHeight', 'provider', 'scope'] });
+  const rect = v ? readExactDataRecord(v.rect, { required: ['x', 'y', 'width', 'height'] }) : null;
+  if (!v || !rect) return null;
+  const { x, y, width, height } = rect;
+  if (!count(x, MAX_DISPATCH_COORDINATE) || !count(y, MAX_DISPATCH_COORDINATE)
+    || !count(width, MAX_DISPATCH_COORDINATE) || width < 1 || !count(height, MAX_DISPATCH_COORDINATE) || height < 1) return null;
+  if (!count(v.sentWidth, MAX_DISPATCH_SENT_EDGE) || v.sentWidth < 1 || !count(v.sentHeight, MAX_DISPATCH_SENT_EDGE) || v.sentHeight < 1) return null;
+  if (v.provider !== 'openai' && v.provider !== 'gemini') return null;
+  if (v.scope !== 'area' && v.scope !== 'whole-photo') return null;
+  if (source) {
+    if (x + width > source.width || y + height > source.height) return null;
+    const whole = x === 0 && y === 0 && width === source.width && height === source.height;
+    if (whole !== (v.scope === 'whole-photo')) return null;
+  }
+  return Object.freeze({
+    rect: Object.freeze({ x, y, width, height }),
+    sentWidth: v.sentWidth, sentHeight: v.sentHeight, provider: v.provider, scope: v.scope,
+  });
+}
 export function parseGeneralImageServiceStreamEvent(value: unknown, expected?: Readonly<{ width: number; height: number }>): GeneralImageServiceStreamEvent | null {
   if (!isExactDataRecord(value)) return null;
+  if (value.kind === 'dispatched') {
+    const v = readExactDataRecord(value, { required: ['kind', 'rect', 'sentWidth', 'sentHeight', 'provider', 'scope'] });
+    const dispatch = v ? parseGeneralImageImageEditDispatch({ rect: v.rect, sentWidth: v.sentWidth, sentHeight: v.sentHeight, provider: v.provider, scope: v.scope }, expected) : null;
+    return dispatch ? { kind: 'dispatched', dispatch } : null;
+  }
   if (value.kind === 'partial') {
     const v = readExactDataRecord(value, { required: ['kind', 'index', 'total', 'pixels'] });
     const partial = v ? parseGeneralImagePartialPreview({ index: v.index, total: v.total, pixels: v.pixels }, expected) : null;
     return partial ? { kind: 'partial', partial } : null;
   }
   if (value.kind === 'result') {
-    const v = readExactDataRecord(value, { required: ['kind', 'result'] });
-    return v ? { kind: 'result', result: v.result } : null;
+    const v = readExactDataRecord(value, { required: ['kind', 'result'], optional: ['rasters'] });
+    if (!v) return null;
+    if (v.rasters === undefined) return { kind: 'result', result: v.result };
+    const rasters = Array.isArray(v.rasters) && v.rasters.length >= 1 && v.rasters.length <= 4
+      && v.rasters.every(raster => typeof raster === 'string' && /^[a-f0-9]{64}$/.test(raster)) ? Object.freeze([...v.rasters as string[]]) : null;
+    return rasters ? { kind: 'result', result: v.result, rasters } : null;
   }
   if (value.kind === 'error') {
     const v = readExactDataRecord(value, { required: ['kind', 'status', 'body'] });
