@@ -107,11 +107,32 @@ function decodeRecords(raw: string | null): DecisionEnvelope {
 
 const updateEvent = 'gimpshop-project-method-group-decisions';
 
+/**
+ * A tab still running code from before `reason` existed decodes known fields only and re-serializes every entry, so a
+ * reason on the entry is lost on its next write. Reasons are therefore also kept under their own key, which that code
+ * never touches, keyed by record and `decidedAt` so a reason never attaches to a later decision of the same photo.
+ */
+const reasonKey = (record: Pick<DecisionRecord, 'jobId' | 'ordinal' | 'documentRefId' | 'decidedAt'>) =>
+  JSON.stringify([record.jobId, record.ordinal, record.documentRefId, record.decidedAt]);
+
+function decodeReasons(raw: string | null): ReadonlyMap<string, string> {
+  const reasons = new Map<string, string>();
+  try {
+    const parsed = raw === null ? null : JSON.parse(raw) as { version?: unknown; reasons?: unknown } | null;
+    if (parsed?.version !== 1 || typeof parsed.reasons !== 'object' || parsed.reasons === null) return reasons;
+    for (const [key, value] of Object.entries(parsed.reasons)) if (storableReason(value)) reasons.set(key, value);
+  } catch {
+    // Reasons are context, not decisions: an unreadable side record reads as no reasons.
+  }
+  return reasons;
+}
+
 export function createProjectMethodGroupDecisions(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
   storage = () => window.localStorage,
 ) {
   const key = `gimpshop.projectMethodGroupDecisions:${JSON.stringify([project.id, project.createdAt])}`;
+  const reasonsStorageKey = `gimpshop.projectMethodGroupDecisionReasons:${JSON.stringify([project.id, project.createdAt])}`;
   const cache = new Map<string, GroupDecisionRead>();
 
   function load(jobId: string): GroupDecisionRead {
@@ -131,9 +152,12 @@ export function createProjectMethodGroupDecisions(
   /** Every run's decisions, newest first, capped; `load`, `update` and the storage key are unchanged by it. */
   function loadProjectHistory(): GroupDecisionHistoryRead {
     try {
-      const records = [...decodeRecords(storage().getItem(key)).records.values()]
+      const local = storage();
+      const kept = decodeReasons(local.getItem(reasonsStorageKey));
+      const records = [...decodeRecords(local.getItem(key)).records.values()]
         .map(({ jobId, kind, ordinal, documentRefId, recordedHead, decidedAt, reason }): GroupDecisionHistoryRecord => ({
-          jobId, kind, ordinal, documentRefId, recordedHead, decidedAt, reason: reason ?? 'unknown',
+          jobId, kind, ordinal, documentRefId, recordedHead, decidedAt,
+          reason: reason ?? kept.get(reasonKey({ jobId, ordinal, documentRefId, decidedAt })) ?? 'unknown',
         }))
         .sort((a, b) => b.decidedAt - a.decidedAt || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0)
           || a.ordinal - b.ordinal || (a.documentRefId < b.documentRefId ? -1 : a.documentRefId > b.documentRefId ? 1 : 0))
@@ -148,8 +172,21 @@ export function createProjectMethodGroupDecisions(
     try {
       const local = storage();
       const envelope = decodeRecords(local.getItem(key));
+      const kept = decodeReasons(local.getItem(reasonsStorageKey));
       const result = change(envelope);
       if (!result.ok) return result;
+      // Written first and pruned to the records being saved: a crash before the envelope write leaves only a reason
+      // that matches no record, which reads as nothing and is dropped by the next write.
+      const reasons: Record<string, string> = {};
+      for (const record of envelope.records.values()) {
+        const reason = record.reason ?? kept.get(reasonKey(record));
+        if (reason !== undefined) reasons[reasonKey(record)] = reason;
+      }
+      try {
+        local.setItem(reasonsStorageKey, JSON.stringify({ version: 1, reasons }));
+      } catch {
+        // Best effort: the entry's own reason still carries it for tabs on this code.
+      }
       local.setItem(key, JSON.stringify({
         version: 1, lastDecidedAt: envelope.lastDecidedAt, entries: [...envelope.records.values()],
       }));

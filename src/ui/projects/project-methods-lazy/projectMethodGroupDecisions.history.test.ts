@@ -79,6 +79,30 @@ describe('group decision hold reasons and project history', () => {
     expect(createProjectMethodGroupDecisions(project).load('job').ok).toBe(true);
   });
 
+  /** What a tab still running main does on its next write: decode known fields only, then re-serialize every entry. */
+  const olderTabDecides = (entry: object, decidedAt: number) => {
+    const envelope = JSON.parse(localStorage.getItem(key)!) as { entries: ReturnType<typeof mainEntry>[] };
+    const entries = envelope.entries.map(({ jobId, ordinal, documentRefId, recordedHead, kind, decidedAt: at }) =>
+      ({ ordinal, documentRefId, recordedHead, jobId, kind, decidedAt: at }));
+    saveEnvelope([...entries, entry], decidedAt);
+  };
+
+  it('keeps a reason when an older open tab rewrites the envelope without it', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1);
+    const store = createProjectMethodGroupDecisions(project);
+    expect(store.setGroupDecision(captureGroupDecision('new-job', 'logo-overlap', 'omit', [row(0, 'a')]))).toEqual({ ok: true });
+    olderTabDecides(mainEntry('old-job', 0, 'b', 'omit', 2), 2);
+    expect(history().map(({ jobId, reason }) => [jobId, reason]))
+      .toEqual([['old-job', 'unknown'], ['new-job', 'logo-overlap']]);
+  });
+
+  it('does not attach a kept reason to a decision an older tab made again later', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1);
+    createProjectMethodGroupDecisions(project).setGroupDecision(captureGroupDecision('job', 'logo-overlap', 'omit', [row(0, 'a')]));
+    saveEnvelope([{ ...mainEntry('job', 0, 'a', 'original', 5), recordedHead: { ...head('a'), revisionAtAdd: 2 } }], 5);
+    expect(history().map(({ kind, reason }) => [kind, reason])).toEqual([['original', 'unknown']]);
+  });
+
   it('still fails closed on a malformed envelope', () => {
     localStorage.setItem(key, '{');
     expect(createProjectMethodGroupDecisions(project).loadProjectHistory()).toEqual({ ok: false });
