@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { percentileSorted } from './color';
-import { writeBenchReceipt } from '../../../scripts/bench/qualify/measure';
+import { writeBenchReceipt } from '@/../scripts/bench/qualify/measure';
 import { percentileFromCounts, qualifyEncodedProductImage, type QualifyEncodedProductInput } from './qualification';
 
 // The speed work on `qualifyEncodedProductImage` (lane w-qualifyfast) must not change any answer. The result objects
