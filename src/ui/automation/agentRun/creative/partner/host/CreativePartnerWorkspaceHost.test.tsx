@@ -3435,7 +3435,7 @@ it('opens engine review from an inline set before sending even when engine optio
     render(<CreativePartnerWorkspaceHost active presentation="sheet-review" />);
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'replace the background with a beach' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submitEngine }));
     const review = await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
     const draft = screen.getByTestId('set-draft');
     const intent = JSON.parse(draft.textContent!) as AskSetRequest['intent'];
