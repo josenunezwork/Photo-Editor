@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as ROUTING } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
-import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { generalImageFailureHelp } from './generalImageFailureHelp';
+import { generalImageFailureCause, generalImageFailureReassurance, generalImageRecoveryGuidance } from './generalImageRecoveryContext';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 
 describe('rate-limit and quota advice', () => {
   it('tells a busy service to wait, and never mentions a quota', () => {
@@ -18,5 +21,30 @@ describe('rate-limit and quota advice', () => {
     expect(text).not.toContain('Try Again');
     expect(ROUTING.refusal['provider-quota']).toMatch(/quota/u);
     expect(Object.keys(COPY.guidance.modelRefusalFresh)).not.toContain('provider-quota');
+  });
+});
+
+describe('catch-all failures', () => {
+  const CAUSE_LIST = /,[^.;]*\b(or|and)\b/u;
+  const view = (overrides: Partial<GeneralImageTaskView>) => ({ taskId: 'task-1', phase: 'failed', notice: null, transitionPending: false, steps: [], candidates: [],
+    unmet: [], requirements: [], modelCalls: 1, modelCostMicros: 0, modelAllowanceMicros: 1_500_000, canProceed: false, canContinue: false,
+    holdRequested: false, ...overrides }) as unknown as GeneralImageTaskView;
+  it('each says what happened and carries one way forward', () => {
+    expect(COPY.safeError).toMatch(/\b(try|start)\b/iu);
+    for (const terminalReason of ['internal', null] as const) {
+      const stopped = view({ terminalReason });
+      expect(generalImageFailureCause(stopped)).toBeTruthy();
+      expect(generalImageFailureHelp(stopped, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: false })?.actionLabel).toBeTruthy();
+      expect(generalImageRecoveryGuidance(stopped, true)).toBeTruthy();
+      expect(generalImageFailureReassurance(stopped)).toBe(COPY.reassurance.unchanged);
+    }
+  });
+  it('never lists more than one cause in what happened, and never says internal', () => {
+    for (const text of [COPY.safeError, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE, ...Object.values(GENERAL_IMAGE_FAILURE_CAUSE_COPY)]) {
+      // The first sentence says what happened; a later one may offer a choice of next steps.
+      const happened = text.split(/(?<=\.)\s/u)[0]!;
+      expect(happened).not.toMatch(CAUSE_LIST);
+      expect(text).not.toMatch(/internal/iu);
+    }
   });
 });

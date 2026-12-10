@@ -4,8 +4,15 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import type { GeneralImageFailureHelp } from './generalImageFailureHelp';
 import { downloadGeneralImageDiagnostic } from './generalImageDiagnostic';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCardCopy';
+import { generalImageFailureReassurance, generalImageFailureTone } from './generalImageRecoveryContext';
 
 export type GeneralImageFinishTool = 'heal' | 'clone';
+
+/** One surface, no border, when nothing was lost or spent; the warning surface only when money or the photo is at stake. */
+const NEUTRAL_SURFACE_CLASS = 'rounded-md bg-panel-raised p-3';
+const WARN_SURFACE_CLASS = 'rounded-md border border-warn-border bg-warn-surface p-3';
+/** A secondary action as quiet text: 28 px on fine pointers, the 44 px floor kept on coarse ones. */
+const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 /**
  * A failed or partial request: the sentence that says what happened, then the recovery actions. The result panel reads
@@ -31,36 +38,42 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   const retryDescriptionId = useId();
   const retry = help?.action === 'try-again';
   const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : onNewRequest;
-  const diagnostic = <button type="button" className={ASK_CONTROL_CLASS} aria-label={COPY.download} title={COPY.downloadMeaning}
+  // The reassurance is said only where the state guarantees it, and never twice when the sentence already says it.
+  const reassurance = /unchanged|nothing was sent/iu.test(sentence) ? null : generalImageFailureReassurance(view);
+  const surface = generalImageFailureTone(view) === 'warn' ? WARN_SURFACE_CLASS : NEUTRAL_SURFACE_CLASS;
+  const diagnostic = <button type="button" className={QUIET_ACTION_CLASS} aria-label={COPY.download} title={COPY.downloadMeaning}
     onClick={() => downloadGeneralImageDiagnostic(view)}>{COPY.download}</button>;
+  // What happened is the card's one headline; the reassurance and any History check sit under it as secondary lines.
   const said = <>
-    <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{sentence}</p>
-    {checkHistory ? <p className="text-[12px] leading-5 text-secondary">{checkHistory}</p> : null}
+    <p data-general-image-attention="true" role="status" className="break-words text-[13px] font-medium leading-5 text-primary">{sentence}</p>
+    {reassurance ? <p data-general-image-failure-reassurance="true" className="break-words text-[12px] leading-4 text-secondary">{reassurance}</p> : null}
+    {checkHistory ? <p className="break-words text-[12px] leading-4 text-secondary">{checkHistory}</p> : null}
   </>;
   const actions = <>
-    {retry ? <div id={retryDescriptionId} className="grid gap-1 break-words text-[11px] leading-4 text-secondary">
+    {retry ? <div id={retryDescriptionId} className="grid gap-1 break-words text-[12px] leading-4 text-secondary">
       {retryHold}
       {retryDisclosure ? <p>{retryDisclosure}</p> : null}
       {retryBlockedReason ? <p>{retryBlockedReason}</p> : null}
     </div> : null}
-    {/* The recovery action is read last; it carries the accent only when it is the one way forward. */}
-    {help || onKeepAndFinish ? <div className="flex flex-wrap items-center gap-2">
-      {onKeepAndFinish ? <>
-        <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
-        <button type="button" className={ASK_CONTROL_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('clone')}>{COPY.keepAndClone}</button>
-      </> : null}
+    {/* One primary action, read last; it carries the accent only when it is the one way forward. Finishing by hand
+        stays beside it as quiet text. */}
+    {help || onKeepAndFinish ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {help ? <button type="button" data-general-image-failure-action={help.action} className={onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS}
         aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}>{help.actionLabel}</button> : null}
+      {onKeepAndFinish ? <>
+        <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
+        <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('clone')}>{COPY.keepAndClone}</button>
+      </> : null}
     </div> : null}
     {/* The diagnostic is a support file, never a next step, so it always waits behind a closed disclosure. */}
     <details data-general-image-diagnostic-disclosure="true">
-      <summary className="focus-ring w-fit cursor-pointer text-[11px] leading-4 text-secondary hover:text-primary">{COPY.supportDetails}</summary>
-      <div className="pt-1.5">{diagnostic}</div>
+      <summary className="focus-ring w-fit cursor-pointer text-[12px] leading-4 text-secondary hover:text-primary">{COPY.supportDetails}</summary>
+      <div className="pt-1">{diagnostic}</div>
     </details>
   </>;
-  if (part === 'sentence') return <div data-general-image-failure-sentence="true" className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">{said}</div>;
-  return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2' : 'grid gap-2 rounded border border-warn-border bg-warn-surface p-2'}>
-    {part === 'actions' ? null : said}
+  if (part === 'sentence') return <div data-general-image-failure-sentence="true" data-general-image-failure-tone={generalImageFailureTone(view)} className={`grid gap-1 ${surface}`}>{said}</div>;
+  return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2' : `grid gap-2 ${surface}`}>
+    {part === 'actions' ? null : <div className="grid gap-1">{said}</div>}
     {actions}
   </section>;
 }
