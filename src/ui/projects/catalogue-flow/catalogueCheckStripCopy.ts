@@ -85,5 +85,6 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   groupLeftOut: (count: number) => `Leave Out all ${count}`,
   groupDecided: (count: number, kind: 'original' | 'left-out', skipped: number) =>
     `${count} set to ${kind === 'original' ? 'Use Original' : 'Leave Out'}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}. Press U to undo.`,
-  groupUndone: (count: number) => `${countNoun(count, 'photo')} need a check again.`,
+  groupUndone: (count: number, changed = 0) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} a check again.${changed > 0
+    ? ` ${countNoun(changed, 'photo')} decided again since ${changed === 1 ? 'was' : 'were'} left as ${changed === 1 ? 'it is' : 'they are'}.` : ''}`,
 } as const;

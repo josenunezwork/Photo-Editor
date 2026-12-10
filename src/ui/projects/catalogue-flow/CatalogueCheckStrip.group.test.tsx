@@ -5,8 +5,8 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { createProjectMethodGroupDecisions, decideOnePhoto } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { clearFix, loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY } from './catalogueCheckStripCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
@@ -171,5 +171,49 @@ describe('CatalogueCheckStrip: one press for every photo held for the same reaso
     await waitFor(() => expect(shown()).toBe('p3'));
     fireEvent.click(screen.getByRole('button', { name: COPY.groupLeftOut(2) }));
     expect(ordinals(decisions())).toEqual([3, 4]);
+  });
+});
+
+describe('CatalogueCheckStrip: U after a group press leaves alone a photo decided again since', () => {
+  it('takes back only the photos whose press records are still there, keeps both records of the one decided again, and says so', async () => {
+    await setup(MIXED, [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    press('O', { shiftKey: true });
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+    // Review (or another tab) takes photo 1 back and decides it again: Leave It Out.
+    act(() => {
+      const store = createProjectMethodGroupDecisions(project);
+      const read = store.load('job');
+      if (!read.ok) throw new Error('unreadable');
+      const old = [...read.records.values()].find(record => record.ordinal === 1)!;
+      expect(store.undo({ jobId: 'job', entries: [old] }).ok).toBe(true);
+      const oldFix = fixes()!.find(fix => fix.ordinal === 1)!;
+      expect(clearFix(project, 'job', 1)).toBe(true);
+      expect(recordFix(project, { jobId: 'job', ordinal: 1, kind: 'left-out', recordedHead: oldFix.recordedHead }, project.documents[1]!)).toBe(true);
+      expect(decideOnePhoto(store, 'job', { ordinal: 1, documentRefId: 'p1', recordedHead: head(1) } as never, 'left-out').ok).toBe(true);
+    });
+    press('u');
+    expect(decisions()!.map(record => [record.ordinal, record.kind])).toEqual([[1, 'omit']]);
+    expect(fixes()!.map(fix => [fix.ordinal, fix.kind])).toEqual([[1, 'left-out']]);
+    expect(message()).toBe(COPY.groupUndone(2, 1));
+  });
+
+  it('takes nothing back when every photo of the press was decided again since', async () => {
+    await setup(MIXED, [], 'p0');
+    await waitFor(() => expect(shown()).toBe('p0'));
+    press('O', { shiftKey: true });
+    act(() => {
+      const store = createProjectMethodGroupDecisions(project);
+      const read = store.load('job');
+      if (!read.ok) throw new Error('unreadable');
+      expect(store.undo({ jobId: 'job', entries: [...read.records.values()] }).ok).toBe(true);
+      for (const ordinal of [0, 1, 2]) {
+        expect(decideOnePhoto(store, 'job', { ordinal, documentRefId: id(ordinal), recordedHead: head(ordinal) } as never, 'original').ok).toBe(true);
+      }
+    });
+    press('u');
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+    expect(ordinals(fixes())).toEqual([0, 1, 2]);
+    expect(message()).toBe(COPY.undoChanged);
   });
 });

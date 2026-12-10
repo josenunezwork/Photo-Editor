@@ -40,5 +40,7 @@ describe('check strip group line copy', () => {
     expect(COPY.groupLeftOut(37)).toBe('Leave Out all 37');
     expect(COPY.groupDecided(34, 'original', 3)).toBe('34 set to Use Original · 3 could not be decided here. Press U to undo.');
     expect(COPY.groupDecided(37, 'left-out', 0)).toBe('37 set to Leave Out. Press U to undo.');
+    expect(COPY.groupUndone(2, 1)).toBe('2 photos need a check again. 1 photo decided again since was left as it is.');
+    expect(COPY.groupUndone(1, 2)).toBe('1 photo needs a check again. 2 photos decided again since were left as they are.');
   });
 });

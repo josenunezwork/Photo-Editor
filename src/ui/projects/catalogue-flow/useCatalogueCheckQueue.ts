@@ -142,12 +142,27 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
       decisions: decidable.map(({ row }) => ({ row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null })),
     };
   }, [clear, entries, jobId, record, store]);
-  /** Review's Undo for one press's decisions plus the menu's Clear Recorded Fix: those photos need a check again. */
-  const undo = useCallback((decisions: readonly CatalogueCheckDecision[]): boolean => {
-    const records = decisions.flatMap(decision => decision.record ? [decision.record] : []);
-    if (records.length > 0 && !store.undo({ jobId, entries: records }).ok) return false;
-    for (const decision of decisions) clear(decision.row);
-    return true;
+  /**
+   * Review's Undo for one press's decisions plus the menu's Clear Recorded Fix: those photos need a check again.
+   * Only a photo whose saved decision is still the one the press wrote is taken back; a photo decided again since
+   * (Review, another tab) keeps both of its records. Returns how many photos were taken back; 0 means none were.
+   */
+  const undo = useCallback((decisions: readonly CatalogueCheckDecision[]): number => {
+    const withRecord = decisions.filter(decision => decision.record);
+    let current: readonly CatalogueCheckDecision[] = decisions;
+    if (withRecord.length > 0) {
+      const read = store.load(jobId);
+      if (!read.ok) return 0;
+      const unchanged = new Set(withRecord.filter(({ record }) => {
+        const saved = read.records.get(groupDecisionRowKey(record!));
+        return saved && saved.kind === record!.kind && saved.decidedAt === record!.decidedAt
+          && saved.documentRefId === record!.documentRefId;
+      }));
+      if (unchanged.size === 0 || !store.undo({ jobId, entries: [...unchanged].map(({ record }) => record!) }).ok) return 0;
+      current = decisions.filter(decision => !decision.record || unchanged.has(decision));
+    }
+    for (const decision of current) clear(decision.row);
+    return current.length;
   }, [clear, jobId, store]);
   /** The menu's Ask on This Photo: the fix is recorded only once the photo has a new saved head. */
   const beginAsk = useCallback((entry: CatalogueCheckEntry) => begin(entry.row, 'ask'), [begin]);

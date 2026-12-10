@@ -124,10 +124,11 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const undo = () => {
     const decisions = made.current.pop();
     if (!decisions?.length) return;
-    if (!queue.undo(decisions)) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
+    const taken = queue.undo(decisions);
+    if (taken === 0) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
     const first = decisions[0]!.row.documentRefId;
     setCurrentRefId(first);
-    setMessage({ text: decisions.length === 1 ? COPY.undone(title(first)) : COPY.groupUndone(decisions.length) });
+    setMessage({ text: decisions.length === 1 ? COPY.undone(title(first)) : COPY.groupUndone(taken, decisions.length - taken) });
   };
   const askAvailable = Boolean(onOpenInAsk) && connected;
   const askReasonId = `catalogue-check-ask-reason-${jobId}`;
