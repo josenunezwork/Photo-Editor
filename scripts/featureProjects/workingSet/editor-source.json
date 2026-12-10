@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ae7ce70521b3524d2121097db92e31eed0d0e9f8",
-  "editorRevision": "ae7ce70521b3524d2121097db92e31eed0d0e9f8",
+  "qualifiedBase": "f8ae591cf6df2cb57eb31d1e5a886762ff4eb8df",
+  "editorRevision": "f8ae591cf6df2cb57eb31d1e5a886762ff4eb8df",
   "files": [
     {
       "path": "index.html",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "efd50575ed95ada5f4ae5cdbe0e45f473bfc4b5a650a98bbbbc1af6983c860e2",
-      "bytes": 52383
+      "sha256": "7004efe8d9da7ee12c060edf5817da36980d255ad7d51eb732d0ab358d904552",
+      "bytes": 55047
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -6900,6 +6900,11 @@
       "bytes": 17136
     },
     {
+      "path": "src/lib/automation/project/context/contextNotesStore.ts",
+      "sha256": "a745e89d111e8774963d455b3d4bc96c273b0cc7889993555aefb9f791554cb5",
+      "bytes": 7376
+    },
+    {
       "path": "src/lib/automation/project/context/contextTypes.ts",
       "sha256": "a09dcf53e97ba613a6910accf3335f1f08cdf5b1c4b2363c976b1ce4c3420b80",
       "bytes": 7929
@@ -7056,8 +7061,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "sha256": "670ee518bd9311366b862c1bde937a2b47f9041185acc8c247fe78c75ce21f71",
-      "bytes": 32487
+      "sha256": "181f20d24d3bb8343071076081d760d6de26d04cfa0581c199dbbb7e945612cf",
+      "bytes": 37216
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodFixedPhotos.ts",
@@ -7086,8 +7091,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "sha256": "221d9733b0fac906ff772aafd483f92216fbba689a274fc4ceea28a3fe125993",
-      "bytes": 4305
+      "sha256": "1e363faa37601e3f916f3621d3afc5e74d59f4a6e256cb949d6e3ab8b7c4354f",
+      "bytes": 5820
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodResources.ts",

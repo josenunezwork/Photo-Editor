@@ -1,14 +1,15 @@
 {
-  "base": "e7489b5918f0ca3348752bd677e4c85371eb023be0e088274cc8027ef87d7874",
-  "accepted": "437e9fe9e1b6706f95efe551ab7d38a8466655370073565c97a5eb326cb5e1df",
+  "base": "437e9fe9e1b6706f95efe551ab7d38a8466655370073565c97a5eb326cb5e1df",
+  "accepted": "8ff4e3a71b4872e493250f9892e20af942c02c9f3c03c8c2011433dcb1a771ac",
   "declarations": [
     {
-      "lane": "revert-389e24b22",
+      "lane": "ctx-runshadow",
       "files": [
-        "scripts/marketplaceBatch/decode.ts"
+        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 389e24b22 (Merge branch cx/w-jpegrgba) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "Shadow mode only. prepareProjectMethodItem gains an optional onPhotoContext callback (try/catch-wrapped, never part of the result; the worker does not pass it). The serial executor loop records context notes through an optional contextShadow port after each held photo's own skipItem write, errors swallowed; a note is written only while the run's lease is live, and the run waits at most CONTEXT_NOTES_SETTLE_MS for its queued notes before its terminal write (no status, receipt or candidate depends on them; later notes are dropped). projectMethodExecutor.context.test.ts proves item statuses, skip reasons, failure/receipt JSON, candidate payload digests, candidate receipts and batch summaries are byte-identical with keep-size adjustments, with no adjustments, with a throwing/rejecting source and a throwing recorder, versus a run without the port; projectMethodPrepareItem.context.test.ts proves the prepare result is identical with and without the callback (held, stale, passed, throwing)."
     }
   ],
   "legacyIdentity": []
