@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -247,6 +249,35 @@ it('refuses a bank inside a repository', async () => {
   await mkdir(join(root, 'repo', '.git'), { recursive: true });
   await writeReceipt(join(root, 'ok'), 'fine', 4);
   await expect(addCapturesToBank({ bank: join(root, 'repo', 'captures'), receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/outside any repository/);
+});
+
+function gitInit(dir: string, ignore: string): void {
+  execFileSync('git', ['init', '-q', dir]);
+  writeFileSync(join(dir, '.gitignore'), ignore);
+}
+
+it('allows a bank inside a repository only where that repository git-ignores it; symlinks are resolved', async () => {
+  const root = await makeTempDir();
+  const repo = join(root, 'tools');
+  await mkdir(repo);
+  gitInit(repo, 'engine-captures/\n');
+  await writeReceipt(join(root, 'ok'), 'fine', 4);
+  const ignored = join(repo, 'engine-captures');
+  await addCapturesToBank({ bank: ignored, receiptDirs: [join(root, 'ok')] });
+  expect((await readCaptureBankManifest(ignored)).captures).toHaveLength(1);
+  // An unignored path in the same repository is refused, and nothing is written.
+  const open = join(repo, 'elsewhere');
+  await expect(addCapturesToBank({ bank: open, receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/outside any repository/);
+  await expect(access(open)).rejects.toMatchObject({ code: 'ENOENT' });
+  // A link outside the repository that lands in the unignored part is refused; one landing in the ignored part is allowed.
+  await mkdir(open);
+  await symlink(open, join(root, 'link-open'));
+  await expect(addCapturesToBank({ bank: join(root, 'link-open', 'bank'), receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/outside any repository/);
+  await symlink(ignored, join(root, 'link-ignored'));
+  await addCapturesToBank({ bank: join(root, 'link-ignored'), receiptDirs: [join(root, 'ok')] });
+  // A held-out path is refused even where it is git-ignored.
+  gitInit(join(root, 'r2'), 'holdout-bank/\n');
+  await expect(addCapturesToBank({ bank: join(root, 'r2', 'holdout-bank'), receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/development paths only/);
 });
 
 it('counts which named receipts can be added and which have no capture', async () => {
