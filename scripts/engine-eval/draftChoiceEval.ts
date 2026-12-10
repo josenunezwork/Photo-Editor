@@ -272,7 +272,7 @@ async function loadCase(directory: string, id: string): Promise<DraftChoiceCase>
     }
     if (sha256(data) !== candidate.rasterSha256) throw new Error(`${id} draft ${candidate.id} does not match its recorded digest.`);
     candidates.push(Object.freeze({
-      id: candidate.id, route: candidate.id.slice(candidate.id.lastIndexOf(':') + 1),
+      id: candidate.id, route: routeOf(candidate.id),
       hardChecks: candidate.hardChecks, raster: { width, height, data },
       ...(candidate.physical ? { physical: candidate.physical } : {}),
     }));
@@ -374,6 +374,35 @@ export const signalTournamentSelector: DraftSelector = view => {
   return holder.candidate.id;
 };
 
+/** Text after the last colon of a draft id, for example `lama` or `donor`. */
+const routeOf = (id: string) => id.slice(id.lastIndexOf(':') + 1);
+
+/** What the route prior may read about a draft: its id and whether it passed the hard checks. No truth value. */
+export interface RoutePriorDraft {
+  readonly id: string;
+  readonly hardChecks: boolean;
+}
+
+/**
+ * A route prior, read from draft ids and hard checks only: when the recorded choice is the single-tone `match-ring`
+ * fill and a `lama` draft passed the hard checks, take the `lama` draft; otherwise keep the recorded choice. The
+ * physical ranking scores a draft on ring and boundary terms, which a fill built from the ring satisfies by
+ * construction. The rule switches on the choice main recorded, which is the physical leader in all but a handful of
+ * dumped cases; a fresh dump should count that gap again before the rule is read as "the leader yields".
+ */
+export function matchRingYieldsToLama(recordedChoice: string | null, drafts: readonly RoutePriorDraft[]): string | null {
+  if (recordedChoice === null || routeOf(recordedChoice) !== 'match-ring') return recordedChoice;
+  return drafts.find(draft => draft.hardChecks && routeOf(draft.id) === 'lama')?.id ?? recordedChoice;
+}
+
+/**
+ * `matchRingYieldsToLama` as a meter row. It hands the rule the recorded choice and each draft's id and hard-check
+ * result, never a truth record. This row exists to confirm or kill that lead on a fresh dump; no engine code follows
+ * it yet.
+ */
+export const matchRingYieldsToLamaChooser: DraftChooser = ({ truth }) => matchRingYieldsToLama(
+  truth.mainChoice, truth.candidates.map(({ id, hardChecks }) => ({ id, hardChecks })));
+
 /** One-sided sign test: the chance of at least `improved` wins among `improved + worse` when neither side is favoured. */
 export function signTestP(improved: number, worse: number): number {
   const n = improved + worse;
@@ -390,6 +419,8 @@ export interface DraftChoiceRow {
   readonly id: string; readonly split: 'tune' | 'check'; readonly selectable: boolean;
   readonly choice: string | null; readonly loss: number; readonly mainLoss: number; readonly bestLoss: number;
   readonly regret: number;
+  /** True when the recorded main choice is below the visibility screen and this choice is above it. */
+  readonly newlyVisible: boolean;
 }
 
 export interface DraftChoiceSummary {
@@ -408,6 +439,8 @@ export interface DraftChoiceSummary {
   readonly signTestP: number;
   /** Largest loss increase of one case against the recorded main choice. */
   readonly worstCaseLoss: number;
+  /** Cases the recorded main choice left below the visibility screen and this choice put above it. */
+  readonly newlyVisible: number;
 }
 
 function summarize(rows: readonly DraftChoiceRow[], photoOf: ReadonlyMap<string, string>): DraftChoiceSummary {
@@ -435,6 +468,7 @@ function summarize(rows: readonly DraftChoiceRow[], photoOf: ReadonlyMap<string,
     casesWorse: rows.filter(row => row.loss > row.mainLoss + EPSILON).length,
     photosImproved, photosWorse, signTestP: signTestP(photosImproved, photosWorse),
     worstCaseLoss: rows.reduce((max, row) => Math.max(max, row.loss - row.mainLoss), 0),
+    newlyVisible: rows.filter(row => row.newlyVisible).length,
   };
 }
 
@@ -469,12 +503,14 @@ export function evaluateDraftChoice(cases: readonly DraftChoiceCase[], choose: D
   const rows = cases.map((item): DraftChoiceRow => {
     const { truth } = item;
     const choice = choose(item);
-    const loss = score(truth, choice).loss;
+    const chosen = score(truth, choice), main = truthOf(truth, truth.mainChoice);
+    const loss = chosen.loss;
     const bestLoss = (best(truth)?.truth ?? truth.noDraft).loss;
     return {
       id: truth.id, split: developmentSplit(truth.sourceSha256),
       selectable: truth.candidates.some(candidate => !visible(candidate.truth)),
-      choice, loss, mainLoss: truthOf(truth, truth.mainChoice).loss, bestLoss, regret: loss - bestLoss,
+      choice, loss, mainLoss: main.loss, bestLoss, regret: loss - bestLoss,
+      newlyVisible: !visible(main) && visible(chosen),
     };
   });
   const part = (keep: (row: DraftChoiceRow) => boolean) => summarize(rows.filter(keep), photoOf);
@@ -613,7 +649,7 @@ const fixed = (value: number | null, digits = 2) => value === null ? 'n/a' : val
 export function formatDraftChoiceSummary(label: string, summary: DraftChoiceSummary): string {
   return `${label}: ${summary.cases} cases, ${summary.photos} photos. Photos improved ${summary.photosImproved}, worse `
     + `${summary.photosWorse} against the recorded main choice (sign test p${summary.signTestP < 0.001 ? '<0.001' : `=${fixed(summary.signTestP, 3)}`}); cases improved `
-    + `${summary.casesImproved}, worse ${summary.casesWorse}, worst single case +${fixed(summary.worstCaseLoss)}. Mean regret `
+    + `${summary.casesImproved}, worse ${summary.casesWorse}, worst single case +${fixed(summary.worstCaseLoss)}, newly visible ${summary.newlyVisible}. Mean regret `
     + `${fixed(summary.meanRegret)} (max ${fixed(summary.maxRegret)}, per photo ${fixed(summary.photoMeanRegret)}); mean loss ${fixed(summary.meanLoss)} against main `
     + `${fixed(summary.meanMainLoss)} and best ${fixed(summary.meanBestLoss)}; route-oracle gain captured `
     + `${summary.gainCaptured === null ? 'n/a' : `${Math.round(100 * summary.gainCaptured)}%`}.`;
@@ -690,6 +726,8 @@ async function main() {
     reports[`random draft (seed ${values.seed})`] = evaluateDraftChoice(cases, randomChooser(Number(values.seed)));
     reports[`signal tournament (compareRemovalDrafts), ${scorable.length} cases`]
       = evaluateDraftChoice(scorable, selectorChooser(signalTournamentSelector));
+    reports['match-ring choice yields to a passing lama draft (route prior, unconfirmed lead)']
+      = evaluateDraftChoice(cases, matchRingYieldsToLamaChooser);
     const production = evaluateProductionFinalist(cases);
     if (production) {
       notes.push(`Production finalist (--finalist-path) on ${production.cases} of ${cases.length} cases: `
