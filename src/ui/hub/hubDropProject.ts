@@ -174,3 +174,54 @@ export function subscribeDropProjectRequest(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+/** Extensions every desktop browser draws in an `<img>`; other photos (HEIC, TIFF, raw) wait as a grey tile. */
+const BROWSER_PREVIEW_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp'];
+
+export function canPreviewDroppedPhoto(file: Pick<File, 'name'>): boolean {
+  const lower = file.name.toLowerCase();
+  return BROWSER_PREVIEW_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
+
+/**
+ * The dropped files themselves, shown on the landing's tiles while their import runs. One object URL
+ * per file the browser can draw, by its position in the drop; `null` for the rest. A URL is revoked
+ * once that photo's stored thumbnail replaces it, and every one left is revoked when the landing ends.
+ */
+export interface DropPreviews {
+  readonly urls: readonly (string | null)[];
+  /** Revokes the URL at `index`; a second call, or a file without one, does nothing. */
+  release(index: number): void;
+  /** Revokes every URL still held. Safe to call more than once. */
+  releaseAll(): void;
+  /**
+   * The drop position of each written file name, matching repeated names in drop order and skipping
+   * positions already claimed; `-1` when no unclaimed file has that name.
+   */
+  claim(fileName: string): number;
+}
+
+type ObjectUrlApi = Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
+
+export function createDropPreviews(files: readonly File[], urlApi: ObjectUrlApi | null = typeof URL.createObjectURL === 'function' ? URL : null): DropPreviews {
+  const urls = files.map((file) => {
+    if (!urlApi || !canPreviewDroppedPhoto(file)) return null;
+    try { return urlApi.createObjectURL(file); } catch { return null; }
+  });
+  const live = new Set(urls.flatMap((url, index) => (url === null ? [] : [index])));
+  const claimed = new Set<number>();
+  const release = (index: number) => {
+    if (!live.delete(index)) return;
+    urlApi?.revokeObjectURL(urls[index]!);
+  };
+  return {
+    urls,
+    release,
+    releaseAll: () => { for (const index of [...live]) release(index); },
+    claim: (fileName) => {
+      const index = files.findIndex((file, position) => file.name === fileName && !claimed.has(position));
+      if (index >= 0) claimed.add(index);
+      return index;
+    },
+  };
+}

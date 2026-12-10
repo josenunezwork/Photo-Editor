@@ -287,6 +287,70 @@ describe('several photos dropped on the hub', () => {
     expect(screen.queryByRole('button', { name: START_SECTION_COPY.openInTabs })).toBeNull();
   });
 
+  it('draws every dropped photo at once, brightens each as it is read, and fills the rail with the real count', async () => {
+    const live = new Set<string>();
+    let next = 0;
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => { const url = `blob:drop-${(next += 1).toString()}`; live.add(url); return url; }),
+      revokeObjectURL: vi.fn((url: string) => { live.delete(url); }),
+    }));
+    const pending = deferredIngest();
+    let progress!: (done: number) => void;
+    ingest.mockImplementation(async (sources, projectId, deps, options) => {
+      progress = (done) => options?.onProgress?.(done, sources.length);
+      const result = await pending.promise;
+      const refs = sources.map((_, index) => ({ ...ref(`doc-${index.toString()}`), thumbnail: `data:image/png;base64,${index.toString()}` }));
+      await deps.addDocumentsToProject!(projectId, refs);
+      options?.onWritten?.(refs.map((written, index) => ({ ref: written, fileName: sources[index]!.file.name })));
+      return result;
+    });
+    const files = [...photos(3), new File(['raw'], 'scan.heic')];
+    requestDropProject({ files, handles: [null, null, null, null], folderName: 'Studio', openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(document.querySelectorAll('[data-hub-drop-tile]')).toHaveLength(4));
+    const tiles = () => [...document.querySelectorAll<HTMLElement>('[data-hub-drop-tile]')];
+    const rail = () => document.querySelector<HTMLElement>('[data-hub-drop-rail]')!;
+    expect(tiles().map((tile) => tile.querySelector('img')?.getAttribute('src') ?? 'grey')).toEqual(['blob:drop-1', 'blob:drop-2', 'blob:drop-3', 'grey']);
+    expect(tiles().map((tile) => tile.style.opacity)).toEqual(['0.55', '0.55', '0.55', '0.55']);
+    expect([rail().dataset.done, rail().dataset.total]).toEqual(['0', '4']);
+
+    act(() => progress(2));
+    expect(tiles().map((tile) => tile.dataset.hubDropTile)).toEqual(['read', 'read', 'waiting', 'waiting']);
+    expect(tiles().map((tile) => tile.style.opacity)).toEqual(['1', '1', '0.55', '0.55']);
+    expect([rail().dataset.done, rail().dataset.total]).toEqual(['2', '4']);
+    expect((rail().firstElementChild as HTMLElement).style.width).toBe('50%');
+    expect(screen.getByText(START_SECTION_COPY.dropProjectCount(2, 4))).toBeTruthy();
+    expect(document.querySelector('[data-hub-drop-project="adding"] [role="status"]')?.textContent)
+      .toBe(START_SECTION_COPY.dropProjectAdding(2, 4, 'Studio'));
+    expect(live.size).toBe(3);
+
+    act(() => progress(4));
+    await act(async () => pending.resolve({ added: 4, skipped: [], total: 4, stopped: false }));
+    await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(created[0]!.id));
+    expect(live.size).toBe(0);
+    expect(document.querySelector('[src^="blob:"]')).toBeNull();
+  });
+
+  it('revokes every dropped photo URL when the landing fails', async () => {
+    const live = new Set<string>();
+    let next = 0;
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => { const url = `blob:fail-${(next += 1).toString()}`; live.add(url); return url; }),
+      revokeObjectURL: vi.fn((url: string) => { live.delete(url); }),
+    }));
+    const pending = deferredIngest();
+    ingest.mockImplementation(async () => { await pending.promise; throw new Error('read failed'); });
+    requestDropProject({ files: photos(3), handles: [null, null, null], folderName: null, openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(live.size).toBe(3));
+    await act(async () => pending.resolve({ added: 0, skipped: [], total: 3, stopped: false }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.dropProjectFailed, 'error', expect.anything()));
+    expect(live.size).toBe(0);
+    expect(document.querySelector('[data-hub-drop-tile]')).toBeNull();
+  });
+
   it('opens the same files in tabs from the notice and leaves the hub where the person put it', async () => {
     const pending = deferredIngest();
     ingest.mockReturnValue(pending.promise);
