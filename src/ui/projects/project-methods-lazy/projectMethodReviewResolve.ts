@@ -317,6 +317,9 @@ async function pointCutoutEvidence(
     { width: working.width, height: working.height, rgba: working.data, documentId: source.identity, hint: { point } },
     signal, undefined, { retainRuntime: true, onFaceGrid: face => { hasFace = face !== null; } },
   );
+  // Any face refuses, the person-or-pet flag included: the worker has already cleared weak faces the selfie model
+  // reads as a product mark, so a face left here is one that model calls mostly person (a full-length person's small
+  // face is weak and lies wholly on their own cut-out). Overriding it needs that person matte on the clicked cut-out.
   if (!cutout || cutout.faceGrid || hasFace) return undefined;
   const assessed = assessSubjectMatte(working, cutout.alpha, {
     pieces: countSubjectMattePieces(cutout.alpha, working.width, working.height),
