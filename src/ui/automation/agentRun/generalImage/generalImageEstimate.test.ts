@@ -48,9 +48,9 @@ it('formats rolling on-photo expected duration labels from the shared estimate r
 });
 it('maps live engine activity to plain on-photo step words', () => {
   expect(RESULT_COPY.photoStep).toEqual({
-    reading: 'Reading your photo',
+    reading: 'Reading',
     planning: 'Planning',
-    painting: 'Painting',
+    painting: 'Drafting',
     checking: 'Checking',
   });
   expect(generalImagePhotoWorkStep('planning', null, false)).toBe('reading');
