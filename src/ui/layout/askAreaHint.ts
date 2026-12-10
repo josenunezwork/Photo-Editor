@@ -54,7 +54,7 @@ function connect(): void {
         ? 'ready'
         : download.readAskAreaSelectorDownload() !== null ? 'downloading' : raw.finding ? 'finding' : 'ready';
       const entry = raw.entry;
-      const marked = raw.toolMode === 'idle' || entry === null
+      const marked = raw.toolMode === 'idle' || entry === null || entry.sizeCleared === true
         ? null
         : snapshot.marked !== null && snapshot.marked.documentId === entry.documentId
           && snapshot.marked.width === entry.width && snapshot.marked.height === entry.height
