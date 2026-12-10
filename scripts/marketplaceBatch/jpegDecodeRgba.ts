@@ -30,7 +30,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
-/* eslint-disable */
+/* eslint-disable -- vendored upstream code, kept as written so a diff against jpeg-js stays readable; its output is checked byte for byte by jpegDecodeRgba.test.ts */
 // @ts-nocheck -- vendored code; kept as upstream wrote it so a diff against jpeg-js stays readable.
 
 /*
