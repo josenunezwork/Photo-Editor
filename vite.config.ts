@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, resolve, sep } from 'node:path';
+import { argv as nodeArgv, env as nodeEnv } from 'node:process';
 import { defineConfig, type Plugin } from 'vite';
 import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
@@ -1840,7 +1841,7 @@ export function sharedChunkFileName(chunk: {
  * vite-node asks Vite for `server.watch: null`, but Vite's `mergeConfig` skips null overrides, so with this file
  * present the chokidar/fsevents watcher still started (1.3-10 s of CPU per process). Setting it here survives.
  */
-export function isViteNodeProcess(argv: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isViteNodeProcess(argv: readonly string[] = nodeArgv, env: Record<string, string | undefined> = nodeEnv): boolean {
   if (env.GIMPSHOP_VITE_NODE_WATCH === '1') return false;
   return /^vite-node(\.mjs)?$/.test(basename(argv[1] ?? ''));
 }
