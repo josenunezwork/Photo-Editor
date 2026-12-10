@@ -187,7 +187,7 @@ it('keeps export failures visible and exposes their per-photo reasons without a 
 it('keeps Ask progress in one line with a real Stop action', () => {
   const stop = vi.fn();
   render(<ProjectBatchExportStatus compact view={{ ...view, phase: 'running', processed: 1, requested: 1, current: { id: 'next', title: 'Next photo' } }} onStop={stop} />);
-  expect(screen.getByText(COPY.progress(1, 3, 1, 'Next photo'))).toBeTruthy();
+  expect(screen.getByText(COPY.runningLine(1, 3, undefined))).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.running }));
   expect(stop).toHaveBeenCalledOnce();
   expect(screen.queryByText(COPY.notice)).toBeNull();

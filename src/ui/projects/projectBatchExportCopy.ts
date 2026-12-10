@@ -1,4 +1,11 @@
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import type { ExportPace } from './projectBatchExportPace';
+
+const EXPORT_ESTIMATING = 'Working out the time left…';
+const exportTimeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
+  : seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
+const exportPaceText = ({ perMinute, secondsLeft }: ExportPace) =>
+  (perMinute >= 1 ? `about ${Math.round(perMinute)} a minute · ` : '') + exportTimeLeft(secondsLeft);
 
 export const PROJECT_BATCH_EXPORT_COPY = {
   tooltip: 'Export all documents',
@@ -45,6 +52,12 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     `${countNoun(requested, 'download')} started · ${countNoun(failed, 'photo')} to check · ${countNoun(unrequested, 'photo')} not exported.`,
   deliveryProgress: (done: number, total: number, title?: string) =>
     `${done} of ${countNoun(total, 'photo')} processed${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
+  /** Running line, full and compact: count, then pace or the estimating note; the title only in the full variant. */
+  runningLine: (done: number, total: number, pace: ExportPace | null | undefined, title?: string) =>
+    `${done} of ${countNoun(total, 'photo')} · ${pace ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
+  stoppingLine: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')}`,
+  estimating: EXPORT_ESTIMATING,
+  requestsSent: (requested: number) => `${countNoun(requested, 'download request')} sent so far.`,
   deliveryNotice: 'Stop or leave this view to stop exporting. Files already saved to your folder stay there.',
   failure: (title: string, reason: string) => `“${title}”: ${reason}`,
   sourceChanged: 'This photo’s source changed. Review it before exporting again.',

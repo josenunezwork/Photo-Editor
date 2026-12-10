@@ -58,7 +58,7 @@ it('lets export status announce progress once and preserves progress for other o
     />
     <ProjectDocumentSelectionResults {...props} result={null} progress={progress} exportProgressShown />
   </>);
-  const deliveryProgress = screen.getByText(`${COPY.exporting} · ${COPY.deliveryProgress(1, 24, title)}`);
+  const deliveryProgress = screen.getByText(`${COPY.exporting} · ${COPY.runningLine(1, 24, undefined, title)}`);
   expect(deliveryProgress.textContent).toContain(shortenName(title, 24));
   expect(deliveryProgress.textContent).not.toContain(title);
   expect(screen.queryByText(SELECTION_COPY.progress(1, 24))).toBeNull();
