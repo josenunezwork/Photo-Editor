@@ -174,7 +174,6 @@ function gate() {
 }
 
 type Hook = ReturnType<typeof renderHook<ReturnType<typeof useAskSetController>, unknown>>;
-type Hook = ReturnType<typeof renderHook<ReturnType<typeof useAskSetController>, unknown>>;
 async function retryAndLand(hook: Hook, index: number) {
   act(() => { expect(hook.result.current.retryTile(hook.result.current.view.tiles[index]!.id)).toBe(true); });
   await waitFor(() => expect(hook.result.current.view.tiles[index]!.status).toBe('ready'));

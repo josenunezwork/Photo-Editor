@@ -237,7 +237,7 @@ it('SPEND-CAP (startEngine concurrency >= 2 bypasses line 1415 holdWhileNewSetPe
     prewarmPhoto: vi.fn(async () => {
       prewarmCalls += 1;
       return { version: GENERAL_IMAGE_PROTOCOL, sourceSha256: 'a'.repeat(64), warmed: true };
-    }),
+    }) as unknown as GeneralImageWorkerPort['prewarmPhoto'], // round 15 (lane builder): fixture shape cast for the typecheck
     spendLedger: vi.fn(async (assignmentId: string | null) => ({
       version: GENERAL_IMAGE_PROTOCOL,
       ledgerState: 'ready' as const,
