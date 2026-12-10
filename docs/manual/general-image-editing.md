@@ -16,7 +16,8 @@ thumbnail of the photo (and of any reference), the image-service switch with its
 image limit, then optional marking and references. Choose one of:
 
 - **Send with photo** — also sends previews to the named model provider.
-- **Send words only** — the planner receives your words and metadata.
+- **Send only words to the planner** — the planner receives only your words and metadata; an image
+  service that is on still receives the photo.
 
 The card names the image service that may receive the whole photo or a crop when paid image
 editing is enabled. This applies to either Send button. The Send click captures the current
@@ -26,7 +27,7 @@ photo and starts the request with the choices shown. Ask remembers the request s
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
 used. **Limits** holds the spending limit and pace. **What Is Shared** holds
-the full disclosure. **Let the Image Service Edit This Photo** starts enabled when a service is
+the full disclosure. **Let the image service edit this photo** starts enabled when a service is
 available, with a $2.00 initial task allowance. Turn it off here or turn off **Allow paid image
 generation in Ask** in **Preferences**. **Start** submits the captured photo with these reviewed choices;
 it does not capture a replacement automatically. During a request, **Details** →

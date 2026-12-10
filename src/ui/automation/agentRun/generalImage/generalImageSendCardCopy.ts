@@ -57,10 +57,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   fromThisProject: 'From this project',
   loadingProjectPhotos: 'Loading project photos…',
   noProjectPhotos: 'No photos in this project yet.',
-  sendReferenceToService: (name: string | null) =>
-    name
-      ? `Let ${name} see this reference`
-      : 'Let the image service see this reference',
+  sendReferenceToService: (name: string | null, noun: 'logo' | 'reference' = 'reference') =>
+    `Let ${name ?? 'the image service'} see this ${noun}`,
   /** Shown under an unticked reference while the image service is on; the tick itself stays off by default. */
   referenceNotSent: (name: string | null, noun: 'logo' | 'reference') =>
     `${name ?? 'The image service'} won’t see this ${noun} unless you tick it.`,
@@ -81,13 +79,15 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
   sendWithPhoto: 'Send with photo',
-  /** Words-only send: the planner gets no preview; an image service that is on still receives the photo (said above). */
-  sendWithoutPhoto: 'Send words only',
+  /** Words-only send: only the planner gets words alone; an image service that is on still receives the photo, so the label names the planner. */
+  sendWithoutPhoto: 'Send only words to the planner',
   moreOptions: 'More options',
   connecting: 'Connecting…',
   sending: 'Sending…',
   blindQuestion: 'The model cannot see your photo.',
-  letItSee: 'Let It See the Photo and Try Again',
+  letItSee: 'Let it see the photo and try again',
+  /** The card's own sentence-case clear control (the Ask area toolbar keeps its title-case label). */
+  removeArea: 'Remove this area',
 });
 
 export interface GeneralImageSendRecipientsDisclosure {

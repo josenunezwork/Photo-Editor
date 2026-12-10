@@ -313,7 +313,9 @@ copy constants or template functions; they never quote the sentence.
   cosmetic "opens further input"; it never drives behavior (menu/command logic reads an explicit
   `opensDialog` field, not the label suffix).
 - **Case** — dialog titles and menu items are **Title Case** ("Close Document", "Export for Web…").
-  Tooltips and input placeholders are **sentence case**.
+  Tooltips and input placeholders are **sentence case**. Inline Ask cards (the Send card and its
+  follow-up offer) use **sentence case** for their controls and checkbox labels; the dialogs they open keep
+  Title Case titles.
 - **Terminal punctuation** — a single-sentence tooltip takes **no** trailing period; a standalone toast
   (a complete sentence shown on its own) **does** end with a period.
 - **Quotes** — use curly quotes (`“ ”`) for every quoted name **and** every echoed query, not straight

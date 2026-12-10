@@ -152,7 +152,7 @@ it('shows connecting status while no worker is connected and never renders a dup
   const { container, rerender } = render(<GeneralImageSendCard goal="Remove an object" worker={null} photoUrl={null} maxModelCostMicros={0}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   expect(container.querySelector('[data-engine-estimate]')).toBeNull();
-  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.connecting)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.connecting);
 
   rerender(<GeneralImageSendCard goal="Remove an object" worker={codexGeminiWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
@@ -291,7 +291,7 @@ it('says each thing once with plain display names, single money line beside the 
   expect(within(shared).getByText(GENERAL_IMAGE_SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
   // Second send action is a plain text link button that says only the words are sent.
   const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
-  expect(sendWithout.textContent).toBe('Send words only');
+  expect(sendWithout.textContent).toBe('Send only words to the planner');
 
   fireEvent.click(checkbox);
   expect(onAllowImageServicesChange).toHaveBeenCalledWith(true);
@@ -453,7 +453,7 @@ it('always shows Mark the Area (Point and Brush) before any area exists and disp
   expect(screen.getByText('2 areas marked')).toBeTruthy();
   expect(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByText(ASK_AREA_COPY.brushHint)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
+  fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.removeArea }));
   expect(onClearArea).toHaveBeenCalledTimes(1);
 });
 
@@ -639,7 +639,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(onRemoveReference).toHaveBeenCalledWith('ref-locker');
 });
 
-it('orders the request, then the image-service switch with its money line, then Mark the Area and Reference Photos above a pinned footer with recipients and Send', () => {
+it('orders the request, then the image-service switch with its money line, then attached references before Mark the area, above a pinned footer with recipients and Send', () => {
   const { container } = render(
     <GeneralImageSendCard
       goal="Make the glass look real"
@@ -692,9 +692,10 @@ it('orders the request, then the image-service switch with its money line, then 
 
   // The image-service switch and its money line come right after the request, above the optional sections.
   expect(isBefore(photo, imageService)).toBe(true);
-  expect(isBefore(imageService, markArea)).toBe(true);
-  expect(isBefore(markArea, references)).toBe(true);
-  expect(isBefore(references, footer)).toBe(true);
+  // An attached reference decides what the image service sees, so it comes before marking.
+  expect(isBefore(imageService, references)).toBe(true);
+  expect(isBefore(references, markArea)).toBe(true);
+  expect(isBefore(markArea, footer)).toBe(true);
   expect(isBefore(recipient, sendButton)).toBe(true);
   expect(isBefore(sendButton, sendWithout)).toBe(true);
   expect(footer.className).toContain('sticky');
@@ -720,7 +721,7 @@ it('labels the words-only send honestly and rewords the planner line while it is
   const planner = () => container.querySelector('[data-general-image-send-planner-recipient]')!;
   const wordsOnly = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
   // The label names who gets only words; the image service line above still says the photo goes to it.
-  expect(wordsOnly.textContent).toBe('Send words only');
+  expect(wordsOnly.textContent).toBe('Send only words to the planner');
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toMatch(/photo/u);
   expect(planner().textContent).toBe('Your words and a small preview.');
   expect(planner().parentElement?.textContent).toContain('GPT-6.2 Sol');
@@ -749,11 +750,14 @@ it('notes an unticked logo while the image service is on, and keeps the tick off
   const toggle = container.querySelector<HTMLInputElement>('[data-general-image-send-reference-toggle="logo-1"]')!;
   expect(toggle.checked).toBe(false);
   expect(container.querySelector('[data-general-image-send-reference-unticked-note="logo-1"]')?.textContent).toBe('Gemini won’t see this logo unless you tick it.');
-  // The header shows the reference beside the photo, and ticks use Ask's hue rather than the system accent.
-  expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).not.toBeNull();
+  // The tick and the note name the same thing.
+  expect(toggle.getAttribute('aria-label')).toBe('Let Gemini see this logo');
+  // An unticked logo stays out of the header: only what the image service receives sits beside the request.
+  expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).toBeNull();
   expect(toggle.className).toContain('accent-[var(--ask-action)]');
   rerender(<GeneralImageSendCard {...props} allowImageServices references={[reference(true)]} />);
   expect(container.querySelector('[data-general-image-send-reference-unticked-note]')).toBeNull();
+  expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).not.toBeNull();
   rerender(<GeneralImageSendCard {...props} allowImageServices={false} references={[reference(false)]} />);
   expect(container.querySelector('[data-general-image-send-reference-unticked-note]')).toBeNull();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.turnOnImageServiceForReference)).toBeTruthy();
@@ -771,6 +775,44 @@ it('shows a larger outlined preview of a marked area and a flat Connecting… se
   expect(tools.querySelectorAll('[data-general-image-send-area-tool]')).toHaveLength(2);
   const primary = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.connecting }) as HTMLButtonElement;
   expect(primary.disabled).toBe(true);
+  // The live region sits outside the disabled button.
+  expect(primary.querySelector('[role="status"]')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.connecting);
   expect(primary.getAttribute('data-general-image-send-primary')).toBe('waiting');
   expect(primary.className).not.toContain('bg-ask-action');
+});
+
+it('says logo only for the word logo or logos, not inside another word', () => {
+  const props = {
+    worker: codexGeminiWorker(), photoUrl: 'data:image/png;base64,AA==', maxModelCostMicros: 1_500_000, allowImageServices: true,
+    maxImageCostMicros: 2_000_000, onToggleReferenceImageService: vi.fn(), sending: false, blockedReason: null, onSend: vi.fn(), onMoreOptions: vi.fn(),
+  } as const;
+  const ref = (name: string): GeneralImageSendCardReference => ({ id: 'r', name, width: 10, height: 10, thumbnailUrl: 'data:image/png;base64,REF==', sendToImageService: false });
+  const note = (container: HTMLElement) => container.querySelector('[data-general-image-send-reference-unticked-note="r"]')?.textContent;
+  const cases: ReadonlyArray<readonly [string, string, 'logo' | 'reference']> = [
+    ['Add the logos to the bag', 'a.png', 'logo'],
+    ['Match the colours', 'my_logo.png', 'logo'],
+    ['Match the colours', 'catalogo.png', 'reference'],
+  ];
+  for (const [goal, name, noun] of cases) {
+    const { container, unmount } = render(<GeneralImageSendCard {...props} goal={goal} references={[ref(name)]} />);
+    expect(note(container)).toBe(GENERAL_IMAGE_SEND_CARD_COPY.referenceNotSent('Gemini', noun));
+    unmount();
+  }
+});
+
+it('keeps keyboard focus on Add a reference when opening the picker moves it out of the collapsed Mark row', () => {
+  const { container } = render(<GeneralImageSendCard goal="Make the glass look real" worker={codexGeminiWorker()} photoUrl="data:image/png;base64,AA=="
+    maxModelCostMicros={1_500_000} onAdjustArea={vi.fn()} onAddReferenceFile={vi.fn()} sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const markRow = container.querySelector('[data-general-image-send-mark-area="true"]')!;
+  const collapsed = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  expect(markRow.contains(collapsed)).toBe(true);
+  collapsed.focus();
+  fireEvent.click(collapsed);
+  const moved = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(moved)).toBe(true);
+  expect(container.querySelector('[data-general-image-send-reference-picker="true"]')).not.toBeNull();
+  expect(document.activeElement).toBe(moved);
+  fireEvent.click(moved);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto }));
 });

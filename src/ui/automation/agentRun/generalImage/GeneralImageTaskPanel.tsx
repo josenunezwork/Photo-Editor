@@ -357,7 +357,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     ),
   );
   const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
-  // A send button (the card's, or Let It See the Photo and Try Again): capture now, then start once the capture lands.
+  // A send button (the card's, or Let it see the photo and try again): capture now, then start once the capture lands.
   const [launching, setLaunching] = useState(false);
   const launchStep = useRef<'capture' | 'start' | null>(null);
   const launchImageService = useRef<GeneralImageWorkerStatus['imageService']>(null);

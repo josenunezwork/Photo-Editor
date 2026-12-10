@@ -20,6 +20,12 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 
+/** Matches a Send card recipient row by its label row, the model name shown beside it, and its sentence. */
+const recipientRow = (row: 'planner' | 'image-service', name: string, sentence: string) => (_content: string, element: Element | null) =>
+  element?.getAttribute('data-general-image-send-recipient-row') === row
+  && element.querySelector('[data-general-image-send-recipient-name]')?.textContent === name
+  && (element.textContent ?? '').endsWith(sentence);
+
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'openai', model: 'terra', providerReady: true, modelRouting: { plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
 const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 1_500_000, modelReceipts: [], error: null };
@@ -92,7 +98,7 @@ describe('MAGIC1 E1: one card, then none', () => {
     const pairWorker = vi.fn(async () => ({ controller, status: worker }));
     const { capture, previewPhoto } = panel({ pairWorker });
     const card = await screen.findByRole('region', { name: CARD.region });
-    await waitFor(() => expect(within(card).getByText(CARD.plannerRecipient('$1.50'))).toBeTruthy());
+    await waitFor(() => expect(within(card).getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')))).toBeTruthy());
     // The request once, the photo thumbnail, the plain-name recipient line, and both unselected sends.
     expect(within(card).getByText(SETUP_COPY.requestQuote('Make the tote forest green'))).toBeTruthy();
     expect(screen.queryByLabelText(SETUP_COPY.goal)).toBeNull();
@@ -185,7 +191,7 @@ describe('MAGIC1 E1: one card, then none', () => {
       const { controller } = liveController();
       const { capture } = panel({ pairWorker: vi.fn(async () => ({ controller, status: worker })) });
       const card = await screen.findByRole('region', { name: CARD.region });
-      await waitFor(() => expect(within(card).getByText(CARD.plannerRecipient('$1.50'))).toBeTruthy());
+      await waitFor(() => expect(within(card).getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')))).toBeTruthy());
 
       // Clicking Point and Brush on the Send card starts Ask's area tools without starting or capturing anything.
       fireEvent.click(within(card).getByRole('button', { name: ASK_AREA_COPY.pointToolShort }));
@@ -428,7 +434,7 @@ describe('starter send review with remembered choices', () => {
     const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: worker })) });
     const send = await screen.findByRole('button', { name: share ? CARD.sendWithPhoto : CARD.sendWithoutPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(CARD.plannerRecipient('$0.90'))).toBeTruthy();
+    expect(screen.getByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$0.90')))).toBeTruthy();
     expect(capture).not.toHaveBeenCalled();
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(send);
@@ -445,7 +451,7 @@ describe('starter send review with remembered choices', () => {
     const { capture } = panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => ({ controller, status: { ...worker, imageService: service } })) });
     const send = await screen.findByRole('button', { name: CARD.sendWithoutPhoto });
     await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByText(CARD.imageServiceRecipient())).toBeTruthy();
+    expect(screen.getByText(recipientRow('image-service', 'Gemini', CARD.imageServiceRecipient()))).toBeTruthy();
     expect(screen.getByText(SETUP_COPY.imageServicesOn)).toBeTruthy();
     expect(screen.queryByText(SETUP_COPY.imageServicesOff)).toBeNull();
     expect((screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement).checked).toBe(true);
@@ -465,7 +471,7 @@ describe('starter send review with remembered choices', () => {
     panel({ pairWorker: vi.fn(async () => ({ controller, status: { ...worker, imageService: service } })) });
     const checkbox = await screen.findByRole('checkbox', { name: SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
-    expect(screen.getByText(CARD.imageServiceRecipient())).toBeTruthy();
+    expect(screen.getByText(recipientRow('image-service', 'Gemini', CARD.imageServiceRecipient()))).toBeTruthy();
     expect((screen.getByRole('textbox', { name: CARD.imageLimit }) as HTMLInputElement).value).toBe('$2.00');
     expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50 · $2.00 left');
 
@@ -489,7 +495,7 @@ describe('starter send review with remembered choices', () => {
     const service = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-v4' } as const;
     const { controller } = liveController();
     panel({ express: true, confirmFromAsk: false, pairWorker: async () => ({ controller, status: { ...worker, imageService: service } }) });
-    await screen.findByText(CARD.imageServiceRecipient());
+    await screen.findByText(recipientRow('image-service', 'Gemini', CARD.imageServiceRecipient()));
     expect(controller.start).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: CARD.sendWithoutPhoto }));
     await waitFor(() => expect(controller.start).toHaveBeenCalledOnce());
@@ -522,13 +528,13 @@ describe('starter send review with remembered choices', () => {
     panel({ captureCurrentPhoto: capture, pairWorker: async () => ({ controller, status: { ...worker, imageService: service } }) });
     const send = await screen.findByRole('button', { name: CARD.sendWithoutPhoto });
     await waitFor(() => expect(send).toHaveProperty('disabled', false));
-    expect(screen.queryByText(CARD.imageServiceRecipient())).toBeNull();
+    expect(screen.queryByText(recipientRow('image-service', 'Gemini', CARD.imageServiceRecipient()))).toBeNull();
     fireEvent.click(send);
     await waitFor(() => expect(capture).toHaveBeenCalledOnce());
     act(() => usePaidImageGenerationPreference.getState().setChoice(true));
     await act(async () => finishCapture(captureFixture));
     await waitFor(() => expect(screen.getByRole('button', { name: CARD.sendWithoutPhoto })).not.toHaveProperty('disabled', true));
-    expect(screen.getByText(CARD.imageServiceRecipient())).toBeTruthy();
+    expect(screen.getByText(recipientRow('image-service', 'Gemini', CARD.imageServiceRecipient()))).toBeTruthy();
     expect(controller.start).not.toHaveBeenCalled();
   });
 
@@ -621,7 +627,7 @@ it.each([2, 3])('states how many of three options are ready (%s)', async count =
   const live = liveController();
   const pricedWorker = { ...worker, imageService: { provider: 'fixture', model: 'fixture', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 100_000 } };
   panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: pricedWorker })) });
-  await screen.findByText(CARD.plannerRecipient('$1.50'));
+  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')));
   const candidates: GeneralImageCandidate[] = Array.from({ length: count }, (_, index) => ({ id: `candidate-${index}`, pixels: source, summary: '', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [] }));
   live.setView({ ...idle, taskId: 'task', phase: count === 3 ? 'ready' : 'partial', source, candidates, selectedCandidateId: candidates[0]!.id, humanCandidates: true, humanCandidateBatch: { requested: 3, ready: count, failures: count < 3 ? [{ option: 3, kind: 'rate', dispatch: 'notSent' }] : [], imageBoundMicros: 40_000 } });
   expect(screen.getAllByText(GENERAL_IMAGE_CANDIDATE_COPY.ready(count, 3)).length).toBeGreaterThan(0);
@@ -639,7 +645,7 @@ it('rechecks idle setup when polling confirms a configured model', async () => {
   await screen.findAllByText(ENGINE_CONNECTION_COPY.modelMissing);
   ready = true;
   act(() => generalImageConnection.paired(worker));
-  await screen.findByText(CARD.plannerRecipient('$1.50'));
+  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')));
   expect(pairWorker).toHaveBeenCalledTimes(2);
   expect(controller.start).not.toHaveBeenCalled();
 });
@@ -652,7 +658,7 @@ it('rechecks idle setup when object detection finishes loading after the editor 
   let regionCapabilities: GeneralImageWorkerStatus['regionCapabilities'] = [];
   const pairWorker = vi.fn(async () => ({ controller, status: { ...worker, regionCapabilities } }));
   panel({ pairWorker });
-  await screen.findByText(CARD.plannerRecipient('$1.50'));
+  await screen.findByText(recipientRow('planner', 'OpenAI', CARD.plannerRecipient('$1.50')));
   expect(pairWorker).toHaveBeenCalledTimes(1);
   regionCapabilities = [sam];
   act(() => generalImageConnection.paired({ ...worker, regionCapabilities }));
