@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cccbfa2f9bef5b7312eedcf8ad459b7266a71ae5",
-  "editorRevision": "cccbfa2f9bef5b7312eedcf8ad459b7266a71ae5",
+  "qualifiedBase": "ada2fc0197e0bb6cf7a09fe7c0941e9486737e2f",
+  "editorRevision": "ada2fc0197e0bb6cf7a09fe7c0941e9486737e2f",
   "files": [
     {
       "path": "index.html",
@@ -17326,8 +17326,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "449103945850816ef9a6936757aef16d3768d73dae32eb6b64c737209e22f08f",
-      "bytes": 31755
+      "sha256": "1d58b2a738e91f442de87d2ca58ddee80e2f816cd8d8af91ea03c9c6e3c7a6c9",
+      "bytes": 32823
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueBandCopy.ts",
@@ -17361,13 +17361,13 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookChips.ts",
-      "sha256": "fd21b3c5534d27a6b755438831004f46243c176be75bfba978903ff29af77d1e",
-      "bytes": 6008
+      "sha256": "506136bb13cc3ce635b0a3c71471f4106fcb06f4e6c28da16f7b821144d59114",
+      "bytes": 7328
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalCopy.ts",
-      "sha256": "4df5f1cd7a61ba9e6d68b6e3c9631873d30241a69251324ed33169f16e997786",
-      "bytes": 5652
+      "sha256": "6e9db8244ddb1cb669517ef637ab54dc0d92ca52af9dc67237a6f22357bd8e75",
+      "bytes": 6008
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueLookProposalMemory.ts",
@@ -17396,8 +17396,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookChips.ts",
-      "sha256": "5729785988edc629ff28a0364491dce63c65b5c9c9a10153ae6ce7e0e5b000ca",
-      "bytes": 7407
+      "sha256": "db797a45dcb2366120d43903d103216df2eae1eea468bc63fb6fc66e6a6f12a7",
+      "bytes": 7823
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
