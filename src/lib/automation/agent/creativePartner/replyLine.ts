@@ -165,6 +165,8 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   alreadyThere: 'The draft already looks like that.',
   /** MAGIC1 L3: "black and white film" drafts black and white; the film look (grain, vignette) is in Looks. */
   filmInLooks: (label: string) => `For grain and a vignette too, choose ${label} in Looks.`,
+  /** A forward request whose draft came out gentler than the one before it: say so, never name the opposite look. */
+  recipeEased: (label: string) => `${label}, eased back from the stronger earlier draft`,
   appliedPartialBudget: (applied: string, leftOut: readonly string[]) =>
     `Applied ${lower(applied)}; left out ${joinWords(leftOut.map(wording => `“${wording}”`), 'and')}.`,
   keptEarlierDraft: (draftText: string) =>
@@ -589,7 +591,9 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const forward = recipeSpec ? recipeSpec.steps.some(([, field, step]) => changes.some(item => item.field === field
       && Math.sign(item.to - item.from) === Math.sign(step))) : true;
     const film = named.label === CREATIVE_ASSIGNMENT_STEPS_V1.monochrome.label && /\bfilm\b/iu.test(repairedInput.text) ? creativeAssignmentLookV1('bw-film') : null;
-    const said = forward ? named.label : REVERSED_RECIPES[named.label] ?? named.label;
+    // Only words that ask for less may be answered with the opposite label ("less pop" → "Less pop"); "make it pop" never is.
+    const asksForLess = /\b(?:less|reduce|lower|tone(?:d)?\s+(?:it\s+)?down|weaker|undo|too\s+(?:much|strong|far|harsh|heavy))\b/iu.test(repairedInput.text);
+    const said = forward ? named.label : asksForLess ? REVERSED_RECIPES[named.label] ?? named.label : copy.recipeEased(named.label);
     return reply(film && forward ? `${said}. ${copy.filmInLooks(film.label)}` : said);
   }
   if (singleIntentListed.length === 0) return reply(copy.noChange);

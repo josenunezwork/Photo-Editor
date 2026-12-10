@@ -2137,7 +2137,9 @@ describe('Ask production workspace host', () => {
     await act(async () => { await Promise.resolve(); });
     // The request is shown as sent with Stop beside its working line; Stop puts the words back in the box.
     expect(composer.value).toBe('');
-    const cancel = within(document.querySelector('[data-ask-working="true"]') as HTMLElement).getByRole('button', { name: ASK_COPY.stop }); cancel.focus(); fireEvent.click(cancel);
+    // The working line shows once the request has run 150 ms.
+    const working = await waitFor(() => { const line = document.querySelector<HTMLElement>('[data-ask-working="true"]'); expect(line).not.toBeNull(); return line!; });
+    const cancel = within(working).getByRole('button', { name: ASK_COPY.stop }); cancel.focus(); fireEvent.click(cancel);
     expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(composer);
     expect(screen.getByText(HOST_COPY.pendingRequestCancelledChecking)).toBeTruthy();
@@ -2163,7 +2165,7 @@ describe('Ask production workspace host', () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     // Committed by the Enter itself: the words as a sent request, the working line with Stop, an empty box.
     expect(admitSource).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-ask-working="true"]')?.textContent).toContain(HOST_COPY.firstRequestWorking);
+    await waitFor(() => expect(document.querySelector('[data-ask-working="true"]')?.textContent).toContain(HOST_COPY.firstRequestWorking));
     expect(within(document.querySelector('[data-ask-conversation-scroll="true"]') as HTMLElement).getByText('Make it warmer')).toBeTruthy();
     expect(composer.value).toBe('');
     expect(screen.queryByText(ASK_COPY.noPhoto)).toBeNull();
@@ -2188,7 +2190,8 @@ describe('Ask production workspace host', () => {
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'Make it warmer' } });
     fireEvent.keyDown(composer, { key: 'Enter' });
-    fireEvent.click(within(document.querySelector('[data-ask-working="true"]') as HTMLElement).getByRole('button', { name: ASK_COPY.stop }));
+    const working = await waitFor(() => { const line = document.querySelector<HTMLElement>('[data-ask-working="true"]'); expect(line).not.toBeNull(); return line!; });
+    fireEvent.click(within(working).getByRole('button', { name: ASK_COPY.stop }));
     expect(composer.value).toBe('Make it warmer');
     expect(document.activeElement).toBe(composer);
     expect(document.querySelector('[data-ask-working="true"]')).toBeNull();
@@ -3221,7 +3224,7 @@ it('restores a project photo transcript after remount with a fresh document id, 
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-it('says nothing about saving before a conversation, then describes a non-project photo as unsaved even when the Hub has a project selected', async () => {
+it('says nothing about saving in the thread: a non-project photo is called unsaved only beside a Keep, even with a Hub project selected', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   sessionFixture(null, checked);
   useLibraryStore.setState({ projects: [{ id: 'unlinked-project', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] }], hubProjectId: 'unlinked-project' });
@@ -3231,7 +3234,9 @@ it('says nothing about saving before a conversation, then describes a non-projec
   expect(screen.queryByText(ASK_PROJECT_COPY.notSaved)).toBeNull();
   fireEvent.change(box, { target: { value: 'make it warmer' } });
   fireEvent.keyDown(box, { key: 'Enter' });
-  expect(await screen.findByText(ASK_PROJECT_COPY.notSaved)).toBeTruthy();
+  expect(await screen.findByText('make it warmer')).toBeTruthy();
+  // A draft is not kept yet, so nothing about saving sits in the conversation.
+  expect(screen.queryByText(ASK_PROJECT_COPY.notSaved)).toBeNull();
   expect(screen.queryByText(ASK_PROJECT_COPY.local)).toBeNull();
 });
 
