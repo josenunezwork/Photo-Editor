@@ -356,7 +356,13 @@ function readWaitingRun(
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
   if (paused) {
     const hold = COPY.holdReasons[holdReason ?? ''];
-    return result({ ...review('progress', hold ? COPY.pausedAt(done, targets.length, 0, hold) : PROJECT_RUN_STATUS_COPY.paused), ...pendingNote });
+    // Paused is waiting on the person, so it reads as stopped (yellow dot, Resume or Review), never as a live run.
+    return result({
+      ...review('stopped', hold ? COPY.pausedAt(done, targets.length, 0, hold) : PROJECT_RUN_STATUS_COPY.paused),
+      compactLabel: COPY.pausedCompact,
+      ...(projectMethodReviewResumable(job) ? { resumable: true as const } : {}),
+      ...pendingNote,
+    });
   }
   if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {
     const saved = looks?.find(look => look.methodId === job.plan.recipeId);

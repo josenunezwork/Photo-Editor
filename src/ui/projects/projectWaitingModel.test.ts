@@ -39,8 +39,8 @@ it('reads paused project status without loading the optional Review controls', a
   try {
     const { projectMethodWaiting: readWaiting } = await import('./projectWaitingModel');
     expect(readWaiting(application('paused'), rows('pending', 'pending', 'pending', 'pending', 'pending')))
-      .toEqual({ label: PROJECT_RUN_STATUS_COPY.paused, leftToProcess: 5,
-        destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+      .toEqual({ label: PROJECT_RUN_STATUS_COPY.paused, compactLabel: COPY.pausedCompact, resumable: true, leftToProcess: 5,
+        destination: { kind: 'review', jobId: 'a', section: 'stopped' } });
     expect(loadReviewControls).not.toHaveBeenCalled();
   } finally {
     vi.doUnmock('@/ui/projects/project-methods-lazy/projectMethodRunControlCopy');
