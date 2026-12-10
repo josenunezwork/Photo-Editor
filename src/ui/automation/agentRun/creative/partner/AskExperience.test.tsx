@@ -21,7 +21,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
-import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_THREAD_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
@@ -60,7 +60,9 @@ describe('Ask controlled continuity and admission', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox'));
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     mounted.rerender(<AskExperience {...input} view={{ ...checked, strength: { percent: 100 } }} />);
-    for (const chip of ASK_FOLLOW_UPS) {
+    // "Undo that" is not offered beside an open draft: Discard takes it back.
+    expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    for (const chip of ASK_FOLLOW_UPS.filter(followUp => followUp.id !== 'undo')) {
       const button = screen.getByRole('button', { name: chip.label });
       button.focus();
       fireEvent.click(button, { detail });
@@ -133,7 +135,7 @@ describe('Ask controlled continuity and admission', () => {
     show({ ...ready, refusal: 'unsupported' }, second);
     show({ ...ready, refusal: 'unsupported', viewRevision: ready.viewRevision + 1 }, second);
     expect(sequence).toEqual([ASK_ANNOUNCEMENT_COPY.working, `${reply.text}.`, ASK_ANNOUNCEMENT_COPY.working,
-      `${reply.text}.`, ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported)]);
+      `${reply.text}.`, ASK_COPY.requestNotApplied(ASK_THREAD_COPY.cannot)]);
     expect(sequence).not.toContain(ASK_ANNOUNCEMENT_COPY['draft-ready']);
     for (const code of ['clause-withdrawn', 'paused', 'stopped', 'source-changed', 'recovery-required', 'committed'] as const) {
       show({ ...ready, announcement: { id: code, code } }, second);
@@ -1711,6 +1713,7 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
   expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Blur the background' }));
 
   onInput.mockClear();
+  vi.useFakeTimers();
   mounted.rerender(
     <AskExperience
       {...props({
@@ -1726,6 +1729,9 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
       })}
     />,
   );
+  // A run started while watching shows its line after 150 ms.
+  act(() => { vi.advanceTimersByTime(160); });
+  vi.useRealTimers();
   const progress = document.querySelector('[data-ask-working="true"]')!;
   expect(progress.textContent).toContain('Reading your request…');
   const stopBtn = screen.getByRole('button', { name: ASK_COPY.stop });

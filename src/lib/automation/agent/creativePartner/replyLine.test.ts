@@ -44,6 +44,14 @@ describe('MAGIC1 L5: the reply line describes the draft from its graph', () => {
   ] as const)('%s → %s', (text, line) => {
     expect(draft(text)).toEqual({ kind: 'draft', text: line, parts: expect.any(Array) });
   });
+  it('never answers a forward request with the opposite label', () => {
+    const once = graphFor('make it pop');
+    const strong = graphFor('make it pop', graphFor('make it pop', once));
+    const reply = describeCreativeAssignmentDraftReplyV1({ text: 'make it pop', before: strong, after: once })?.text;
+    expect(reply).not.toBe('Less pop');
+    expect(reply).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.recipeEased('More pop'));
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'less pop', before: strong, after: once })?.text).toBe('Less pop');
+  });
   it('names corrections as corrections, with the size the person asked for', () => {
     const warm = graphFor('Make it warmer');
     const conversation: CreativeAssignmentConversationV1 = { lastChange: { before: EMPTY, after: warm, wordings: ['Make it warmer'] }, lastStep: { before: EMPTY, after: warm } };

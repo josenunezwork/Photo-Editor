@@ -6,7 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
-import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 let workspace: HTMLDivElement;
@@ -166,23 +166,22 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(within(bar()).getByTitle('Warmer, +48 %')).not.toBeNull();
     expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
     // The refusal keeps its own sentence (R27).
-    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
+    expect(screen.getByRole('status').textContent).toBe(ASK_THREAD_COPY.cannot);
   });
 
-  it('chips after an unkept draft send their words through the box’s path; Undo That only with something to take back', async () => {
+  it('chips after an unkept draft send their words through the box’s path; no Undo That while the draft is open', async () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     const rendered = render(<AskExperience {...props(view, { onInput })} />);
+    // The strength slider is on the bar, so it alone says more or less, and Discard takes the draft back: no chips.
+    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
     const chips = screen.getByRole('group', { name: ASK_COPY.followUps });
-    // The strength slider is on the bar, so it alone says more or less.
-    expect(within(chips).getAllByRole('button').map(button => button.textContent)).toEqual(['Undo that']);
-    fireEvent.click(within(chips).getByRole('button', { name: 'Undo that' }));
-    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'Undo that', context: view.inputContext });
     // Chips follow Ask's line directly.
     const reply = document.querySelector('[data-ask-reply="true"]')!;
     expect(reply.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
-    const noSlider = within(screen.getByRole('group', { name: ASK_COPY.followUps }));
+    const noSlider = within(chips);
     expect(noSlider.queryByRole('button', { name: 'Undo that' })).toBeNull();
     expect(noSlider.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
     fireEvent.click(noSlider.getByRole('button', { name: 'A bit less' }));
