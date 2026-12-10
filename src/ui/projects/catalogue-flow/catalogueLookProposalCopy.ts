@@ -19,13 +19,16 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   plainSquare: 'Square',
   plainPortrait: 'Portrait',
   plainLandscape: 'Landscape',
-  plainOriginalSize: 'Original size',
+  /** Original Size: every photo gets the samples' frame, so the shape is named with where it came from. */
+  plainSampleShape: (shape: string) => `${shape} (sample size)`,
   /** `margin` is the share of each side left empty, so 0.075 leaves the product about 85% of the frame. */
   plainFill: (margin: number) => margin <= 0.1 ? 'Product fills most of the frame'
     : margin <= 0.2 ? 'Product with room around it' : 'Product with plenty of room around it',
   details: 'Details',
   /** The After frame while its sample is still being made: the photo shows, dimmed, until the result arrives. */
   afterWorking: (name: string) => `${name} after, being made`,
+  /** A sample still waiting its turn: the photo shows, dimmed and still. */
+  afterQueued: (name: string) => `${name} after, waiting its turn`,
   shadowRemoved: 'shadow removed',
   shadowAdded: 'soft shadow',
   logoRemoved: 'corner logos removed',

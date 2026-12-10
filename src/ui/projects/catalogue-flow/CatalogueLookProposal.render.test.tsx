@@ -61,7 +61,7 @@ it('reads the look summary\'s size from the same value as the Size chip', () => 
   const { unmount } = renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
   // The plain line names the shape; the exact pixels sit under Details.
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainOriginalSize);
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainSampleShape(COPY.plainLandscape));
   expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.originalSize(4000, 3000));
   unmount();
   setup({ settings: { ...settings, size: { width: 2000, height: 2000 } } });

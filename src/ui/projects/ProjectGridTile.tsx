@@ -188,9 +188,12 @@ function ProjectGridTileView({
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;
   const [peeking, setPeeking] = useState(false);
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
-  const endHold = () => {
+  // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
+  // it clears the flag there and a later keyboard activation is not swallowed.
+  const endHold = (clicks: boolean) => {
     if (hold.current.timer !== null) window.clearTimeout(hold.current.timer);
     hold.current.timer = null;
+    if (!clicks) hold.current.engaged = false;
     setPeeking(false);
   };
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
@@ -221,13 +224,16 @@ function ProjectGridTileView({
             if (!draft || event.button !== 0) return;
             hold.current.timer = window.setTimeout(() => { hold.current = { timer: null, engaged: true }; setPeeking(true); }, PEEK_HOLD_MS);
           }}
-          onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
+          onPointerUp={() => endHold(true)} onPointerLeave={() => endHold(false)} onPointerCancel={() => endHold(false)}
           onFocus={event => call(actions => actions.focus(ref.id, event.currentTarget))}
           onBlur={event => call(actions => actions.blur(event))}
           onKeyDown={event => call(actions => actions.keyDown(event, ref))}
           onClick={event => {
             // The click that ends a held peek is not a selection.
-            if (hold.current.engaged) { hold.current.engaged = false; return; }
+            // A keyboard click (detail 0) is never the end of a hold.
+            const endsPeek = hold.current.engaged && event.detail !== 0;
+            hold.current.engaged = false;
+            if (endsPeek) return;
             call(actions => actions.activate(ref, event));
           }}
           onDoubleClick={event => {

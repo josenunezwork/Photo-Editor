@@ -45,14 +45,16 @@ function backgroundName(settings: HandBuiltMethodSettings): string {
 }
 
 /**
- * The look as a person would describe it: background, shape, how much of the frame the product fills, then anything
+ * The look as a person would describe it: background, the frame's shape, how much of the frame the product fills, then anything
  * not left at its default. Exact pixels and the margin percentage stay in `lookSummary`, shown under Details.
  */
 export function plainLookSummary(settings: HandBuiltMethodSettings, ownSize = false): string {
   const { width, height } = settings.size ?? HAND_BUILT_DEFAULTS.size;
+  // Original Size still gives every photo one frame, the samples' size, so the line names that frame's shape.
+  const shape = width === height ? COPY.plainSquare : width < height ? COPY.plainPortrait : COPY.plainLandscape;
   return COPY.summary([
     COPY.background(backgroundName(settings)),
-    ownSize ? COPY.plainOriginalSize : width === height ? COPY.plainSquare : width < height ? COPY.plainPortrait : COPY.plainLandscape,
+    ownSize ? COPY.plainSampleShape(shape) : shape,
     COPY.plainFill(settings.margin),
     ...(settings.shadow === 'remove' ? [COPY.shadowRemoved] : settings.shadow === 'add' ? [COPY.shadowAdded] : []),
     ...(settings.logos?.policy === 'remove' ? [COPY.logoRemoved] : []),
@@ -81,18 +83,20 @@ const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
  * the sample being worked on instead of an empty box. Once the on-device subject check has found the product, that
  * region is lifted out of the dimmed photo (its real bounds, not a guess), which is the first thing the look does.
  */
-function WorkingAfter({ photo, subject, title }: {
+function WorkingAfter({ photo, subject, title, active }: {
   readonly photo: LibraryDocumentRef | undefined;
   readonly subject: ProjectMethodSubjectFraming | undefined;
   readonly title: string;
+  /** False while the sample only waits its turn: the photo stays dimmed and still, with no band. */
+  readonly active: boolean;
 }) {
   const band = useRef<HTMLSpanElement>(null);
   const lifted = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (reducedMotion() || typeof band.current?.animate !== 'function') return;
+    if (!active || reducedMotion() || typeof band.current?.animate !== 'function') return;
     const animation = band.current.animate([{ left: '-45%' }, { left: '105%' }], { duration: 2400, iterations: Infinity, easing: 'ease-in-out' });
     return () => animation.cancel();
-  }, []);
+  }, [active]);
   const hasSubject = Boolean(subject);
   useLayoutEffect(() => {
     if (!hasSubject || reducedMotion() || typeof lifted.current?.animate !== 'function') return;
@@ -108,14 +112,16 @@ function WorkingAfter({ photo, subject, title }: {
   })() : null;
   const picture = (className: string) => <LibraryThumbnailImage alt="" className={`absolute inset-0 h-full w-full ${className}`} fallback={null}
     value={photo?.thumbnail} wrapperClassName="absolute inset-0" />;
-  return <div aria-label={COPY.afterWorking(title)} className="relative max-h-full max-w-full overflow-hidden" data-catalogue-look-proposal-working={subject ? 'subject' : 'scan'}
+  return <div aria-label={active ? COPY.afterWorking(title) : COPY.afterQueued(title)} className="relative max-h-full max-w-full overflow-hidden"
+    data-catalogue-look-proposal-working={subject ? 'subject' : 'scan'}
+    data-catalogue-look-proposal-working-turn={active ? 'now' : 'queued'}
     role="img" style={box}>
     {picture('object-fill opacity-30 saturate-50')}
     {inset ? <span className="absolute inset-0 origin-center drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)]" ref={lifted}>
       <span className="absolute inset-0" style={{ clipPath: inset }}>{picture('object-fill')}</span>
     </span> : null}
-    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/25 to-transparent"
-      ref={band} style={{ left: '-45%' }} />
+    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/25 to-transparent"
+      ref={band} style={{ left: '-45%' }} /> : null}
   </div>;
 }
 
@@ -173,7 +179,7 @@ function SamplePair({ refId, photo, trial, state, updating = null, subject, moti
     <figure className={FRAME}>
       {pixels ? <SettledAfter fadeIn={sawWorking.current}><RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} /></SettledAfter>
         : trial ? <p className="px-1 text-center text-[11px] text-secondary">{METHODS_COPY.noSampleResult}</p>
-          : <WorkingAfter photo={photo} subject={subject} title={title} />}
+          : <WorkingAfter active={trying} photo={photo} subject={subject} title={title} />}
       <figcaption className={CAPTION}>{METHODS_COPY.after}</figcaption>
       {updating ? <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] leading-4 text-secondary"
         data-catalogue-look-proposal-sample-updating={updating}>{updating === 'trying' ? COPY.sampleUpdating : COPY.waiting}</span> : null}
@@ -226,7 +232,8 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
   const key = ids.join('\n');
   const previous = useRef(ids);
   const [swap, setSwap] = useState<{ readonly key: string; readonly phase: 'leaving' | 'entering'; readonly replaced: ReadonlyMap<number, string> } | null>(null);
-  useEffect(() => {
+  // Before paint, so a replacement never shows for one frame ahead of the old pair's slide out.
+  useLayoutEffect(() => {
     const before = previous.current;
     previous.current = ids;
     const replaced = new Map<number, string>();
@@ -398,7 +405,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onCh
         {tried ? <p className="text-[12px] text-primary" data-catalogue-look-proposal-summary>{plainLookSummary(tried, ownSize)}</p> : null}
         {/* The exact size and margin, for the person who needs the numbers; closed by default so the line stays plain. */}
         {tried ? <details className="group self-baseline text-[11px] text-secondary" data-catalogue-look-proposal-details>
-          <summary className="focus-ring cursor-pointer list-none rounded hover:text-primary [&::-webkit-details-marker]:hidden">{COPY.details}</summary>
+          <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-0.5 rounded underline decoration-dotted underline-offset-2 hover:text-primary [&::-webkit-details-marker]:hidden">
+            {COPY.details}<span aria-hidden="true" className="inline-block transition-transform duration-150 group-open:rotate-90">›</span></summary>
           <span className="numeric" data-catalogue-look-proposal-exact>{lookSummary(tried, ownSize)}</span>
         </details> : null}
         {/* Beside the look line it steps back: one quiet button, so the chips' row keeps its one line at 1280 px. */}
