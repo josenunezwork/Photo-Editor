@@ -85,6 +85,21 @@ async function repositoryIgnores(repo: string, file: string): Promise<boolean> {
 }
 
 /**
+ * Refuses `dir` (already resolved through symlinks) when any repository around it (a `.git` dir or file at any
+ * ancestor) would not ignore every one of `files` (names inside `dir`), so none of them can be committed. Throws
+ * `message` on refusal.
+ */
+export async function assertRepositoriesIgnore(dir: string, files: readonly string[], message: string): Promise<void> {
+  for (let at = dir; ; at = dirname(at)) {
+    const marker = await lstat(join(at, '.git')).catch(() => null);
+    if (marker) {
+      for (const file of files) if (!await repositoryIgnores(at, join(dir, file))) throw new Error(message);
+    }
+    if (dirname(at) === at) break;
+  }
+}
+
+/**
  * A bank directory: development-only, and never inside a repository work tree unless every repository around it
  * git-ignores the bank (so nothing in it can be committed). Symlinks are resolved first, so a link into a repository
  * is judged by where it lands.
@@ -93,13 +108,7 @@ async function bankDirectory(bank: string): Promise<string> {
   const absolute = await assertCaptureDevelopmentPath(bank);
   const real = await resolveThroughSymlinks(absolute);
   await assertCaptureDevelopmentPath(real);
-  for (let at = real; ; at = dirname(at)) {
-    const marker = await lstat(join(at, '.git')).catch(() => null);
-    if (marker && !await repositoryIgnores(at, join(real, 'manifest.json'))) {
-      throw new Error('The capture bank holds photo-derived files: keep it outside any repository, or in a path that repository git-ignores.');
-    }
-    if (dirname(at) === at) break;
-  }
+  await assertRepositoriesIgnore(real, ['manifest.json'], 'The capture bank holds photo-derived files: keep it outside any repository, or in a path that repository git-ignores.');
   return real;
 }
 
