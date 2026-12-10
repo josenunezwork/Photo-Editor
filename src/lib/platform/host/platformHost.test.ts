@@ -19,6 +19,7 @@ import { callDesktop, createDesktopPlatformHost } from './desktopPlatformHost';
 import { bootPlatformHost, getPlatformHost, installPlatformHost, readDesktopBridge, webPlatformHost } from './platformHost';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
+const noop = (): undefined => undefined;
 
 afterEach(() => {
   installPlatformHost(webPlatformHost);
@@ -81,9 +82,9 @@ describe('bootPlatformHost', () => {
   });
 
   it.each([
-    ['a wrong version', { version: 2, invoke: () => undefined, on: () => undefined }],
-    ['a string version', { version: '1', invoke: () => undefined, on: () => undefined }],
-    ['no invoke', { version: 1, on: () => undefined }],
+    ['a wrong version', { version: 2, invoke: noop, on: noop }],
+    ['a string version', { version: '1', invoke: noop, on: noop }],
+    ['no invoke', { version: 1, on: noop }],
     ['a non-object', 'bridge'],
   ])('with %s mounts the web host synchronously', (_label, candidate) => {
     const load = vi.fn();
