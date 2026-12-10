@@ -256,6 +256,28 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
     });
   }
 
+  // Known limit (module note; review fable round 2, third pass): a white mug on red and white bands (period 64), cut by
+  // the zone's right edge. Erased with the bands a quarter period off, the reply is accepted end to end, as on a tree
+  // without this check; kept with the same bands, it is refused. In phase or an eighth of a period off, the erasure is refused.
+  describe('known limit: a neighbour sharing a colour with a banded ground', () => {
+    const white = [228, 226, 220], mugColour = [240, 238, 232], inMug = cupAt(430, 70);
+    const bands = (shift: number) => (_x: number, y: number) => (Math.floor((y + shift) / 32) % 2 ? red : white);
+    const source = (x: number, y: number) => bar(x, y) ? [232, 230, 226] : inMug(x, y) ? mugColour : bands(0)(x, y);
+    for (const shift of [0, 8]) {
+      it(`refuses the white mug erased, the bands ${shift} px out of phase`, () => {
+        expect(compose({ inBar: bar, source, reply: bands(shift) }).checkTrace.rejectedCheck).toBe('collateral-object-erased');
+      });
+    }
+    it('accepts the white mug erased with the bands 16 px out of phase (not protected)', () => {
+      const { checkTrace, message } = compose({ inBar: bar, source, reply: bands(16) });
+      expect(message).toBe('');
+      expect(checkTrace.collateralObjectsErased).toBe(0);
+    });
+    it('refuses the white mug kept with the bands 16 px out of phase (false refusal)', () => {
+      expect(compose({ inBar: bar, source, reply: (x, y) => inMug(x, y) ? mugColour : bands(16)(x, y) }).checkTrace.rejectedCheck).toBe('collateral-object-erased');
+    });
+  });
+
   it('still refuses the cup erased beside a kept striped border outside the zone', () => {
     const { checkTrace } = compose(cupScene('erased-flat'));
     expect(checkTrace.rejectedCheck).toBe('collateral-object-erased');

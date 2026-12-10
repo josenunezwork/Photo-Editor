@@ -27,8 +27,15 @@
  * it touches a kept neighbour reads as that neighbour's contact strip and is refused; a strong sun stripe (+80 or more)
  * that the reply removes reads as a recoloured piece and is refused; a stripe band along the zone's top or bottom edge
  * that the composed reply keeps but puts nowhere new, and wide bands (four margins or more) regenerated in exact
- * inversion, read as erased bands and are refused. Each costs one paid reply and the local draft, never
+ * inversion, read as erased bands and are refused. Each of those costs one paid reply and the local draft, never
  * a wrong pixel.
+ *
+ * One limit lets an erasure through, as before this check existed: a neighbour whose colour ratios are within 0.2 of one
+ * colour of a banded ground (a white mug on red and white bands) is not protected when the reply regenerates the bands
+ * about a quarter period out of phase. The shifted band puts the neighbour's colour on new pixels beside its footprint,
+ * so the piece reads as moved. The same scene with the neighbour kept is refused (the band along the zone edge reads as
+ * erased). Bands in phase or an eighth of a period off refuse the erasure. Balancing lost against gained colour along
+ * the zone edge does not separate the two: stripes parallel to an edge lose or gain along its whole length.
  *
  * The local draft for the same zone would be a second reference; neither the composer nor its caller
  * (geminiImageService) holds one, so the check is source-only. Null when no piece qualifies: the caller then behaves

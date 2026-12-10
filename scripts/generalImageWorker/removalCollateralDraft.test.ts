@@ -118,6 +118,34 @@ describe('measureRemovalCollateralDraft known limits', () => {
   });
 });
 
+// Review (fable) round 2, third pass: a neighbour that shares a colour with a banded ground. Horizontal bands 32 px high
+// (period 64), red and a pale colour; a cup within 0.2 of the pale colour, cut by the zone's right edge.
+describe('measureRemovalCollateralDraft neighbour sharing a colour with a banded ground', () => {
+  const BAR = [232, 230, 226], RED = [200, 60, 60];
+  const bands = (pale: readonly number[], shift: number) => (_x: number, y: number) => (Math.floor((y + shift) / 32) % 2 ? RED : [...pale]);
+  for (const [name, pale, colour] of [
+    ['pale cup on red and beige bands', [235, 215, 180], [200, 190, 172]],
+    ['white mug on red and white bands', [228, 226, 220], [240, 238, 232]],
+    ['cream cup on red and beige bands', [235, 215, 180], [225, 200, 150]],
+  ] as const) {
+    const source = (x: number, y: number) => bar(x, y) ? BAR : inCup(x, y) ? [...colour] : bands(pale, 0)(x, y);
+    for (const shift of [0, 8]) {
+      it(`refuses the ${name} erased, the bands ${shift} px out of phase`, () => {
+        expect(measure(source, bands(pale, shift))?.erased ?? 0).toBeGreaterThanOrEqual(1);
+      });
+    }
+    it(`known limit: does not protect the ${name} erased with the bands a quarter period (16 px) out of phase`, () => {
+      const report = measure(source, bands(pale, 16));
+      expect(report?.erased).toBe(0);
+      // The piece over the cup's footprint is read as moved: the shifted band holds its colour and puts it on new pixels.
+      expect(report!.regions.filter(region => region.continuesOut >= 256 && region.held >= 0.25 && region.moved >= 0.25).length).toBeGreaterThanOrEqual(3);
+    });
+    it(`known limit: refuses the ${name} kept with the bands a quarter period out of phase (the edge band reads as erased)`, () => {
+      expect(measure(source, (x, y) => inCup(x, y) ? [...colour] : bands(pale, 16)(x, y))?.erased).toBe(1);
+    });
+  }
+});
+
 // Review (fable) round 2: the measure itself refuses these (the composer test covers them end to end).
 describe('measureRemovalCollateralDraft per-piece judgement', () => {
   const BAR = [232, 230, 226];
