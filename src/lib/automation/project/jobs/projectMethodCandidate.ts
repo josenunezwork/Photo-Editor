@@ -58,9 +58,9 @@ export function methodCandidateByteLength(record: ProjectMethodCandidateRecord):
     + c.preview.rgba.byteLength + (c.deferredRaster?.cleanedRgba?.byteLength ?? 0)
     + (record.nativePixels ? record.nativePixels.foreground.byteLength + record.nativePixels.alpha.byteLength : 0);
 }
-/** Plane digests already computed for these exact bytes, so the payload digest does not hash them again. */
+/** Plane digests already computed for these exact bytes, so the payload digest does not hash them again. A missing source digest is hashed. */
 interface MethodCandidateVerifiedDigests {
-  readonly source: string;
+  readonly source?: string;
   readonly preview: string;
   readonly mask: string;
   readonly logo: string | null;
