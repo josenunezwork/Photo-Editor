@@ -40,6 +40,7 @@ import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
+import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
@@ -579,8 +580,8 @@ export function ProjectMethodNeedCheckGroups({
   const stepCheck = (direction: -1 | 1) => {
     focusCheck(activeIndex < 0 ? (direction === 1 ? 0 : orderedChecks.length - 1) : activeIndex + direction);
   };
-  const downloadChecks = (selection: readonly ProjectMethodNeedCheckGroup[]) => {
-    saveTextFile('check-list.csv', formatNeedCheckCsv(selection, refs, terminal, { lookDefinition, eligiblePhotoIds }), 'text/csv;charset=utf-8');
+  const downloadChecks = (selection: readonly ProjectMethodNeedCheckGroup[], onlyGroup?: ProjectMethodNeedCheckGroup) => {
+    saveTextFile(projectMethodCheckListName(project.name, onlyGroup), formatNeedCheckCsv(selection, refs, terminal, { lookDefinition, eligiblePhotoIds }), 'text/csv;charset=utf-8');
   };
   const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
@@ -1391,7 +1392,7 @@ export function ProjectMethodNeedCheckGroups({
                         {COPY.selectGroupInProject(groupPhotoIds.length)}
                       </DropdownMenu.Item> : null}
                       <DropdownMenu.Item aria-label={REVIEW_COPY.downloadGroupCheckList(group.title)} className={MENU_ITEM}
-                        onSelect={() => downloadChecks([group])}>
+                        onSelect={() => downloadChecks([group], group)}>
                         {REVIEW_COPY.downloadCheckList}
                       </DropdownMenu.Item>
                     </DropdownMenu.Content>
