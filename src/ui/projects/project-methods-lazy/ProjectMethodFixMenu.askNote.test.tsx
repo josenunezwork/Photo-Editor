@@ -37,7 +37,7 @@ it('writes the note even when the run recorded no head for the ledger to settle 
 it('the note ends once the photo has a new saved head', () => {
   const { result } = renderHook(() => useProjectMethodFixes(project, 'job'));
   result.current.begin(row(['not-separated']), 'ask');
-  const edited = { ...photo, source: { kind: 'snapshot', tileDocumentId: 't-0-v1' }, versions: [{ id: 'v1' }] } as LibraryDocumentRef;
+  const edited = { ...photo, source: { kind: 'snapshot', tileDocumentId: 't-0-v1' }, versions: [{ id: 'v1' }] } as unknown as LibraryDocumentRef;
   expect(projectAskFixNoteFor('proj', edited)).toBeNull();
   expect(projectAskFixNoteFor('proj', photo)).toBeNull();
 });
