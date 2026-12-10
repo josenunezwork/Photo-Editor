@@ -1,11 +1,11 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 23,
+  "epoch": 24,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "603ef7046ca81c512381b025a096d66863c29c95148c458242033ab6decc91bf",
-      "accepted": "603ef7046ca81c512381b025a096d66863c29c95148c458242033ab6decc91bf"
+      "row": "c1ebdc7e557f73e5b5fecf0c490df20f4076069e34a094573d6da43585f23824",
+      "accepted": "c1ebdc7e557f73e5b5fecf0c490df20f4076069e34a094573d6da43585f23824"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -284,7 +284,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodOutputs.ts",
-      "row": "61924fffefac7d2a624ba931630ddf30cd535d4b347783456453a488049da84c",
+      "row": "dd7544d61e6bbf3c5ce16cbad4adaeb7f7cdd7b05fc49863aa9708a22d329def",
       "accepted": "dd7544d61e6bbf3c5ce16cbad4adaeb7f7cdd7b05fc49863aa9708a22d329def"
     },
     {
@@ -654,7 +654,7 @@
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
-      "row": "6ff37bca5f95f64707b3394dd99069ecdf12074c544018b02f648eb51050183d",
+      "row": "996d4a0721751a417f3fae96e54cd1c438d50aed4dd9c39983036d2fa35ff305",
       "accepted": "996d4a0721751a417f3fae96e54cd1c438d50aed4dd9c39983036d2fa35ff305"
     },
     {
@@ -809,7 +809,7 @@
     },
     {
       "file": "src/lib/marketplace/morphology.ts",
-      "row": "12072993cb2532368b0b209f430dde9abb341b17dd10da840d85c783f8e01481",
+      "row": "1025ddaaba7e5551f5109c93f693395eeda5992978b9a3f521ca1f06241ecce4",
       "accepted": "1025ddaaba7e5551f5109c93f693395eeda5992978b9a3f521ca1f06241ecce4"
     },
     {

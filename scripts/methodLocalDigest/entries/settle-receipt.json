@@ -1,14 +1,14 @@
 {
-  "base": "17e5a6fd735403916f0dd44065cceda98eb07bdf017beface7e10de73be584ae",
-  "accepted": "df6844fc68c37d016ae0521a010f7cf542664cbf2998571e50a17c25ec6600b7",
+  "base": "df6844fc68c37d016ae0521a010f7cf542664cbf2998571e50a17c25ec6600b7",
+  "accepted": "5eff79095ee436794fd99ba47a8b4199bc6d8b9b77ed2d23783df812384e9272",
   "declarations": [
     {
-      "lane": "w-releasejobs",
+      "lane": "w-shadowseam",
       "files": [
-        "scripts/catalogue/methodRun.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts"
       ],
-      "kind": "equivalent",
-      "reason": "methodRun.ts: largestSourcePixels gains an export keyword only, no body change, so no output, hold or recorded proof of any row changes. (release.ts, not covered, changes only the default worker count; outputs are byte-identical for any job count per release.workers.test.ts.)"
+      "kind": "identity-change",
+      "reason": "Added contact shadow (shadow 'add') now casts under the product's soft edge (rendered alpha below 1, mask-neighbour pixels included) and the preview composite darkens only the backdrop share of those pixels; the cast also fades to 0 over a band of 2 sigma at the frame. Every added-shadow output, its stored shadow plane and recorded digests change, so outputs of passing rows with shadow 'add' change; shadow keep/remove outputs and other Looks are byte-identical (methodLocalRunner.addedShadowSeam.test.ts pins main digests). Old digest requires fresh qualification."
     }
   ],
   "legacyIdentity": []
