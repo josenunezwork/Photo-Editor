@@ -7,7 +7,7 @@
  * reported as corrupt and left byte for byte as it is (no write goes over it). A missing or refusing storage writes nothing.
  */
 import {
-  CONTEXT_HOLD_REASONS, isContextOutcomeKind, type ContextHoldReason, type ContextNoteV1,
+  CONTEXT_HOLD_REASONS, isContextOutcomeKind, isPhotoScene, type ContextHoldReason, type ContextNoteV1,
 } from './contextTypes';
 
 /** Notes kept per job; a run records at most one per photo, so this covers the first 500 held photos. */
@@ -77,7 +77,9 @@ function validNote(value: unknown, jobId: string): value is ContextNoteV1 {
     && (note.wouldApply === 'none' || isContextOutcomeKind(note.wouldApply))
     && !!why && typeof why.sentence === 'string' && why.sentence.length <= MAX_SENTENCE
     && !!evidence && isContextOutcomeKind(evidence.outcome) && HOLD_REASONS.has(evidence.reason as ContextHoldReason)
-    && count(evidence.photos) && count(evidence.runs);
+    && count(evidence.photos) && count(evidence.runs)
+    // Optional: absent in every note written before it existed; when present, both values must be closed ones.
+    && (note.scene === undefined || isPhotoScene(note.scene));
 }
 
 /** One job's stored record, or null when the value is malformed, for another job, duplicated or over the cap. */

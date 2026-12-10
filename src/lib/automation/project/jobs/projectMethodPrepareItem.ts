@@ -3,6 +3,7 @@ import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodResult, typ
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { PhotoContextInput } from '@/lib/automation/project/context/photoContext';
+import { photoSceneClass } from '@/lib/automation/project/context/photoSceneClass';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { methodJobJson } from './projectMethodPlan';
 import { measureProjectMethodTiming } from './projectMethodTiming';
@@ -36,14 +37,19 @@ export async function prepareProjectMethodItem(input: {
   readonly reviewDraft?: boolean;
   /**
    * Shadow context (read-only): receives the plain values `buildPhotoContext` needs, beside the result, for a held
-   * photo. Never measured anew and never part of the result, so the result (and the worker message) is unchanged; a
-   * throwing callback is ignored.
+   * photo. Only the scene class (a fixed sample of the source pixels) is measured anew, and only when this is set; none
+   * of it is part of the result, so the result (and the worker message) is unchanged; a throwing callback is ignored.
    */
   readonly onPhotoContext?: (context: PhotoContextInput) => void;
 }): Promise<PreparedProjectMethodItem> {
   const { source, expected, definition, parameters, markSet, subjectEvidence, assertActive, runOptions } = input;
+  // Held photos only, after the result is settled: the scene class is measured here and passed to the callback alone.
   const report = (context: PhotoContextInput) => {
-    try { input.onPhotoContext?.(context); } catch { /* Shadow only: the result never depends on it. */ }
+    if (!input.onPhotoContext) return;
+    try {
+      const scene = photoSceneClass(source.rgba, source.width, source.height);
+      input.onPhotoContext(scene ? { ...context, scene } : context);
+    } catch { /* Shadow only: the result never depends on it. */ }
   };
   assertActive();
   const witness = await measureProjectMethodTiming('prepare.source-witness', () => methodSampleWitness(expected.id, source));

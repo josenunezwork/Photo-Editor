@@ -1,6 +1,9 @@
-import { normalizeHoldReason, type ContextSize, type PhotoContextV1 } from './contextTypes';
+import { isPhotoScene, normalizeHoldReason, type ContextSize, type PhotoContextV1, type PhotoSceneV1 } from './contextTypes';
 
-/** Plain values the prepare step already has. No pixels: the record is built from numbers and flags only. */
+/**
+ * Plain values the prepare step already has. No pixels: the record is built from numbers, flags and the scene class
+ * (two closed values the prepare step measures for a held photo).
+ */
 export interface PhotoContextInput {
   readonly nativeWidth: number;
   readonly nativeHeight: number;
@@ -13,6 +16,7 @@ export interface PhotoContextInput {
   readonly markEvidence?: boolean;
   readonly faceEvidence?: boolean;
   readonly holdReason?: string;
+  readonly scene?: PhotoSceneV1;
 }
 
 const MAX_SIDE = 1 << 16;
@@ -49,5 +53,7 @@ export function buildPhotoContext(input: PhotoContextInput): PhotoContextV1 | nu
     ...(typeof input.markEvidence === 'boolean' ? { markEvidence: input.markEvidence } : {}),
     ...(typeof input.faceEvidence === 'boolean' ? { faceEvidence: input.faceEvidence } : {}),
     ...(input.holdReason !== undefined ? { holdReason: normalizeHoldReason(input.holdReason) } : {}),
+    // Copied as the two closed values only, so no other key on the input reaches the record.
+    ...(isPhotoScene(input.scene) ? { scene: { backdrop: input.scene.backdrop, lighting: input.scene.lighting } } : {}),
   };
 }
