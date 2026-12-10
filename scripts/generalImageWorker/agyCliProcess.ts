@@ -17,6 +17,7 @@ import {
   AGY_ACP_ID_SESSION_NEW,
   AGY_ACP_ID_SET_EFFORT,
   AGY_ACP_ID_SET_MODEL,
+  classifyAgyFailureText as classifyFailureDiagnostics,
   type AgyAcpExpectedIds,
   type AgyPromptBlock,
 } from './agyCliProtocol';
@@ -325,16 +326,6 @@ async function removeWorkspaceBounded(workspace: string, deadline: number): Prom
   } finally {
     if (cleanupTimer !== undefined) clearTimeout(cleanupTimer);
   }
-}
-
-function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
-  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
-  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
-  const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
-  // A per-minute or retry-in limit clears on its own; only a used-up quota is told apart from a rate limit.
-  const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
-    && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
-  return { notSignedIn, usageLimited, quotaExhausted };
 }
 
 function sanitizeErrorDetail(raw: string): string | undefined {

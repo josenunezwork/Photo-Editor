@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageModelRequest, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { admitAgyStream } from '../generalImageWorker/agyCliProtocol';
 import {
   assertDevelopmentPath, assertPrivateOutDir, loadVariant, readManifest, rebuildFirstTurn, runPlannerReplay, serializePrivateAttempts,
   type PlannerBackend,
@@ -206,7 +207,7 @@ describe('runPlannerReplay with a fake provider', () => {
       : new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:exit', cause));
     const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, backend });
     expect(backend.calls).toHaveLength(2);
-    expect(summary.stoppedEarly).toBe(`provider-refused/${cause}`);
+    expect(summary.stoppedEarly).toBe(cause);
     expect(summary.arms.A!.outcomes).toEqual({ admitted: 1, 'provider-error': 1 });
     expect(summary.arms.A!.admissionRate).toBe(1);
   });
@@ -298,14 +299,30 @@ describe('fix round 1', () => {
     await expect(assertPrivateOutDir(join(root, 'f1-link', 'out'))).rejects.toThrow(/outside any git work tree/u);
   });
 
-  it('F2/F4: refuses an out dir inside a work tree even where that tree ignores it', async () => {
+  it('F2/F4: allows an out dir inside a work tree only where that tree ignores both files it writes', async () => {
     const repo = join(root, 'f2-repo');
     await mkdir(join(repo, 'ignored-dir'), { recursive: true });
     await git(['init', '-q', repo]);
     await writeFile(join(repo, '.gitignore'), '*.json\nignored-dir/\n');
-    await expect(assertPrivateOutDir(join(repo, 'priv'))).rejects.toThrow(/outside any git work tree/u);
-    await expect(assertPrivateOutDir(join(repo, 'ignored-dir', 'out'))).rejects.toThrow(/outside any git work tree/u);
+    // summary.json is ignored there, private-replies.jsonl is not: refused.
+    await expect(assertPrivateOutDir(join(repo, 'priv'))).rejects.toThrow(/outside any git work tree, or in a path that repository git-ignores/u);
+    // Both ignored (captureBank's git check-ignore rule): allowed.
+    await expect(assertPrivateOutDir(join(repo, 'ignored-dir', 'out'))).resolves.toBe(join(repo, 'ignored-dir', 'out'));
     await expect(assertPrivateOutDir(join(root, 'f2-outside', 'out'))).resolves.toBe(join(root, 'f2-outside', 'out'));
+  });
+
+  it('F2b: refuses an ignored out dir that already holds a tracked reply file, and a link into an ignored dir is judged where it lands', async () => {
+    const repo = join(root, 'f2b-repo');
+    await mkdir(join(repo, 'ignored-dir', 'out'), { recursive: true });
+    await git(['init', '-q', repo]);
+    await writeFile(join(repo, '.gitignore'), 'ignored-dir/\n');
+    await writeFile(join(repo, 'ignored-dir', 'out', 'private-replies.jsonl'), '');
+    await git(['-C', repo, 'add', '-f', 'ignored-dir/out/private-replies.jsonl']);
+    await expect(assertPrivateOutDir(join(repo, 'ignored-dir', 'out'))).rejects.toThrow(/git-ignores/u);
+    await mkdir(join(repo, 'ignored-dir', 'clean'), { recursive: true });
+    await symlink(join(repo, 'ignored-dir'), join(root, 'f2b-link'));
+    await expect(assertPrivateOutDir(join(root, 'f2b-link', 'clean'))).resolves.toBe(join(root, 'f2b-link', 'clean'));
+    await expect(assertPrivateOutDir(join(root, 'f2b-link', 'out'))).rejects.toThrow(/git-ignores/u);
   });
 
   it('F5: scores arm B against the variant request\'s own context', async () => {
@@ -534,5 +551,97 @@ describe('--variant outside the working directory', () => {
       const loaded = await loadVariant(join(dir, 'aliased.ts'));
       expect((await loaded.request({} as GeneralImageModelRequest)).version).toBeTypeOf('string');
     } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('agy 429 quota refusal (q4-replayerrors)', () => {
+  // The real agy 429 wording (2026-12-09 Hydrogen low), in the two shapes agy delivers a service error on the ACP
+  // stream: as the turn's reply text, or as a JSON-RPC error on the prompt (shape of __fixtures__/agy-cli/quota-exceeded.jsonl).
+  const QUOTA_TEXT = 'AGY_ERROR: 429 RESOURCE_EXHAUSTED: Individual quota reached for gemini-4-hydrogen-low. Resets in 71h.';
+  const AUTH_TEXT = 'AGY_ERROR: Authentication required. Run agy login to re-authenticate.';
+  const frame = (value: object) => JSON.stringify({ jsonrpc: '2.0', ...value });
+  const handshake = [
+    frame({ id: 1, result: { protocolVersion: 1 } }),
+    frame({ id: 2, result: { sessionId: 's-1' } }),
+    frame({ id: 3, result: {} }),
+  ];
+  const replyStream = (text: string, usage: object | null) => [
+    ...handshake,
+    frame({ method: 'session/update', params: { sessionId: 's-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } }),
+    frame({ id: 6, result: { stopReason: 'end_turn', ...(usage ? { usage } : {}) } }),
+  ].join('\n');
+  const errorStream = (message: string) => [...handshake, frame({ id: 6, error: { code: -32000, message } })].join('\n');
+  const USAGE = { inputTokens: 900, outputTokens: 40 };
+
+  /** A planner backend that admits a scripted ACP stream through agy's own `admitAgyStream`, then throws as agyCliProvider does. */
+  function streamBackend(stream: (call: number) => string) {
+    let admitted = 0;
+    const backend = fakeBackend((request, call) => {
+      const admission = admitAgyStream(Buffer.from(stream(call)), request);
+      admitted += 1;
+      const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
+      const receipt = { taskId: request.taskId, intentEpoch: 1, policyId: 'policy-1', route: 'routine', model: 'gemini-4-hydrogen-low', reservedMicros: 1000, usage: admission.usage };
+      return new GeneralImageModelTurnError(error.reason, receipt as never, error.detail, error.refusalCause);
+    });
+    return Object.assign(backend, { admitted: () => admitted });
+  }
+
+  it.each([
+    ['reply text', () => replyStream(QUOTA_TEXT, null)],
+    ['JSON-RPC error', () => errorStream(QUOTA_TEXT)],
+  ] as const)('a 429 as %s: outcome names provider-quota, the run stops at once, the hold is released', async (_shape, stream) => {
+    const backend = streamBackend(stream);
+    const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, backend });
+    expect(backend.admitted()).toBe(1);
+    expect(backend.calls).toHaveLength(1);
+    expect(attempts.map(attempt => attempt.reason)).toEqual(['provider-refused/provider-quota']);
+    expect(summary.stoppedEarly).toBe('provider-quota');
+    expect(summary.spentMicros).toBe(0);
+  });
+
+  it('with three workers, nothing launches after the quota stop', async () => {
+    const backend = streamBackend(() => replyStream(QUOTA_TEXT, null));
+    const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 3, backend });
+    // Three calls are in flight together at most; none starts once one has come back refused.
+    expect(backend.calls.length).toBeLessThanOrEqual(3);
+    expect(summary.stoppedEarly).toBe('provider-quota');
+    expect(summary.spentMicros).toBe(0);
+  });
+
+  it('a sign-in refusal stops the run with provider-auth', async () => {
+    const backend = streamBackend(() => replyStream(AUTH_TEXT, null));
+    const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 2, concurrency: 1, backend });
+    expect(backend.calls).toHaveLength(1);
+    expect(attempts[0]!.reason).toBe('provider-refused/provider-auth');
+    expect(summary.stoppedEarly).toBe('provider-auth');
+    expect(summary.spentMicros).toBe(0);
+  });
+
+  it('fail-closed: a turn that ran and replied in prose without usage keeps its full hold and is not a quota stop', async () => {
+    const backend = streamBackend(() => replyStream('I could not find a red dot in this photo.', null));
+    const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 1, concurrency: 1, maxSpendMicros: 2000, backend });
+    expect(backend.calls).toHaveLength(2);
+    expect(attempts.map(attempt => attempt.reason)).toEqual(['invalid-json', 'invalid-json']);
+    expect(summary.stoppedEarly).toBeNull();
+    expect(summary.spentMicros).toBe(2000);
+  });
+
+  it('a reply that mentions a quota but reports usage is the model talking, not a refusal', async () => {
+    const backend = streamBackend(() => replyStream('Note: your quota of red dots is reached.', USAGE));
+    const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a'], repeats: 2, concurrency: 1, backend });
+    expect(backend.calls).toHaveLength(2);
+    expect(attempts.map(attempt => attempt.reason)).toEqual(['invalid-json', 'invalid-json']);
+    expect(summary.stoppedEarly).toBeNull();
+  });
+
+  it('a refusal that does report usage settles to that usage, not to zero', async () => {
+    const backend = fakeBackend(request => new GeneralImageModelTurnError('provider-refused',
+      { taskId: request.taskId, intentEpoch: 1, policyId: 'policy-1', route: 'routine', model: 'gemini-4-hydrogen-low', reservedMicros: 1000,
+        usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 7 } } as never,
+      'agy-cli:process:protocol-error', 'provider-quota'));
+    const { summary } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 1, concurrency: 1, backend });
+    expect(backend.calls).toHaveLength(1);
+    expect(summary.spentMicros).toBe(7);
+    expect(summary.stoppedEarly).toBe('provider-quota');
   });
 });

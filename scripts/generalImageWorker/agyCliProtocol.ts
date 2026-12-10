@@ -2,7 +2,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
-import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
 import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageModelRequest,
@@ -315,6 +315,25 @@ const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
   promptId: AGY_ACP_ID_PROMPT,
 });
 
+/** What an agy failure text names: a sign-in problem, a usage limit, or a used-up quota (a kind of usage limit). */
+export function classifyAgyFailureText(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
+  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
+  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
+  const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
+  // A per-minute or retry-in limit clears on its own; only a used-up quota is told apart from a rate limit.
+  const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
+    && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
+  return { notSignedIn, usageLimited, quotaExhausted };
+}
+
+/** The refusal cause an agy failure classification names (auth, then used-up quota, then rate limit), or null. */
+export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usageLimited?: boolean; quotaExhausted?: boolean }>): GeneralImageModelRefusalCause | null {
+  return failure.notSignedIn ? 'provider-auth' : failure.quotaExhausted ? 'provider-quota' : failure.usageLimited ? 'provider-rate-limited' : null;
+}
+
+/** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
+const MAX_REFUSAL_NOTICE_BYTES = 2048;
+
 /** Independently verifies the captured ACP JSON-RPC transcript and admits only tool-free, schema-valid proposals. */
 export function admitAgyStream(
   stdout: Uint8Array,
@@ -353,9 +372,10 @@ export function admitAgyStream(
   const refuse = (
     admission: AgyCliStreamDiagnostic['admission'],
     reason: GeneralImageModelTurnFailureReason = 'provider-refused',
+    cause: GeneralImageModelRefusalCause | null = null,
   ): AgyCliAdmission => Object.freeze({
     proposal: null,
-    error: new GeneralImageModelTurnError(reason, null, `agy-cli:${admission}`),
+    error: new GeneralImageModelTurnError(cause ? 'provider-refused' : reason, null, `agy-cli:${admission}`, cause),
     diagnostic: buildDiagnostic(admission),
     usage,
   });
@@ -377,6 +397,7 @@ export function admitAgyStream(
   let promptResult: Record<string, unknown> | null = null;
   let promptResponses = 0;
   let protocolError = false;
+  const errorMessages: string[] = [];
   let messageBytes = 0;
   const messageParts: string[] = [];
 
@@ -444,6 +465,7 @@ export function admitAgyStream(
     const id = frame.id;
     if (frame.error !== undefined) {
       protocolError = true;
+      if (isRecord(frame.error) && typeof frame.error.message === 'string') errorMessages.push(frame.error.message.slice(0, MAX_REFUSAL_NOTICE_BYTES));
       continue;
     }
     const result = isRecord(frame.result) ? frame.result : null;
@@ -481,19 +503,23 @@ export function admitAgyStream(
   }
 
   if (permissionRequests > 0 || toolCalls > 0) return refuse('tool-refused');
-  if (protocolError) return refuse('turn-failed');
+  if (protocolError) return refuse('turn-failed', 'provider-refused', agyRefusalCause(classifyAgyFailureText(errorMessages.join(' '))));
   if (!initialized || sessionId === null || !modelSet || promptResponses !== 1 || !promptResult) {
     return refuse('stream-invalid');
   }
   if (stopReason !== 'end_turn') return refuse('output-incomplete', 'output-incomplete');
 
-  const jsonText = extractAgyJsonText(messageParts.join(''));
-  if (jsonText === null) return refuse('binding-refused', 'invalid-json');
+  const messageText = messageParts.join('');
+  // agy can end a turn with its service error (a 429 quota notice, a sign-in prompt) as the reply text. Only a short,
+  // non-JSON reply from a turn that reported no usage is read as that notice; anything else stays the model's reply.
+  const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES ? agyRefusalCause(classifyAgyFailureText(messageText)) : null;
+  const jsonText = extractAgyJsonText(messageText);
+  if (jsonText === null) return refuse('binding-refused', 'invalid-json', notice());
   let parsed: unknown;
   try {
     parsed = JSON.parse(jsonText);
   } catch {
-    return refuse('binding-refused', 'invalid-json');
+    return refuse('binding-refused', 'invalid-json', notice());
   }
   if (!usage) return refuse('usage-missing');
 

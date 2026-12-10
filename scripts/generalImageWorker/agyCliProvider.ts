@@ -24,6 +24,7 @@ import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, forma
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
+  agyRefusalCause,
   projectAgyRequest,
   type AgyCliProjectedRequest,
   type AgyCliStreamDiagnostic,
@@ -401,15 +402,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               reported = AGY_CLI_USAGE_LIMIT;
               options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
             }
-            const refusalCause = result.notSignedIn
-              ? 'provider-auth'
-              : result.quotaExhausted
-                ? 'provider-quota'
-                : result.usageLimited
-                  ? 'provider-rate-limited'
-                  : processReceipt.failure === 'deadline'
-                    ? 'turn-deadline'
-                    : null;
+            const refusalCause = agyRefusalCause(result) ?? (processReceipt.failure === 'deadline' ? 'turn-deadline' : null);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
             if (stateKind) providerState = { kind: stateKind, since: Date.now() };
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;

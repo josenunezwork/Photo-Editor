@@ -33,7 +33,7 @@
  * A capture cannot be rebuilt when its record, source or plan-turn program is missing or unreadable, or when its
  * approved area is anything but `engine-finds-it` (a user mask or area edit is not banked).
  *
- * Output (`--out`, which must lie outside any git work tree): `summary.json` holds counts and kinds only;
+ * Output (`--out`, outside any git work tree or where that repository git-ignores both files): `summary.json` holds counts and kinds only;
  * `private-replies.jsonl` holds each reply and its query nouns and never leaves the private folder.
  */
 import { createHash } from 'node:crypto';
@@ -50,13 +50,14 @@ import { encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModelBuilder';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { isEntryModule } from '../lib/isEntryModule';
 import { AGY_CLI_DEFAULT_EXECUTABLE, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProcess';
 import { AGY_CLI_PLANNER_ADAPTER_REVISION, createAgyCliGeneralImageProviderBackend } from '../generalImageWorker/agyCliProvider';
 import type { AgyCliProjectedRequest } from '../generalImageWorker/agyCliProtocol';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
+import { assertRepositoriesIgnore } from './captureBank';
 import { assertCaptureDevelopmentPath } from './frozenCapture';
 import type { RecordedPlanRequestStamp } from './types';
 import { readImageRgba } from './imageIo';
@@ -70,6 +71,12 @@ export const PLANNER_MODEL = 'gemini-4-hydrogen-low';
 export const MAX_CONCURRENCY = 3;
 const HELD_OUT = /hold[-_]?out|held[-_]?out/iu;
 const SAFE_ID = /^[a-zA-Z0-9._-]+$/u;
+/**
+ * Refusal causes (errors.ts) that mean the provider turned the call away instead of running a model turn: a used-up
+ * quota, a rate limit, or a sign-in problem. They stop the run (never retried), and when the refusal reports no usage
+ * its hold is released.
+ */
+const REFUSED_BEFORE_RUN: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-quota', 'provider-rate-limited', 'provider-auth']);
 
 export type RequestVariant = (request: GeneralImageModelRequest) => GeneralImageModelRequest | Promise<GeneralImageModelRequest>;
 export type PlannerBackend = Pick<GeneralImageProviderBackend, 'status' | 'propose' | 'close'>;
@@ -114,20 +121,18 @@ async function resolvedPath(path: string): Promise<string> {
   }
 }
 
+/** The two files the replay writes to its out dir. */
+const OUT_FILES = ['summary.json', 'private-replies.jsonl'] as const;
+
 /**
  * The out dir holds query nouns and reply text, so nothing in it may become committable: once resolved through
- * symlinks (every existing ancestor), it must sit outside any git work tree. No ignore exception: an ignore rule can
- * miss one of the two files, and an ignored directory can still hold tracked files.
+ * symlinks (every existing ancestor), it must sit outside any git work tree, or where every repository around it
+ * git-ignores both files it writes (captureBank's rule: a tracked path is never ignored).
  */
 export async function assertPrivateOutDir(out: string): Promise<string> {
   const absolute = await assertDevelopmentPath(out);
   const real = await resolvedPath(absolute);
-  for (let at = real; ; at = dirname(at)) {
-    if (await lstat(join(at, '.git')).then(() => true, () => false)) {
-      throw new Error('The planner replay out dir holds private reply text: keep it outside any git work tree.');
-    }
-    if (dirname(at) === at) break;
-  }
+  await assertRepositoriesIgnore(real, OUT_FILES, 'The planner replay out dir holds private reply text: keep it outside any git work tree, or in a path that repository git-ignores.');
   return absolute;
 }
 
@@ -459,8 +464,8 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     }
     /**
      * Settles one dispatched call: reported usage when it is a whole number >= 0, otherwise (error, timeout, cancel,
-     * missing or malformed usage) the full reservation stays spent. Only a call proven unsent (a turn error with no
-     * receipt) releases its hold.
+     * missing or malformed usage) the full reservation stays spent. Only a call the provider itself says did not run
+     * releases its hold: a turn error with no receipt, or a quota, rate-limit or sign-in refusal that reports no usage.
      */
     let heldMicros = 0;
     let released = null as (() => void) | null;
@@ -505,11 +510,12 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           settled = true;
         } catch (thrown) {
           if (thrown instanceof GeneralImageModelTurnError) {
-            settle(thrown.receipt, thrown.receipt !== null);
+            const refused = thrown.refusalCause !== null && REFUSED_BEFORE_RUN.has(thrown.refusalCause);
+            // Never retry on a quota, rate limit or sign-in refusal: stop launching (named by its cause) and keep what is measured.
+            if (refused) stoppedEarly ??= thrown.refusalCause;
+            settle(thrown.receipt, thrown.receipt !== null && !(refused && thrown.receipt.usage == null));
             settled = true;
             error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
-            // Never retry on a quota or rate limit: stop launching and keep what is measured.
-            if (thrown.refusalCause === 'provider-rate-limited' || thrown.refusalCause === 'provider-quota' || thrown.refusalCause === 'provider-auth') stoppedEarly ??= error;
           } else if (signal.aborted) {
             error = 'aborted';
           } else {
