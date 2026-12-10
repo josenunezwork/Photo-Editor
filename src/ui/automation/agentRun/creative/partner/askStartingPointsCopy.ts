@@ -9,6 +9,6 @@ export const ASK_STARTING_POINTS_COPY = Object.freeze({
   fewerStartingPoints: 'Fewer starting points',
   // Read with every look tile: hovering or focusing one shows its draft on the photo; Keep is still the only write.
   tileDescription: 'Shows a draft on your photo. Nothing changes until Keep.',
-  // Over a look tile under a fine pointer, while the full canvas previews that look.
-  tilePreviewCaption: 'Preview · click to draft',
+  // Over a look tile under a fine pointer, only while the full canvas really previews that look.
+  tilePreviewCaption: 'Previewing',
 });

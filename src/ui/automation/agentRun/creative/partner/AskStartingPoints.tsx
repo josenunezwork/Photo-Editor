@@ -88,17 +88,21 @@ export const ASK_STARTER_RANKING_WAIT_MS = 3000;
 export const ASK_STARTER_DEVELOP_MS = 250;
 export const ASK_STARTER_DEVELOP_STAGGER_MS = 60;
 
-interface AskStarterTileSlot { readonly plainUrl: string | null; readonly index: number; readonly develop: boolean; readonly previewOnHover: boolean }
-const AskStarterTileSlotContext = createContext<AskStarterTileSlot>({ plainUrl: null, index: 0, develop: false, previewOnHover: false });
+interface AskStarterTileSlot { readonly plainUrl: string | null; readonly index: number; readonly develop: boolean }
+const AskStarterTileSlotContext = createContext<AskStarterTileSlot>({ plainUrl: null, index: 0, develop: false });
 
 function prefersReducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
 }
 
-/** A starter photo tile: a square as wide as its column, the plain photo at once, its look wiped in over it when ready. */
+/**
+ * A starter photo tile: a square as wide as its column, the plain photo at once, its look wiped in over it when ready.
+ * `previews` is true only when hovering or focusing the tile really previews its look on the canvas, so the caption
+ * never promises a preview that does not happen.
+ */
 export const ASK_STARTER_TILE_CLASS = 'focus-ring group grid w-full min-w-0 content-start gap-1 rounded p-0 text-left';
-export function AskStarterTileFace({ label, lookUrl, placeholder = false }: Readonly<{ label: string; lookUrl: string | null; placeholder?: boolean }>) {
-  const { plainUrl, index, develop, previewOnHover } = useContext(AskStarterTileSlotContext);
+export function AskStarterTileFace({ label, lookUrl, placeholder = false, previews = false }: Readonly<{ label: string; lookUrl: string | null; placeholder?: boolean; previews?: boolean }>) {
+  const { plainUrl, index, develop } = useContext(AskStarterTileSlotContext);
   const lookRef = useRef<HTMLImageElement | null>(null);
   const shownLook = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -118,8 +122,8 @@ export function AskStarterTileFace({ label, lookUrl, placeholder = false }: Read
         className="absolute inset-0 z-[1] size-full object-cover transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
       {plainUrl ? <img src={plainUrl} alt="" decoding="async" data-ask-starter-plain="true" className="absolute inset-0 size-full object-cover" /> : null}
       {/* Drawn from the attribute, so the tile's text stays its label alone. */}
-      {lookUrl && previewOnHover ? <span data-ask-starter-caption={ASK_STARTING_POINTS_COPY.tilePreviewCaption}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-black/55 px-1 py-0.5 text-center text-[10px] leading-3 text-white opacity-0 transition-opacity duration-150 after:content-[attr(data-ask-starter-caption)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden" /> : null}
+      {lookUrl && previews ? <span data-ask-starter-caption={ASK_STARTING_POINTS_COPY.tilePreviewCaption}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-black/55 px-1 py-0.5 text-center text-[10px] leading-3 truncate text-white opacity-0 transition-opacity duration-150 after:content-[attr(data-ask-starter-caption)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden" /> : null}
     </span>
     <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label}</span>
   </>;
@@ -211,7 +215,7 @@ export function AskStartingPoints({
     }
   });
   const tile = (starter: AskStarter, index: number) => <AskStarterTileSlotContext.Provider key={starter.id}
-    value={{ plainUrl, index, develop: developing.current, previewOnHover: !area }}>
+    value={{ plainUrl, index, develop: developing.current }}>
     {renderTileStarter(starter, 'featured')}
   </AskStarterTileSlotContext.Provider>;
   const toggleMore = () => {
@@ -262,7 +266,7 @@ export function AskStartingPoints({
       aria-busy={waiting || undefined}>
       {waiting ? Array.from({ length: placeholderCount }, (_, index) => <div key={`placeholder-${index}`} aria-hidden="true"
         data-ask-starter-placeholder="true" className="grid w-full min-w-0 content-start gap-1">
-        <AskStarterTileSlotContext.Provider value={{ plainUrl, index, develop: false, previewOnHover: false }}>
+        <AskStarterTileSlotContext.Provider value={{ plainUrl, index, develop: false }}>
           <AskStarterTileFace label="" lookUrl={null} placeholder />
         </AskStarterTileSlotContext.Provider>
       </div>) : shown.map((starter, index) => tile(starter, index))}

@@ -145,14 +145,16 @@ export function useAskStarterThumbnails({
       const resolvedKey = session.peekStarterThumbnailKey?.() ?? liveKey;
       let entry = cacheRef.current;
       if (!entry || entry.contentKey !== resolvedKey || entry.documentId !== documentId) {
-        // After an edit to the same photo, its previous thumbnail stands in until the new one is sampled.
-        const previousPlain = entry?.documentId === documentId ? entry.plainUrl : null;
+        // After an edit to the same photo, its previous thumbnail and ranking stand in until the new ones arrive, so
+        // the labelled tiles stay mounted in place (focus and hover survive) and the new looks wipe in over them.
+        const previous = entry?.documentId === documentId ? entry : null;
         entry = {
           contentKey: resolvedKey,
           documentId,
           enhanceSignature,
-          plainUrl: previousPlain,
+          plainUrl: previous?.plainUrl ?? null,
           looks: {},
+          ...(previous?.ranked ? { ranked: previous.ranked } : {}),
         };
         cacheRef.current = entry;
         const fresh = entry;
@@ -239,7 +241,10 @@ export function useAskStarterThumbnails({
     setMoreMoodsOpen(open);
   }, []);
 
-  const rendering = active && startersVisible && documentId !== null && Boolean(session?.renderStarterThumbnails);
+  // The same conditions the render effect starts a batch under: otherwise the grid would hold unlabelled tiles for a
+  // ranking that is not coming.
+  const rendering = active && startersVisible && !drafting && documentId !== null && modelKey !== null
+    && Boolean(session?.renderStarterThumbnails);
   const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : rendering ? PENDING_VIEW : null;
   return { starterThumbnails, onMoreMoodsOpenChange };
 }

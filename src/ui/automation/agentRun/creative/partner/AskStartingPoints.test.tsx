@@ -334,6 +334,20 @@ describe('one order, the photo first, looks developed in', () => {
     expect(tileLabels()).toEqual(labels);
   });
 
+  it('keeps the labelled tiles mounted when the same photo is edited and its looks render again', () => {
+    const ranked = ASK_STARTERS.slice(0, 6).map(starter => starter.text).reverse();
+    const ready = withAskStarterPlainUrl(Object.fromEntries(ranked.map(text => [text, `data:${text}`])), 'data:plain');
+    const mounted = render(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} renderTileStarter={lookTile(ready)} looks={ready} ranked={ranked} />);
+    const before = [...document.querySelectorAll('[data-ask-starter-tile="featured"]')];
+    const labels = tileLabels();
+    // The host's fresh batch after an edit: no looks yet, the previous ranking carried over.
+    const edited = withAskStarterPlainUrl({}, 'data:plain');
+    mounted.rerender(<AskStartingPoints area={false} engineStarters={[]} renderStarter={button} renderTileStarter={lookTile(edited)} looks={edited} ranked={ranked} />);
+    expect(placeholders()).toHaveLength(0);
+    expect(tileLabels()).toEqual(labels);
+    expect([...document.querySelectorAll('[data-ask-starter-tile="featured"]')]).toEqual(before);
+  });
+
   it('labels the tiles in catalogue order if no ranking arrives in time', () => {
     vi.useFakeTimers();
     try {
@@ -363,7 +377,8 @@ describe('one order, the photo first, looks developed in', () => {
       for (const element of document.querySelectorAll('[data-ask-starter-tile="featured"]')) {
         expect(element.getAttribute('aria-describedby')).toBe(description.id);
       }
-      expect(document.querySelector('[data-ask-starter-caption]')?.getAttribute('data-ask-starter-caption')).toBe(ASK_STARTING_POINTS_COPY.tilePreviewCaption);
+      // The caption is only promised by a host that really previews on hover.
+      expect(document.querySelector('[data-ask-starter-caption]')).toBeNull();
       // Back on the same looks later (no rendering phase seen by a fresh grid): no wipe replays.
       mounted.unmount();
       animate.mockClear();
@@ -374,4 +389,15 @@ describe('one order, the photo first, looks developed in', () => {
       else Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, writable: true, value: original });
     }
   });
+});
+
+it('captions a look tile only when the host says hovering it previews the look', () => {
+  const caption = () => document.querySelector('[data-ask-starter-caption]');
+  const mounted = render(<AskStarterTileFace label="Noir" lookUrl="data:noir" previews />);
+  expect(caption()?.getAttribute('data-ask-starter-caption')).toBe(ASK_STARTING_POINTS_COPY.tilePreviewCaption);
+  expect(caption()?.className).toContain('truncate');
+  mounted.rerender(<AskStarterTileFace label="Noir" lookUrl="data:noir" />);
+  expect(caption()).toBeNull();
+  mounted.rerender(<AskStarterTileFace label="Noir" lookUrl={null} previews />);
+  expect(caption()).toBeNull();
 });
