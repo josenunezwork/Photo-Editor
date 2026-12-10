@@ -95,6 +95,7 @@ describe('setFollowUpResolver', () => {
       ordinals: [3],
       action: { type: 'adjust', words: 'too warm' },
       focusOrdinals: [3],
+      targetedBy: 'ordinal',
     });
 
     const afterThird: SetFollowUpConversationState = {
@@ -107,6 +108,7 @@ describe('setFollowUpResolver', () => {
       ordinals: [3],
       action: { type: 'undo' },
       focusOrdinals: [3],
+      targetedBy: 'focus',
     });
   });
 
@@ -118,6 +120,7 @@ describe('setFollowUpResolver', () => {
       ordinals: [4],
       action: { type: 'skip', reasonNote: 'Skipped — blurry' },
       focusOrdinals: [4],
+      targetedBy: 'subset',
     });
 
     const warmOne = resolveSetFollowUp('the warm one is too bright', tiles, emptyState);
@@ -126,6 +129,7 @@ describe('setFollowUpResolver', () => {
       ordinals: [3],
       action: { type: 'adjust', words: 'too bright' },
       focusOrdinals: [3],
+      targetedBy: 'attribute',
     });
   });
 
@@ -148,7 +152,26 @@ describe('setFollowUpResolver', () => {
       ordinals: [2],
       action: { type: 'adjust', words: 'too warm' },
       focusOrdinals: [2],
+      targetedBy: 'clarification',
     });
+  });
+
+  it('marks skip/include by explicit numbers as ordinal and every relative reference as something else', () => {
+    const tiles = makeTiles();
+    const focused: SetFollowUpConversationState = { lastFocusedOrdinals: [2], pendingClarification: null };
+    const targetOf = (text: string) => {
+      const resolved = resolveSetFollowUp(text, tiles, focused);
+      return resolved?.kind === 'resolved' ? resolved.targetedBy : resolved?.kind;
+    };
+    for (const text of ['skip #2', 'include #3', 'skip the third one', 'skip the last two', 'include photo 1', 'skip #1 and #3']) {
+      expect(targetOf(text), text).toBe('ordinal');
+    }
+    expect(targetOf('skip that one')).toBe('focus');
+    expect(targetOf('include this photo')).toBe('focus');
+    expect(targetOf('skip the blurry ones')).toBe('subset');
+    expect(targetOf('skip the warm one')).toBe('attribute');
+    expect(targetOf('the warm one')).toBe('attribute');
+    expect(targetOf('undo')).toBe('last-changed');
   });
 });
 

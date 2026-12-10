@@ -98,6 +98,8 @@ export const ASK_SET_REVIEW_COPY = {
   referenceBadge: 'Reference',
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
   notePreparing: 'Measuring photo…',
+  noteStoppedDraft: 'Stopped before this draft was finished. Retry to finish it.',
+  noteStoppedNoRetry: 'Stopped before this photo was prepared.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
   noteMatteUncertain: 'Check the edges against the original before keeping.',
   noteMoreThanOneProduct: 'Needs a check: more than one product',
@@ -200,6 +202,10 @@ export const ASK_SET_REVIEW_COPY = {
   replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
   replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
   replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
+  replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
+  replyChangeInProgress: 'The change in progress has to finish first. Send that again once it’s done.',
+  replyNotUpdated: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} couldn’t be updated. Use Retry on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
   replyKeptUnchanged: (ordinals: readonly number[]) =>
@@ -208,6 +214,11 @@ export const ASK_SET_REVIEW_COPY = {
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
+  replyNothingToUndo: 'There was nothing to undo.',
+  replyRequeuedTiles: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
+  replySkippedForEngine: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
     `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
