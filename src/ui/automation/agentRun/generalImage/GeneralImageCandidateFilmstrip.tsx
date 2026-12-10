@@ -83,7 +83,7 @@ function TryThumbnail({ candidate, number, label, selected, disabled, onSelect }
   </button>;
 }
 
-const HINT_KEY ='gimpshop.engine-options-hint-seen';
+const HINT_KEY = 'gimpshop.engine-options-hint-seen';
 
 export function GeneralImageCandidateNotes() {
   const [hint] = useState(() => {

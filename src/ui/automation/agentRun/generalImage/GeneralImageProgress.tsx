@@ -92,7 +92,7 @@ function GeneralImageStepRail({ view, paused }: Readonly<{ view: GeneralImageTas
 /** The rail between Send and the request's first state: reading the photo is already under way. */
 export function GeneralImagePendingSteps() {
   return <section aria-label={COPY.progress} data-general-image-progress="pending" className="grid gap-1.5 py-1">
-    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0 }} paused={false} journalLine={null} />
+    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0, checkedSinceDraft: false, untimed: null }} paused={false} journalLine={null} />
   </section>;
 }
 
@@ -152,7 +152,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
   const stopShown = !!onStop && running && generalImageProgressStopShown(view);
-  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border bg-panel px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface' : ''}`}>
+  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface' : 'bg-panel'}`}>
     {stage ? <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>

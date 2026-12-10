@@ -1,5 +1,5 @@
 import type { GeneralImageImageReceipt, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_ESTIMATE_COPY as ESTIMATE_COPY } from './generalImageSetupCopy';
 
 export interface EngineEstimate { readonly minutes: number | null; readonly costMicros: number | null }
@@ -10,8 +10,10 @@ const MAX_EXPECTED_DURATION_WINDOW = 6;
 const MIN_EXPECTED_DURATION_MS = 1_000;
 const MAX_EXPECTED_DURATION_MS = 1_200_000;
 type EstimateWorker = Pick<GeneralImageWorkerStatus, 'provider' | 'model' | 'imageService'>;
-type EstimateTask = Pick<GeneralImageTaskView, 'taskId' | 'startedAt' | 'phase' | 'imageCostMicros' | 'modelReceipts'>;
-interface Sample { readonly identity: string; readonly elapsed: number; readonly cost: number | null }
+type EstimateTask = Pick<GeneralImageTaskView, 'taskId' | 'startedAt' | 'phase' | 'imageCostMicros' | 'modelReceipts'> & { readonly goal?: string };
+/** A removal times differently from any other edit, so each timing records which it was (older timings did not). */
+type SampleKind = 'removal' | 'edit';
+interface Sample { readonly identity: string; readonly elapsed: number; readonly cost: number | null; readonly kind?: SampleKind }
 
 function validSample(value: unknown): value is Sample {
   if (!value || typeof value !== 'object') return false;
@@ -21,7 +23,8 @@ function validSample(value: unknown): value is Sample {
     && Number.isFinite(candidate.elapsed)
     && candidate.elapsed > 0
     && candidate.elapsed <= MAX_EXPECTED_DURATION_MS
-    && (candidate.cost === null || (typeof candidate.cost === 'number' && Number.isSafeInteger(candidate.cost) && candidate.cost >= 0));
+    && (candidate.cost === null || (typeof candidate.cost === 'number' && Number.isSafeInteger(candidate.cost) && candidate.cost >= 0))
+    && (candidate.kind === undefined || candidate.kind === 'removal' || candidate.kind === 'edit');
 }
 
 function validExpectedDurationMs(value: unknown): value is number {
@@ -50,10 +53,14 @@ const identity = (worker: EstimateWorker) => `${worker.provider}/${worker.model}
 export type EngineEstimateRoute = 'removal' | 'paid-edit' | 'other';
 
 /** Reads the route from the request's words and whether the image service may be used for it. */
+const REMOVAL = /\b(?:remove|erase|delete|clean up|get rid of|take out)\b/iu;
+
 export function engineEstimateRoute(goal: string, imageServiceAllowed: boolean): EngineEstimateRoute {
-  if (/\b(?:remove|erase|delete|clean up|get rid of|take out)\b/iu.test(goal)) return 'removal';
+  if (REMOVAL.test(goal)) return 'removal';
   return imageServiceAllowed ? 'paid-edit' : 'other';
 }
+
+const sampleKind = (route: EngineEstimateRoute): SampleKind => route === 'removal' ? 'removal' : 'edit';
 
 export function recordEngineEstimate(worker: EstimateWorker | null, view: EstimateTask | null, now = Date.now()): void {
   if (!worker || !view?.taskId || !view.startedAt || !['ready', 'partial', 'published'].includes(view.phase) || recorded.has(view.taskId)) return;
@@ -62,7 +69,8 @@ export function recordEngineEstimate(worker: EstimateWorker | null, view: Estima
   recorded.add(view.taskId);
   const cost = view.modelReceipts.length > 0 && view.imageCostMicros === 0 && view.modelReceipts.every(receipt => receipt.usage !== null)
     ? view.modelReceipts.reduce((total, receipt) => total + receipt.usage!.estimatedCostMicros, 0) : null;
-  samples = [...samples, { identity: identity(worker), elapsed, cost }].slice(-MAX_SAMPLES);
+  const kind: SampleKind | undefined = view.goal === undefined ? undefined : REMOVAL.test(view.goal) ? 'removal' : 'edit';
+  samples = [...samples, { identity: identity(worker), elapsed, cost, ...(kind ? { kind } : {}) }].slice(-MAX_SAMPLES);
   try { localStorage.setItem(ENGINE_ESTIMATE_STORAGE_KEY, JSON.stringify(samples)); } catch { /* Estimates remain available in memory. */ }
 }
 
@@ -95,13 +103,9 @@ export function formatExpectedEngineDuration(durationsMs: readonly number[]): st
   return COPY.expectedMinutesSeconds(wholeMinutes, remainderSeconds);
 }
 
-/** Reads the expected-time phrase for the on-photo progress pill from the shared session estimate record. */
-export function expectedEngineDurationLabel(worker: EstimateWorker | null): string {
-  const matching = worker ? samples.filter(sample => sample.identity === identity(worker)) : [];
-  return formatExpectedEngineDuration(matching.map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW));
-}
-
-const ROUTE_PRIOR_MS: Readonly<Record<EngineEstimateRoute, number | null>> = Object.freeze({ removal: 120_000, 'paid-edit': 60_000, other: null });
+// Unmeasured priors, worded loosely ("a few minutes") and with a wide overdue point, so a first run is not called slow
+// on a guess; this device's own timings replace them after one finished request of the same kind.
+const ROUTE_PRIOR_MS: Readonly<Record<EngineEstimateRoute, number | null>> = Object.freeze({ removal: 300_000, 'paid-edit': 150_000, other: null });
 const ROUTE_PRIOR_LABEL: Readonly<Record<EngineEstimateRoute, string | null>> = Object.freeze({
   removal: ESTIMATE_COPY.removalPrior, 'paid-edit': ESTIMATE_COPY.paidEditPrior, other: null,
 });
@@ -113,20 +117,24 @@ function median(values: readonly number[]): number {
 }
 
 /**
- * The expected-time phrase for the on-photo pill. This device's own timings win; before there are any, the route's
- * usual time is named as usual. Once the request runs past the expected time (with a quarter's grace, or the route's
- * upper bound) the phrase says so instead of promising a time already gone.
+ * The expected-time phrase for the on-photo pill. This device's own timings for the same model and the same kind of
+ * request (removal or other edit) win; before there are any, the route's usual time is named as usual. Once the
+ * request runs past the expected time (with a quarter's grace, or the route's upper bound) the phrase says so instead
+ * of promising a time already gone, and says it is still improving only once a draft is being made or checked.
  */
-export function generalImageEstimate(worker: EstimateWorker | null, route: EngineEstimateRoute, elapsedMs: number): string {
-  const matching = (worker ? samples.filter(sample => sample.identity === identity(worker)) : [])
+export function generalImageEstimate(worker: EstimateWorker | null, route: EngineEstimateRoute, elapsedMs: number, step: GeneralImagePhotoWorkStep | null = null): string {
+  const kind = sampleKind(route);
+  const matching = (worker ? samples.filter(sample => sample.identity === identity(worker) && (sample.kind === undefined || sample.kind === kind)) : [])
     .map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW);
   const expectedMs = matching.length ? median(matching) * 1.25 : ROUTE_PRIOR_MS[route];
-  if (expectedMs !== null && Number.isFinite(elapsedMs) && elapsedMs > expectedMs) return ESTIMATE_COPY.overdue;
+  if (expectedMs !== null && Number.isFinite(elapsedMs) && elapsedMs > expectedMs) {
+    return step === 'painting' || step === 'checking' ? ESTIMATE_COPY.overdueImproving : ESTIMATE_COPY.overdue;
+  }
   if (matching.length) return formatExpectedEngineDuration(matching);
   return ROUTE_PRIOR_LABEL[route] ?? COPY.expectedFirstRun;
 }
 
-type ImageServiceIdentity =Pick<NonNullable<GeneralImageWorkerStatus['imageService']>, 'provider' | 'model'>;
+type ImageServiceIdentity = Pick<NonNullable<GeneralImageWorkerStatus['imageService']>, 'provider' | 'model'>;
 interface SettledImageReceiptSample { readonly service: string; readonly key: string; readonly chargedMicros: number }
 
 const imageServiceKey = (service: ImageServiceIdentity) => `${service.provider}/${service.model}`;

@@ -9,24 +9,28 @@ const NOT_FOUND = /^No grounded part matched ["“](.+?)["”]\.?$/iu;
 const INTERNAL = /\b(?:erosion|eroded|grounded part|grounding|scene model|relative colou?r shift|delta ?e|ssim|psnr)\b/iu;
 
 /**
- * Engine words with a plain equivalent are rewritten rather than dropped, so a critic sentence about "crop-2" or
- * "inpainting" still reaches the person, naming an area and a fill.
+ * Engine words with a plain equivalent, for a try's short label only: "crop-2" names an area, "inpainting" a fill, and
+ * a pixel width before an edge word reads as "thin". Any other pixel figure keeps its number ("12 pixels"), so an
+ * instruction such as "shift the logo 12px left" stays exact. Other plain notes pass through unchanged.
  */
-const PLAIN_WORDS: readonly (readonly [RegExp, string | ((...groups: string[]) => string)])[] = [
-  [/\bcrops?[-_ ]?(\d+)\b/giu, (_match, number) => `area ${number}`],
-  [/\binpaint(?:ing|ed)?\b/giu, 'fill'],
-  [/\bchromatic (?:halo|fringe|fringing|aberration)s?\b/giu, 'coloured edge'],
-  [/\bhalo(?:es|s)?\b/giu, 'glow around the edge'],
-  [/\b(?:an? )?\d+(?:\.\d+)?\s?px(?:[- ]wide)?\b/giu, 'a thin'],
-  [/\bpx\b/giu, 'pixels'],
+const EDGE_NOUN = '(?:coloured edge|seam|edge|line|outline|border|rim|band|gap|fringe|halo|glow)';
+const PLAIN_WORDS: readonly (readonly [RegExp, (...groups: string[]) => string])[] = [
+  [/\bcrops?[-_ ]?(\d+)\b/giu, (_match, number) => `area ${number!}`],
+  [/\binpainting\b/giu, () => 'fill'],
+  [/\binpainted\b/giu, () => 'filled'],
+  [/\binpaint\b/giu, () => 'fill'],
+  [/\bchromatic (?:halo|fringe|fringing|aberration)s?\b/giu, () => 'coloured edge'],
+  [new RegExp(`\\b(an?|the) \\d+(?:\\.\\d+)?\\s?px(?:[- ]wide)? (${EDGE_NOUN})\\b`, 'giu'), (_match, article, noun) => `${/^the$/iu.test(article!) ? article! : article!.charAt(0) === 'A' ? 'A' : 'a'} thin ${noun!}`],
+  [/\bhalo(?:es|s)?\b/giu, () => 'glow around the edge'],
+  [/\b(\d+(?:\.\d+)?)\s?px\b(?:[- ](wide))?/giu, (_match, number, wide) => `${number!} ${number === '1' ? 'pixel' : 'pixels'}${wide ? ' wide' : ''}`],
+  [/\bpx\b/giu, () => 'pixels'],
 ];
 
 function plainWords(text: string): string {
   let plain = text;
-  for (const [pattern, replacement] of PLAIN_WORDS) {
-    plain = typeof replacement === 'string' ? plain.replace(pattern, replacement) : plain.replace(pattern, replacement);
-  }
-  return plain === text ? text : plain.charAt(0).toUpperCase() + plain.slice(1);
+  for (const [pattern, replacement] of PLAIN_WORDS) plain = plain.replace(pattern, replacement);
+  // A label starts with a capital, including one that now starts with a rewritten word ("crop-2" -> "Area 2").
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
 
 /** The note in plain words, or null when it is internal bookkeeping with nothing for the person to do. */
@@ -35,18 +39,19 @@ export function generalImagePlainNote(note: string | null | undefined): string |
   if (!text) return null;
   const missing = text.match(NOT_FOUND);
   if (missing) return COPY.notFoundInPhoto(missing[1]!);
-  return INTERNAL.test(text) ? null : plainWords(text);
+  return INTERNAL.test(text) ? null : text;
 }
 
 const SHORT_LABEL_LIMIT = 60;
 
 /**
- * A critic sentence as a short label for a try: plain words, its first clause, at most about sixty characters. It is
- * a label beside a thumbnail, never the panel's headline.
+ * A critic sentence as a short label for a try: engine words made plain, its first clause, at most about sixty
+ * characters. It is a label beside a thumbnail, never the panel's headline.
  */
 export function generalImagePlainShortLabel(note: string | null | undefined): string | null {
-  const plain = generalImagePlainNote(note);
-  if (!plain) return null;
+  const kept = generalImagePlainNote(note);
+  if (!kept) return null;
+  const plain = plainWords(kept);
   const clause = (plain.match(/^.*?[.!?;:](?:\s|$)/u)?.[0] ?? plain).trim().replace(/[.!?;:]$/u, '');
   if (clause.length <= SHORT_LABEL_LIMIT) return clause;
   const cut = clause.slice(0, SHORT_LABEL_LIMIT);

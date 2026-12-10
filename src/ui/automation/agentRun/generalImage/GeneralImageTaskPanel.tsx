@@ -1744,10 +1744,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }, [areaAnswerKey, view?.question?.text, view?.goal]);
   // The pill's expected time: this device's own timings, else the route's usual time; past it, a plain "taking longer".
   const runElapsedMs = view?.startedAt != null ? Math.max(0, clockNow - view.startedAt) : 0;
-  const expectedDurationLabel = generalImageEstimate(state.worker, engineEstimateRoute(view?.goal ?? goal, Boolean(allowImageServices && imageService)), runElapsedMs);
+  const expectedDurationLabel = generalImageEstimate(state.worker, engineEstimateRoute(view?.goal ?? goal, Boolean(allowImageServices && imageService)), runElapsedMs,
+    view ? generalImageRailStep(view) : null);
   // While work runs the panel is the rail, the request and the tries: no verdict banner, fix chips, Try Again or paid
-  // offers, which belong to the result once the run ends.
-  const runLive = view !== null && view.taskId !== null && generalImageLiveStage(view) !== null;
+  // offers, which belong to the result once the run ends. A paused run is not live: pausing after a draft is for
+  // looking at it and steering, so the review tools return.
+  const liveStage = view?.taskId ? generalImageLiveStage(view) : null;
+  const runLive = liveStage !== null && liveStage !== 'paused';
   const latestVerdict = view?.layerProgramVerdict ?? null;
   const tryStates = useMemo(() => generalImageTryStates(view, latestVerdict), [view, latestVerdict]);
   const repairDoubt = runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
@@ -1772,7 +1775,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     return renderMarkedAreaThumbnailOverlayUrl(activeAskArea.featheredMask, editorDocument.width, editorDocument.height, 120);
   }, [view?.taskId, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument]);
   const followups = generalImageFollowups(state.controller);
-  const refiningResult =!!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
+  const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   useEffect(() => {
     if (markedAnswerKey && markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask') {
       markedAreaButton.current?.focus({ preventScroll: true });

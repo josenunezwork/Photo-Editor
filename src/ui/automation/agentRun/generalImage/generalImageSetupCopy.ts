@@ -88,9 +88,10 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
 
 /** Expected time before this device has timed a request on the route: a prior, worded as usual rather than measured. */
 export const GENERAL_IMAGE_ESTIMATE_COPY = Object.freeze({
-  removalPrior: 'usually about 1–2 min',
-  paidEditPrior: 'usually under a minute',
-  overdue: 'taking longer than usual, still improving',
+  removalPrior: 'usually a few minutes',
+  paidEditPrior: 'usually a minute or two',
+  overdue: 'taking longer than usual',
+  overdueImproving: 'taking longer than usual, still improving',
 });
 
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({

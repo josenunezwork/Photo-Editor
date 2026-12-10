@@ -2462,6 +2462,14 @@ describe('a layer-program draft', () => {
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
+  it('gives a paused run its review tools back: Fine-tune and the follow-ups show while held, the tries strip does not', async () => {
+    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'held', source, goal: 'Center the locker', startedAt: Date.now(),
+      candidates: [draft], selectedCandidateId: draft.id, layerProgram: program, layerProgramVerdict: { state: 'look', doubts: [doubt] } });
+    expect(document.querySelector('[data-general-image-layer-program-panel="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-followups="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-tries="true"]')).toBeNull();
+  });
+
   it('keeps the follow-ups above the result headline for a draft without a layer program', async () => {
     await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'ready', source, goal: 'Center the locker',
       candidates: [{ ...candidate, review: 'accepted', reviewRevision: 0 }], selectedCandidateId: candidate.id });

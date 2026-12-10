@@ -47,7 +47,8 @@ export function generalImageRailStep(view: RailView): GeneralImagePhotoWorkStep 
 
 /**
  * What the rail has seen for one request: the step running now, since when, and the measured time each finished step
- * took. Durations come only from step changes this page saw; a step passed before the panel mounted has none.
+ * took. Durations come only from step changes this page saw; a step passed before the panel mounted has none, and
+ * neither has the step already running when the panel mounted mid-request (`untimed`), since its start was not seen.
  */
 export interface GeneralImageStepTrack {
   readonly taskId: string;
@@ -55,47 +56,67 @@ export interface GeneralImageStepTrack {
   readonly since: number;
   readonly totals: Readonly<Partial<Record<GeneralImagePhotoWorkStep, number>>>;
   readonly seen: readonly GeneralImagePhotoWorkStep[];
-  /** How many times drafting started; a second start is a repair round. */
+  /** Drafting rounds: the first drafting, then one more each time drafting starts again after a check. */
   readonly drafts: number;
+  /** A check ran since the latest drafting started, so drafting again is a repair round. */
+  readonly checkedSinceDraft: boolean;
+  /** The step that was already running when this track began part-way through it; its time is not shown. */
+  readonly untimed: GeneralImagePhotoWorkStep | null;
 }
 
 export type GeneralImageRailStatus = 'done' | 'live' | 'todo';
 
-/** Moves the track to `step` at `now`; the same step again changes nothing, so a repeated render cannot double-count. */
-export function advanceGeneralImageStepTrack(track: GeneralImageStepTrack | null, taskId: string, step: GeneralImagePhotoWorkStep | null, now: number): GeneralImageStepTrack {
+const railIndex = (step: GeneralImagePhotoWorkStep) => GENERAL_IMAGE_RAIL_STEPS.indexOf(step);
+
+/**
+ * Moves the track to `step` at `now`; the same step again changes nothing, so a repeated render cannot double-count.
+ * The rail only moves forward, except that a check may hand back to planning or drafting for a repair round: a brief
+ * photo read in the middle of drafting (a capture or region request) leaves the rail on drafting.
+ */
+export function advanceGeneralImageStepTrack(track: GeneralImageStepTrack | null, taskId: string, step: GeneralImagePhotoWorkStep | null, now: number, startedPartWay = false): GeneralImageStepTrack {
   if (!track || track.taskId !== taskId) {
-    return { taskId, current: step, since: now, totals: {}, seen: step ? [step] : [], drafts: step === 'painting' ? 1 : 0 };
+    return { taskId, current: step, since: now, totals: {}, seen: step ? [step] : [], drafts: step === 'painting' ? 1 : 0, checkedSinceDraft: false, untimed: startedPartWay ? step : null };
   }
   if (track.current === step) return track;
+  if (step && track.current && railIndex(step) < railIndex(track.current)
+    && !(track.current === 'checking' && (step === 'planning' || step === 'painting'))) return track;
   const totals = { ...track.totals };
-  if (track.current) totals[track.current] = (totals[track.current] ?? 0) + Math.max(0, now - track.since);
+  if (track.current && track.current !== track.untimed) totals[track.current] = (totals[track.current] ?? 0) + Math.max(0, now - track.since);
+  const newRound = step === 'painting' && (track.drafts === 0 || track.checkedSinceDraft);
   return {
     taskId, current: step, since: now, totals,
     seen: step && !track.seen.includes(step) ? [...track.seen, step] : track.seen,
-    drafts: track.drafts + (step === 'painting' ? 1 : 0),
+    drafts: track.drafts + (newRound ? 1 : 0),
+    checkedSinceDraft: step === 'checking' ? true : step === 'painting' ? false : track.checkedSinceDraft,
+    untimed: track.current === track.untimed ? null : track.untimed,
   };
 }
 
-/** A step is done once it ran (or a later step runs), live while it runs, and still to come otherwise. */
+/**
+ * A step is done once a later step runs (or the run has ended), live while it runs, and still to come otherwise. In a
+ * repair round the check after drafting is still to come again, even though it ran once.
+ */
 export function generalImageRailStatus(track: GeneralImageStepTrack | null, step: GeneralImagePhotoWorkStep): GeneralImageRailStatus {
   if (!track) return 'todo';
   if (track.current === step) return 'live';
-  const at = GENERAL_IMAGE_RAIL_STEPS.indexOf(step);
-  const now = track.current ? GENERAL_IMAGE_RAIL_STEPS.indexOf(track.current) : GENERAL_IMAGE_RAIL_STEPS.length;
-  return track.seen.includes(step) || at < now ? 'done' : 'todo';
+  const now = track.current ? railIndex(track.current) : GENERAL_IMAGE_RAIL_STEPS.length;
+  return railIndex(step) < now ? 'done' : 'todo';
 }
 
 // The rail outlives a panel remount (Ask closing and reopening the engine view), so tracks are kept per request.
 const tracks = new Map<string, GeneralImageStepTrack>();
+const PART_WAY_MS = 3_000;
 const MAX_TRACKS = 4;
 
 /** Records the step `view` is in for its request and returns that request's track. */
-export function generalImageStepTrack(view: RailView & Pick<GeneralImageTaskView, 'taskId'>, now: number): GeneralImageStepTrack | null {
+export function generalImageStepTrack(view: RailView & Pick<GeneralImageTaskView, 'taskId' | 'startedAt'>, now: number): GeneralImageStepTrack | null {
   if (!view.taskId) return null;
   const previous = tracks.get(view.taskId) ?? null;
   // A pause keeps the rail where it stopped; the step resumes when the work does.
   if (view.phase === 'held' && previous) return previous;
-  const next = advanceGeneralImageStepTrack(previous, view.taskId, generalImageRailStep(view), now);
+  // A first sight more than a moment after the request started means the running step began before this page saw it.
+  const startedPartWay = !previous && (view.startedAt === null || now - view.startedAt > PART_WAY_MS);
+  const next = advanceGeneralImageStepTrack(previous, view.taskId, generalImageRailStep(view), now, startedPartWay);
   if (next !== previous) {
     tracks.delete(view.taskId);
     tracks.set(view.taskId, next);

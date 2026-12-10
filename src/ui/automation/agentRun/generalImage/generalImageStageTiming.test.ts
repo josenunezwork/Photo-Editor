@@ -71,7 +71,36 @@ describe('step rail track', () => {
     expect(track.totals).toEqual({ planning: 4_000, painting: 7_000, checking: 3_000 });
     expect(track.drafts).toBe(2);
     expect(generalImageRailStatus(track, 'painting')).toBe('live');
-    expect(generalImageRailStatus(track, 'checking')).toBe('done');
+    // The repair round's check is still to come, though the first check ran.
+    expect(generalImageRailStatus(track, 'checking')).toBe('todo');
     expect(advanceGeneralImageStepTrack(track, 'other', 'reading', 16_000).totals).toEqual({});
+  });
+
+  it('counts a round only when drafting follows a check, and never moves back for a photo read mid-draft', async () => {
+    const { advanceGeneralImageStepTrack, generalImageRailStatus } = await import('./generalImageStageTiming');
+    let track = advanceGeneralImageStepTrack(null, 'task', 'reading', 0);
+    track = advanceGeneralImageStepTrack(track, 'task', 'planning', 1_000);
+    track = advanceGeneralImageStepTrack(track, 'task', 'painting', 2_000);
+    const drafting = track;
+    // A capture or region request maps to Reading; mid-drafting it leaves the rail where it is.
+    expect(advanceGeneralImageStepTrack(track, 'task', 'reading', 3_000)).toBe(drafting);
+    track = advanceGeneralImageStepTrack(track, 'task', 'painting', 4_000);
+    expect(track.drafts).toBe(1);
+    expect(generalImageRailStatus(track, 'reading')).toBe('done');
+    expect(generalImageRailStatus(track, 'painting')).toBe('live');
+    // A check that hands back to planning and then drafting is a repair round.
+    track = advanceGeneralImageStepTrack(track, 'task', 'checking', 6_000);
+    track = advanceGeneralImageStepTrack(track, 'task', 'planning', 7_000);
+    track = advanceGeneralImageStepTrack(track, 'task', 'painting', 8_000);
+    expect(track.drafts).toBe(2);
+  });
+
+  it('shows no time for the step that was already running when the panel first saw the request', async () => {
+    const { advanceGeneralImageStepTrack } = await import('./generalImageStageTiming');
+    let track = advanceGeneralImageStepTrack(null, 'task', 'planning', 30_000, true);
+    track = advanceGeneralImageStepTrack(track, 'task', 'painting', 34_000);
+    track = advanceGeneralImageStepTrack(track, 'task', 'checking', 40_000);
+    expect(track.totals).toEqual({ painting: 6_000 });
+    expect(track.untimed).toBeNull();
   });
 });
