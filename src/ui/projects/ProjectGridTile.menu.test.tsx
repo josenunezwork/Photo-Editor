@@ -10,7 +10,7 @@ import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 afterEach(cleanup);
 
 const photo: LibraryDocumentRef = { id: 'p1', title: 'Photo one.png', width: 8, height: 6, layerCount: 1, thumbnail: null,
-  addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'tile-p1' } };
+  addedAt: 1, flag: 'pick', source: { kind: 'snapshot', tileDocumentId: 'tile-p1' } };
 
 function renderTile({ working = false, targets = 1 }: { working?: boolean; targets?: number } = {}) {
   const host = {

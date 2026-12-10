@@ -37,6 +37,8 @@ export const PROJECT_GRID_COPY = {
   menu: {
     open: 'Open', pick: 'Pick', reject: 'Reject', clearFlag: 'Clear Flag',
     rating: 'Rating', noRating: 'No Rating', stars: (count: number) => `${count.toString()} Star${count === 1 ? '' : 's'}`,
+    current: 'Current',
+    ratingNow: (count: number) => ` · ${count.toString()} Star${count === 1 ? '' : 's'}`,
     removeOne: 'Remove from Project…', removeMany: 'Remove Photos from Project…',
   },
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',

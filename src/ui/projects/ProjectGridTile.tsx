@@ -205,6 +205,8 @@ function ProjectGridTileView({
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;
   const [peeking, setPeeking] = useState(false);
   const [menuMany, setMenuMany] = useState(false);
+  // Read from the ref when the menu opens, so the tile does not re-render for them on every metadata change.
+  const [menuMarks, setMenuMarks] = useState<{ flag: 'pick' | 'reject' | null; rating: number | null }>({ flag: null, rating: null });
   const target = useRef<HTMLButtonElement>(null);
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
   // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
@@ -224,7 +226,12 @@ function ProjectGridTileView({
   const call = <T,>(run: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? run(host.current) : undefined);
   return (
     <ProjectPhotoContextMenu disabled={working} many={menuMany} canOpen={!isPlaceholder}
-      onOpenChange={open => { if (open) setMenuMany((call(actions => actions.menuTargets(ref)) ?? 1) > 1); }}
+      flag={menuMany ? undefined : menuMarks.flag} rating={menuMany ? undefined : menuMarks.rating}
+      onOpenChange={open => {
+        if (!open) return;
+        setMenuMany((call(actions => actions.menuTargets(ref)) ?? 1) > 1);
+        setMenuMarks({ flag: documentFlag(ref), rating: documentRating(ref) });
+      }}
       onOpen={() => { if (target.current) { const opener = target.current; call(actions => actions.open(ref, opener)); } }}
       onFlag={value => call(actions => actions.flagFromMenu(ref, value))}
       onRate={value => call(actions => actions.rateFromMenu(ref, value))}
