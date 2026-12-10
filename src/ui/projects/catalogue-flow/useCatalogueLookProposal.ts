@@ -15,6 +15,10 @@ import { savedLookRunTarget, useProjectLookApply } from './useProjectLookApply';
 import { NEW_LOOK_SETTINGS, readSource, useProjectLookAuthoring, type ProjectLookProposalHandoff, type ProjectLookSaved } from './useProjectLookAuthoring';
 
 type ProposalView = 'samples' | 'request' | 'proof';
+/** Settings the Looks dialog hands back as it closes; `marginSetByPerson` is false when its margin is its own automatic one. */
+export interface LookSettingsHandBack extends HandBuiltMethodSettings {
+  readonly marginSetByPerson?: boolean;
+}
 /** `available` is decided once per mount: a project with any saved look gets no suggestion. */
 type Availability = 'checking' | 'available' | 'unavailable';
 /** A started automatic step waits for its trial to begin ('start') and then to finish ('finish'). */
@@ -215,10 +219,12 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     return result;
   };
   // Settings changed in the dialog and left unsaved: only the four the chips show are taken, so the dialog's own
-  // derived choices (logos, tone) never start a try on their own.
-  const adoptSettings = (next: HandBuiltMethodSettings) => {
+  // derived choices (logos, tone) never start a try on their own. The margin is taken only when the person set it there;
+  // the dialog's automatic margin is measured on its own samples and would move the card's look unasked.
+  const adoptSettings = (next: LookSettingsHandBack) => {
     if (committing || !version) return;
-    chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size, margin: next.margin, background: next.background, shadow: next.shadow });
+    chips.adopt({ ...authoring.settings, size: next.size ?? authoring.settings.size,
+      margin: next.marginSetByPerson ? next.margin : authoring.settings.margin, background: next.background, shadow: next.shadow });
   };
   const applyToAll = async () => {
     if (!ready) return;
