@@ -79,4 +79,37 @@ describe('review ledger store', () => {
     expect(kept.sort()).toEqual(['big', 'job-1', 'job-2', 'job-3', 'job-4']);
     expect(local.getItem(reviewLedgerKey('other-project', 'job-x'))).not.toBeNull();
   });
+
+  it('keeps the evicted job when the new job write fails, and evicts only after the new value is stored', () => {
+    const local = memoryStorage();
+    let failKey: string | null = null;
+    const failing: ReviewLedgerStorage = {
+      get length() { return local.length; },
+      key: i => local.key(i),
+      getItem: key => local.getItem(key),
+      setItem: (key, value) => { if (key === failKey) throw new Error('QuotaExceededError'); local.setItem(key, value); },
+      removeItem: key => local.removeItem(key),
+    };
+    const s = () => failing;
+    for (let i = 0; i < MAX_REVIEW_LEDGER_JOBS; i++) {
+      expect(recordReviewLedgerEntry('p', `job-${i}`, entry(0, i + 1, 'product-click', 'person-or-animal'), s)).toBe(true);
+    }
+    failKey = reviewLedgerKey('p', 'job-new');
+    expect(recordReviewLedgerEntry('p', 'job-new', entry(0, 99, 'product-click', 'not-separated'), s)).toBe(false);
+    expect(readReviewLedger('p', 'job-0', s).get(0)?.holdReason).toBe('person-or-animal');
+    expect(local.map.size).toBe(MAX_REVIEW_LEDGER_JOBS);
+    failKey = null;
+    expect(recordReviewLedgerEntry('p', 'job-new', entry(0, 99, 'product-click', 'not-separated'), s)).toBe(true);
+    expect(local.getItem(reviewLedgerKey('p', 'job-0'))).toBeNull();
+    expect(readReviewLedger('p', 'job-new', s).get(0)?.holdReason).toBe('not-separated');
+    expect(local.map.size).toBe(MAX_REVIEW_LEDGER_JOBS);
+  });
+
+  it('reports a stored write as recorded even when the later eviction throws', () => {
+    const local = memoryStorage();
+    const s = () => ({ ...local, get length() { return local.length; }, removeItem: () => { throw new Error('denied'); } });
+    for (let i = 0; i < MAX_REVIEW_LEDGER_JOBS; i++) recordReviewLedgerEntry('p', `job-${i}`, entry(0, i + 1), s);
+    expect(recordReviewLedgerEntry('p', 'job-new', entry(0, 99), s)).toBe(true);
+    expect(readReviewLedger('p', 'job-new', s).get(0)?.at).toBe(99);
+  });
 });

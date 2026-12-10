@@ -102,9 +102,10 @@ export function readReviewLedger(projectId: string, jobId: string,
 }
 
 /**
- * Appends one entry to its job's key. At the entry cap the oldest entries are dropped; a project's first write for a
- * job beyond the job cap drops the job whose newest entry is oldest. Never writes over a value of another version
- * (a newer build's). Returns false, changing nothing, when the entry is malformed or storage refuses or is missing.
+ * Appends one entry to its job's key. At the entry cap the oldest entries are dropped; after a project's first write
+ * for a job beyond the job cap succeeds, the job whose newest entry is oldest is dropped. Never writes over a value of
+ * another version (a newer build's). Returns false, changing nothing, when the entry is malformed or storage refuses
+ * or is missing.
  */
 export function recordReviewLedgerEntry(projectId: string, jobId: string, entry: ReviewLedgerEntry,
   storage: () => ReviewLedgerStorage | null = defaultReviewLedgerStorage): boolean {
@@ -123,9 +124,13 @@ export function recordReviewLedgerEntry(projectId: string, jobId: string, entry:
       entries.sort((a, b) => a.at - b.at);
       entries.splice(0, entries.length - MAX_REVIEW_LEDGER_ENTRIES_PER_JOB);
     }
-    if (raw === null) evictOldestJobs(local, projectId);
     const next: StoredValue = { v: 1, entries };
     local.setItem(key, JSON.stringify(next));
+    // Evict only after the new value is stored, so a refused write or a closed tab never loses an older job's
+    // record; a crash between the two leaves one job over the cap, trimmed by the project's next new-job write.
+    if (raw === null) {
+      try { evictOldestJobs(local, projectId, key); } catch { /* the entry is stored; eviction retries next time */ }
+    }
     return true;
   } catch {
     return false;
@@ -141,15 +146,16 @@ function isOtherVersion(raw: string): boolean {
   }
 }
 
-/** Makes room for one more job: drops this project's v1 jobs with the oldest newest entry until under the cap. */
-function evictOldestJobs(local: ReviewLedgerStorage, projectId: string) {
+/** Trims a project to the job cap: drops its v1 jobs with the oldest newest entry, never the just-written `keepKey`. */
+function evictOldestJobs(local: ReviewLedgerStorage, projectId: string, keepKey: string) {
   const jobs = projectJobIds(local, projectId).flatMap(jobId => {
     const key = reviewLedgerKey(projectId, jobId);
+    if (key === keepKey) return [];
     const entries = decode(local.getItem(key));
     // Only this ledger's own readable values are dropped; anything else under the prefix stays as it is.
     return entries ? [{ key, newest: entries.reduce((max, entry) => Math.max(max, entry.at), 0) }] : [];
   }).sort((a, b) => a.newest - b.newest);
-  for (let excess = jobs.length - (MAX_REVIEW_LEDGER_JOBS - 1), i = 0; excess > 0; excess--, i++) {
+  for (let excess = jobs.length - (MAX_REVIEW_LEDGER_JOBS - 1), i = 0; excess > 0 && i < jobs.length; excess--, i++) {
     local.removeItem(jobs[i]!.key);
   }
 }
