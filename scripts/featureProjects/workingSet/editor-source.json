@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1cf8c05d1ed7a617f1737d4cd9962d7cfd0ada2a",
-  "editorRevision": "1cf8c05d1ed7a617f1737d4cd9962d7cfd0ada2a",
+  "qualifiedBase": "d7a67081afacac8419d7cf0b76dac01615fa13a9",
+  "editorRevision": "d7a67081afacac8419d7cf0b76dac01615fa13a9",
   "files": [
     {
       "path": "index.html",
@@ -18526,8 +18526,8 @@
     },
     {
       "path": "src/ui/projects/projectWaitingModel.ts",
-      "sha256": "40ef95728dc2f38fee744d4911142eb2ce7d998912a53a8632f8c4a2a674def0",
-      "bytes": 21125
+      "sha256": "49e99730dd05e805e288e49c201996542f8909d0046f4bde1a289ad9698ca3e1",
+      "bytes": 21379
     },
     {
       "path": "src/ui/projects/refusedProjectControlCopy.ts",
