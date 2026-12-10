@@ -92,23 +92,9 @@ export async function methodCandidatePayloadDigest(
 }
 export type ParsedProjectMethodPlan = Awaited<ReturnType<typeof readProjectMethodPlan>>;
 
-declare const packedDigestsBrand: unique symbol;
-/**
- * Opaque receipt of the plane digests `packMethodCandidateRecord` computed. It is honoured only for the very record
- * object it was issued with, so a record read from storage, decoded, or received from another thread is always hashed
- * in full; callers cannot build one.
- */
-export interface PackedMethodCandidateDigests { readonly [packedDigestsBrand]: true }
-const packedDigests = new WeakMap<PackedMethodCandidateDigests, {
-  readonly record: ProjectMethodCandidateRecord;
-  readonly digests: MethodCandidateVerifiedDigests;
-}>();
-
 export interface ValidateMethodCandidateOptions {
   /** The caller's already-parsed `readProjectMethodPlan(plan)` for the same `plan` argument. */
   readonly parsedPlan?: ParsedProjectMethodPlan;
-  /** Digests from packing this same record object just before; ignored for any other record. */
-  readonly packed?: PackedMethodCandidateDigests;
 }
 
 /** Stand-in pixels so `methodSampleWitness` defines every witness field but the pixel digest without a pass over the photo. */
@@ -120,8 +106,6 @@ export async function validateMethodCandidate(
   options: ValidateMethodCandidateOptions = {},
 ): Promise<boolean> {
   try {
-    const issued = options.packed ? packedDigests.get(options.packed) : undefined;
-    const reuse = issued?.record === record ? issued.digests : undefined;
     const { scope, version, proof } = options.parsedPlan ?? await readProjectMethodPlan(plan);
     if (version.definition.schema !== 'general-image-method-v6') return false;
     const target = scope.targets[record.ordinal];
@@ -151,7 +135,7 @@ export async function validateMethodCandidate(
     let sourceDigest = null as string | null;
     // The source plane is hashed once: that digest is the witness's pixel digest and the payload's source digest.
     const witnessMatches = async () => {
-      sourceDigest = reuse?.source ?? await sha256Bytes(c.source.rgba);
+      sourceDigest = await sha256Bytes(c.source.rgba);
       const witness = await methodSampleWitness(source.id, { ...c.source, rgba: NO_PIXELS });
       return methodJobJson(witness && { ...witness, pixelDigest: sourceDigest }) === methodJobJson(source);
     };
@@ -173,7 +157,7 @@ export async function validateMethodCandidate(
         || !c.logo.box || c.logo.box.width !== c.logo.width || c.logo.box.height !== c.logo.height
         || !Number.isSafeInteger(c.logo.box.x) || !Number.isSafeInteger(c.logo.box.y)
         || c.logo.box.x < 0 || c.logo.box.y < 0 || c.logo.box.x + c.logo.width > c.width || c.logo.box.y + c.logo.height > c.height
-        || (logoDigest = reuse?.logo ?? await sha256Bytes(c.logo.rgba)) !== r.logoDigest))
+        || (logoDigest = await sha256Bytes(c.logo.rgba)) !== r.logoDigest))
       || (c.shadow === 'add') !== (artifact.targetProfile.shadow === 'add')
       || c.width !== artifact.targetProfile.width || c.height !== artifact.targetProfile.height
       || r.methodDigest !== expectedMethodDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest
@@ -183,8 +167,8 @@ export async function validateMethodCandidate(
           ? check.status !== 'unavailable' || check.value !== null || check.reason !== LOCAL_METHOD_DEFERRED_CHECK
           : (check.required && check.status !== 'pass') || check.reason === LOCAL_METHOD_DEFERRED_CHECK))
       || !await witnessMatches()
-      || r.pixelDigest !== source.pixelDigest || (previewDigest = reuse?.preview ?? await sha256Bytes(c.preview.rgba)) !== r.outputPixelDigest
-      || (maskDigest = reuse?.mask ?? await sha256Bytes(c.mask)) !== r.maskDigest
+      || r.pixelDigest !== source.pixelDigest || (previewDigest = await sha256Bytes(c.preview.rgba)) !== r.outputPixelDigest
+      || (maskDigest = await sha256Bytes(c.mask)) !== r.maskDigest
       || !r.derived || typeof r.derived.enlargement !== 'number' || !Number.isFinite(r.derived.enlargement)
       || typeof r.derived.marginAdjusted !== 'boolean'
       || (r.derived.effectiveMargin !== undefined && (typeof r.derived.effectiveMargin !== 'number' || !Number.isFinite(r.derived.effectiveMargin)))
@@ -210,37 +194,24 @@ export async function createMethodCandidateRecord(
   sourceHead?: ProjectMethodSourceHead,
   transferOwnership = false,
 ): Promise<ProjectMethodCandidateRecord> {
-  return (await packMethodCandidateRecord(jobId, ordinal, result, reviewOverride, sourceHead, transferOwnership)).record;
-}
-/** `createMethodCandidateRecord` plus the plane digests it computed, for a check of this same record straight after. */
-export async function packMethodCandidateRecord(
-  jobId: string,
-  ordinal: number,
-  result: Extract<LocalMethodResult, { status: 'checks-passed' }> | LocalMethodReviewDraft,
-  reviewOverride?: ProjectMethodReviewOverride,
-  sourceHead?: ProjectMethodSourceHead,
-  transferOwnership = false,
-): Promise<{ readonly record: ProjectMethodCandidateRecord; readonly digests: PackedMethodCandidateDigests }> {
   const captured = transferOwnership ? result : structuredClone(result);
   const candidate = captured.candidate;
   const nativePixels = candidate.deferredRaster ? null
     : prepareProjectMethodNativePixels(candidate, captured.receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE);
   const head = sourceHead ? { ...sourceHead } : undefined;
+  // Each plane is hashed once for the payload digest. A check never reuses these: the planes are mutable, so it re-reads them.
   const digests: MethodCandidateVerifiedDigests = {
     source: await sha256Bytes(candidate.source.rgba),
     preview: await sha256Bytes(candidate.preview.rgba),
     mask: await sha256Bytes(candidate.mask),
     logo: candidate.logo ? await sha256Bytes(candidate.logo.rgba) : null,
   };
-  const record: ProjectMethodCandidateRecord = {
+  return {
     nativePixels, id: `method:${jobId}:${ordinal}`, jobId, ordinal, candidate, receipt: captured.receipt,
     ...(head ? { sourceHead: head } : {}),
     ...(reviewOverride ? { reviewOverride } : {}),
     payloadDigest: await methodCandidatePayloadDigest(candidate, captured.receipt, nativePixels, reviewOverride, head, digests),
   };
-  const token = Object.freeze({}) as PackedMethodCandidateDigests;
-  packedDigests.set(token, { record, digests });
-  return { record, digests: token };
 }
 
 export type ProjectMethodMaterialization =
@@ -266,7 +237,7 @@ export async function materializeProjectMethodCandidate(
     return { kind: 'needs-check', receipt: { ...receipt, failures: ['execution-time-limit'] } };
   }
   if (finished.status === 'needs-check') return { kind: 'needs-check', receipt: finished.receipt };
-  const { record: full, digests } = await packMethodCandidateRecord(record.jobId, record.ordinal, finished, undefined, record.sourceHead, true);
-  if (!full.nativePixels || !await validateMethodCandidate(plan, full, { parsedPlan, packed: digests })) return { kind: 'unavailable' };
+  const full = await createMethodCandidateRecord(record.jobId, record.ordinal, finished, undefined, record.sourceHead, true);
+  if (!full.nativePixels || !await validateMethodCandidate(plan, full, { parsedPlan })) return { kind: 'unavailable' };
   return { kind: 'full', record: { ...full, nativePixels: full.nativePixels } };
 }
