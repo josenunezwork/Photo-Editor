@@ -54,6 +54,31 @@ export function liteRtNodeThreadCount(env: NodeJS.ProcessEnv = process.env, core
   return Math.max(1, Math.min(4, Math.floor(cores / 4)));
 }
 
+/** The most threads the per-worker split gives one process: the measured knee for the object model. */
+export const LITERT_PER_WORKER_MAX_THREADS = 8;
+
+/**
+ * The thread count for each of `workers` parallel method workers: `clamp(floor(cores / workers), 1, 8)`, so one worker
+ * on an 18-core machine runs 8 threads and eighteen run 1 each. Returns `undefined` when the person set
+ * `GIMPSHOP_OBJECT_MODEL_THREADS` (any value, including `off`): that always wins.
+ */
+export function liteRtNodeThreadsForWorkers(workers: number, env: NodeJS.ProcessEnv = process.env, cores = availableParallelism()): number | undefined {
+  if (env.GIMPSHOP_OBJECT_MODEL_THREADS?.trim()) return undefined;
+  return Math.max(1, Math.min(LITERT_PER_WORKER_MAX_THREADS, Math.floor(cores / Math.max(1, workers))));
+}
+
+/**
+ * Sets `GIMPSHOP_OBJECT_MODEL_THREADS` for the workers forked from now on (they inherit the environment) and returns
+ * the function that restores the previous state. A no-op when the person already set it.
+ */
+export function applyLiteRtThreadsForWorkers(workers: number, env: NodeJS.ProcessEnv = process.env, cores = availableParallelism()): () => void {
+  const threads = liteRtNodeThreadsForWorkers(workers, env, cores);
+  if (threads === undefined) return () => {};
+  const before = env.GIMPSHOP_OBJECT_MODEL_THREADS;
+  env.GIMPSHOP_OBJECT_MODEL_THREADS = String(threads);
+  return () => { if (before === undefined) delete env.GIMPSHOP_OBJECT_MODEL_THREADS; else env.GIMPSHOP_OBJECT_MODEL_THREADS = before; };
+}
+
 /** The threaded loader as a `.cjs` file in the cache, rewritten when it is missing or differs from the package's. */
 export function threadedLoaderScript(cacheDirectory = localModelCacheDirectory()): string {
   const directory = liteRtWasmDirectory();
