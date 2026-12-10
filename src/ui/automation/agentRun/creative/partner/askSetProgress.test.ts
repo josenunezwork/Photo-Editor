@@ -45,7 +45,7 @@ it('counts the visible draft and publication states independently', () => {
   const counts = countAskSetOutcomes(tiles);
   expect(counts).toEqual({
     total: 7, drafts: 3, eligible: 1, edgeChecks: 1, subjectChoices: 0, scenes: 1,
-    skipped: 1, unchanged: 1, kept: 1, unavailable: 0,
+    skipped: 1, unchanged: 1, kept: 1, unavailable: 0, withEngine: 0,
   });
   expect(askSetProgress({ tiles, preparing: false, keepingAll: false, keepProgress: null })).toBe(COPY.outcomeCounts(counts));
 });
