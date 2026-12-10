@@ -127,7 +127,7 @@ export const ASK_COPY = Object.freeze({
   matchDraft: (axes: readonly string[], peers: string) =>
     `Adjusted ${axes.length > 2 ? `${axes.slice(0, -1).join(', ')} and ${axes.at(-1)}` : axes.join(' and ')} to match ${peers}.`,
   initialLabel: 'What would you like to change?', correctionLabel: 'What would you change next?',
-  submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
+  submit: 'Show Me', submitEngine: 'Send to Engine', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
   useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
   reviewReplacementMeaning: 'Review this request before replacing your unsent words.',

@@ -124,6 +124,8 @@ export interface AskSlots {
   readonly engineStatus?: ReactNode;
   readonly engineSetup?: ReactNode;
   readonly engineEstimate?: ReactNode;
+  /** The send button's name for the route the host knows before Send ("Send to Engine"); absent means the default. */
+  readonly submitLabel?: string;
   readonly selectedAreaAction?: ReactNode;
   /** Standing state about the photo that must stay in view above the box (a held protection and its prompts). */
   readonly sourceActions?: ReactNode;

@@ -108,7 +108,7 @@ const mount = () => render(
 async function submit(text: string) {
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: text } });
-  fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine})$`) }));
   for (let i = 0; i < 4; i += 1) await act(async () => {});
 }
 
@@ -160,7 +160,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     );
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine})$`) }));
     for (let i = 0; i < 4; i += 1) await act(async () => {});
 
     expect(screen.queryByTestId('engine-task')).toBeNull();
@@ -192,7 +192,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     );
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Make the glass look realistic' } });
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^(${ASK_COPY.submit}|${ASK_COPY.submitEngine})$`) }));
     for (let i = 0; i < 4; i += 1) await act(async () => {});
 
     expect(engineFailFastGuard.isPaused()).toBe(true);
