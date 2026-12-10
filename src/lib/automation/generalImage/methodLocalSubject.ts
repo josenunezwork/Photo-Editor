@@ -77,6 +77,8 @@ export interface LocalSubjectEvidence {
   readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
   /** Detached corner pieces left out of the matte as logo or badge evidence (see `CORNER_MARK_PIECE`); absent when none. */
   readonly cornerMarksSetAside?: number;
+  /** A source-alpha cut-out trimmed to its own outline (matte on all four frame edges): framed whole, never as source-clipped. */
+  readonly trimmedCutout?: true;
 }
 
 export function resampleSubjectExcludedMasks(
@@ -214,12 +216,17 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
     clearDetachedMarkBackdropSpecks(source, alpha, clearedMark);
   }
   let sanity = maskSanity(alpha, { width, height });
+  const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
+  // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
+  // frame edge is the trim, not where the camera cut the product. One or two edges still read as a camera cut.
+  const edges = cutout ? measureSourceEdgeContacts(alpha, { width, height }) : null;
+  const trimmedCutout = !!edges && edges.top > 0 && edges.bottom > 0 && edges.left > 0 && edges.right > 0;
   // A real cut-out's own matte may fill most of a tight frame; the coverage ceiling catches flood fills on opaque photos.
-  if (hasAlpha && sanity.coverage > MASK_COVERAGE_MAX && sourceHasTransparentExterior(source.rgba)) {
-    sanity = judgeMaskSanity(sanity.borderContact, MASK_COVERAGE_MAX);
+  if (cutout && (trimmedCutout || sanity.coverage > MASK_COVERAGE_MAX)) {
+    sanity = judgeMaskSanity(trimmedCutout ? 0 : sanity.borderContact, Math.min(sanity.coverage, MASK_COVERAGE_MAX));
   }
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
-  const clipped = borderContact > METHOD_CLIPPED_CONTACT;
+  const clipped = !trimmedCutout && borderContact > METHOD_CLIPPED_CONTACT;
   // The source's own matte explicitly supplies the product. An opaque clipped scene still needs product evidence.
   let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !(anchorClipped && hasAlpha) ? 'cropped-at-source-frame' : null;
@@ -238,7 +245,8 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   }
   return result({ alpha: full,
     confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact,
-    ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}) });
+    ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}),
+    ...(trimmedCutout && !reason ? { trimmedCutout: true as const } : {}) });
 }
 
 /**

@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
+import { deriveClassicalSubject, localMethodWorkingSource, sourceHasTransparentExterior } from './methodLocalSubject';
+
+/** A rounded box at full alpha whose outline sits `left/top/right/bottom` px inside the frame; `outside` alpha elsewhere. */
+function trimmedProduct(width: number, height: number, radius: number,
+  inset: { left?: number; top?: number; right?: number; bottom?: number } = {}, outside = 0) {
+  const { left = 0, top = 0, right = 0, bottom = 0 } = inset;
+  const x0 = left, x1 = width - 1 - right, y0 = top, y1 = height - 1 - bottom;
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const dx = Math.max(x0 + radius - x, 0, x - (x1 - radius)), dy = Math.max(y0 + radius - y, 0, y - (y1 - radius));
+    const isIn = x >= x0 && x <= x1 && y >= y0 && y <= y1 && dx * dx + dy * dy <= radius * radius;
+    rgba.set([90, 110, 130, isIn ? 255 : outside], (y * width + x) * 4);
+  }
+  return { width, height, rgba };
+}
+
+function workingEdges(source: { width: number; height: number; rgba: Uint8Array }) {
+  const working = localMethodWorkingSource(source);
+  return measureSourceEdgeContacts(Uint8Array.from({ length: working.width * working.height }, (_, i) => working.data[i * 4 + 3]!), working);
+}
+
+describe('deriveClassicalSubject on a cut-out trimmed to its own outline', () => {
+  it('admits a flat-sided cut-out whose matte touches all four frame edges, with the source alpha and a trimmed mark', () => {
+    const source = trimmedProduct(400, 600, 80);
+    expect(sourceHasTransparentExterior(source.rgba)).toBe(true);
+    const edges = workingEdges(source);
+    expect(Math.min(edges.top, edges.bottom, edges.left, edges.right)).toBeGreaterThan(0.2);
+    const classical = deriveClassicalSubject(source);
+    expect(classical.evidence.reason).toBeNull();
+    expect(classical.evidence.route).toBe('source-alpha');
+    expect(classical.evidence.confidence).toBe(1);
+    expect(classical.evidence.trimmedCutout).toBe(true);
+    // The measured contact is still reported; only its refusal is skipped.
+    expect(classical.evidence.borderContact).toBeGreaterThan(0.2);
+    expect(classical.evidence.alpha?.every((value, i) => value === source.rgba[i * 4 + 3])).toBe(true);
+  });
+
+  it('admits the trimmed cut-out on an anchor-flush Look too, still marked trimmed', () => {
+    const classical = deriveClassicalSubject(trimmedProduct(400, 600, 80), true);
+    expect(classical.evidence).toMatchObject({ reason: null, route: 'source-alpha', trimmedCutout: true });
+  });
+
+  it('keeps refusing a cut-out the camera cut on one edge (contact below the border ceiling)', () => {
+    // Clear on left, right and top; the product runs off the bottom edge only.
+    const source = trimmedProduct(400, 600, 30, { left: 60, right: 60, top: 60 });
+    const edges = workingEdges(source);
+    expect([edges.left, edges.right, edges.top]).toEqual([0, 0, 0]);
+    expect(edges.bottom).toBeGreaterThan(0.025);
+    const classical = deriveClassicalSubject(source);
+    expect(classical.evidence.reason).toBe('cropped-at-source-frame');
+    expect(classical.evidence.trimmedCutout).toBeUndefined();
+  });
+
+  it('keeps refusing a cut-out touching two edges', () => {
+    const classical = deriveClassicalSubject(trimmedProduct(400, 600, 30, { left: 40, top: 40 }));
+    expect(classical.evidence.reason).toMatch(/cropped-at-source-frame|touches .* of the frame border/);
+    expect(classical.evidence.trimmedCutout).toBeUndefined();
+  });
+
+  it('keeps refusing an opaque full-bleed photo', () => {
+    const opaque = trimmedProduct(300, 300, 0, {}, 255);
+    for (let i = 0; i < opaque.rgba.length; i += 4) opaque.rgba[i] = (i >> 2) % 300 < 150 ? 40 : 200;
+    const classical = deriveClassicalSubject(opaque);
+    expect(classical.hasAlpha).toBe(false);
+    expect(classical.evidence.reason).not.toBeNull();
+    expect(classical.evidence.trimmedCutout).toBeUndefined();
+  });
+
+  it('keeps refusing sham alpha: a full-frame matte with under 1% clear pixels', () => {
+    const sham = trimmedProduct(400, 600, 12);
+    expect(sourceHasTransparentExterior(sham.rgba)).toBe(false);
+    const classical = deriveClassicalSubject(sham);
+    expect(classical.hasAlpha).toBe(true);
+    expect(classical.evidence.reason).toMatch(/^mask covers/);
+    expect(classical.evidence.trimmedCutout).toBeUndefined();
+  });
+
+  it('keeps the minimum-coverage refusal for a trimmed speck', () => {
+    // A 2 x 2 px dot trimmed to its frame would be the whole frame; a thin four-edge outline is the speck case.
+    const source = trimmedProduct(400, 600, 0, {}, 0);
+    source.rgba.fill(0);
+    for (const [x, y] of [[200, 0], [200, 599], [0, 300], [399, 300]] as const) source.rgba.set([90, 110, 130, 255], (y * 400 + x) * 4);
+    const classical = deriveClassicalSubject(source);
+    expect(classical.evidence.reason).not.toBeNull();
+    expect(classical.evidence.alpha).toBeNull();
+  });
+});
