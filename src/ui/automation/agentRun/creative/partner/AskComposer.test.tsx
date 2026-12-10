@@ -568,7 +568,9 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(create).toHaveBeenCalledWith(logo);
     expect(thumbnail()!.getAttribute('src')).toBe('blob:ask-reference-1');
     expect(thumbnail()!.alt).toBe('northwind-badge.png');
-    expect(thumbnail()!.parentElement!.className).toContain('h-7 w-7');
+    expect(thumbnail()!.parentElement!.className).toContain('h-9 w-9');
+    // Inner radius nests inside the 10px pill with its 2px padding.
+    expect(thumbnail()!.parentElement!.className).toContain('rounded-[8px]');
     expect(thumbnail()!.parentElement!.getAttribute('title')).toBe('northwind-badge.png');
     expect(document.querySelector('[data-ask-reference-remove]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.remove('northwind-badge.png') }));
@@ -582,7 +584,7 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(create).toHaveBeenCalledTimes(2);
   });
 
-  it('lights the surface only while an image file is dragged over the composer', () => {
+  it('lights the surface, with its own drop look, only while an image file is dragged over the composer', () => {
     render(<AskComposer {...props({ documentId: 'doc-1' })} />);
     const form = screen.getByRole('textbox').closest('form')!;
     fireEvent.dragOver(form, { dataTransfer: transfer([{ kind: 'string', type: 'text/uri-list' }]) });
@@ -592,7 +594,10 @@ describe('AskComposer reference thumbnail and drop light', () => {
     const image = transfer([{ kind: 'file', type: 'image/png' }]);
     fireEvent.dragEnter(form, { dataTransfer: image });
     expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
-    expect(surface().className).toContain('shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)]');
+    // The drop has its own look (dashed edge and a line), distinct from the focus glow the field usually has.
+    expect(surface().className).toContain('outline-dashed');
+    expect(surface().className).not.toMatch(/(^|\s)shadow-\[0_0_0_1px_var\(--ask\)/);
+    expect(document.querySelector('[data-ask-composer-drop-label]')?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.dropHere);
     // Moving onto the field inside the form keeps the light; leaving the form clears it.
     fireEvent.dragEnter(screen.getByRole('textbox'), { dataTransfer: image });
     fireEvent.dragLeave(form, { dataTransfer: image });
@@ -603,6 +608,19 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
     fireEvent.drop(form, { dataTransfer: { ...transfer([]), files: [] } });
     expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
+    expect(surface().className).not.toContain('outline-dashed');
+    expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
+  });
+
+  it("shows the '/' key chip only while the field is empty", () => {
+    const view = render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    const chip = () => document.querySelector('[data-ask-composer-slash-hint]');
+    expect(chip()?.textContent).toBe('/');
+    expect(chip()?.getAttribute('aria-hidden')).toBe('true');
+    // Focus hides it through the field's peer-focus state, so it never sits beside the caret.
+    expect(chip()?.className).toContain('peer-focus:hidden');
+    view.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'make the mug warmer' })} />);
+    expect(chip()).toBeNull();
   });
 });
 

@@ -10,17 +10,22 @@ import {
   useActiveAskArea,
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
+import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
   readonly includeTools?: boolean;
 }
 
-/** Ghost tools inside the composer surface; the one that is on takes the accent wash, never coral. */
+/**
+ * Ghost tools inside the composer surface; the one that is on takes the stronger accent wash and an accent edge,
+ * never coral: the area it marks on the photo is drawn in the accent too.
+ */
 function toggleButtonClass(active: boolean): string {
   return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
-      ? 'bg-accent-surface text-primary'
+      ? 'bg-accent-surface-strong text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
       : 'text-secondary hover:bg-hover hover:text-primary'
   }`;
 }
@@ -46,7 +51,8 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         data-ask-area-tool="point"
         aria-label={ASK_AREA_COPY.pointToolLabel}
         aria-pressed={area.toolMode === 'point'}
-        title={ASK_AREA_COPY.pointToolTooltip}
+        aria-keyshortcuts={areaToolAriaKeys(ASK_AREA_TOOL_CHORDS.point)}
+        title={askKeyTitle(ASK_AREA_COPY.pointToolTooltip, shortcutDisplayLabel(ASK_AREA_TOOL_CHORDS.point))}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'point')}
         onClick={(event) => { toggleAskAreaToolMode('point'); if (event.detail === 0) focusAskAreaSurface(); }}
@@ -59,7 +65,8 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         data-ask-area-tool="brush"
         aria-label={ASK_AREA_COPY.brushToolLabel}
         aria-pressed={area.toolMode === 'brush'}
-        title={ASK_AREA_COPY.brushToolTooltip}
+        aria-keyshortcuts={areaToolAriaKeys(ASK_AREA_TOOL_CHORDS.brush)}
+        title={askKeyTitle(ASK_AREA_COPY.brushToolTooltip, shortcutDisplayLabel(ASK_AREA_TOOL_CHORDS.brush))}
         disabled={disabled || area.finding}
         className={toggleButtonClass(area.toolMode === 'brush')}
         onClick={(event) => { toggleAskAreaToolMode('brush'); if (event.detail === 0) focusAskAreaSurface(); }}
@@ -69,6 +76,14 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       </button>
     </div>
   );
+}
+
+/**
+ * The native title names the chord (`... (⌘⇧O)`); a focus-opened tooltip layer would take the first Escape,
+ * which must cancel marking. `Cmd+Shift+O` as `aria-keyshortcuts`: the chord takes Cmd on a Mac and Ctrl elsewhere, so both are named. */
+function areaToolAriaKeys(chord: string): string {
+  const key = chord.split('+').pop() ?? '';
+  return `Meta+Shift+${key} Control+Shift+${key}`;
 }
 
 /** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */

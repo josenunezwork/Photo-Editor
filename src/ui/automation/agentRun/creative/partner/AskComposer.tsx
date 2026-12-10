@@ -299,16 +299,19 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         pointing at a textarea is honoured by browsers but not by every name resolver that reads this surface, and
         the field may never be the anonymous control. */}
     <label className="sr-only" htmlFor={id}>{askComposerLabel(continuation)}</label>
-    {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. */}
-    {/* Focus lights the surface; so does an image dragged over the composer, with the same glow. */}
+    {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
+        dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
-      className={`grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised transition-shadow duration-150 ease-pro [&:has(textarea:focus)]:shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)] ${
-        dropReady ? 'shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)]' : ''}`}>
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)] ${
+        dropReady ? 'bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] outline-dashed outline-[1.5px] outline-ask -outline-offset-4 [&>div]:opacity-30' : 'bg-panel-raised'}`}>
+    {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
-    {attached ? <div className="flex min-w-0 px-2 pt-2" data-ask-reference-pill-row="true">
+    {attached ? <div className="flex min-w-0 px-3 pt-2" data-ask-reference-pill-row="true">
       {/* The attached image itself, small; its name is the tooltip and the image's accessible name. */}
       <span data-ask-reference-pill="true" className="inline-flex min-w-0 items-center gap-1 rounded-[10px] border border-border bg-panel p-0.5 pr-1">
-        <span data-ask-reference-thumbnail="true" title={attached.name} className="block h-7 w-7 shrink-0 overflow-hidden rounded-md bg-input">
+        {/* Inner radius = outer 10px minus the 2px padding; the inset hairline keeps a dark photo's edge on the panel. */}
+        <span data-ask-reference-thumbnail="true" title={attached.name} className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-[8px] bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded-[8px] after:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)] after:content-['']">
           {attachedPreview ? <img src={attachedPreview} alt={attached.name} draggable={false} className="h-full w-full object-cover" />
             : <span className="sr-only">{attached.name}</span>}
         </span>
@@ -319,7 +322,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </div> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className="block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted"
+      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${text.length === 0 ? 'pr-9' : 'pr-3'}`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
@@ -357,6 +360,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           submit();
         }
       }} />
+    {/* While the field is empty and not focused, a key chip says '/' reaches it from anywhere. */}
+    {text.length === 0 ? <kbd data-ask-composer-slash-hint="true" aria-hidden="true"
+      className="pointer-events-none absolute right-2.5 top-2.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:hidden">/</kbd> : null}
     </div>
     <div className="flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
       {areaTools ?? null}
