@@ -194,7 +194,10 @@ it('r13 defect 2: a scene photo the first Retry\'s tone settle measured offers t
   const stopped = await sceneSet(true);
   expect(tilesOf(stopped).map(t => [t.status, t.prepRetry])).toEqual([['error', true], ['error', true]]);
   await retryLands(stopped, 'photo-1');
-  // The settle measured photo 2 into a ready scene photo: no preparation Retry is left on it.
+  // Round 15: the settle pass only measures (read only), so photo 2 still offers its own preparation Retry; that
+  // Retry makes it the ready scene photo, with no preparation Retry left on it.
+  expect(tilesOf(stopped)[1]).toMatchObject({ status: 'error', prepRetry: true });
+  await retryLands(stopped, 'photo-2');
   expect(tilesOf(stopped)[1]).toMatchObject({ status: 'ready', subjectReview: 'scene-photo', prepRetry: false });
   const run = await engineFailsThenRetry(stopped);
   expect([run.failed.status, run.failed.engineRetry, run.failed.prepRetry]).toEqual(['error', true, false]);
@@ -202,7 +205,7 @@ it('r13 defect 2: a scene photo the first Retry\'s tone settle measured offers t
   expect(run.propose).not.toHaveBeenCalled();
 });
 
-it.each([['photo-1'], ['photo-2']])('r13 defect 2: Stop during the warm-up, Retry %s: the sibling its settle measured ends as the never-stopped run (blur check, no Retry flag)', async first => {
+it.each([['photo-1'], ['photo-2']])('r13 defect 2 → r15: Stop during the warm-up, Retry %s then its sibling: both end as the never-stopped run (blur check, no Retry flag)', async first => {
   const control = await sceneSet(false);
   const expected = outcomeView(control);
   control.unmount();
@@ -210,5 +213,9 @@ it.each([['photo-1'], ['photo-2']])('r13 defect 2: Stop during the warm-up, Retr
 
   const stopped = await sceneSet(true);
   await retryLands(stopped, first);
+  // Round 15: the settle pass measured the sibling without touching it; it keeps its own Retry.
+  const sibling = first === 'photo-1' ? 'photo-2' : 'photo-1';
+  expect(tilesOf(stopped).find(t => t.id === sibling)).toMatchObject({ status: 'error', prepRetry: true });
+  await retryLands(stopped, sibling);
   expect(outcomeView(stopped)).toEqual(expected);
 });

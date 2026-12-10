@@ -652,7 +652,10 @@ it('settleRetryTone leaves internal.prepFailed true on an unretried scene-photo 
   // User clicks Retry on photo-1: settleRetryTone measures photo-2 in 'measure' mode, turning photo-2 into a 'ready' scene-photo!
   act(() => { expect(hook.result.current.retryTile('photo-1')).toBe(true); });
   await waitFor(() => expect(hook.result.current.view.tiles[0]!.status).toBe('ready'));
-  expect(hook.result.current.view.tiles[1]!.subjectReview).toBe('scene-photo');
+  // Round 15: the settle pass is read only, so photo-2 keeps its own Retry; that Retry makes it the scene photo.
+  expect(hook.result.current.view.tiles[1]).toMatchObject({ status: 'error', prepRetry: true });
+  act(() => { expect(hook.result.current.retryTile('photo-2')).toBe(true); });
+  await waitFor(() => expect(hook.result.current.view.tiles[1]!.subjectReview).toBe('scene-photo'));
 
   // User sends photo-2 to the engine, runs the engine (capture fails -> status: 'error', engineRetry: true), and clicks Retry!
   act(() => { expect(hook.result.current.sendTileToEngine('photo-2')).toBe(true); });

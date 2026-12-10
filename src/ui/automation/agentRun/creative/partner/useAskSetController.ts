@@ -318,7 +318,7 @@ interface AskSetPrepContext {
  * How one photo's preparation ended: 'dropped' has no draft and is not counted, 'choose' asks the person to pick
  * the product, 'set-aside' is filtered out or the reference, 'failed' shows the preview error with Retry.
  */
-type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed' | 'measured';
+type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed';
 
 const sameWords = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word, i) => word === b[i]);
 
@@ -867,6 +867,15 @@ export function useAskSetController(options: {
   /** A photo whose preparation failed: it takes the words in effect when its Retry lands. */
   const isAwaitingRetry = useCallback((tile: AskSetTileView): boolean =>
     Boolean(internalMapRef.current.get(tile.id)?.prepFailed) && (tile.status === 'error' || tile.status === 'preparing'), []);
+  /**
+   * A draft's caption: its default note, then the newest words in effect given to this photo by its number. One
+   * function for a "make #N …" redraft and for a Retry that drafts with those words, so both read the same.
+   */
+  const draftNote = useCallback((internal: InternalTileData): string => {
+    const own = followUpLogRef.current.entries.filter(entry => !entry.undone && entry.target !== 'all'
+      && entry.target.includes(internal.ordinal) && !entry.excluded.includes(internal.ordinal)).sort((a, b) => a.seq - b.seq).at(-1);
+    return own ? `${internal.defaultNote} · ${own.words}` : internal.defaultNote;
+  }, []);
   /**
    * Whether whole-set words reach this photo: its draft now, or the draft its preview Retry or product choice makes.
    * The one predicate for "make them all …": the log leaves out every other photo, and only these are redrafted and
@@ -1723,28 +1732,152 @@ export function useAskSetController(options: {
    * to the engine), and it gets the set's blur check. During the run and its stopped-run settle the blur check waits
    * for the set-level pass over the settled median (applySetBlur); a Retry is judged at once against that median.
    */
-  const settleTilePrepared = useCallback((tileId: string, ctx: AskSetPrepContext, mode: 'set' | 'retry' | 'measure') => {
+  const settleTilePrepared = useCallback((tileId: string, ctx: AskSetPrepContext, mode: 'set' | 'retry', drafted: boolean) => {
     const internal = internalMapRef.current.get(tileId);
     if (!internal) return;
     internal.prepFailed = false;
     internal.errorNote = undefined;
+    // A photo that ends without a draft (set aside, a product choice, a scene photo) replaces whatever draft its
+    // tile still showed (a Retry starts from an error that kept its last draft): no operations, outcome or
+    // no-change mark of an old draft stay behind. Its own patch sets afterUrl.
+    if (!drafted) {
+      internal.operations = [];
+      internal.toneAdjustment = null;
+    }
     const settled = prepSettledSharpRef.current;
     const median = settled?.ctx === ctx ? settled.median
       : mode === 'retry' ? setSharpnessMedian(internalMapRef.current.values()) : null;
     commitTiles(current => current.map(item => {
       if (item.id !== tileId) return item;
       const isBlurry = median === null ? item.isBlurry : isBlurryAgainstSet(internal.sharpnessScore, median);
-      return item.prepRetry || item.isBlurry !== isBlurry ? { ...item, prepRetry: false, isBlurry } : item;
+      const stale = !drafted && (item.toneOutcome !== undefined || item.noChange);
+      return item.prepRetry || item.isBlurry !== isBlurry || stale
+        ? { ...item, prepRetry: false, isBlurry, ...(drafted ? {} : { toneOutcome: undefined, noChange: false }) } : item;
     }));
   }, [commitTiles]);
 
   /**
+   * Reads one photo of the set and analyses it as its preparation would, and decides what the photo is (set aside,
+   * a product choice or scene photo, or a draft). It writes nothing: no tile and no internal field. prepareSetTile
+   * builds the photo's state from it; measureSetTile takes only the tone sample the run would have pooled. Throws on
+   * a failed read or analysis.
+   */
+  const analyzeSetTarget = useCallback(
+    async (
+      entry: AskSetPrepTarget,
+      ctx: AskSetPrepContext,
+      inputs: AskSetPrepInputs,
+      signal: AbortSignal,
+      mode: 'set' | 'retry' | 'measure',
+      chosen: InternalTileData['chosenPoint'],
+    ) => {
+      const { compiled, project } = ctx;
+      const { segmentationMod, toneMatchMod, unchangedReferenceTileId } = inputs;
+      // A Retry reads only the photo the library holds now, never the run's snapshot. A photo the library
+      // replaced or removed is never drafted from the old snapshot: its draft could not be kept. While the
+      // library still holds the same photo, the snapshot names that same source, so reading it would repeat this
+      // very read; a failure shows the error again and the next Retry reads again.
+      const working = await readWorkingPixelsForTarget(entry, mode === 'set' ? project : null);
+      if (signal.aborted) return 'aborted' as const;
+
+      let cutoutSeed = compiled.backgroundFill && compiled.subjectFilter !== 'portrait' ? cutoutFromSourceAlpha(working) : null;
+      let cutoutMethod: SubjectCutoutMethod | null = null;
+      let cutoutRefusalReason: 'more-than-one-product' | null = null;
+      let hasFace = false;
+
+      if (segmentationMod && !cutoutSeed) {
+        try {
+          const cut = await cutTileSubject(segmentationMod, working, entry.id, signal, chosen?.point);
+          if (signal.aborted) return 'aborted' as const;
+          ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
+          // The person's click overrode the face flag: the cutout stores that, exactly as the point fix stored it,
+          // so follow-up renders, Keep and the inspection read the same flag the draft was rendered with.
+          if (chosen?.faceOverridden) {
+            hasFace = false;
+            if (cutoutSeed) cutoutSeed = { ...cutoutSeed, hasFace: false };
+          }
+        } catch {
+          if (signal.aborted) return 'aborted' as const;
+        }
+      }
+
+      const analyzed = await askPreparationWorkerClient.analyzeSetTile(
+        {
+          tileId: entry.id,
+          width: working.width,
+          height: working.height,
+          rgba: working.data,
+          cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
+          cutoutWidth: cutoutSeed?.workingWidth,
+          cutoutHeight: cutoutSeed?.workingHeight,
+          cutoutMethod,
+          ...(chosen ? { cutoutPoint: chosen.point } : {}),
+          sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
+          cutoutRefusalReason,
+          hasFace,
+          needsCutout: Boolean(compiled.backgroundFill),
+          frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
+          previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
+        },
+        signal,
+      );
+      if (signal.aborted) return 'aborted' as const;
+      // The worker reports a failed step as ok:false, which the client returns as null: the same failure as a
+      // throw, so it reaches the caller's error path.
+      if (!analyzed) throw new Error('set tile analysis failed');
+      const toneSample: ProductToneSample = {
+        ...analyzed.toneSample,
+        productGroup: toneMatchMod?.productToneGroup(working.tonePath ?? entry.name),
+      };
+      if (cutoutSeed) {
+        cutoutSeed = { ...cutoutSeed, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact };
+      }
+      // The chosen point still isolates the product: the person's choice stands, as the point fix decided it.
+      const pointLanded = Boolean(chosen && cutoutSeed && !hasFace && analyzed.matteConfidence !== 'low');
+      const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
+      // The person-or-pet flag can be wrong on a product. Where a click can still pick the product (a
+      // plain backdrop), the photo asks the person to choose it instead of being skipped as a portrait.
+      const choosableFace = isProductCutout && hasFace && analyzed.plainBackdrop && !cutoutSeed?.sourceAlphaCutout;
+      const filteredBySubject =
+        (compiled.subjectFilter === 'product' && hasFace && !choosableFace)
+        || (compiled.subjectFilter === 'portrait' && !hasFace);
+      const isRefSource = entry.id === unchangedReferenceTileId;
+      // "Choose the Product" only where pointing works (a plain backdrop); elsewhere the photo is a scene
+      // photo, which the person can skip or send to the engine.
+      const scene = isProductCutout && !cutoutSeed?.sourceAlphaCutout
+        && ((hasFace && !choosableFace) || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
+      const chooseProduct = isProductCutout && (choosableFace || !cutoutSeed || analyzed.matteReason === 'more-than-one-product'
+        || analyzed.matteReason === 'no-subject');
+      const kind = filteredBySubject || isRefSource ? 'set-aside' as const
+        : !pointLanded && (scene || chooseProduct) ? 'choose' as const : 'draft' as const;
+      return { working, cutoutSeed, hasFace, analyzed, toneSample, pointLanded, isProductCutout, choosableFace, filteredBySubject,
+        isRefSource, scene, kind };
+    },
+    [readWorkingPixelsForTarget],
+  );
+
+  /**
+   * The settle pass's measure of a photo Stop left unprepared: the tone sample the run would have pooled for it, or
+   * null (set aside, a product choice or scene photo, or a failed read). Read only: it never patches a tile nor
+   * writes the photo's internal state, so a skip, a note or a Retry flag the person sees stays as it is.
+   */
+  const measureSetTile = useCallback(
+    async (entry: AskSetPrepTarget, ctx: AskSetPrepContext, inputs: AskSetPrepInputs, signal: AbortSignal) => {
+      try {
+        const read = await analyzeSetTarget(entry, ctx, inputs, signal, 'measure', undefined);
+        if (read === 'aborted') return 'aborted' as const;
+        return read.kind === 'draft' ? { sample: read.toneSample, sharpness: read.analyzed.sharpnessScore } : null;
+      } catch {
+        return signal.aborted ? 'aborted' as const : null;
+      }
+    },
+    [analyzeSetTarget],
+  );
+
+  /**
    * Prepares one photo of the set on this device: reads it, cuts it out when asked, analyses it and renders its
-   * draft. The set run calls it per photo; a preparation Retry calls it again for one photo ('retry' plans tone
-   * against the frozen set instead of joining the provisional plan). 'measure' is the run's own pass for a photo it
-   * never reached (Stop) that still shows the run's placeholder: read as a Retry reads, it ends where the run would
-   * have joined the tone pool, without a draft, so the first Retry after that Stop can settle the set's one target
-   * first. A photo that shows a state of its own is never passed here (settleRetryTone reads its sample instead).
+   * draft (analyzeSetTarget, then the draft). The set run calls it per photo; a preparation Retry calls it again for
+   * one photo ('retry' plans tone against the frozen set instead of joining the provisional plan).
    */
   const prepareSetTile = useCallback(
     async (
@@ -1752,73 +1885,23 @@ export function useAskSetController(options: {
       ctx: AskSetPrepContext,
       inputs: AskSetPrepInputs,
       signal: AbortSignal,
-      mode: 'set' | 'retry' | 'measure',
+      mode: 'set' | 'retry',
     ): Promise<AskSetPrepOutcome> => {
-      const { compiled, project, toneBounds, collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview } = ctx;
-      const { segmentationMod, toneMatchMod, referenceProfile, unchangedReferenceTileId } = inputs;
+      const { compiled, toneBounds, collectedToneSamples, provisionalAdjustments, patchTile, noteFirstPreview } = ctx;
+      const { toneMatchMod, referenceProfile } = inputs;
       const internal = internalMapRef.current.get(entry.id);
       if (!internal) return 'dropped';
       internal.drafted = false;
       // A Retry of a photo the person point-fixed cuts it again from the point they chose.
       const chosen = mode === 'retry' ? internal.chosenPoint : undefined;
       try {
-        // A Retry reads only the photo the library holds now, never the run's snapshot. A photo the library
-        // replaced or removed is never drafted from the old snapshot: its draft could not be kept. While the
-        // library still holds the same photo, the snapshot names that same source, so reading it would repeat this
-        // very read; a failure shows the error again and the next Retry reads again.
-        const working = await readWorkingPixelsForTarget(entry, mode === 'set' ? project : null);
-        if (signal.aborted) return 'aborted';
+        const read = await analyzeSetTarget(entry, ctx, inputs, signal, mode, chosen);
+        if (read === 'aborted') return 'aborted';
+        const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene } = read;
         internal.sourceStamp = working.sourceStamp;
         internal.workingWidth = working.width;
         internal.workingHeight = working.height;
         internal.workingRgba = working.data;
-
-        let cutoutSeed = compiled.backgroundFill && compiled.subjectFilter !== 'portrait' ? cutoutFromSourceAlpha(working) : null;
-        let cutoutMethod: SubjectCutoutMethod | null = null;
-        let cutoutRefusalReason: 'more-than-one-product' | null = null;
-        let hasFace = false;
-
-        if (segmentationMod && !cutoutSeed) {
-          try {
-            const cut = await cutTileSubject(segmentationMod, working, entry.id, signal, chosen?.point);
-            if (signal.aborted) return 'aborted';
-            ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
-            // The person's click overrode the face flag: the cutout stores that, exactly as the point fix stored it,
-            // so follow-up renders, Keep and the inspection read the same flag the draft was rendered with.
-            if (chosen?.faceOverridden) {
-              hasFace = false;
-              if (cutoutSeed) cutoutSeed = { ...cutoutSeed, hasFace: false };
-            }
-          } catch {
-            if (signal.aborted) return 'aborted';
-          }
-        }
-
-        const analyzed = await askPreparationWorkerClient.analyzeSetTile(
-          {
-            tileId: entry.id,
-            width: working.width,
-            height: working.height,
-            rgba: working.data,
-            cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
-            cutoutWidth: cutoutSeed?.workingWidth,
-            cutoutHeight: cutoutSeed?.workingHeight,
-            cutoutMethod,
-            ...(chosen ? { cutoutPoint: chosen.point } : {}),
-            sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
-            cutoutRefusalReason,
-            hasFace,
-            needsCutout: Boolean(compiled.backgroundFill),
-            frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
-            previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
-          },
-          signal,
-        );
-        if (signal.aborted) return 'aborted';
-        // The worker reports a failed step as ok:false, which the client returns as null: the same failure as a
-        // throw, so it reaches the error with Retry below.
-        if (!analyzed) throw new Error('set tile analysis failed');
-
         internal.statsSample = {
           width: analyzed.statsWidth,
           height: analyzed.statsHeight,
@@ -1826,34 +1909,13 @@ export function useAskSetController(options: {
         };
         internal.statistics = analyzed.statistics;
         internal.sharpnessScore = analyzed.sharpnessScore;
-        internal.toneSample = {
-          ...analyzed.toneSample,
-          productGroup: toneMatchMod?.productToneGroup(working.tonePath ?? entry.name),
-        };
-        if (cutoutSeed) {
-          cutoutSeed = {
-            ...cutoutSeed,
-            matteConfidence: analyzed.matteConfidence,
-            sourceBorderContact: analyzed.sourceBorderContact,
-          };
-        }
+        internal.toneSample = read.toneSample;
         internal.cutout = cutoutSeed;
-        // The chosen point still isolates the product: the person's choice stands, as the point fix decided it.
-        const pointLanded = Boolean(chosen && cutoutSeed && !hasFace && analyzed.matteConfidence !== 'low');
         if (!pointLanded) internal.chosenPoint = undefined;
 
         const beforeUrl = makePngUrl(analyzed.beforePng);
 
-        const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
-        // The person-or-pet flag can be wrong on a product. Where a click can still pick the product (a
-        // plain backdrop), the photo asks the person to choose it instead of being skipped as a portrait.
-        const choosableFace = isProductCutout && hasFace && analyzed.plainBackdrop && !cutoutSeed?.sourceAlphaCutout;
-        const filteredBySubject =
-          (compiled.subjectFilter === 'product' && hasFace && !choosableFace)
-          || (compiled.subjectFilter === 'portrait' && !hasFace);
-        const isRefSource = entry.id === unchangedReferenceTileId;
-
-        if (filteredBySubject || isRefSource) {
+        if (read.kind === 'set-aside') {
           const rejectedForProduct = !isRefSource && compiled.subjectFilter === 'product' && hasFace;
           const skipNote = isRefSource
             ? COPY.noteReferenceSource
@@ -1879,38 +1941,27 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note: skipNote,
           }));
-          settleTilePrepared(entry.id, ctx, mode);
+          settleTilePrepared(entry.id, ctx, mode, false);
           return 'set-aside';
         }
 
-        // "Choose the Product" only where pointing works (a plain backdrop); elsewhere the photo is a scene
-        // photo, which the person can skip or send to the engine.
-        const scene = isProductCutout && !cutoutSeed?.sourceAlphaCutout
-          && ((hasFace && !choosableFace) || (!analyzed.plainBackdrop && analyzed.matteConfidence === 'low'));
-        const chooseProduct = isProductCutout && (choosableFace || !cutoutSeed || analyzed.matteReason === 'more-than-one-product'
-          || analyzed.matteReason === 'no-subject');
-        if (!pointLanded && (scene || chooseProduct)) {
+        if (read.kind === 'choose') {
           const pointable = !scene && analyzed.plainBackdrop;
           const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
           internal.defaultNote = note;
           internal.cutout = null;
           patchTile(entry.id, prev => ({
-            ...prev, status: 'ready', beforeUrl, checked: false, hasFace, productChosen: false,
+            ...prev, status: 'ready', beforeUrl, afterUrl: null, checked: false, hasFace, productChosen: false,
             matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
             pointRepairable: pointable,
             warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note,
           }));
-          settleTilePrepared(entry.id, ctx, mode);
+          settleTilePrepared(entry.id, ctx, mode, false);
           return 'choose';
         }
 
-        if (mode === 'measure') {
-          // The photo joins the tone pool where the run would have joined it; its draft waits for its own Retry.
-          if (toneMatchMod) collectedToneSamples.set(entry.id, internal.toneSample);
-          return 'measured';
-        }
         let provisionalTone: ImageToneAdjustment | null = null;
         if (toneMatchMod && mode === 'set') {
           collectedToneSamples.set(entry.id, internal.toneSample);
@@ -2017,9 +2068,10 @@ export function useAskSetController(options: {
           warmthScore: rendered.warmthScore,
           brightnessScore: rendered.brightnessScore,
           colorRangeFractions: analyzed.statistics?.colorRangeFractions,
-          note: internal.defaultNote,
+          // The same caption a photo that never failed shows: its default note and the words given to it by number.
+          note: draftNote(internal),
         }));
-        settleTilePrepared(entry.id, ctx, mode);
+        settleTilePrepared(entry.id, ctx, mode, true);
       } catch {
         if (signal.aborted) return 'aborted';
         internal.prepFailed = true;
@@ -2035,7 +2087,7 @@ export function useAskSetController(options: {
       }
       return 'drafted';
     },
-    [makePngUrl, readWorkingPixelsForTarget, settleTilePrepared],
+    [analyzeSetTarget, draftNote, makePngUrl, settleTilePrepared],
   );
 
   /**
@@ -2056,12 +2108,16 @@ export function useAskSetController(options: {
   /**
    * Before a Retry renders, the set's tone target must exist. If Stop ended the run before its settle pass, the
    * Retry finishes what the run would have done first: every photo the run never reached is measured in the run's
-   * order (no draft), then the target is frozen over the whole pool, exactly as the run's settle pass would have
-   * frozen it. Every later Retry finds it settled. Never a partial median, so a Retry never reproduces the run's
-   * unsettled provisional draft. Stopped part-way, what it measured stays measured and the next Retry continues.
+   * order (measureSetTile: read only, no draft), then the target is frozen over the whole pool, exactly as the run's
+   * settle pass would have frozen it. A run whose every photo failed froze nothing (its pool was empty): there the
+   * first Retry measures every photo it can read and settles the target from those. Every later Retry finds it
+   * settled. Never a partial median, so a Retry never reproduces the run's unsettled provisional draft. A skipped
+   * photo is not measured; a photo whose measure fails just gives no sample. Stopped part-way, what it measured
+   * stays measured and the next Retry continues.
    */
   const settleRetryTone = useCallback(async (ctx: AskSetPrepContext, inputs: AskSetPrepInputs, signal: AbortSignal): Promise<boolean> => {
     if (ctx.toneSettled || !inputs.toneMatchMod) return true;
+    const measuredSharpness: number[] = [];
     for (const entry of ctx.targets) {
       if (signal.aborted || prepContextRef.current !== ctx) return false;
       // Only photos without a sample are measured: one the run pooled before Stop (Stop during its draft render) is
@@ -2077,22 +2133,28 @@ export function useAskSetController(options: {
         // photo undone after Stop, say), gives the sample it was drafted from. Its draft state and view stay as they
         // are, so later words still reach it.
         if (internal.toneSample) ctx.collectedToneSamples.set(entry.id, internal.toneSample);
-      } else if (internal) {
-        // The photo is still the run's placeholder: measured as the run would have measured it.
-        const outcome = await prepareSetTile(entry, ctx, inputs, signal, 'measure');
-        if (outcome === 'aborted' || signal.aborted || prepContextRef.current !== ctx) return false;
+      } else if (internal && live && !live.skipped) {
+        // The photo is still the run's placeholder: measured as the run would have measured it, writing nothing.
+        const measured = await measureSetTile(entry, ctx, inputs, signal);
+        if (measured === 'aborted' || signal.aborted || prepContextRef.current !== ctx) return false;
+        if (measured) {
+          ctx.collectedToneSamples.set(entry.id, measured.sample);
+          if (Number.isFinite(measured.sharpness)) measuredSharpness.push(measured.sharpness);
+        }
       }
       ctx.reached.add(entry.id);
     }
     freezeSetTone(ctx, inputs.toneMatchMod);
-    if (prepSettledSharpRef.current?.ctx !== ctx && [...internalMapRef.current.values()].some(item => Number.isFinite(item.sharpnessScore))) {
-      prepSettledSharpRef.current = { ctx, median: setSharpnessMedian(internalMapRef.current.values()) };
+    const pooledSharpness = [...internalMapRef.current.values()].map(item => ({ sharpnessScore: item.sharpnessScore }))
+      .concat(measuredSharpness.map(sharpnessScore => ({ sharpnessScore })));
+    if (prepSettledSharpRef.current?.ctx !== ctx && pooledSharpness.some(item => Number.isFinite(item.sharpnessScore))) {
+      prepSettledSharpRef.current = { ctx, median: setSharpnessMedian(pooledSharpness) };
     }
     // The run's set-level blur check, which Stop kept the run from applying, over the same median.
     if (prepSettledSharpRef.current?.ctx === ctx) applySetBlur(prepSettledSharpRef.current.median);
     ctx.toneSettled = true;
     return true;
-  }, [applySetBlur, freezeSetTone, isTileFrozen, prepareSetTile]);
+  }, [applySetBlur, freezeSetTone, isTileFrozen, measureSetTile]);
 
   const runPreparation = useCallback(
     async (
@@ -2522,8 +2584,12 @@ export function useAskSetController(options: {
       // judged against the photos measured by then, never the unmeasured fallback.
       const measured = [...internalMapRef.current.values()].some(item => Number.isFinite(item.sharpnessScore));
       prepSettledSharpRef.current = measured ? { ctx, median: medSharp } : null;
+      // Likewise a tone set whose every photo failed pooled nothing: no target is frozen over the empty pool. The
+      // first Retry measures every photo it can read (settleRetryTone) and settles the target from those samples.
+      const toneAllFailed = Boolean(toneMatchMod) && ctx.collectedToneSamples.size === 0
+        && ctx.targets.some(entry => internalMapRef.current.get(entry.id)?.prepFailed);
 
-      if (toneMatchMod) {
+      if (toneMatchMod && !toneAllFailed) {
         const finalPlan = freezeSetTone(ctx, toneMatchMod);
         await replanSetToneAdjustments({
           adjustments: finalPlan.adjustments,
@@ -2557,7 +2623,9 @@ export function useAskSetController(options: {
         }));
       }
       // From here a Retry is matched to the settled target and labelled as its siblings are.
-      ctx.toneSettled = true;
+      if (toneAllFailed) {
+        for (const entry of ctx.targets) if (internalMapRef.current.get(entry.id)?.prepFailed) ctx.reached.delete(entry.id);
+      } else ctx.toneSettled = true;
 
       if (abort.signal.aborted) return;
 
@@ -4155,7 +4223,7 @@ export function useAskSetController(options: {
         }
         const changed = entry ? await syncAll((internal, _words, item) => ({
           checked: item.matteConfidence !== 'low' ? true : item.checked,
-          note: `${internal.defaultNote} · ${words}`,
+          note: draftNote(internal),
         }), new Set(openTiles.map(tile => tile.id))) : [];
         if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
         for (const tile of openTiles) {
@@ -4240,7 +4308,7 @@ export function useAskSetController(options: {
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
+    [applySkipInclude, commitTiles, describeTiles, draftNote, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles],
   );
   /**
