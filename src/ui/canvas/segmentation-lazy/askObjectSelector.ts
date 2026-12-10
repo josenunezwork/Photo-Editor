@@ -121,8 +121,8 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
 }
 
 /**
- * Encodes the photo ahead of the first mark, only when the model is already on this device: entering Point or Brush
- * never starts a download. Returns whether it encoded.
+ * Encodes the photo ahead of the first mark, only when the model is already on this device: this function never
+ * starts a download (the Ask tools' own prefetch, on hover, focus or arming, does). Returns whether it encoded.
  */
 export async function warmAskObjectSelector(options: { sampleKey: string; read: () => PixelBuffer | null; signal: AbortSignal; client?: Pick<PromptSegmentationClient, 'isCached' | 'encode'> }): Promise<boolean> {
   if (declined || options.signal.aborted) return false;

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
-import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip } from './GeneralImageCandidateFilmstrip';
 import { GENERAL_IMAGE_CANDIDATE_COPY as COPY } from './generalImageCandidateCopy';
 vi.mock('./useCandidateImageUrl', () => ({ useCandidateImageUrl: () => 'blob:photo' }));
 const candidates = [1, 2, 3].map(index => ({ id: `candidate-${index}`, pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' } })) as GeneralImageCandidate[];
@@ -51,4 +51,22 @@ it('offers only the existing options: no paid try-more control or hold', () => {
   const { container } = render(<GeneralImageCandidateFilmstrip candidates={candidates} selectedId="candidate-1" busy={false} onSelect={vi.fn()} />);
   expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([COPY.option(1), COPY.option(2), COPY.option(3)]);
   expect(container.querySelector('[data-general-image-paid-hold]')).toBeNull();
+});
+
+describe('tries strip while a run is active', () => {
+  const copy = { tries: 'Tries', drafting: 'Drafting…', label: (number: number, state: string) => `Try ${String(number)} · ${state}`, state: { checking: 'Checking', flagged: 'Flagged', passed: 'Passed' } };
+  it('shows a single try with its state, the flagged reason as a muted line and a pulsing slot for the draft in progress', () => {
+    const onSelect = vi.fn();
+    const states = new Map([['candidate-1', { state: 'flagged' as const, reason: 'Area 2 shows a coloured edge' }]]);
+    const { container } = render(<GeneralImageTriesStrip candidates={candidates.slice(0, 1)} states={states} drafting selectedId={null} busy={false} onSelect={onSelect} copy={copy} />);
+    expect(container.querySelector('[data-general-image-try="flagged"]')).toBeTruthy();
+    expect(container.querySelector('[data-general-image-try="drafting"]')).toBeTruthy();
+    expect(container.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a coloured edge');
+    fireEvent.click(screen.getByRole('button', { name: 'Try 1 · Flagged' }));
+    expect(onSelect).toHaveBeenCalledWith('candidate-1');
+  });
+  it('shows nothing before the first draft is being made', () => {
+    const { container } = render(<GeneralImageTriesStrip candidates={[]} states={new Map()} drafting={false} selectedId={null} busy={false} onSelect={vi.fn()} copy={copy} />);
+    expect(container.textContent).toBe('');
+  });
 });

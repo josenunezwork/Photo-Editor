@@ -2,13 +2,16 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 /**
  * Copy for the Ask-to-Engine Send card and the follow-up offer when the model asked a question without seeing
- * the photo. The card says each thing once with plain display names; raw tool/model identifiers and the full
- * setup disclosures live under What Is Shared.
+ * the photo. The card's own copy is sentence case and says each thing once: recipient rows pair a bold short label
+ * with the plain display name; raw tool/model identifiers and the full setup disclosures live under What leaves this
+ * device.
  */
 export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
-  region: 'Send to the Engine',
-  markArea: 'Mark the Area',
+  region: 'Send to the engine',
+  markArea: 'Mark the area',
   markAreaHint: 'Point at or brush what should change before sending.',
+  /** Alt text for the larger preview of the marked area, shown so the person can confirm the target before sending. */
+  areaPreviewAlt: 'The marked area on your photo',
   areaMarked: (count: number) => `${countNoun(count, 'area')} marked`,
   areasFound: (count: number) => `${countNoun(count, 'area')} found`,
   areasFoundWithInferred: (detectedCount: number, inferredCount: number) =>
@@ -16,50 +19,50 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
       ? `${countNoun(detectedCount, 'area')} found · ${countNoun(inferredCount, 'inferred area')}`
       : `${countNoun(detectedCount, 'area')} found`,
   photoAlt: 'Current photo',
-  /** One sentence for the planner recipient using its plain display name; paid APIs add one short limit clause. */
-  plannerRecipient: (name: string | null, paidApiLimit: string | null = null) => {
-    const target = name ? `the planner (${name})` : 'the planner';
-    return paidApiLimit
-      ? `Your words and a small preview go to ${target}, up to ${paidApiLimit}.`
-      : `Your words and a small preview go to ${target}.`;
-  },
-  /** The planner line while the words-only send is pointed at or focused: the planner gets no preview. */
-  plannerRecipientWordsOnly: (name: string | null, paidApiLimit: string | null = null) => {
-    const target = name ? `the planner (${name})` : 'the planner';
-    return paidApiLimit
-      ? `Only your words go to ${target}, up to ${paidApiLimit}; it does not see the photo.`
-      : `Only your words go to ${target}; it does not see the photo.`;
-  },
+  /** Bold short labels for the two recipient rows; the model names sit beside them, muted. */
+  plannerRecipientLabel: 'Planner',
+  imageServiceRecipientLabel: 'Image service',
+  /** What the planner gets; paid APIs add one short limit clause. Its display name is shown beside the row label. */
+  plannerRecipient: (paidApiLimit: string | null = null) =>
+    paidApiLimit
+      ? `Your words and a small preview, up to ${paidApiLimit}.`
+      : 'Your words and a small preview.',
+  /** The planner row while the words-only send is pointed at or focused: the planner gets no preview. */
+  plannerRecipientWordsOnly: (paidApiLimit: string | null = null) =>
+    paidApiLimit
+      ? `Only your words, up to ${paidApiLimit}; it does not see the photo.`
+      : 'Only your words; it does not see the photo.',
   /** An edit mask can limit changes while the service still receives the full source. */
-  imageServiceRecipient: (name: string | null, approvedReferenceCount = 0) => {
-    const service = name ?? 'The image service';
-    const references = approvedReferenceCount > 0 ? `, along with ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `${service} may receive your whole photo or a crop${references}.`;
+  imageServiceRecipient: (approvedReferenceCount = 0) => {
+    const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
+    return `Your whole photo or a crop${references}.`;
   },
   /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
-  imageServiceCropRecipient: (name: string | null, approvedReferenceCount = 0) => {
-    const service = name ?? 'The image service';
-    const references = approvedReferenceCount > 0 ? `, along with ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
-    return `${service} may receive a crop of your photo${references}. Whole-photo sends require a separate click.`;
+  imageServiceCropRecipient: (approvedReferenceCount = 0) => {
+    const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
+    return `A crop of your photo${references}. The whole photo needs a separate click.`;
   },
-  cropFirstPill: 'Crop-first',
+  cropFirstPill: 'Crop first',
   cropFirstPillDetail: 'Only a crop around the marked area, with an outline of that area, leaves this device unless you approve the whole photo in a separate click.',
-  /** Raw image-service identifier and hold terms kept inside What Is Shared (Details), never on the card face. */
+  /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
+  whatLeavesDevice: 'What leaves this device',
+  /** Raw image-service identifier and hold terms kept inside the disclosure, never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
     `Image service: ${rawServiceName} (up to ${holdAmount} held per image; an empty reply may retry once within your spending limit; you pay what the service reports).`,
   sharedImageServiceRegionalDetail: (rawServiceName: string, cropHoldAmount: string, fullHoldAmount: string) =>
     `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; an empty reply may retry once within your spending limit; you pay what the service reports).`,
-  referencePhotos: 'Reference Photos',
-  addReferencePhoto: 'Add a Reference Photo',
-  chooseFile: 'Choose a File…',
-  fromThisProject: 'From This Project',
+  referencePhotos: 'Reference photos',
+  addReferencePhoto: 'Add a reference',
+  chooseFile: 'Choose a file…',
+  fromThisProject: 'From this project',
   loadingProjectPhotos: 'Loading project photos…',
   noProjectPhotos: 'No photos in this project yet.',
-  sendReferenceToService: (name: string | null) =>
-    name
-      ? `Send this reference to the image service (${name})`
-      : 'Send this reference to the image service',
-  turnOnImageServiceForReference: 'Turn on the image service below to send this reference to it.',
+  sendReferenceToService: (name: string | null, noun: 'logo' | 'reference' = 'reference') =>
+    `Let ${name ?? 'the image service'} see this ${noun}`,
+  /** Shown under an unticked reference while the image service is on; the tick itself stays off by default. */
+  referenceNotSent: (name: string | null, noun: 'logo' | 'reference') =>
+    `${name ?? 'The image service'} won’t see this ${noun} unless you tick it.`,
+  turnOnImageServiceForReference: 'Turn on the image service above to send this reference to it.',
   serviceDoesNotAcceptReferences: (name: string | null) =>
     name
       ? `The image service (${name}) does not accept reference photos.`
@@ -75,14 +78,16 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageLimit: 'Image limit',
   rememberedAllowanceTooLow: (current: string, minimum: string) => `Your remembered image limit (${current}) is below the ${minimum} hold needed.`,
   allowanceTooLow: (current: string, minimum: string) => `Your image limit (${current}) is below the ${minimum} hold needed.`,
-  sendWithPhoto: 'Send, and Let It See the Photo',
-  /** Words-only send: the planner gets no preview; an image service that is on still receives the photo (said above). */
-  sendWithoutPhoto: 'Send Words Only to the Planner',
-  moreOptions: 'More Options',
-  connecting: 'Connecting to the engine…',
+  sendWithPhoto: 'Send with photo',
+  /** Words-only send: only the planner gets words alone; an image service that is on still receives the photo, so the label names the planner. */
+  sendWithoutPhoto: 'Send only words to the planner',
+  moreOptions: 'More options',
+  connecting: 'Connecting…',
   sending: 'Sending…',
   blindQuestion: 'The model cannot see your photo.',
-  letItSee: 'Let It See the Photo and Try Again',
+  letItSee: 'Let it see the photo and try again',
+  /** The card's own sentence-case clear control (the Ask area toolbar keeps its title-case label). */
+  removeArea: 'Remove this area',
 });
 
 export interface GeneralImageSendRecipientsDisclosure {
@@ -90,6 +95,9 @@ export interface GeneralImageSendRecipientsDisclosure {
   /** The planner sentence for the words-only send, shown while that button is pointed at or focused. */
   readonly plannerWordsOnlySentence: string;
   readonly imageServiceSentence: string | null;
+  /** Plain display names shown muted beside each row's label; null when unknown or the image service is off. */
+  readonly plannerName: string | null;
+  readonly imageServiceName: string | null;
   readonly approvedReferenceNames: readonly string[];
   readonly approvedReferenceCount: number;
 }
@@ -111,13 +119,15 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
     : Object.freeze([] as string[]);
   const count = approvedNames.length;
   return Object.freeze({
-    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerLabel, input.plannerPaidLimit),
-    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.plannerLabel, input.plannerPaidLimit),
+    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerPaidLimit),
+    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.plannerPaidLimit),
     imageServiceSentence: input.imageServiceActive
       ? (input.cropFirst
-        ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(input.serviceLabel, count)
-        : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(input.serviceLabel, count))
+        ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(count)
+        : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(count))
       : null,
+    plannerName: input.plannerLabel,
+    imageServiceName: input.imageServiceActive ? input.serviceLabel : null,
     approvedReferenceNames: approvedNames,
     approvedReferenceCount: count,
   });

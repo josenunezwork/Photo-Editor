@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { ASK_SHORTCUT_HINTS, askKeyAction, askKeyEndsBefore, type AskKeyEvent } from './askKeys';
+import { ASK_AREA_TOOL_CHORDS, ASK_SHORTCUT_HINTS, askAreaToolChord, askComposerFocusKey, askKeyAction, askKeyEndsBefore, type AskKeyEvent } from './askKeys';
+import { SHORTCUTS } from './shortcutLabels';
 import { KEYBOARD_SHORTCUT_SECTIONS } from './keymap';
 
 function event(key: string, target: EventTarget | null, init: Partial<AskKeyEvent> = {}): AskKeyEvent {
@@ -72,5 +73,61 @@ describe('askKeyAction', () => {
     const ask = KEYBOARD_SHORTCUT_SECTIONS.find(section => section.title === 'Ask');
     expect(ask?.rows.map(row => row.action)).toEqual(ASK_SHORTCUT_HINTS.map(hint => hint.action));
     expect(ask?.rows[0]?.shortcut).toMatch(/^(Cmd|Ctrl)\+Enter$/u);
+  });
+});
+
+describe('askAreaToolChord', () => {
+  const chord = (key: string, init: Partial<AskKeyEvent & { shiftKey: boolean; code: string }> = {}) =>
+    askAreaToolChord({ key, target: null, metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, ...init });
+
+  it('maps Cmd/Ctrl+Shift+O to Point and Cmd/Ctrl+Shift+B to Brush, by key or physical key', () => {
+    expect(chord('O', { metaKey: true })).toBe('point');
+    expect(chord('o', { ctrlKey: true })).toBe('point');
+    expect(chord('B', { metaKey: true })).toBe('brush');
+    expect(chord('∫', { metaKey: true, code: 'KeyB' })).toBe('brush');
+  });
+
+  it('leaves plain, Alt, unshifted and composing presses alone, and never takes the Project Hub chord', () => {
+    expect(chord('O')).toBeNull();
+    expect(chord('O', { metaKey: true, shiftKey: false })).toBeNull();
+    expect(chord('B', { metaKey: true, altKey: true })).toBeNull();
+    expect(chord('B', { metaKey: true, isComposing: true })).toBeNull();
+    expect(chord('B', { metaKey: true, keyCode: 229 })).toBeNull();
+    expect(chord('P', { metaKey: true })).toBeNull();
+    expect(Object.values(ASK_AREA_TOOL_CHORDS)).not.toContain('Cmd+Shift+P');
+    expect(Object.values(ASK_AREA_TOOL_CHORDS).map(value => value.replace('Cmd', SHORTCUTS.projectHub.split('+')[0]!))).not.toContain(SHORTCUTS.projectHub);
+  });
+});
+
+describe('askComposerFocusKey', () => {
+  it("takes '/' only from a target that takes no typing, without modifiers", () => {
+    document.body.innerHTML = '<button id="b">Canvas</button><input id="i"><textarea id="t"></textarea><div id="e" contenteditable="true"></div><input id="c" type="checkbox"><textarea id="f" data-ask-composer="true"></textarea>';
+    const field = document.getElementById('f');
+    const at = (id: string, init: Partial<AskKeyEvent> = {}) => askComposerFocusKey(event('/', document.getElementById(id), init), field);
+    expect(at('b')).toBe(true);
+    expect(at('c')).toBe(true);
+    expect(askComposerFocusKey(event('/', document.body), field)).toBe(true);
+    for (const id of ['i', 't', 'e', 'f']) expect(at(id), id).toBe(false);
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) expect(at('b', init), JSON.stringify(init)).toBe(false);
+    expect(askComposerFocusKey(event('?', document.getElementById('b')), field)).toBe(false);
+  });
+
+  it('yields to an open dialog, menu or list box, but not to a sheet that holds the composer', () => {
+    document.body.innerHTML = '<button id="b">Canvas</button><div role="dialog" id="sheet"><textarea id="f"></textarea></div>';
+    const field = document.getElementById('f'), button = document.getElementById('b');
+    expect(askComposerFocusKey(event('/', button), field)).toBe(true);
+    for (const role of ['dialog', 'alertdialog', 'menu', 'listbox']) {
+      const overlay = document.createElement('div');
+      overlay.setAttribute('role', role);
+      document.body.appendChild(overlay);
+      expect(askComposerFocusKey(event('/', button), field), role).toBe(false);
+      overlay.hidden = true;
+      expect(askComposerFocusKey(event('/', button), field), `${role} hidden`).toBe(true);
+      overlay.remove();
+    }
+  });
+
+  it('lists the composer keys with the rest of Ask', () => {
+    expect(ASK_SHORTCUT_HINTS.map(hint => hint.shortcut)).toEqual(expect.arrayContaining(['/', ASK_AREA_TOOL_CHORDS.point, ASK_AREA_TOOL_CHORDS.brush]));
   });
 });

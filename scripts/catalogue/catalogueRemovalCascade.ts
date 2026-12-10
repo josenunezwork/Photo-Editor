@@ -19,6 +19,7 @@ import { cleanPlateDigest } from './generatedCleanPlateReview';
 import { PaidBatch, batchLedgerSpend, collectBatchJob, createAiKeysBatchRunner, pendingBatchJobs, type BatchJobRunner, type PaidBatchOutcome } from '../generalImageWorker/geminiBatchImageService';
 import { cleanPlateSpendCap, openCleanPlateLedger, isRetryableCleanPlateEmptyReply } from './generatedCleanPlateSpend';
 import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubric';
+import { checkThroughInkPrint, readThroughInkPrint, type ThroughInkPrint } from './throughInkPrint';
 
 type Stage = 'sibling' | 'cohort' | 'clean-plate';
 /** `plate` says how a clean plate was sent: route, model, why it kept the envelope, and the size of what left the device. */
@@ -40,6 +41,25 @@ type Decision = {
   readonly attempts: Partial<Record<Stage, Omit<Attempt, 'draft'>>>;
   readonly candidateSha256?: string;
 };
+
+/** The product print seen through a see-through overlay, on the native grid; null for opaque ink or a bare surface. */
+export function catalogueThroughInkPrint(native: Raster, support: Pick<Removal['support'], 'ink' | 'footprint'>, permission: Uint8Array) {
+  return support.footprint ? readThroughInkPrint(native, support.footprint.map(value => value === 255 ? 1 : 0), support.ink, permission) : null;
+}
+
+/**
+ * Any draft, from any stage, keeps the product's own print seen through a see-through overlay
+ * (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md). A draft that changed it, or any draft under lettering too thin to read through, is
+ * refused and never written, so the photo is held with the overlay intact rather than half removed.
+ */
+export function guardProductPrint(attempt: Attempt, print: ThroughInkPrint | null): Attempt {
+  if (!print || !attempt.draft) return attempt;
+  const check = checkThroughInkPrint(print, attempt.draft);
+  const evidence = { ...(attempt.evidence && typeof attempt.evidence === 'object' ? attempt.evidence : { stage: attempt.evidence }), throughInkPrint: check };
+  if (check.kept) return { ...attempt, evidence };
+  const { draft: _refused, ...refused } = attempt;
+  return { ...refused, accepted: false, reason: check.unreadable ? 'product-print-unreadable' : 'product-print-changed', evidence };
+}
 
 export async function routeCatalogueRemoval(feasibility: PatchFeasibility, stages: {
   readonly sibling: () => Promise<Attempt>;
@@ -217,9 +237,10 @@ export async function composeCleanPlate({ ground, support, atlas, matte }: Clean
     const result = await finishCleanPlate({ native, working, draft: registered.draft, matte, ink: support.ink,
       nativePermission: atlas.limit, workingPermission: atlas.work, footprint: support.footprint,
       nativeProtected: support.protectedPixels, workingProtected: atlas.workProtected });
-    return { draft: result.native, plate,
+    return guardProductPrint({ draft: result.native, plate,
       accepted: result.metrics.shopReady.preview.final.shopReady && result.metrics.shopReady.native.final.shopReady,
-      evidence: { spend, registration: registered.registration, drift: registered.drift, finish: result.metrics } };
+      evidence: { spend, registration: registered.registration, drift: registered.drift, finish: result.metrics } },
+    catalogueThroughInkPrint(native, support, atlas.limit));
   } catch {
     return { reason: 'clean-plate-render-refused', evidence: spend, plate };
   }
@@ -290,35 +311,38 @@ export async function removeCatalogueClassCascade(input: string, output: string,
       const removal = await loadRemoval(out, row, ink);
       const { directory, ground, support } = removal;
       let localEvidenceUnavailable = false;
+      const print = catalogueThroughInkPrint(ground.native, support, removal.atlas.limit);
+      const local = async (): Promise<Attempt> => {
+        sandbox ??= startCatalogueWorker(await resolveLocalRemovalWorker(image));
+        const { result, stats } = await runCatalogueRemoval(row.case!, directory, sandbox.worker, ground, support, undefined, {
+          railExtrusion: true, ghostSuppression: true, toneHarmonisation: true, shopReadyReview: support,
+        });
+        sandbox.assertHealthy();
+        localEvidenceUnavailable = [stats.shopReady?.preview.unavailable, stats.shopReady?.native.unavailable]
+          .includes('local-evidence-unavailable');
+        return { draft: stats.shopReady?.native.final.gates.scopeAndAlpha && stats.shopReady.preview.final.gates.scopeAndAlpha
+          ? result : undefined,
+          accepted: stats.hardChecks && stats.shopReady?.preview.final.shopReady && stats.shopReady.native.final.shopReady,
+          reason: stats.refusal, evidence: stats };
+      };
+      const paid = async (): Promise<Attempt> => {
+        if (localEvidenceUnavailable) return { reason: 'local-evidence-unavailable' };
+        if (batch) {
+          const plan = prepareCleanPlate(ground.native, removal.atlas.limit, { ...support, route });
+          if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
+          if (!batch.enqueue(id, plan.payload, plan.quote)) return { reason: 'clean-plate-reservation-denied' };
+          routeOf.set(id, plan.route);
+          queued.add(id);
+          quoteOf.set(id, plan.quote);
+          return { reason: 'clean-plate-batch-pending' };
+        }
+        return tryCleanPlate(id, removal,
+          async () => ledger ??= await openCleanPlateLedger(await developmentPath(join(out, 'spend-ledger.jsonl'), true), cap!), route);
+      };
       const { decision, draft } = await routeCatalogueRemoval(feasibility, {
-        sibling: () => reviewSibling(out, row, siblings.get(id), removal),
-        async local() {
-          sandbox ??= startCatalogueWorker(await resolveLocalRemovalWorker(image));
-          const { result, stats } = await runCatalogueRemoval(row.case!, directory, sandbox.worker, ground, support, undefined, {
-            railExtrusion: true, ghostSuppression: true, toneHarmonisation: true, shopReadyReview: support,
-          });
-          sandbox.assertHealthy();
-          localEvidenceUnavailable = [stats.shopReady?.preview.unavailable, stats.shopReady?.native.unavailable]
-            .includes('local-evidence-unavailable');
-          return { draft: stats.shopReady?.native.final.gates.scopeAndAlpha && stats.shopReady.preview.final.gates.scopeAndAlpha
-            ? result : undefined,
-            accepted: stats.hardChecks && stats.shopReady?.preview.final.shopReady && stats.shopReady.native.final.shopReady,
-            reason: stats.refusal, evidence: stats };
-        },
-        paid: cap === undefined ? undefined : async () => {
-          if (localEvidenceUnavailable) return { reason: 'local-evidence-unavailable' };
-          if (batch) {
-            const plan = prepareCleanPlate(ground.native, removal.atlas.limit, { ...support, route });
-            if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
-            if (!batch.enqueue(id, plan.payload, plan.quote)) return { reason: 'clean-plate-reservation-denied' };
-            routeOf.set(id, plan.route);
-            queued.add(id);
-            quoteOf.set(id, plan.quote);
-            return { reason: 'clean-plate-batch-pending' };
-          }
-          return tryCleanPlate(id, removal,
-            async () => ledger ??= await openCleanPlateLedger(await developmentPath(join(out, 'spend-ledger.jsonl'), true), cap), route);
-        },
+        sibling: async () => guardProductPrint(await reviewSibling(out, row, siblings.get(id), removal), print),
+        local: async () => guardProductPrint(await local(), print),
+        paid: cap === undefined ? undefined : paid,
       });
       let candidateSha256: string | undefined;
       if (draft) {

@@ -11,21 +11,23 @@ carried into the engine view, with **Open in the Engine** available to reopen it
 notice can also offer **Send to the Engine**. Connecting does not share images: without a connection,
 start `npm run engine` and open the link it prints, or use **Enter Address** and **Connect**.
 
-For a connected engine's first request, the **Send to the Engine** card shows your words, a
-thumbnail of the photo, the named model service and the spending limit. Choose one of:
+For a connected engine's first request, the **Send to the engine** card shows your words, a
+thumbnail of the photo (and of any reference), the image-service switch with its money line and
+image limit, then optional marking and references. Choose one of:
 
-- **Send, and Let It See the Photo** — also sends previews to the named model provider.
-- **Send without the preview** — the planner receives your words and metadata.
+- **Send with photo** — also sends previews to the named model provider.
+- **Send only words to the planner** — the planner receives only your words and metadata; an image
+  service that is on still receives the photo.
 
 The card names the image service that may receive the whole photo or a crop when paid image
 editing is enabled. This applies to either Send button. The Send click captures the current
 photo and starts the request with the choices shown. Ask remembers the request setup in this tab.
-**More Options** opens the full setup for references, masks, edit area, limits and sharing.
+**What leaves this device** holds the full disclosure for the card. **More options** opens the full setup for references, masks, edit area, limits and sharing.
 
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
 used. **Limits** holds the spending limit and pace. **What Is Shared** holds
-the full disclosure. **Let the Image Service Edit This Photo** starts enabled when a service is
+the full disclosure. **Let the image service edit this photo** starts enabled when a service is
 available, with a $2.00 initial task allowance. Turn it off here or turn off **Allow paid image
 generation in Ask** in **Preferences**. **Start** submits the captured photo with these reviewed choices;
 it does not capture a replacement automatically. During a request, **Details** →

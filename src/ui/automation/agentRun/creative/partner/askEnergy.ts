@@ -23,6 +23,76 @@ export function askEnergyForPhotoStep(step: GeneralImagePhotoWorkStep | null): E
   }
 }
 
+// The listening level: the lowest level that is still lit.
+const BEHIND_DRAFT_LEVEL = 0.25;
+
+/**
+ * While a draft is already on the photo and the engine is still improving it: the same step, held at the
+ * lowest lit level, so the light says "still working" without competing with the draft under it.
+ */
+export function askEnergyBehindDraft(step: GeneralImagePhotoWorkStep | null): EnergyView {
+  const view = askEnergyForPhotoStep(step);
+  return view.level > 0 ? { ...view, level: Math.min(view.level, BEHIND_DRAFT_LEVEL) } : view;
+}
+
+/** Fractions (0..1) of a mask's frame that hold the marked pixels (alpha at least 128); null when nothing is marked. */
+export type AskEnergyBounds = Readonly<{ left: number; top: number; right: number; bottom: number }>;
+
+export function askEnergyMaskBounds(mask: Readonly<{ width: number; height: number }>, rgba: ArrayLike<number> | null): AskEnergyBounds | null {
+  if (!rgba || !(mask.width > 0 && mask.height > 0) || rgba.length < mask.width * mask.height * 4) return null;
+  // Sampled on a grid of at most 640 on the long side, like the outline: placement needs a box, not exact pixels.
+  const stride = Math.max(1, Math.floor(Math.max(mask.width, mask.height) / 640));
+  let minX = mask.width, minY = mask.height, maxX = -1, maxY = -1;
+  for (let y = 0; y < mask.height; y += stride) {
+    for (let x = 0; x < mask.width; x += stride) {
+      if ((rgba[(y * mask.width + x) * 4 + 3] ?? 0) < 128) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return maxX < 0 ? null : { left: minX / mask.width, top: minY / mask.height, right: Math.min(mask.width, maxX + stride) / mask.width, bottom: Math.min(mask.height, maxY + stride) / mask.height };
+}
+
+/** Room left between the photo's edge and the pill, in CSS pixels. */
+export const PILL_INSET = 12;
+
+type Box = Readonly<{ left: number; top: number; width: number; height: number }>;
+
+/** Where the working pill sits: which edge of the photo, its top, and its horizontal centre, in the frame's pixels. */
+export type AskEnergyPillPlace = Readonly<{ edge: 'top' | 'bottom'; top: number; centre: number }>;
+
+/**
+ * Where the working pill sits, so it never covers what the light is drawing or the result's controls: the photo edge
+ * with more room between it and the marked object first, centred, then moved sideways off the mark, then the other
+ * edge. `limits` keeps the pill clear of the canvas chrome above and below the photo. Without a mark the pill keeps
+ * the bottom edge. When every place is blocked it takes the farther edge, centred.
+ */
+export function askEnergyPillPlace(marked: Box | null, frame: Box, pill: Readonly<{ width: number; height: number }>, obstacles: readonly (Box | null)[],
+  limits: Readonly<{ minTop: number; maxTop: number; minCentre: number; maxCentre: number }> | null = null): AskEnergyPillPlace {
+  const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
+  const topOf = (edge: 'top' | 'bottom') => {
+    const raw = edge === 'top' ? frame.top + PILL_INSET : frame.top + frame.height - PILL_INSET - pill.height;
+    return limits ? clamp(raw, limits.minTop, limits.maxTop) : raw;
+  };
+  const centreOf = (value: number) => limits ? clamp(value, limits.minCentre, limits.maxCentre) : value;
+  const overlaps = (a: Box, b: Box | null) => b !== null && a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+  const middle = frame.left + frame.width / 2;
+  const preferred: 'top' | 'bottom' = marked && marked.top - frame.top > frame.top + frame.height - (marked.top + marked.height) ? 'top' : 'bottom';
+  const other: 'top' | 'bottom' = preferred === 'top' ? 'bottom' : 'top';
+  // Sideways, away from the mark: past its far side, on the side of the photo it leaves more room on.
+  const sideways = marked ? marked.left + marked.width / 2 < middle
+    ? Math.max(middle, marked.left + marked.width + PILL_INSET + pill.width / 2)
+    : Math.min(middle, marked.left - PILL_INSET - pill.width / 2) : middle;
+  const candidates: AskEnergyPillPlace[] = [preferred, other].flatMap(edge => [middle, sideways].map((centre): AskEnergyPillPlace => ({ edge, top: topOf(edge), centre: centreOf(centre) })));
+  const free = candidates.find(place => {
+    const box = { left: place.centre - pill.width / 2, top: place.top, width: pill.width, height: pill.height };
+    return !overlaps(box, marked) && obstacles.every(obstacle => !overlaps(box, obstacle));
+  });
+  return free ?? candidates[0]!;
+}
+
 /** Keep writes at full size and reports a measured fraction; until the first report it is unknown, not zero. */
 export function askEnergyForKeep(keeping: boolean, progress: number | null): EnergyView {
   return keeping ? energyView('keeping', progress) : ENERGY_REST;

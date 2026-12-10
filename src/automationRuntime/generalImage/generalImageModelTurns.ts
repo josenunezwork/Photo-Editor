@@ -30,7 +30,7 @@ interface ModelTurnPorts<RequestToken> {
   readonly disposed: () => boolean;
   readonly live: (run: number) => boolean;
   readonly signal: () => AbortSignal;
-  readonly beginRequest: (kind: 'critic' | 'planner', detail: { reservedMicros: number }) => RequestToken;
+  readonly beginRequest: (kind: 'critic' | 'planner', detail: { reservedMicros: number; candidateId?: string }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
   readonly applyWorkerLedger: (ledger: GeneralImageSpendLedgerSnapshot) => void;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, message: string, phase: 'failed') => void;
@@ -162,11 +162,16 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
     });
   };
 
-  const proposeModelTurn = async (run: number, request: GeneralImageModelRequest): Promise<GeneralImageProposal | null> => {
+  /** `reviewedCandidateId` names the staged draft a critic turn checks; it rides on activeRequest only and never on planner turns. */
+  const proposeModelTurn = async (run: number, request: GeneralImageModelRequest, reviewedCandidateId?: string): Promise<GeneralImageProposal | null> => {
     if (!ports.live(run) || request.intentEpoch !== ports.view().intentRevision) return null;
     const reservation = reserveModelCall(request);
     if (!ports.live(run) || request.intentEpoch !== ports.view().intentRevision) return null;
-    const active = ports.beginRequest(request.layerProgram?.mode === 'review' ? 'critic' : 'planner', { reservedMicros: reservation.ceiling });
+    const critic = request.layerProgram?.mode === 'review';
+    const active = ports.beginRequest(critic ? 'critic' : 'planner', {
+      reservedMicros: reservation.ceiling,
+      ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
+    });
     try {
       const result = await ports.propose(request, ports.signal());
       reconcileModelReceipt(result.receipt, request, reservation, run);

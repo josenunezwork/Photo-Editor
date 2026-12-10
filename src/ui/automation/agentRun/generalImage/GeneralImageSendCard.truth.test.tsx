@@ -66,7 +66,7 @@ it('scrolls a focused What Is Shared row above the sticky Send footer', () => {
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div>);
   const scroller = container.querySelector<HTMLElement>('[data-general-image-body]')!;
   const footer = container.querySelector<HTMLElement>('[data-general-image-send-footer]')!;
-  const summary = screen.getByText(GENERAL_IMAGE_SETUP_COPY.whatIsShared);
+  const summary = screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.whatLeavesDevice);
   vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 320, 150));
   vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 320, 400));
   vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 330, 160, 44));
@@ -88,8 +88,9 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   counters.reached += 1;
   const wholeDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
-  expect(wholeDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'));
-  expect(wholeDisclosure?.textContent).toMatch(/OpenAI.*may receive your whole photo/u);
+  expect(wholeDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient());
+  // The row pairs the bold label and the plain service name with what it may receive.
+  expect(wholeDisclosure?.parentElement?.textContent).toMatch(/Image service.*OpenAI.*Your whole photo or a crop/u);
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   counters.wholePhotoTriggered += 1;
 
@@ -102,8 +103,8 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
-  expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient('Gemini'));
-  expect(cropDisclosure?.textContent).toMatch(/Gemini.*may receive a crop of your photo/u);
+  expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop of your photo/u);
   expect(container.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.cropFirstPill);
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.15 · $0.50 left');
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
@@ -151,7 +152,7 @@ it('shows connecting status while no worker is connected and never renders a dup
   const { container, rerender } = render(<GeneralImageSendCard goal="Remove an object" worker={null} photoUrl={null} maxModelCostMicros={0}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
   expect(container.querySelector('[data-engine-estimate]')).toBeNull();
-  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.connecting)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.connecting);
 
   rerender(<GeneralImageSendCard goal="Remove an object" worker={codexGeminiWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
@@ -249,7 +250,7 @@ it('counts disjoint areas directly from a send mask asset when no detectionUnion
   });
 });
 
-it('says each thing once with plain display names, single money line beside Send, Image limit label, and raw ids only in Details', () => {
+it('says each thing once with plain display names, single money line beside the image-service switch, Image limit label, and raw ids only in Details', () => {
   const onAllowImageServicesChange = vi.fn();
   const geminiWorker = codexGeminiWorker();
   const { container, rerender } = render(
@@ -270,7 +271,8 @@ it('says each thing once with plain display names, single money line beside Send
 
   const checkbox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
-  expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
+  expect(screen.getByText('Your words and a small preview.')).toBeTruthy();
+  expect(screen.getByText('GPT-6.2 Sol')).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
   expect(screen.queryByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')).toBeNull();
@@ -289,7 +291,7 @@ it('says each thing once with plain display names, single money line beside Send
   expect(within(shared).getByText(GENERAL_IMAGE_SETUP_COPY.modelAllowance('$1.50'))).toBeTruthy();
   // Second send action is a plain text link button that says only the words are sent.
   const sendWithout = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
-  expect(sendWithout.textContent).toBe('Send Words Only to the Planner');
+  expect(sendWithout.textContent).toBe('Send only words to the planner');
 
   fireEvent.click(checkbox);
   expect(onAllowImageServicesChange).toHaveBeenCalledWith(true);
@@ -314,8 +316,9 @@ it('says each thing once with plain display names, single money line beside Send
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol).')).toBeTruthy();
-  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini'))).toBeTruthy();
+  expect(screen.getByText('Your words and a small preview.')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
+  expect(screen.getByText('Gemini')).toBeTruthy();
   const limitInput = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
   expect(limitInput.value).toBe('$2.00');
   expect(limitInput.inputMode).toBe('decimal');
@@ -330,7 +333,7 @@ it('says each thing once with plain display names, single money line beside Send
   expect(limitInput.value).toBe('$2.00');
   const paidHoldEl = container.querySelector('[data-general-image-paid-hold="send-card"]');
   expect(paidHoldEl?.textContent).toBe('Never more than $1.50 · $2.00 left');
-  // Money appears strictly once in card-face prose (only inside the paid-hold line beside Send); no tab-persistence footnote.
+  // Money appears strictly once in card-face prose (only inside the paid-hold line beside the image-service switch); no tab-persistence footnote.
   const tickedFaceWithoutHold = (() => {
     const clone = container.cloneNode(true) as HTMLElement;
     clone.querySelectorAll('details, [data-general-image-paid-hold]').forEach(el => el.remove());
@@ -366,8 +369,8 @@ it('says each thing once with plain display names, single money line beside Send
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words and a small preview go to the planner (GPT-6.2 Sol), up to $1.50.')).toBeTruthy();
-  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'))).toBeTruthy();
+  expect(screen.getByText('Your words and a small preview, up to $1.50.')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.30 · $2.00 left');
   expect(cardFaceText(container)).not.toContain('$0.05');
   expect(cardFaceText(container)).not.toContain('gpt-image-2.6-sunburst');
@@ -450,7 +453,7 @@ it('always shows Mark the Area (Point and Brush) before any area exists and disp
   expect(screen.getByText('2 areas marked')).toBeTruthy();
   expect(screen.getByRole('button', { name: ASK_AREA_COPY.brushToolShort }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByText(ASK_AREA_COPY.brushHint)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
+  fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.removeArea }));
   expect(onClearArea).toHaveBeenCalledTimes(1);
 });
 
@@ -522,7 +525,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(container.querySelector('[data-general-image-send-reference-thumb="ref-locker"]')?.getAttribute('src')).toBe('data:image/png;base64,REF1==');
   const refToggle = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendReferenceToService('Gemini') }) as HTMLInputElement;
   expect(refToggle.checked).toBe(false);
-  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini'))).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
   const expectedHold = 'Never more than $1.50 · $2.00 left';
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe(expectedHold);
@@ -565,7 +568,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
     serviceLabel: 'Gemini',
     approvedReferenceNames: ['lockers-see-through.png'],
   });
-  expect(singleDisclosure.imageServiceSentence).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini', 1));
+  expect(singleDisclosure.imageServiceSentence).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(1));
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(singleDisclosure.imageServiceSentence);
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
   const recipientBlock = container.querySelector('[data-general-image-send-recipient]')!;
@@ -596,7 +599,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('Gemini', 2));
+  expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(2));
   expect(container.querySelector('[data-general-image-send-service-references]')).toBeNull();
   expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).not.toContain('lockers-see-through.png');
   expect(container.querySelector('[data-general-image-send-recipient]')?.textContent).not.toContain('locker-shelf-lighting.png');
@@ -636,7 +639,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(onRemoveReference).toHaveBeenCalledWith('ref-locker');
 });
 
-it('orders request, Mark the Area, Reference Photos, and image-service controls above a pinned footer with recipients, money line, and Send', () => {
+it('orders the request, then the image-service switch with its money line, then attached references before Mark the area, above a pinned footer with recipients and Send', () => {
   const { container } = render(
     <GeneralImageSendCard
       goal="Make the glass look real"
@@ -683,16 +686,17 @@ it('orders request, Mark the Area, Reference Photos, and image-service controls 
   expect(body.contains(references)).toBe(true);
   expect(body.contains(imageService)).toBe(true);
   expect(footer.contains(recipient)).toBe(true);
-  expect(footer.contains(paidHold)).toBe(true);
+  expect(imageService.contains(paidHold)).toBe(true);
   expect(footer.contains(sendButton)).toBe(true);
   expect(footer.contains(sendWithout)).toBe(true);
 
-  expect(isBefore(photo, markArea)).toBe(true);
-  expect(isBefore(markArea, references)).toBe(true);
-  expect(isBefore(references, imageService)).toBe(true);
-  expect(isBefore(imageService, footer)).toBe(true);
-  expect(isBefore(recipient, paidHold)).toBe(true);
-  expect(isBefore(paidHold, sendButton)).toBe(true);
+  // The image-service switch and its money line come right after the request, above the optional sections.
+  expect(isBefore(photo, imageService)).toBe(true);
+  // An attached reference decides what the image service sees, so it comes before marking.
+  expect(isBefore(imageService, references)).toBe(true);
+  expect(isBefore(references, markArea)).toBe(true);
+  expect(isBefore(markArea, footer)).toBe(true);
+  expect(isBefore(recipient, sendButton)).toBe(true);
   expect(isBefore(sendButton, sendWithout)).toBe(true);
   expect(footer.className).toContain('sticky');
   expect(footer.className).toContain('-bottom-3');
@@ -717,18 +721,98 @@ it('labels the words-only send honestly and rewords the planner line while it is
   const planner = () => container.querySelector('[data-general-image-send-planner-recipient]')!;
   const wordsOnly = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
   // The label names who gets only words; the image service line above still says the photo goes to it.
-  expect(wordsOnly.textContent).toBe('Send Words Only to the Planner');
+  expect(wordsOnly.textContent).toBe('Send only words to the planner');
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toMatch(/photo/u);
-  expect(planner().textContent).toBe('Your words and a small preview go to the planner (GPT-6.2 Sol).');
+  expect(planner().textContent).toBe('Your words and a small preview.');
+  expect(planner().parentElement?.textContent).toContain('GPT-6.2 Sol');
   fireEvent.focus(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
-  expect(planner().textContent).toBe('Only your words go to the planner (GPT-6.2 Sol); it does not see the photo.');
+  expect(planner().textContent).toBe('Only your words; it does not see the photo.');
   fireEvent.blur(wordsOnly);
-  expect(planner().textContent).toBe('Your words and a small preview go to the planner (GPT-6.2 Sol).');
+  expect(planner().textContent).toBe('Your words and a small preview.');
   fireEvent.pointerEnter(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
   fireEvent.pointerLeave(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('with-preview');
   // The money line uses the shared formatter and never says held.
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50 · $2.00 left');
+});
+
+it('notes an unticked logo while the image service is on, and keeps the tick off by default', () => {
+  const reference = (sendToImageService: boolean): GeneralImageSendCardReference => ({
+    id: 'logo-1', name: 'brand.png', width: 520, height: 200, thumbnailUrl: 'data:image/png;base64,REF==', sendToImageService,
+  });
+  const props = {
+    goal: 'Put this logo on the mug', worker: codexGeminiWorker(), photoUrl: 'data:image/png;base64,AA==', maxModelCostMicros: 1_500_000,
+    maxImageCostMicros: 2_000_000, onToggleReferenceImageService: vi.fn(), sending: false, blockedReason: null, onSend: vi.fn(), onMoreOptions: vi.fn(),
+  } as const;
+  const { container, rerender } = render(<GeneralImageSendCard {...props} allowImageServices references={[reference(false)]} />);
+  const toggle = container.querySelector<HTMLInputElement>('[data-general-image-send-reference-toggle="logo-1"]')!;
+  expect(toggle.checked).toBe(false);
+  expect(container.querySelector('[data-general-image-send-reference-unticked-note="logo-1"]')?.textContent).toBe('Gemini won’t see this logo unless you tick it.');
+  // The tick and the note name the same thing.
+  expect(toggle.getAttribute('aria-label')).toBe('Let Gemini see this logo');
+  // An unticked logo stays out of the header: only what the image service receives sits beside the request.
+  expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).toBeNull();
+  expect(toggle.className).toContain('accent-[var(--ask-action)]');
+  rerender(<GeneralImageSendCard {...props} allowImageServices references={[reference(true)]} />);
+  expect(container.querySelector('[data-general-image-send-reference-unticked-note]')).toBeNull();
+  expect(container.querySelector('[data-general-image-send-header-reference="logo-1"]')).not.toBeNull();
+  rerender(<GeneralImageSendCard {...props} allowImageServices={false} references={[reference(false)]} />);
+  expect(container.querySelector('[data-general-image-send-reference-unticked-note]')).toBeNull();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.turnOnImageServiceForReference)).toBeTruthy();
+});
+
+it('shows a larger outlined preview of a marked area and a flat Connecting… send while the engine connects', () => {
+  const { container } = render(<GeneralImageSendCard goal="Remove this" worker={null} photoUrl="data:image/png;base64,AA=="
+    areaOverlayUrl="data:image/png;base64,OV==" hasMarkedArea onAdjustArea={vi.fn()} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const preview = container.querySelector('[data-general-image-send-area-preview="true"]')!;
+  expect(preview.querySelectorAll('img')).toHaveLength(2);
+  expect(screen.getByRole('img', { name: GENERAL_IMAGE_SEND_CARD_COPY.areaPreviewAlt })).toBeTruthy();
+  const tools = container.querySelector('[role="group"]')!;
+  expect(tools.getAttribute('aria-label')).toBe(GENERAL_IMAGE_SEND_CARD_COPY.markArea);
+  expect(tools.querySelectorAll('[data-general-image-send-area-tool]')).toHaveLength(2);
+  const primary = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.connecting }) as HTMLButtonElement;
+  expect(primary.disabled).toBe(true);
+  // The live region sits outside the disabled button.
+  expect(primary.querySelector('[role="status"]')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.connecting);
+  expect(primary.getAttribute('data-general-image-send-primary')).toBe('waiting');
+  expect(primary.className).not.toContain('bg-ask-action');
+});
+
+it('says logo only for the word logo or logos, not inside another word', () => {
+  const props = {
+    worker: codexGeminiWorker(), photoUrl: 'data:image/png;base64,AA==', maxModelCostMicros: 1_500_000, allowImageServices: true,
+    maxImageCostMicros: 2_000_000, onToggleReferenceImageService: vi.fn(), sending: false, blockedReason: null, onSend: vi.fn(), onMoreOptions: vi.fn(),
+  } as const;
+  const ref = (name: string): GeneralImageSendCardReference => ({ id: 'r', name, width: 10, height: 10, thumbnailUrl: 'data:image/png;base64,REF==', sendToImageService: false });
+  const note = (container: HTMLElement) => container.querySelector('[data-general-image-send-reference-unticked-note="r"]')?.textContent;
+  const cases: ReadonlyArray<readonly [string, string, 'logo' | 'reference']> = [
+    ['Add the logos to the bag', 'a.png', 'logo'],
+    ['Match the colours', 'my_logo.png', 'logo'],
+    ['Match the colours', 'catalogo.png', 'reference'],
+  ];
+  for (const [goal, name, noun] of cases) {
+    const { container, unmount } = render(<GeneralImageSendCard {...props} goal={goal} references={[ref(name)]} />);
+    expect(note(container)).toBe(GENERAL_IMAGE_SEND_CARD_COPY.referenceNotSent('Gemini', noun));
+    unmount();
+  }
+});
+
+it('keeps keyboard focus on Add a reference when opening the picker moves it out of the collapsed Mark row', () => {
+  const { container } = render(<GeneralImageSendCard goal="Make the glass look real" worker={codexGeminiWorker()} photoUrl="data:image/png;base64,AA=="
+    maxModelCostMicros={1_500_000} onAdjustArea={vi.fn()} onAddReferenceFile={vi.fn()} sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  const markRow = container.querySelector('[data-general-image-send-mark-area="true"]')!;
+  const collapsed = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  expect(markRow.contains(collapsed)).toBe(true);
+  collapsed.focus();
+  fireEvent.click(collapsed);
+  const moved = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto });
+  expect(container.querySelector('[data-general-image-send-references="true"]')?.contains(moved)).toBe(true);
+  expect(container.querySelector('[data-general-image-send-reference-picker="true"]')).not.toBeNull();
+  expect(document.activeElement).toBe(moved);
+  fireEvent.click(moved);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.addReferencePhoto }));
 });

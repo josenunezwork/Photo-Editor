@@ -2,10 +2,12 @@
 import { TooltipProvider } from '@/ui/primitives';
 import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY, peekAskReference, resetAskReferenceAttachmentState } from './askReferenceAttachmentState';
+import { getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
+import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -461,8 +463,10 @@ describe('AskComposer reference image attachment', () => {
 
     pick(png('northwind-badge.png'));
     await waitFor(() => expect(pill()).not.toBeNull());
+    // The attachment shows as a thumbnail named by its file; the pixel size is no longer printed.
+    expect(pill()!.querySelector('[data-ask-reference-thumbnail]')!.getAttribute('title')).toBe('northwind-badge.png');
     expect(pill()!.textContent).toContain('northwind-badge.png');
-    expect(pill()!.textContent).toContain(dimensionText(640, 320));
+    expect(pill()!.textContent).not.toContain(dimensionText(640, 320));
     expect(pills()).toBe(1);
     remove();
     expect(pill()).toBeNull();
@@ -531,6 +535,251 @@ describe('AskComposer reference image attachment', () => {
     expect(pill()).toBeNull();
     act(() => useEditorStore.setState({ document: one }));
     expect(pill()).toBeNull();
+  });
+});
+
+describe('AskComposer reference thumbnail and drop light', () => {
+  const png = (name: string) => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 8, 0, 0, 0, 4])], name, { type: 'image/png' });
+  const pick = (file: File) => {
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    fireEvent.change(input);
+  };
+  const thumbnail = () => document.querySelector<HTMLImageElement>('[data-ask-reference-thumbnail] img');
+  const surface = () => document.querySelector<HTMLElement>('[data-ask-composer-surface]')!;
+  const transfer = (items: Array<{ kind: string; type: string }>) => ({ items, files: [], types: items.map(item => item.kind === 'file' ? 'Files' : item.type) }) as unknown as DataTransfer;
+
+  afterEach(() => {
+    resetAskReferenceAttachmentState();
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  });
+
+  it('shows the staged file as a 28 px thumbnail from an object URL and revokes it on remove and unmount', async () => {
+    let made = 0;
+    const create = vi.fn((_file: Blob) => `blob:ask-reference-${++made}`);
+    const revoke = vi.fn((_url: string) => undefined);
+    // The test DOM has no object URLs; these stand in for the browser's.
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    const mounted = render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    const logo = png('northwind-badge.png');
+    pick(logo);
+    await waitFor(() => expect(thumbnail()).not.toBeNull());
+    expect(create).toHaveBeenCalledWith(logo);
+    expect(thumbnail()!.getAttribute('src')).toBe('blob:ask-reference-1');
+    expect(thumbnail()!.alt).toBe('northwind-badge.png');
+    expect(thumbnail()!.parentElement!.className).toContain('h-9 w-9');
+    // Inner radius nests inside the 10px pill with its 2px padding.
+    expect(thumbnail()!.parentElement!.className).toContain('rounded-[8px]');
+    expect(thumbnail()!.parentElement!.getAttribute('title')).toBe('northwind-badge.png');
+    expect(document.querySelector('[data-ask-reference-remove]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.remove('northwind-badge.png') }));
+    expect(revoke).toHaveBeenCalledWith('blob:ask-reference-1');
+    expect(thumbnail()).toBeNull();
+
+    pick(png('second.png'));
+    await waitFor(() => expect(thumbnail()?.getAttribute('src')).toBe('blob:ask-reference-2'));
+    mounted.unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:ask-reference-2');
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('lights the surface, with its own drop look, only while an image file is dragged over the composer', () => {
+    render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    const form = screen.getByRole('textbox').closest('form')!;
+    fireEvent.dragOver(form, { dataTransfer: transfer([{ kind: 'string', type: 'text/uri-list' }]) });
+    expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
+    fireEvent.dragOver(form, { dataTransfer: transfer([{ kind: 'file', type: 'application/pdf' }]) });
+    expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
+    const image = transfer([{ kind: 'file', type: 'image/png' }]);
+    fireEvent.dragEnter(form, { dataTransfer: image });
+    expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
+    // The drop has its own look (dashed edge and a line), distinct from the focus glow the field usually has.
+    expect(surface().className).toContain('outline-dashed');
+    expect(surface().className).not.toMatch(/(^|\s)shadow-\[0_0_0_1px_var\(--ask\)/);
+    expect(document.querySelector('[data-ask-composer-drop-label]')?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.dropHere);
+    // Moving onto the field inside the form keeps the light; leaving the form clears it.
+    fireEvent.dragEnter(screen.getByRole('textbox'), { dataTransfer: image });
+    fireEvent.dragLeave(form, { dataTransfer: image });
+    expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
+    fireEvent.dragLeave(screen.getByRole('textbox'), { dataTransfer: image });
+    expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
+    fireEvent.dragOver(form, { dataTransfer: transfer([{ kind: 'file', type: 'image/jpeg' }]) });
+    expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
+    fireEvent.drop(form, { dataTransfer: { ...transfer([]), files: [] } });
+    expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
+    expect(surface().className).not.toContain('outline-dashed');
+    expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
+  });
+
+  it("shows the '/' key chip only while the field is empty", () => {
+    const view = render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    const chip = () => document.querySelector('[data-ask-composer-slash-hint]');
+    expect(chip()?.textContent).toBe('/');
+    expect(chip()?.getAttribute('aria-hidden')).toBe('true');
+    // Focus hides it through the field's peer-focus state, so it never sits beside the caret.
+    expect(chip()?.className).toContain('peer-focus:hidden');
+    view.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'make the mug warmer' })} />);
+    expect(chip()).toBeNull();
+  });
+});
+
+describe('AskComposer keys', () => {
+  const field = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer]')!;
+  const tools = <>
+    <button type="button" data-ask-area-tool="point">Point</button>
+    <button type="button" data-ask-area-tool="brush">Brush</button>
+  </>;
+
+  // The test DOM lays nothing out; the composer only acts on a field that is on screen.
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue({ length: 1 } as unknown as DOMRectList);
+    act(() => useEditorStore.setState({ hubOpen: false }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetAskAreaState();
+    resetAskComposerOpenFocus();
+    publishCanvasDraftPresence(false);
+    act(() => useEditorStore.setState({ document: null, hubOpen: false }));
+    document.body.innerHTML = '';
+  });
+
+  it("puts the caret in the field on '/' only from a target that takes no typing", () => {
+    render(<><button type="button">Canvas</button><input aria-label="Name" /><AskComposer {...props()} /></>);
+    const plain = screen.getByRole('button', { name: 'Canvas' });
+    plain.focus();
+    expect(fireEvent.keyDown(plain, { key: '/' })).toBe(false);
+    expect(document.activeElement).toBe(field());
+
+    const other = screen.getByRole('textbox', { name: 'Name' });
+    other.focus();
+    expect(fireEvent.keyDown(other, { key: '/' })).toBe(true);
+    expect(document.activeElement).toBe(other);
+
+    plain.focus();
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+      fireEvent.keyDown(plain, { key: '/', ...modifier });
+      expect(document.activeElement, JSON.stringify(modifier)).toBe(plain);
+    }
+    fireEvent.keyDown(plain, { key: '/', keyCode: 229 });
+    expect(document.activeElement).toBe(plain);
+  });
+
+  it("leaves '/' alone while a dialog or menu is open, or the hub is showing", () => {
+    render(<><button type="button">Canvas</button><AskComposer {...props()} /></>);
+    const plain = screen.getByRole('button', { name: 'Canvas' });
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.appendChild(menu);
+    plain.focus();
+    fireEvent.keyDown(plain, { key: '/' });
+    expect(document.activeElement).toBe(plain);
+    menu.remove();
+    act(() => useEditorStore.setState({ hubOpen: true }));
+    fireEvent.keyDown(plain, { key: '/' });
+    expect(document.activeElement).toBe(plain);
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    fireEvent.keyDown(plain, { key: '/' });
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('toggles Point and Brush by chord from inside the field without touching the words', () => {
+    const input = props({ text: 'make it warmer', areaTools: tools });
+    render(<AskComposer {...input} />);
+    field().focus();
+    expect(fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true })).toBe(false);
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('idle');
+    fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    // The Project Hub chord and Alt chords are not the area tools.
+    fireEvent.keyDown(field(), { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(field(), { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true, altKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    expect(input.onChange).not.toHaveBeenCalled();
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('toggles by chord from elsewhere in the Ask panel, and never when the tools are absent or disabled', () => {
+    const mounted = render(<section data-ask-experience="true"><button type="button">Chip</button><AskComposer {...props({ areaTools: tools })} /></section>);
+    const chip = screen.getByRole('button', { name: 'Chip' });
+    fireEvent.keyDown(chip, { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    // Outside the panel the chord is not Ask's.
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    fireEvent.keyDown(outside, { key: 'B', code: 'KeyB', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" disabled>Point</button> })} /></section>);
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props()} /></section>);
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
+  });
+
+  it('puts the caret in the field once when a photo opens from nothing', async () => {
+    resetAskComposerOpenFocus();
+    render(<AskComposer {...props()} />);
+    expect(document.activeElement).toBe(document.body);
+    // The focus is marked as opening navigation, so Ask does not treat it as the person asking to prepare pixels.
+    const marked: boolean[] = [];
+    field().addEventListener('focus', () => marked.push(field().hasAttribute('data-workspace-opening-focus')));
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Opened') }));
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(marked).toEqual([true]);
+    expect(field().hasAttribute('data-workspace-opening-focus')).toBe(false);
+    field().blur();
+    // Switching to another open photo is not an opening.
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Second') }));
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('counts a photo that brought the composer in as just opened, once', async () => {
+    resetAskComposerOpenFocus();
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Opened') }));
+    const mounted = render(<AskComposer {...props()} />);
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    field().blur();
+    mounted.unmount();
+    render(<AskComposer {...props()} />);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('never takes focus on open from something the person focused, during a draft, under the hub or late', async () => {
+    const frame = () => act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    render(<><button type="button">Chosen</button><AskComposer {...props()} /></>);
+    screen.getByRole('button', { name: 'Chosen' }).focus();
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'One') }));
+    await frame();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Chosen' }));
+
+    (document.activeElement as HTMLElement).blur();
+    act(() => useEditorStore.setState({ document: null }));
+    publishCanvasDraftPresence(true);
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Two') }));
+    await frame();
+    expect(document.activeElement).toBe(document.body);
+    publishCanvasDraftPresence(false);
+
+    act(() => useEditorStore.setState({ document: null }));
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Three'), hubOpen: true }));
+    await frame();
+    expect(document.activeElement).toBe(document.body);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + ASK_OPEN_FOCUS_MS + 1);
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    await frame();
+    expect(document.activeElement).toBe(document.body);
+    vi.restoreAllMocks();
   });
 });
 

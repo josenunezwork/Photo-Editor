@@ -170,7 +170,7 @@ npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin
 ```
 
 That value reserves **$0.50 per image-service call**. The provider’s reported usage determines
-the actual charge. The task panel defaults to **Let the Image Service Edit This Photo** when the
+the actual charge. The task panel defaults to **Let the image service edit this photo** when the
 service is available and shows the recipient and task allowance before you submit. Change that
 choice in the task panel or **Preferences**. Text-model requests have a separate allowance.
 Generation requests begin only after your explicit Send or **Start**. Pairing checks the model
@@ -197,9 +197,9 @@ other operating systems and runtime configurations need their own qualification.
    open **Ask** and choose **Set Up the Engine** (**Open Engine** once configured), then
    **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
 2. Describe the change in Ask. The first engine send card shows the photo, named provider and
-   spending limit. Choose **Send, and Let It See the Photo** or **Send Without Showing It** to
+   spending limit. Choose **Send with photo** or **Send only words to the planner** to
    capture the current photo and start. See [General Image Editing](general-image-editing.md).
-3. For references, a mask or selection settings, choose **More Options** before sending.
+3. For references, a mask or selection settings, choose **More options** before sending.
    In full setup, choose **Use Current Photo** to capture the composite before **Start**.
    **Add Reference** and **Add Mask** attach inputs; **Edit Area** sets the current selection's use. Transparent mask pixels are protected; nontransparent pixels may change. The mask must
    contain both protected and editable pixels.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ASK_ENERGY_AREA_VEIL, askButtonEnergy, askComposerEnergy, askEnergyForKeep, askEnergyForPanelStage, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from './askEnergy';
+import { ASK_ENERGY_AREA_VEIL, askButtonEnergy, askComposerEnergy, askEnergyBehindDraft, askEnergyForKeep, askEnergyForPanelStage, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from './askEnergy';
 
 describe('Ask states as energy', () => {
   it('follows the step the engine reports and is at rest when it reports none', () => {
@@ -68,5 +68,36 @@ describe('a marked shape\'s outline image', () => {
     expect(askEnergyOutlineUrl({ width: 2, height: 2 }, null)).toBeNull();
     const half = Uint8Array.from({ length: 16 }, (_, i) => i === 3 ? 255 : 0);
     expect(askEnergyOutlineUrl({ width: 2, height: 2 }, half)).toBeNull();
+  });
+
+  it('holds the light at its lowest lit level behind a draft, and rests when no step is reported', () => {
+    expect(askEnergyBehindDraft('painting')).toMatchObject({ state: 'working', level: 0.25 });
+    expect(askEnergyBehindDraft('checking').state).toBe('proving');
+    expect(askEnergyBehindDraft('checking').level).toBeLessThan(askEnergyForPhotoStep('checking').level);
+    expect(askEnergyBehindDraft(null).state).toBe('rest');
+  });
+
+  it('bounds a mark in fractions of its frame, and finds none in an empty mask', () => {
+    const mask = new Uint8Array(10 * 10 * 4);
+    for (let y = 6; y < 9; y++) for (let x = 2; x < 5; x++) mask[(y * 10 + x) * 4 + 3] = 255;
+    expect(askEnergyMaskBounds({ width: 10, height: 10 }, mask)).toEqual({ left: 0.2, top: 0.6, right: 0.5, bottom: 0.9 });
+    expect(askEnergyMaskBounds({ width: 10, height: 10 }, new Uint8Array(400))).toBeNull();
+    expect(askEnergyMaskBounds({ width: 10, height: 10 }, null)).toBeNull();
+  });
+
+  it('puts the pill on the edge farther from the mark, beside it when centred would cover it, and off the toolbar', () => {
+    const frame = { left: 0, top: 0, width: 1000, height: 600 };
+    const pill = { width: 240, height: 28 };
+    const place = (...args: Parameters<typeof askEnergyPillPlace>) => { const { edge, centre } = askEnergyPillPlace(...args); return [edge, centre]; };
+    // A mark low in the photo sends the pill to the top; a mark high in it keeps the bottom; no mark keeps the bottom.
+    expect(place({ left: 400, top: 380, width: 200, height: 200 }, frame, pill, [])).toEqual(['top', 500]);
+    expect(place({ left: 400, top: 40, width: 200, height: 200 }, frame, pill, [])).toEqual(['bottom', 500]);
+    expect(place(null, frame, pill, [])).toEqual(['bottom', 500]);
+    // The toolbar on the bottom edge moves an unmarked pill to the top.
+    expect(place(null, frame, pill, [{ left: 300, top: 560, width: 400, height: 36 }])).toEqual(['top', 500]);
+    // Toolbar on top, a tall mark reaching the bottom edge on the left: the pill moves along the bottom, off the mark.
+    expect(place({ left: 250, top: 300, width: 300, height: 290 }, frame, pill, [{ left: 300, top: 0, width: 400, height: 60 }])).toEqual(['bottom', 682]);
+    // Limits keep it inside the canvas chrome.
+    expect(askEnergyPillPlace(null, frame, pill, [], { minTop: 56, maxTop: 500, minCentre: 128, maxCentre: 872 }).top).toBe(500);
   });
 });

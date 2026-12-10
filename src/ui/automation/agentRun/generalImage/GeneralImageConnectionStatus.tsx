@@ -135,7 +135,9 @@ export function GeneralImageConnectionStatus({
       className={`h-1.5 w-1.5 rounded-full ${tone === 'ready' ? 'bg-success' : tone === 'action' ? 'bg-warn' : 'bg-muted motion-safe:animate-pulse'}`} />
   </span></Tooltip>;
   // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
-  const sentenceHidden = phase === 'connected' && sentence === info.sentence;
+  // A working engine is the dot as well: the engine panel's step rail already says what it is doing, so the sentence
+  // would repeat it ("Image engine working…" over "Planning").
+  const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"

@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 19,
+  "epoch": 20,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -185,7 +185,7 @@
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
       "row": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437",
-      "accepted": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437"
+      "accepted": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f"
     },
     {
       "file": "src/lib/automation/generalImage/matteExpr.ts",
@@ -1059,8 +1059,8 @@
     },
     {
       "file": "src/lib/automation/generalImage/harmonizeAppearance.ts",
-      "row": "9e8ace4236b6f71bc00f10cb050f88e4ad3d9a5f2416a4cf1b88933ff2819ef3",
-      "accepted": "9e8ace4236b6f71bc00f10cb050f88e4ad3d9a5f2416a4cf1b88933ff2819ef3"
+      "row": "63ae9d05ee7ef8e3de94d8eb65ed0726cb77633073eea39fe5ab39b2fd558c8c",
+      "accepted": "63ae9d05ee7ef8e3de94d8eb65ed0726cb77633073eea39fe5ab39b2fd558c8c"
     },
     {
       "file": "src/lib/automation/generalImage/localFrameRunner.ts",
