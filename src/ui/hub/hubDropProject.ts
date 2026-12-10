@@ -184,9 +184,16 @@ export function canPreviewDroppedPhoto(file: Pick<File, 'name'>): boolean {
 }
 
 /**
+ * Tiles the landing draws: about two screens of the project grid. A folder drop can carry thousands of
+ * photos, and each drawn tile decodes its whole file while the import is decoding the same files.
+ */
+export const DROP_PREVIEW_LIMIT = 48;
+
+/**
  * The dropped files themselves, shown on the landing's tiles while their import runs. One object URL
- * per file the browser can draw, by its position in the drop; `null` for the rest. A URL is revoked
- * once that photo's stored thumbnail replaces it, and every one left is revoked when the landing ends.
+ * per file the browser can draw among the first `limit`, by its position in the drop; `null` for the
+ * rest. A URL is revoked once that photo's stored thumbnail replaces it, and every one left is revoked
+ * when the landing ends.
  */
 export interface DropPreviews {
   readonly urls: readonly (string | null)[];
@@ -203,9 +210,13 @@ export interface DropPreviews {
 
 type ObjectUrlApi = Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
 
-export function createDropPreviews(files: readonly File[], urlApi: ObjectUrlApi | null = typeof URL.createObjectURL === 'function' ? URL : null): DropPreviews {
-  const urls = files.map((file) => {
-    if (!urlApi || !canPreviewDroppedPhoto(file)) return null;
+export function createDropPreviews(
+  files: readonly File[],
+  urlApi: ObjectUrlApi | null = typeof URL.createObjectURL === 'function' ? URL : null,
+  limit = DROP_PREVIEW_LIMIT,
+): DropPreviews {
+  const urls = files.map((file, index) => {
+    if (!urlApi || index >= limit || !canPreviewDroppedPhoto(file)) return null;
     try { return urlApi.createObjectURL(file); } catch { return null; }
   });
   const live = new Set(urls.flatMap((url, index) => (url === null ? [] : [index])));

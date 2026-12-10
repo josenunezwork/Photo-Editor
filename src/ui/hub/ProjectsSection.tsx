@@ -3,7 +3,7 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
+import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus, MoreHorizontal } from 'lucide-react';
 
@@ -63,8 +63,9 @@ import {
 } from './hubProjectStatus';
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
+import { PROJECT_GRID_SIZES } from '@/ui/projects/projectGridViewState';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
@@ -209,8 +210,10 @@ interface DropLanding {
   readonly phase: 'adding' | 'stopping' | 'saving' | 'returned' | 'landed';
   readonly stop: () => void;
   readonly openInTabs: () => void;
-  /** One per dropped photo, in drop order; drawn on the landing grid until the project opens. */
+  /** One per drawn photo (the first {@link DROP_PREVIEW_LIMIT}), in drop order; drawn on the landing grid until the project opens. */
   readonly tiles: readonly DropLandingTile[];
+  /** Drop positions the import read but did not add (unreadable, refused, or a repeat). */
+  readonly skipped: ReadonlySet<number>;
 }
 
 interface DropLandingTile {
@@ -220,47 +223,82 @@ interface DropLandingTile {
   readonly thumbnail: string | null;
 }
 
+type DropTileState = 'waiting' | 'read' | 'skipped';
+
+/** The project grid's default tile, so the landing's tiles keep their size and place when the project opens. */
+const DROP_TILE_SIZE = PROJECT_GRID_SIZES[1];
+
+function fileTitle(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+/** One landing tile, shaped like a project grid tile. Memoised: progress re-renders the grid on every photo. */
+const DropLandingTileView = memo(function DropLandingTileView({ name, src, state }: { name: string; src: string | null; state: DropTileState }) {
+  const lit = state === 'read';
+  return (
+    <li className="flex min-w-0 flex-col rounded-lg" data-hub-drop-tile={state}>
+      <div className="relative w-full overflow-hidden rounded-lg bg-panel p-1" style={{ height: DROP_TILE_SIZE.height }}>
+        {src ? (
+          <img alt="" className="h-full w-full object-contain transition-[opacity,filter] duration-300 ease-pro motion-reduce:transition-none"
+            decoding="async" draggable={false} loading="lazy" src={src}
+            style={{ opacity: lit ? 1 : 0.4, filter: lit ? 'none' : 'saturate(0.5)' }} />
+        ) : (
+          <div aria-hidden="true" className={'h-full w-full rounded bg-panel-raised' + (state === 'waiting' ? ' animate-pulse motion-reduce:animate-none' : '')}
+            data-hub-drop-tile-skeleton="true" />
+        )}
+      </div>
+      <div className="mt-2 flex h-7 min-w-0 flex-col px-1.5">
+        <span className="truncate text-[12px] font-medium leading-[15px] text-primary">{fileTitle(name)}</span>
+        <span className="h-3 truncate text-[11px] leading-3 text-muted">{state === 'skipped' ? START_SECTION_COPY.dropProjectTileSkipped : ''}</span>
+      </div>
+    </li>
+  );
+});
+
 /**
  * The new project's photos while their import runs. Each tile shows the dropped file at once, dimmed
  * until the import has read it (the first `done` photos, as the import reads in drop order), and takes
- * the stored thumbnail in the same box once that exists.
+ * the stored thumbnail in the same box once that exists. A photo the import read but did not add stays
+ * dimmed and says so. When every photo fits, tiles sit in the order the project opens in (newest
+ * added first, which is the reverse of drop order), so nothing moves at the handoff; a larger drop
+ * draws its first photos in drop order, where the import is working, and counts the rest.
  */
 function DropLandingGrid({ landing }: { landing: DropLanding }) {
+  const allShown = landing.tiles.length === landing.total;
+  const positions = landing.tiles.map((_, index) => index);
+  if (allShown) positions.reverse();
+  const more = landing.total - landing.tiles.length;
   return (
-    <section aria-label={START_SECTION_COPY.dropProjectGrid(landing.name)} className="flex flex-col gap-3" data-hub-drop-grid="true">
+    <section aria-label={START_SECTION_COPY.dropProjectGrid(landing.name)} className="flex flex-col" data-hub-drop-grid="true">
       <h3 className="flex items-baseline gap-2 text-[13px] font-medium text-primary">
         <span className="truncate">{landing.name}</span>
         <span className="numeric shrink-0 text-[11px] font-normal text-secondary">{countNoun(landing.total, 'photo')}</span>
       </h3>
-      <ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(176px, 100%), 1fr))' }}>
-        {landing.tiles.map((tile, index) => {
-          const read = index < landing.done;
-          const src = tile.thumbnail ?? tile.preview;
-          return (
-            <li className="flex min-w-0 flex-col gap-1.5 transition-opacity duration-300 ease-pro motion-reduce:transition-none"
-              data-hub-drop-tile={read ? 'read' : 'waiting'} key={index} style={{ opacity: read ? 1 : 0.55 }}>
-              {src ? (
-                <div className="aspect-[4/3] w-full overflow-hidden rounded bg-inset">
-                  <img alt="" className="h-full w-full object-contain" decoding="async" draggable={false} src={src} />
-                </div>
-              ) : (
-                <div aria-hidden="true" className="aspect-[4/3] w-full animate-pulse rounded bg-panel-raised" data-hub-drop-tile-skeleton="true" />
-              )}
-              <span className="truncate text-[12px] text-secondary">{tile.name}</span>
-            </li>
-          );
+      <ul className="mt-1.5 grid items-start gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${DROP_TILE_SIZE.width.toString()}px, 100%), 1fr))` }}>
+        {positions.map((index) => {
+          const tile = landing.tiles[index]!;
+          const state: DropTileState = landing.skipped.has(index) ? 'skipped' : index < landing.done ? 'read' : 'waiting';
+          return <DropLandingTileView key={index} name={tile.name} src={tile.thumbnail ?? tile.preview} state={state} />;
         })}
+        {more > 0 ? (
+          <li className="flex min-w-0 flex-col" data-hub-drop-more={more}>
+            <div className="numeric grid w-full place-items-center rounded-lg bg-panel text-[13px] text-secondary" style={{ height: DROP_TILE_SIZE.height }}>
+              {START_SECTION_COPY.dropProjectMore(more)}
+            </div>
+          </li>
+        ) : null}
       </ul>
     </section>
   );
 }
 
-/** A 2 px rail filled to the share of photos read, with the count beside it. */
+/** A rail filled to the share of photos read, with the count beside it. */
 function DropLandingRail({ done, total }: { done: number; total: number }) {
   const fraction = total > 0 ? Math.min(1, done / total) : 0;
   return (
-    <span aria-hidden="true" className="flex min-w-0 flex-1 items-center gap-3">
-      <span className="relative h-0.5 min-w-16 flex-1 overflow-hidden rounded-full bg-[var(--control-fill)]"
+    <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
+      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
         <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-300 ease-pro motion-reduce:transition-none"
           style={{ width: `${(fraction * 100).toFixed(2)}%` }} />
@@ -754,13 +792,14 @@ export function ProjectsSection() {
     setDropLanding({
       id: landingId, projectId: null, name: reservation.name, total: drop.files.length, done: 0,
       omitted: drop.omitted ?? 0, added: 0, phase: 'adding', stop, openInTabs,
-      tiles: drop.files.map((file, index) => ({ name: file.name, preview: previews.urls[index] ?? null, thumbnail: null })),
+      tiles: drop.files.slice(0, DROP_PREVIEW_LIMIT).map((file, index) => ({ name: file.name, preview: previews.urls[index] ?? null, thumbnail: null })),
+      skipped: new Set<number>(),
     });
     // A written photo's stored thumbnail replaces the dropped file on its tile, which frees the file's URL.
     const showStoredThumbnails = (written: readonly { ref: LibraryDocumentRef; fileName?: string }[]) => {
       const stored = written.flatMap((entry) => {
         const index = entry.fileName === undefined ? -1 : previews.claim(entry.fileName);
-        return index >= 0 && entry.ref.thumbnail ? [[index, entry.ref.thumbnail] as const] : [];
+        return index >= 0 && index < DROP_PREVIEW_LIMIT && entry.ref.thumbnail ? [[index, entry.ref.thumbnail] as const] : [];
       });
       if (stored.length === 0) return;
       setDropLanding((current) => {
@@ -799,8 +838,8 @@ export function ProjectsSection() {
         addDocumentsToProject: stage,
       }, {
         signal: controller.signal,
-        onProgress: (done) => setDropLanding((current) => (current?.id === landingId && current.phase === 'adding'
-          ? { ...current, done }
+        onProgress: (done, _total, added) => setDropLanding((current) => (current?.id === landingId && current.phase === 'adding'
+          ? { ...current, done, ...(added ? {} : { skipped: new Set([...current.skipped, done - 1]) }) }
           : current)),
         onWritten: (written) => {
           for (const entry of written) if (entry.receipt) receipts.push(entry.receipt);
@@ -1345,7 +1384,7 @@ export function ProjectsSection() {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
-          {!hasNothing ? (
+          {!hasNothing && !landingInFlight ? (
             <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
               <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
               {PROJECTS_SECTION_COPY.dropHint}

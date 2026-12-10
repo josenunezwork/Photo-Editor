@@ -20,7 +20,7 @@ export function ProjectsLoading() {
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(210px, 100%), 1fr))' }}
           >
             {[0, 1, 2, 3, 4, 5].map((index) => (
-              <div aria-hidden="true" className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
+              <div aria-hidden="true" className="aspect-[4/3] animate-pulse rounded bg-panel-raised motion-reduce:animate-none" key={index} />
             ))}
           </div>
         </div>

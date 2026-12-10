@@ -17,6 +17,8 @@ export const START_SECTION_COPY = Object.freeze({
   dropProjectRailLabel: 'Adding photos',
   dropProjectCount: (done: number, total: number) => `${done.toString()} of ${total.toString()}`,
   dropProjectGrid: (name: string) => `Photos being added to “${name}”`,
+  dropProjectTileSkipped: 'Not added',
+  dropProjectMore: (count: number) => `+${count.toString()} more`,
   dropProjectStopping: 'Stopping after the current photo…',
   dropProjectSaving: (name: string) => `Saving “${name}”…`,
   dropProjectStop: 'Stop and keep photos read',
