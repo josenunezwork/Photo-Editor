@@ -43,9 +43,8 @@ export const CONTEXT_STALE_SOURCE_COPY = 'The source photo changed. Run the meth
 export const CONTEXT_FAILED_CHECKS_COPY = 'This photo needs a check before it can continue.';
 
 const HOLD_REASON_TABLE: ReadonlyMap<string, ContextHoldReason> = new Map<string, ContextHoldReason>([
-  ...CONTEXT_HOLD_REASONS.filter(reason => reason !== 'unknown' && reason !== 'method-check-failed'
-    && reason !== 'capability-subject-mask-invalid-excluded-masks' && reason !== 'stale-source'
-    && reason !== 'failed-checks').map(reason => [reason, reason] as const),
+  // Every closed token maps to itself, so normalising an already normalised reason is a no-op.
+  ...CONTEXT_HOLD_REASONS.map(reason => [reason, reason] as const),
   ['capability-subject-mask:invalid-excluded-masks', 'capability-subject-mask-invalid-excluded-masks'],
   ['background-residual:glass-sweep', 'method-check-failed'],
   [CONTEXT_STALE_SOURCE_COPY, 'stale-source'],
@@ -58,10 +57,11 @@ const METRIC = /^[a-z][a-z-]{0,63}$/;
 const CAPABILITY_NAME = /^\S.{0,127}$/;
 
 /**
- * Maps a raw hold reason to the closed vocabulary. Exact match only; the three structured forms the run writes are
- * parsed, never guessed: `<head>; <detail>…` (point-cutout failures) keeps its head, `capability-verdict:<name>` is
- * `'capability-verdict'`, and `<metric>:<check reason>` is `'method-check-failed'`. A bare saved-capability name
- * (the prepare step reports the failing verdict's name) is engine-authored and therefore `'unknown'`.
+ * Maps a raw hold reason to the closed vocabulary. Idempotent: every closed token maps to itself. Exact match only;
+ * the three structured forms the run writes are parsed, never guessed: `<head>; <detail>…` (point-cutout failures)
+ * keeps its head, `capability-verdict:<name>` is `'capability-verdict'`, and `<metric>:<check reason>` is
+ * `'method-check-failed'`. A bare saved-capability name (the prepare step reports the failing verdict's name) is
+ * engine-authored and therefore `'unknown'`.
  */
 export function normalizeHoldReason(raw: unknown): ContextHoldReason {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 512) return 'unknown';
