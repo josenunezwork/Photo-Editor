@@ -1,6 +1,8 @@
 import { encodeLinear as encodeLinearExact, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
-import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
+import {
+  labelComponents, nearestSiteIndex, SQUARED_DISTANCE_NO_SITE, squaredDistanceTransform, squaredDistanceTransformInto,
+} from '@/lib/marketplace/morphology';
 import { sampleStudioSweepAt, sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -269,6 +271,18 @@ function isBackdropHalo(rgba: Uint8Array, p: number, bgLin: Float64Array): boole
   return gMin >= 0.99 && gMax <= RIM_HALO_MAX_GAIN && gMax - gMin <= RIM_HALO_MAX_SPREAD;
 }
 
+/**
+ * Squared distance to the nearest site, Int32 (4 B/px) wherever the frame's largest squared distance fits, else the
+ * Float64 transform. Callers only compare it with a finite threshold, where Int32 `SQUARED_DISTANCE_NO_SITE` and
+ * Float64 `Infinity` answer alike, so both give the same pixels.
+ */
+function squaredDistanceLean(sites: Uint8Array, width: number, height: number): Int32Array | Float64Array {
+  if ((width - 1) * (width - 1) + (height - 1) * (height - 1) >= SQUARED_DISTANCE_NO_SITE) {
+    return squaredDistanceTransform(sites, width, height);
+  }
+  return squaredDistanceTransformInto(sites, width, height, new Int32Array(width * height));
+}
+
 const COMPASS_DIRS = [
   [-1, 0], [1, 0], [0, -1], [0, 1],
   [-1, -1], [1, -1], [-1, 1], [1, 1],
@@ -312,12 +326,15 @@ export function decontaminateSubjectForeground(input: {
     }
     return { foreground, alpha };
   }
+  const normalizeGlass = sweep && !input.preserveOpaqueInterior;
+  const edgeWidth = Math.max(2, Math.min(10, Math.round(Math.min(width, height) / 400)));
+  // The enclosed-backdrop search reads only the source, so it runs before any output plane exists: its working
+  // planes (two of them Int32) are gone before the foreground, coverage and glass planes are made.
+  const enclosedBackdrop = normalizeGlass && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
+    ? findEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth) }) : null;
   const targetLin = linearBackground(input.background ?? WHITE);
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
-  const normalizeGlass = sweep && !input.preserveOpaqueInterior;
-  const glassFactor = normalizeGlass ? new Float32Array(n) : null;
-  const glassModified = normalizeGlass ? new Uint8Array(n) : null;
   for (let i = 0; i < n; i += 1) {
     const sa = subjectAlpha[i]!;
     if (sa === 0) {
@@ -331,22 +348,23 @@ export function decontaminateSubjectForeground(input: {
 
   const search = Math.max(3, Math.min(10, Math.round(Math.min(width, height) / 450)));
   const bPix = new Float64Array(3), bgArr = new Float64Array(3);
-  let interiorMatte: Float64Array | null = null;
+  let interiorMatte: Int32Array | Float64Array | null = null;
   if (input.preserveOpaqueInterior) {
     const outside = new Uint8Array(n);
     for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 128) outside[i] = 1;
-    interiorMatte = squaredDistanceTransform(outside, width, height);
+    interiorMatte = squaredDistanceLean(outside, width, height);
   }
-  const edgeWidth = Math.max(2, Math.min(10, Math.round(Math.min(width, height) / 400)));
   if (interiorMatte) {
     for (let i = 0; i < n; i++) if (interiorMatte[i]! > edgeWidth * edgeWidth) alpha[i] = 1;
   }
 
   // Normalize neutral backdrop transmission inside clear-glass containers when a verified sweep exists,
   // while leaving opaque labels, caps, dark refractive rims and coloured surfaces untouched.
-  const enclosedBackdrop = sweep && glassFactor && input.glassBodyOnlyWhenRecognised && !refractiveTrimap
-    ? findEnclosedBackdrop({ width, height, rgba, subjectAlpha, sweep, reach: Math.max(3, edgeWidth) }) : null;
-  if (sweep && glassFactor && glassModified) {
+  // `glassModified` marks every pixel this changes (exactly where the blend factor is above 0); the Float32 factor
+  // is made only for the passes that read its value, the refractive rim test (`=== 1`) and the tone-curve blend.
+  const glassModified = normalizeGlass ? new Uint8Array(n) : null;
+  let glassFactor = normalizeGlass && (toneLuts || refractiveTrimap) ? new Float32Array(n) : null;
+  if (sweep && glassModified) {
     const sxScale = sweep.width / width, syScale = sweep.height / height;
     const rim = refractiveTrimap ? measureRefractiveRimProfiles(width, height, subjectAlpha) : null;
     const bLin = new Float64Array(3);
@@ -382,13 +400,13 @@ export function decontaminateSubjectForeground(input: {
             const transmission = Math.min(1, 1 + (ratio - 1) / a);
             foreground[p + c] = encodeLinear(transmission * targetLin[c]!);
           }
-          glassFactor[i] = 1;
+          if (glassFactor) glassFactor[i] = 1;
           glassModified[i] = 1;
         } else if ((refractiveTrimap || !input.glassBodyOnlyWhenRecognised || enclosedBackdrop?.[i]) && sa >= 200 && srgbDiff <= sweep.sweepThreshold + 24 && relChroma <= 0.075 && rMin >= 0.62) {
           const glassBlend = (1 - smoothstep(sweep.sweepThreshold, sweep.sweepThreshold + 24, srgbDiff))
             * (1 - smoothstep(0.04, 0.075, relChroma));
           if (glassBlend > 0.015) {
-            glassFactor[i] = glassBlend;
+            if (glassFactor) glassFactor[i] = glassBlend;
             glassModified[i] = 1;
             for (let c = 0; c < 3; c += 1) {
               const lPix = SRGB8_TO_LINEAR[rgba[p + c]!]!;
@@ -420,7 +438,7 @@ export function decontaminateSubjectForeground(input: {
         if (subjectAlpha[i] === 0 || depthSq[i]! > rimLimitSq) continue;
         if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
         // Clear glass keeps its rim; only a halo, which reads as glass to the sweep normalisation above, is re-measured.
-        const glass = glassFactor !== null && glassFactor[i]! > 0;
+        const glass = glassModified !== null && glassModified[i] === 1;
         const slot = rim.push(i) - 1;
         measured[slot] = alpha[i]!;
         // The product colour comes from behind the band and the backdrop colour from outside the matte.
@@ -596,13 +614,15 @@ export function decontaminateSubjectForeground(input: {
     }
   }
 
+  glassFactor = null; // Released before the body check's distance plane.
+
   // Whatever the cause, an opaque product's body must leave this step as it entered: the same pixels, through the
   // tone curves at most. Measured only for the look runner, well inside the matte so edge unmixing does not count.
   let bodyAltered = false;
   if (input.glassBodyOnlyWhenRecognised && !refractiveTrimap) {
     const outside = new Uint8Array(n);
     for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! < 250) outside[i] = 1;
-    const depth = squaredDistanceTransform(outside, width, height);
+    const depth = squaredDistanceLean(outside, width, height);
     const reach = Math.max(6, 2 * edgeWidth) ** 2;
     let body = 0, altered = 0;
     for (let i = 0; i < n; i += 1) {
@@ -1010,7 +1030,8 @@ function findEnclosedBackdrop(input: {
       queue[tail++] = j;
     }
   }
-  const enclosed = new Uint8Array(n);
+  // `diff` is not read again, so the result mask reuses it instead of a fifth plane.
+  const enclosed = diff.fill(0);
   let any = false;
   for (let i = 0; i < n; i += 1) {
     const l = label[i]!;
