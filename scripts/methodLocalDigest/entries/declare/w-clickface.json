@@ -2,5 +2,5 @@
   "lane": "w-clickface",
   "files": ["src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"],
   "kind": "equivalent",
-  "reason": "Only the review-time product-click path (pointCutoutEvidence, reached from preparePointCutoutInReview.retry) changes: on a person-or-animal hold with a plain-backdrop measurement, a weak face (portraitEvidence false, >=90% on the clicked cut-out) in the click cut no longer refuses. Saved-Look runs, proofs, runner output and automatic holds do not call this path; the non-person and no-face branches are byte-for-byte the old checks (personClick test 'non-person hold' case)."
+  "reason": "Comment only: the review-time product-click face check is back to the base refusal (any face in the click cut refuses, person-or-animal holds included). No runtime change to saved-Look runs, proofs, runner output or holds."
 }

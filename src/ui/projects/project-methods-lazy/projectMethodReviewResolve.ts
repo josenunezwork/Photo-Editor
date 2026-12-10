@@ -42,14 +42,12 @@ import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/
 import { methodJobJson, projectMethodTargetCurrent, projectMethodTargetHead, readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';
 import {
   isMarginTextReviewOverride,
-  isMethodPersonFlagFailure,
   methodProductPointDigest,
   methodReviewFailureDigest,
   projectMethodSource,
   type ProjectMethodReviewOverride,
 } from '@/lib/automation/project/jobs/projectMethodTypes';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { upsampleFaceConfidenceGridAlpha8V1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import type { LibraryProject } from '@/lib/library/types';
 import { learnProjectBrandMarks } from './projectMethodBrandMarks';
 import {
   acceptProjectSample,
@@ -61,7 +59,6 @@ import {
   type ProjectSampleTrial,
   type SavedProjectMethod,
 } from './projectMethodFlow';
-import { needCheckPlainBackground } from './projectMethodNeedCheckModel';
 
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 
@@ -307,59 +304,23 @@ export async function preparePointCutoutInReview(input: ReviewResolveContext & {
   };
 }
 
-/**
- * Whether a click on this held row may override the person-or-pet flag: the offer gate of `canRetryNeedCheckCutout`
- * (person flag, plain backdrop by the photo's own saved measurement, not a busy-scene route), re-read here from the
- * held receipt and the project's ref rather than trusted from the screen.
- */
-function pointRetryOverridesPersonFlag(failureJson: string, ref: LibraryDocumentRef | undefined): boolean {
-  let failures: string[] = [];
-  let route: unknown;
-  try {
-    const receipt = JSON.parse(failureJson) as { failures?: unknown; subject?: { route?: unknown } } | null;
-    if (Array.isArray(receipt?.failures)) failures = receipt.failures.filter((f): f is string => typeof f === 'string');
-    route = receipt?.subject?.route;
-  } catch {
-    return false;
-  }
-  return isMethodPersonFlagFailure(failures) && route !== 'busy-scene' && needCheckPlainBackground(ref);
-}
-
-/**
- * A face the click cut may carry past a person-or-pet flag, as Ask's "Choose the Product" does: a weak face (no hair
- * or body context, `portraitEvidence === false`) lying on the clicked cut-out. Real person evidence still refuses.
- */
-function faceIsWeakMarkOnCutout(face: FaceConfidenceGridV1, alpha: Uint8Array, width: number, height: number): boolean {
-  if (face.portraitEvidence !== false || alpha.length !== width * height) return false;
-  const faceMask = upsampleFaceConfidenceGridAlpha8V1(face, width, height);
-  if (!faceMask) return false;
-  let faceOn = 0;
-  let faceOnCutout = 0;
-  for (let i = 0; i < faceMask.length; i++) {
-    if (faceMask[i]! < 128) continue;
-    faceOn++;
-    if (alpha[i]! >= 128) faceOnCutout++;
-  }
-  return faceOn > 0 && faceOnCutout >= faceOn * 0.9;
-}
-
 async function pointCutoutEvidence(
   source: LocalMethodSource,
   pixelDigest: string,
   point: ProductCutoutPoint,
   signal: AbortSignal,
-  overridePersonFlag: boolean,
 ): Promise<LocalMethodSource['evidence']> {
   const working = localMethodWorkingSource(source);
   const { computeSubjectCutout } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-  let reportedFace = null as FaceConfidenceGridV1 | null;
+  let hasFace = false;
   const cutout = await computeSubjectCutout(
     { width: working.width, height: working.height, rgba: working.data, documentId: source.identity, hint: { point } },
-    signal, undefined, { retainRuntime: true, onFaceGrid: face => { reportedFace = face; } },
+    signal, undefined, { retainRuntime: true, onFaceGrid: face => { hasFace = face !== null; } },
   );
-  if (!cutout) return undefined;
-  const face = cutout.faceGrid ?? reportedFace;
-  if (face && !(overridePersonFlag && faceIsWeakMarkOnCutout(face, cutout.alpha, working.width, working.height))) return undefined;
+  // Any face refuses, the person-or-pet flag included: the worker has already cleared weak faces the selfie model
+  // reads as a product mark, so a face left here is one that model calls mostly person (a full-length person's small
+  // face is weak and lies wholly on their own cut-out). Overriding it needs that person matte on the clicked cut-out.
+  if (!cutout || cutout.faceGrid || hasFace) return undefined;
   const assessed = assessSubjectMatte(working, cutout.alpha, {
     pieces: countSubjectMattePieces(cutout.alpha, working.width, working.height),
   });
@@ -507,8 +468,7 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
         const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
         const effectiveSubjectEvidence = scope.offlineOnly ? undefined : subjectEvidence;
         const evidence = pointRetry
-          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal,
-            pointRetryOverridesPersonFlag(item.methodFailureJson, project.documents.find(ref => ref.id === target.documentRefId)))
+          ? await pointCutoutEvidence(source, witness.pixelDigest, pointRetry.point, pointRetry.signal)
           : await (
           capabilityRunOptions
             ? effectiveSubjectEvidence?.(definition, sourceWithMark, signal, capabilityRunOptions)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import { deriveFaceConfidenceGridFromLogitsV1, faceGridIsProductMarkV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { localMethodWorkingSource, assessSubjectMatte, countSubjectMattePieces } from '@/lib/automation/generalImage/methodLocalSubject';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
 import { photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
@@ -89,15 +89,10 @@ async function clickHeld({ refusalReason, plain, face, badMatte }: Case) {
 }
 
 describe('point cutout on a person-or-pet hold', () => {
-  it('releases a weak face on the clicked product when the run flagged a person on a plain backdrop', async () => {
-    const { promoted, candidate, s } = await clickHeld({ refusalReason: 'person-or-animal', plain: true, face: 'weak-on-cut' });
-    expect(promoted).toBe(true);
-    expect(candidate?.receipt.subject?.route).toBe('product-click');
-    expect(candidate?.receipt.failures).toEqual([]);
-    expect(s.commands()).toBe(0);
-  });
-
   it.each([
+    // A weak face (no portrait evidence) on the clicked cut-out is not proof of a product: a full-length person's face
+    // is weak and lies wholly on their own cut-out. Without the selfie person matte this path cannot tell them apart.
+    ['a weak face on the clicked cut-out', { refusalReason: 'person-or-animal', plain: true, face: 'weak-on-cut' }],
     ['real person evidence (portrait context)', { refusalReason: 'person-or-animal', plain: true, face: 'portrait' }],
     ['a face with no portrait reading', { refusalReason: 'person-or-animal', plain: true, face: 'unknown' }],
     ['a weak face off the clicked product', { refusalReason: 'person-or-animal', plain: true, face: 'weak-off-cut' }],
@@ -110,14 +105,67 @@ describe('point cutout on a person-or-pet hold', () => {
     expect(candidate).toBeFalsy();
   });
 
-  it('keeps the matte checks after the face is accepted', async () => {
+  it('refuses a person-flag hold whose no-face click cut fails the matte checks', async () => {
     const { promoted, initial, after, alpha, working } = await clickHeld({
-      refusalReason: 'person-or-animal', plain: true, face: 'weak-on-cut', badMatte: true,
+      refusalReason: 'person-or-animal', plain: true, face: null, badMatte: true,
     });
     expect(assessSubjectMatte(working, alpha, { pieces: countSubjectMattePieces(alpha, working.width, working.height) }).reason)
       .toBeTruthy();
     expect(promoted).toBe(false);
     expect(after).toEqual(initial);
+  });
+
+  it('does not release a full-length real person (small weak face, hair above, clothes below) clicked on a plain backdrop', async () => {
+    const s = await methodJobTestSetup();
+    const source = s.sources[0]!;
+    const pixelDigest = await sha256Bytes(source.rgba);
+    s.publication.readSource.mockResolvedValueOnce({ ...source, evidence: {
+      width: source.width, height: source.height, pixelDigest, refusalReason: 'person-or-animal' } });
+    await s.coordinator.runNext();
+    const initial = (await s.database.listItems('method-job')).items[0]!;
+    s.project.documents[0] = withPlainBackdrop(s.project.documents[0]!);
+
+    // The standing person IS the cut-out: the selfie model's own subject matte, as the portrait route returns it.
+    const working = localMethodWorkingSource(source);
+    const W = working.width, H = working.height;
+    const body = Uint8Array.from({ length: W * H }, (_, i) => working.data[i * 4 + 3]!);
+    let minX = W, minY = H, maxX = 0, maxY = 0;
+    for (let i = 0; i < body.length; i++) if (body[i]! >= 128) {
+      minX = Math.min(minX, i % W); maxX = Math.max(maxX, i % W); minY = Math.min(minY, Math.floor(i / W)); maxY = Math.max(maxY, Math.floor(i / W));
+    }
+    // Model logits of that person: hair, then a face of ~0.6% of the frame (a full-length shot), then clothes.
+    const g = (v: number, n: number) => Math.floor(v / n * 256);
+    const gx0 = g(minX, W), gx1 = g(maxX + 1, W), gy0 = g(minY, H);
+    const fcx = (gx0 + gx1) / 2, faceTop = gy0 + 12, faceW = 18, faceH = 22;
+    const logits = new Float32Array(256 * 256 * 6);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const on = body[Math.min(H - 1, Math.floor((y + .5) / 256 * H)) * W + Math.min(W - 1, Math.floor((x + .5) / 256 * W))]! >= 128;
+      let c = 0;
+      if (on) {
+        const inFaceCols = Math.abs(x - fcx) <= faceW / 2;
+        c = y < faceTop ? 1 : y < faceTop + faceH && inFaceCols ? 3 : y < faceTop + faceH ? 1 : 4;
+      }
+      logits[(y * 256 + x) * 6 + c] = 9;
+    }
+    const face = deriveFaceConfidenceGridFromLogitsV1(logits, { kind: 'rgba8-aspect-fit-letterbox-256-v1', sourceWidth: 256, sourceHeight: 256,
+      padLeft: 0, padTop: 0, resizedWidth: 256, resizedHeight: 256 });
+    // A full-length face is under 1% of the frame, so the detector reads it as weak (no portrait evidence) ...
+    expect(face?.portraitEvidence).toBe(false);
+    // ... and the cutout worker keeps it (the model calls the object a person), so it does reach the click path.
+    expect(faceGridIsProductMarkV1(face!, W, H, body, body)).toBe(false);
+
+    const compute = vi.spyOn(subjectCutout, 'computeSubjectCutout').mockImplementation(async (_p, _s, _i, options) => {
+      options?.onFaceGrid?.(face);
+      return { method: 'portrait', alpha: body, faceGrid: face! };
+    });
+    try {
+      const signal = new AbortController().signal;
+      const review = await preparePointCutoutInReview({ database: s.database, jobId: 'method-job', project: s.project,
+        readSource: s.publication.readSource, ordinal: 0, documentRefId: source.identity, signal });
+      const promoted = await review!.retry({ x: (minX + maxX + 1) / 2 / W, y: (minY + maxY + 1) / 2 / H }, signal);
+      expect(promoted).toBe(false);
+      expect((await s.database.listItems('method-job')).items[0]!).toEqual(initial);
+    } finally { compute.mockRestore(); }
   });
 
   it('still releases a person-flag hold whose click cut finds no face', async () => {
