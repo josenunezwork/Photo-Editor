@@ -1,5 +1,3 @@
-import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-
 /** The floating draft bar's own words; its name, Before, Discard and Keep stay in `askCopy.ts`. */
 export const ASK_DRAFT_BAR_COPY = Object.freeze({
   /** The Meta label beside the draft's name while nothing else is happening. */
@@ -8,68 +6,4 @@ export const ASK_DRAFT_BAR_COPY = Object.freeze({
   keeping: 'Keeping…',
   /** A Keep's History step, named as the bar named its draft. */
   historyLabel: (name: string) => `Ask: ${name}`,
-  /** The draft named by what is on the photo now: "Warmer +33%". */
-  stateName: (label: string, amount: string) => `${label} ${amount}`,
 });
-
-/** One whole-photo slider the bar can name by its value; the words read in the direction the value moves. */
-const STATE_FIELDS: Readonly<Record<string, Readonly<{ kind: string; more: string; less: string }>>> = Object.freeze({
-  temperaturePermille: { kind: 'temperature', more: 'Warmer', less: 'Cooler' },
-  tintPermille: { kind: 'temperature', more: 'More magenta', less: 'Greener' },
-  brightnessPermille: { kind: 'brightness-contrast', more: 'Brighter', less: 'Darker' },
-  contrastPermille: { kind: 'brightness-contrast', more: 'More contrast', less: 'Less contrast' },
-  vibrancePermille: { kind: 'vibrance', more: 'More vivid', less: 'Less vivid' },
-  saturationPermille: { kind: 'vibrance', more: 'More saturated', less: 'Less saturated' },
-});
-/** A second change this much smaller than the first is a helper of it. */
-const STATE_DOMINANCE = 3;
-/** Colour changes Ask pairs with a smaller light change of its own (a warmer photo is also darkened for headroom). */
-const COLOUR_FIELDS = new Set(['temperaturePermille', 'tintPermille', 'vibrancePermille', 'saturationPermille']);
-const LIGHT_HELPER_FIELDS = new Set(['brightnessPermille', 'contrastPermille']);
-/** The reply names two changes or more ("Warmer and brighter", "Brighter; more contrast"), not one with its amount. */
-const SEVERAL_CHANGES = /\band\b|;|,(?!\s*[+−-]?\d)/u;
-
-/** The draft as one named amount: a label and a signed per-cent of the slider's range. */
-export interface AskDraftState { readonly label: string; readonly percent: number }
-
-/**
- * Names the draft by what its graph holds now, not by the words of the last reply: "Warmer +33%" after "a bit more",
- * where the reply said "A little warmer". Only a draft that is one whole-photo slider (or one clearly ahead of small
- * helpers) has such a name; anything else (a look, an area, several changes) returns null and keeps the reply's name.
- */
-export function askDraftState(graph: CreativeAssignmentGraphV1 | null | undefined, reply = ''): AskDraftState | null {
-  // The words only veto: a draft the reply calls two changes keeps the reply's name.
-  if (!graph || graph.regions.length > 0 || SEVERAL_CHANGES.test(reply)) return null;
-  const found: { field: string; value: number }[] = [];
-  for (const operation of graph.operations) {
-    if (operation.scope.kind !== 'whole-photo') return null;
-    const values = operation as unknown as Readonly<Record<string, unknown>>;
-    let named = false;
-    for (const [field, words] of Object.entries(STATE_FIELDS)) {
-      if (words.kind !== operation.kind) continue;
-      named = true;
-      const value = values[field];
-      if (typeof value === 'number' && Number.isFinite(value) && value !== 0) found.push({ field, value });
-    }
-    if (!named) return null;
-  }
-  const colour = Math.max(0, ...found.filter(item => COLOUR_FIELDS.has(item.field)).map(item => Math.abs(item.value)));
-  const primary = found.filter(item => !(LIGHT_HELPER_FIELDS.has(item.field) && Math.abs(item.value) <= colour));
-  primary.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-  const [first, second] = primary;
-  if (!first || second && Math.abs(first.value) < Math.abs(second.value) * STATE_DOMINANCE) return null;
-  const percent = Math.round(first.value / 10);
-  if (percent === 0) return null;
-  const words = STATE_FIELDS[first.field]!;
-  return { label: percent > 0 ? words.more : words.less, percent };
-}
-
-/** A signed per-cent with no space before the sign's number or the per-cent sign: "+33%", "−12%". */
-export function askDraftPercent(percent: number): string {
-  return `${percent > 0 ? '+' : percent < 0 ? '−' : ''}${String(Math.abs(percent))}%`;
-}
-
-/** The bar's per-cents carry no space ("Warmer, +26 %" reads "Warmer, +26%"). */
-export function askDraftBarTightPercents(name: string): string {
-  return name.replace(/(\d)\s+%/gu, '$1%');
-}

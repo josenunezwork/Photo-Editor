@@ -16,13 +16,6 @@ const CANVAS_AREA_ID = 'canvas-workspace';
 /** A press on the handle glides the divider to its place; a drag and a view change never wait for it. */
 const SETTLE_MS = 180;
 const SETTLE_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
-/** The one-time peek: the divider opens to 35 % to show Before and After, holds, and goes back to rest. */
-const PEEK_OPEN = 0.35;
-const PEEK_DELAY_MS = 300;
-const PEEK_GLIDE_MS = 420;
-const PEEK_HOLD_MS = 700;
-/** The resting handle carries a short stretch of the divider line above and below it. */
-const STUB_PX = 14;
 
 /** The photo without the result, as a picture of the whole photo. The caller owns `image` and may close it once replaced. */
 export interface ResultSplitCompareBefore {
@@ -69,14 +62,10 @@ function useCanvasArea(): Readonly<{ host: HTMLElement | null; width: number; he
  * and then only re-placed and clipped in CSS, so dragging, zooming and panning read nothing back from the GPU. Only
  * the handle takes the pointer; everywhere else the photo stays the active tool's.
  */
-export function ResultSplitCompare({ before, paused = false, peek = false, onPeek }: Readonly<{
+export function ResultSplitCompare({ before, paused = false }: Readonly<{
   before: ResultSplitCompareBefore | null;
   /** Another before view owns the photo for now (Before is held, or the arrival wipe is playing). */
   paused?: boolean;
-  /** Open to 35 % and back once, the first time the divider shows, so the person sees what it does. */
-  peek?: boolean;
-  /** The peek has started; the caller records that it was shown. */
-  onPeek?: () => void;
 }>) {
   const area = useCanvasArea();
   const document = useEditorStore(state => state.document);
@@ -86,11 +75,6 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const [fraction, setFraction] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [settling, setSettling] = useState(false);
-  const [glideMs, setGlideMs] = useState(SETTLE_MS);
-  const peekState = useRef<'idle' | 'running' | 'done'>('idle');
-  const stopPeek = useRef<(() => void) | null>(null);
-  const onPeekRef = useRef(onPeek);
-  onPeekRef.current = onPeek;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
 
@@ -123,31 +107,9 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
 
   useEffect(() => {
     if (!settling) return undefined;
-    const timer = window.setTimeout(() => { setSettling(false); setGlideMs(SETTLE_MS); }, glideMs);
+    const timer = window.setTimeout(() => setSettling(false), SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [settling, fraction, glideMs]);
-  useEffect(() => {
-    if (!peek || !showing || peekState.current !== 'idle' || reducedMotion()) return undefined;
-    peekState.current = 'running';
-    onPeekRef.current?.();
-    const timers: number[] = [];
-    const glide = (to: number) => { setGlideMs(PEEK_GLIDE_MS); setSettling(true); setFraction(to); };
-    timers.push(window.setTimeout(() => {
-      glide(PEEK_OPEN);
-      timers.push(window.setTimeout(() => {
-        glide(0);
-        timers.push(window.setTimeout(() => { peekState.current = 'done'; stopPeek.current = null; }, PEEK_GLIDE_MS));
-      }, PEEK_GLIDE_MS + PEEK_HOLD_MS));
-    }, PEEK_DELAY_MS));
-    const stop = () => {
-      for (const timer of timers) window.clearTimeout(timer);
-      if (peekState.current === 'running') { setSettling(false); setGlideMs(SETTLE_MS); setFraction(0); }
-      peekState.current = 'done';
-      stopPeek.current = null;
-    };
-    stopPeek.current = stop;
-    return stop;
-  }, [peek, showing]);
+  }, [settling, fraction]);
   // A hold or a lost photo ends any drag in flight.
   useEffect(() => { if (!showing) { drag.current = null; setDragging(false); } }, [showing]);
 
@@ -157,14 +119,12 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const open = fraction > 0;
   const labels = splitCompareLabels(span, x);
   const glide = (properties: string): CSSProperties => settling && !dragging
-    ? { transition: properties.split(' ').map(property => `${property} ${String(glideMs)}ms ${SETTLE_EASING}`).join(', ') } : {};
-  const settleTo = (next: number) => { setGlideMs(SETTLE_MS); setSettling(!reducedMotion()); setFraction(next); };
+    ? { transition: properties.split(' ').map(property => `${property} ${String(SETTLE_MS)}ms ${SETTLE_EASING}`).join(', ') } : {};
+  const settleTo = (next: number) => { setSettling(!reducedMotion()); setFraction(next); };
   const pointerFraction = (clientX: number) => splitCompareFractionAt(span, clientX - area.host!.getBoundingClientRect().left);
 
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button > 0) return;
-    // The person takes the divider: a peek in flight stops where it began.
-    stopPeek.current?.();
     event.preventDefault();
     event.stopPropagation();
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture; release still ends the drag. */ }
@@ -191,7 +151,6 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const pointerLost = () => { drag.current = null; setDragging(false); };
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
-    stopPeek.current?.();
     let next: number | null;
     if (event.key === 'Enter' || event.key === ' ') next = event.repeat ? fraction : splitCompareToggle(fraction);
     else if (event.key === 'Escape') next = open ? 0 : null;
@@ -205,8 +164,6 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   };
 
   const percent = Math.round(fraction * 100);
-  const handleLeft = splitCompareHandleLeft(span, x);
-  const handleTop = span.top + (span.height - SPLIT_COMPARE_HANDLE.height) / 2;
   const labelClass = 'pointer-events-none absolute select-none whitespace-nowrap rounded bg-black/70 px-2 py-1 text-[11px] font-medium leading-4 text-white';
   const boundary = { [AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE]: 'true' };
   return createPortal(<section aria-label={COPY.region} data-result-split-compare={open ? 'open' : 'rest'} {...boundary}
@@ -221,14 +178,11 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
       style={{ right: area.width - x + 8, top: span.top + 8, ...glide('right') }}>{COPY.before}</span> : null}
     {open && labels.after ? <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
       style={{ left: x + 8, top: span.top + 8, ...glide('left') }}>{COPY.after}</span> : null}
-    {open ? null : <div aria-hidden="true" data-result-split-compare-stub="true"
-      className="pointer-events-none absolute w-0.5 rounded-full bg-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
-      style={{ left: handleLeft + SPLIT_COMPARE_HANDLE.width / 2 - 1, top: handleTop - STUB_PX, height: SPLIT_COMPARE_HANDLE.height + STUB_PX * 2 }} />}
     <div role="slider" tabIndex={0} aria-label={COPY.handle} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
       aria-valuetext={percent <= 0 ? COPY.valueRest : percent >= 100 ? COPY.valueAll : COPY.value(percent)} title={COPY.handleTitle}
       data-result-split-compare-handle={dragging ? 'dragging' : 'idle'}
       className="focus-ring pointer-events-auto absolute flex cursor-ew-resize touch-none select-none items-center justify-center rounded-full border border-border floating-material text-primary shadow-lg shadow-black/30 hover:bg-hover [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-['']"
-      style={{ left: handleLeft, top: handleTop,
+      style={{ left: splitCompareHandleLeft(span, x), top: span.top + (span.height - SPLIT_COMPARE_HANDLE.height) / 2,
         width: SPLIT_COMPARE_HANDLE.width, height: SPLIT_COMPARE_HANDLE.height, ...glide('left') }}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerLost} onLostPointerCapture={pointerLost}
       onKeyDown={keyDown} onContextMenu={event => event.preventDefault()}>
