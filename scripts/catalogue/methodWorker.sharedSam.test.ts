@@ -133,13 +133,13 @@ function inProcessFork(killers: (() => void)[]) {
 }
 
 /** A run's workers as methodRun opens them: shared, the parent's support feeds one queue; otherwise each starts its own. */
-async function openRun(workers: number, sharedSam: boolean) {
+async function openRun(workers: number, sharedSam: boolean, share = (port: MethodSamPort) => shareMethodSegmenter(port)) {
   const method = await localMethodFixture();
   const parent = await openCatalogueSubjectSupport({ method });
   const subjectAdmission = methodSubjectAdmission(parent.support);
   const killers: (() => void)[] = [];
   const port = parent.support.segmenter;
-  const segmenter = sharedSam && port ? shareMethodSegmenter(port) : undefined;
+  const segmenter = sharedSam && port ? share(port) : undefined;
   const pool = Array.from({ length: workers }, () => createMethodWorker({ ...(segmenter ? { segmenter } : {}), fork: inProcessFork(killers) }));
   const context = { run: { method, parameters: {} }, subjectAdmission };
   const run = (worker: number, nouns: string) => pool[worker]!.execute({ bytes: new TextEncoder().encode(nouns) }, context)
@@ -291,4 +291,29 @@ it('still cancels a photo whose own SAM 3.1 requests run past its budget', async
   const signal = photoSignal(shared, 80);
   await expect(shared.segment(samRequest('one', 'p'), signal)).resolves.toMatchObject({ requestId: 'method-one' });
   await expect(shared.segment(samRequest('two', 'p'), signal)).rejects.toThrow('sam31-cancelled');
+});
+
+it('gives two jobs on byte-identical photos their own SAM budgets, through the shared port', async () => {
+  // Same bytes, same request id, a fresh signal per call (as the parent gives each IPC request): only the job differs.
+  // 50 ms of SAM work each against an 80 ms budget, so the second job waits 50 ms behind the first.
+  const shared = shareMethodSegmenter(slowPort(50), 0, 80);
+  const [jobA, jobB] = [{}, {}];
+  const answers = [jobA, jobB].map(job => shared.segment(samRequest('same', 'same-photo'), new AbortController().signal, job));
+  await expect(Promise.all(answers)).resolves.toMatchObject([{ requestId: 'method-same' }, { requestId: 'method-same' }]);
+  // One job's later requests still spend what is left of that job's budget.
+  const job = {};
+  await expect(shared.segment(samRequest('one', 'p'), new AbortController().signal, job)).resolves.toMatchObject({ requestId: 'method-one' });
+  await expect(shared.segment(samRequest('two', 'p'), new AbortController().signal, job)).rejects.toThrow('sam31-cancelled');
+});
+
+it('gives two workers running byte-identical photos their own SAM budgets', async () => {
+  const run = await openRun(2, true, () => shareMethodSegmenter(slowPort(50), 0, 80));
+  try {
+    const results = await Promise.all([run.run(0, 'dup'), run.run(1, 'dup')]);
+    expect(results).toEqual([{ answers: ['method-dup'], sam31: true }, { answers: ['method-dup'], sam31: true }]);
+    // Each worker's next photo is a new job with a new budget, even though the bytes repeat.
+    expect(await run.run(0, 'dup')).toEqual({ answers: ['method-dup'], sam31: true });
+    // One photo's requests still share its budget across IPC calls: 50 + 50 ms runs past 80 ms.
+    expect(await run.run(1, 'one,two')).toEqual({ answers: ['method-one', 'error:sam31-cancelled'], sam31: true });
+  } finally { await run.close(); }
 });

@@ -275,19 +275,21 @@ const SHARED_SEGMENTER_PHOTO_HOLD_MS = 250;
  * requests run together. An aborted request leaves the queue (or is cancelled in the runner, which drains the stale
  * answer itself).
  *
- * The port times each photo's SAM budget (`timesBudget`): the clock starts when the photo's first request reaches the
- * child, so time spent queued behind other workers' photos is not counted, and the photo's later requests run against
- * what is left of it.
+ * The port times each job's SAM budget (`timesBudget`): the clock starts when the job's first request reaches the
+ * child, so time spent queued behind other workers' photos is not counted, and the job's later requests run against
+ * what is left of it. A job is one photo's execution: the `job` the caller names (the parent names one per photo
+ * request it sends a worker), else the caller's signal, which methodLocalSam shares across one photo's requests. It is
+ * never the photo's bytes, so two jobs on byte-identical photos each keep their own budget.
  */
 export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMENTER_PHOTO_HOLD_MS,
-  budgetMs = METHOD_SAM_PHOTO_BUDGET_MS): MethodSamPort {
+  budgetMs = METHOD_SAM_PHOTO_BUDGET_MS): SharedMethodSamPort {
   let active = 0;
-  const budgets = new Map<string, AbortSignal>();
-  const budgetFor = (photo: string) => {
-    let budget = budgets.get(photo);
+  const budgets = new Map<object, AbortSignal>();
+  const budgetFor = (job: object) => {
+    let budget = budgets.get(job);
     if (!budget) {
-      budgets.set(photo, budget = AbortSignal.timeout(budgetMs));
-      budget.addEventListener('abort', () => { if (budgets.get(photo) === budget) budgets.delete(photo); }, { once: true });
+      budgets.set(job, budget = AbortSignal.timeout(budgetMs));
+      budget.addEventListener('abort', () => { if (budgets.get(job) === budget) budgets.delete(job); }, { once: true });
     }
     return budget;
   };
@@ -305,7 +307,7 @@ export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMEN
   };
   return {
     timesBudget: true,
-    async segment(request, signal) {
+    async segment(request, signal, job: object = signal) {
       if (signal.aborted) throw new Error('sam31-cancelled');
       const photo = `${request.source.sha256}:${request.source.width}x${request.source.height}`;
       if (hold && photo === lastPhoto) { clearTimeout(hold); hold = null; }
@@ -320,7 +322,7 @@ export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMEN
       }
       lastPhoto = photo;
       try {
-        const budget = budgetFor(photo);
+        const budget = budgetFor(job);
         if (budget.aborted) throw new Error('sam31-cancelled');
         return await port.segment(request, AbortSignal.any([signal, budget]));
       } finally { release(); }
@@ -328,16 +330,20 @@ export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMEN
   };
 }
 
+/** A shared SAM 3.1 port; `job` names the photo execution whose budget a request spends (`shareMethodSegmenter`). */
+export interface SharedMethodSamPort extends MethodSamPort {
+  segment(request: MethodSamRequest, signal: AbortSignal, job?: object): Promise<MethodSamResponse>;
+}
+
 /**
  * The SAM 3.1 ports for a run's workers. One child is shared by at most `perChild` workers, so a photo never queues
- * behind more photos than the default count measured: each photo's 180 s SAM budget (methodLocalSam) also runs while
- * its request waits in the queue, and an explicit job count is not capped. Workers past the first group share a
+ * behind more photos than the default count measured, and an explicit job count is not capped. Workers past the first group share a
  * further child each, opened with `open` on their first request and closed by `close`.
  */
 export function shareMethodSegmenters(first: MethodSamPort,
   open: () => Promise<{ readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> }>,
   perChild = SHARED_SAM_MAX_WORKERS) {
-  const ports: MethodSamPort[] = [];
+  const ports: SharedMethodSamPort[] = [];
   const opened: Promise<{ readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> }>[] = [];
   const later = (): MethodSamPort => {
     let support: (typeof opened)[number] | undefined;
@@ -351,7 +357,7 @@ export function shareMethodSegmenters(first: MethodSamPort,
     };
   };
   return {
-    forWorker(index: number): MethodSamPort {
+    forWorker(index: number): SharedMethodSamPort {
       const group = Math.floor(index / Math.max(1, perChild));
       return ports[group] ??= shareMethodSegmenter(group === 0 ? first : later());
     },
@@ -371,7 +377,7 @@ export interface MethodWorkerChild {
 }
 export interface MethodWorkerOptions {
   /** The run's shared SAM 3.1 port; without it each worker starts its own child when a photo needs one. */
-  readonly segmenter?: MethodSamPort;
+  readonly segmenter?: SharedMethodSamPort;
   readonly fork?: () => MethodWorkerChild;
 }
 
@@ -384,6 +390,11 @@ function launchMethodWorker(options: MethodWorkerOptions) {
   const child = (options.fork ?? forkMethodWorker)();
   let gone = false;
   let nextId = 0;
+  /**
+   * The photo request in flight, as the shared port's budget key: a worker runs one photo at a time, so its SAM 3.1
+   * requests belong to the latest photo request sent. A fresh object per request, never the photo's bytes.
+   */
+  let job: object = {};
   const pending = new Map<number, { resolve(reply: Reply): void; reject(error: Error): void }>();
   /** This worker's SAM 3.1 requests still queued or running in the parent; dropped when the worker goes. */
   const segments = new Map<number, AbortController>();
@@ -424,7 +435,7 @@ function launchMethodWorker(options: MethodWorkerOptions) {
     if (!segmenter) { send({ kind: 'segment-failed', id, reason: 'sam31-unavailable' }); return; }
     const controller = new AbortController();
     segments.set(id, controller);
-    void segmenter.segment(request, controller.signal).then(
+    void segmenter.segment(request, controller.signal, job).then(
       response => ({ kind: 'segmented', id, response }) as const,
       (error: unknown) => ({ kind: 'segment-failed', id, reason: error instanceof Error ? error.message : 'sam31-failed' }) as const,
     ).then(answer => {
@@ -440,6 +451,7 @@ function launchMethodWorker(options: MethodWorkerOptions) {
       return new Promise((resolve, reject) => {
         if (gone) { reject(new Error('method-worker-exited')); return; }
         const id = ++nextId;
+        job = {};
         pending.set(id, { resolve, reject });
         child.send({ kind: 'request', id, request }, cause => { if (cause) leave(cause); });
       });
