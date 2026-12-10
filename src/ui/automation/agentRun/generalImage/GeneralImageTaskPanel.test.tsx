@@ -104,6 +104,14 @@ it('shows the clean-source advisory and calls the paid override only on an expli
   expect(task.keep).not.toHaveBeenCalled();
 });
 
+it('heads the engine view as Ask, with the mark and an Image engine subtitle', () => {
+  render(<GeneralImageTaskPanel initialGoal="" onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)}
+    captureCurrentPhoto={vi.fn(async () => null)} />);
+  const heading = screen.getByRole('heading', { name: `${COPY.title} ${COPY.subtitle}` });
+  expect(heading.querySelector('[data-ask-mark="true"]')).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.backToAsk }).textContent).toBe('Back to Ask');
+});
+
 it('names the on-device upscaler in the panel heading as soon as Ask opens it', () => {
   const photo = createBlankDocument(320, 240, 'Photo');
   act(() => useEditorStore.setState({ document: photo }));
@@ -112,8 +120,8 @@ it('names the on-device upscaler in the panel heading as soon as Ask opens it', 
     render(<GeneralImageTaskPanel initialGoal="Upscale this photo 2×" autoStartLocalUpscale
       onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => null)}
       captureCurrentPhoto={vi.fn(async () => null)} createLocalUpscaleController={() => controller()} />);
-    expect(screen.getByRole('heading', { name: UPSCALE_COPY.start })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: COPY.title })).toBeNull();
+    expect(screen.getByRole('heading', { name: `${COPY.title} ${UPSCALE_COPY.start}` })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: `${COPY.title} ${COPY.subtitle}` })).toBeNull();
     expect(pairWorker).not.toHaveBeenCalled();
   } finally { act(() => useEditorStore.setState({ document: null })); }
 });
@@ -1544,7 +1552,7 @@ describe('GeneralImageTaskPanel', () => {
       const keep = within(layer).getByRole('button', { name: COPY.keep });
       expect(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).queryByRole('button', { name: COPY.keep })).toBeNull();
       expect(keep).toHaveProperty('disabled', false);
-      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
+      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.fixSomething }));
       expect(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
       fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
@@ -2085,7 +2093,7 @@ it.each(['', 'Keep the background'])('continues a stopped assignment with the ex
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
     act(() => task.setView({ ...ready, phase: 'stopped' }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.continuationDirection }), { target: { value: sidebar } });
-    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.tryAgain }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.fixSomething }));
     const firstReason = GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!;
     fireEvent.click(within(workspace).getByRole('button', { name: firstReason.label }));
     expect(task.controller.continueAssignment).toHaveBeenCalledExactlyOnceWith(firstReason.text);
@@ -2456,7 +2464,7 @@ describe('a layer-program draft', () => {
     expect(panelText).not.toMatch(/crop-2|inpainting|\d+\s?s so far/i);
     expect(document.querySelector('[data-general-image-doubt-repair-button]')).toBeNull();
     expect(document.querySelector('[data-general-image-followups="true"]')).toBeNull();
-    expect(within(document.querySelector<HTMLElement>('[data-general-image-task]')!).queryByRole('button', { name: RESULT_COPY.tryAgain })).toBeNull();
+    expect(within(document.querySelector<HTMLElement>('[data-general-image-task]')!).queryByRole('button', { name: RESULT_COPY.fixSomething })).toBeNull();
     // The repair round pins what it fixes on the photo without a hover.
     await waitFor(() => expect(document.querySelector('[data-general-image-doubt-focus-box]')?.getAttribute('aria-label')).toBe(PROGRESS_COPY.fixing(PROGRESS_COPY.fixingNoun.seam)));
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }

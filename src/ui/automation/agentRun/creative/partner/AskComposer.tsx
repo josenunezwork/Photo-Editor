@@ -11,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 import { askComposerEnergy } from './askEnergy';
+import { askEmptyBoxHistory } from './askBoxHistory';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
@@ -338,6 +339,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         // Point and Brush toggle while typing; the words and the caret stay where they are.
         const toggledAreaTool = toggleAreaToolByChord(event.nativeEvent);
         if (toggledAreaTool) event.preventDefault();
+        // Undo or redo in an empty box with no words of its own to take back goes up to Ask, which gives it to the photo.
+        else if (askEmptyBoxHistory(event, event.currentTarget)) return;
         event.stopPropagation();
         if (toggledAreaTool) return;
         if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey

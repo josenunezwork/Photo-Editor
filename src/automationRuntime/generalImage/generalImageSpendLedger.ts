@@ -632,8 +632,12 @@ export function createGeneralImageSpendLedger(
         inFlight.callAbort.signal,
         partial => {
           if (ownsImageRun()) {
-            ports.set({ partialPreview: partial });
+            ports.set({ partialPreview: Object.freeze({ ...partial, origin: 'service-stream' as const }) });
           }
+        },
+        // Display only: where this call was sent. Holds, receipts and the snapshot never read it.
+        dispatch => {
+          if (ownsImageRun()) ports.set({ imageEditDispatch: dispatch });
         },
       );
       let detachedOnStop = false;
