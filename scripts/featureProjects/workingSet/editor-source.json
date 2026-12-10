@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a9eeee01badb385d42fea54a07e795eeda076c96",
-  "editorRevision": "a9eeee01badb385d42fea54a07e795eeda076c96",
+  "qualifiedBase": "a81b038b8d06c7f6c610b09590be98358f181781",
+  "editorRevision": "a81b038b8d06c7f6c610b09590be98358f181781",
   "files": [
     {
       "path": "index.html",
@@ -1651,8 +1651,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "8e7564698669b23d64e1bb10a2c792bfb8a5f238c552e6760e3bab27ebd93452",
-      "bytes": 305840
+      "sha256": "b0b80bda96fe66055cc47152c7365a755e07ca930bb6587cd37c52722396dfd1",
+      "bytes": 306039
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -11276,8 +11276,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskExperience.tsx",
-      "sha256": "b47364f88528d6fa7f1b8db34bdc80d8a5225fc0f0f5a18437edf10dd7b6d071",
-      "bytes": 134089
+      "sha256": "88811e139f05d2f76afecf2342031343ff4d68c56e6bd1bacbf8181015e11312",
+      "bytes": 131034
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskGlareOffer.tsx",
@@ -11826,8 +11826,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "12d3dc908200f76cf15d423463518b783516bfb2b31b68091e8587dec8f81fe8",
-      "bytes": 167641
+      "sha256": "97f2123ebd57b914243df19c43e67d869d2f87252314dc7862713c4429635aa7",
+      "bytes": 160155
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -12256,8 +12256,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx",
-      "sha256": "75a52f641e71305c58f3d38681e7ff8cbdca59583a809c3bf4995f8313aa4402",
-      "bytes": 19556
+      "sha256": "b589a2ec164ce4966d6732655f8d7ccb34f4c6e5d34e401e9d2ef8526c51951a",
+      "bytes": 19138
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx",
@@ -12266,8 +12266,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "359a7dc8652d3618f7fefecd3a0586ce9b7835bf89b59c88b889f1b44cef55fa",
-      "bytes": 209293
+      "sha256": "357fa2f6fae8cde6b7da59c427c77ecbfcd4292042288a0867ce93fe4d69783d",
+      "bytes": 207152
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
@@ -12528,11 +12528,6 @@
       "path": "src/ui/automation/agentRun/generalImage/collection/useCollectionRevision.ts",
       "sha256": "8c8f08771f999470efa78390482827f112e9fb7487b4dfdb2bcb10a3d6a26a29",
       "bytes": 17457
-    },
-    {
-      "path": "src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts",
-      "sha256": "d2dd879967d2b3776a6e79ab03b3c6a7d1f842df37791f8c45cf7bc78afcb0c5",
-      "bytes": 10045
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageActionCopy.ts",
@@ -18741,8 +18736,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "a7a3f5b099ce2514d5c9c2726379a36a17654aa8988172c3be24024831af7272",
-      "bytes": 156029
+      "sha256": "ba5f0542cac58b024f5e99a5f02f9514d216e1275862955b76b74febf736d684",
+      "bytes": 155872
     }
   ]
 }
