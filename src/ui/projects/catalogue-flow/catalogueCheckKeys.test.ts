@@ -24,9 +24,20 @@ describe('check strip keys', () => {
     expect(catalogueCheckKeyAction(event('x'))).toBeNull();
     expect(catalogueCheckKeyAction(event('Enter'))).toBeNull();
     expect(catalogueCheckKeyAction(event(' '))).toBeNull();
-    for (const modifier of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey'] as const) {
+    for (const modifier of ['metaKey', 'ctrlKey', 'altKey'] as const) {
       expect(catalogueCheckKeyAction(event('o', { [modifier]: true }))).toBeNull();
+      expect(catalogueCheckKeyAction(event('O', { [modifier]: true, shiftKey: true }))).toBeNull();
     }
     expect(catalogueCheckKeyAction(event('o', {}, document.createElement('input')))).toBeNull();
+  });
+  it('maps exactly Shift+O and Shift+L to the whole reason group, and no other shifted key', () => {
+    expect(catalogueCheckKeyAction(event('O', { shiftKey: true }))).toBe('original-group');
+    expect(catalogueCheckKeyAction(event('L', { shiftKey: true }))).toBe('left-out-group');
+    for (const key of ['A', 'U', 'J', 'K', 'Escape', 'ArrowRight', 'X']) {
+      expect(catalogueCheckKeyAction(event(key, { shiftKey: true }))).toBeNull();
+    }
+    // Typing a capital in a field is typing.
+    expect(catalogueCheckKeyAction(event('O', { shiftKey: true }, document.createElement('textarea')))).toBeNull();
+    expect(catalogueCheckKeyAction(event('L', { shiftKey: true }, document.createElement('input')))).toBeNull();
   });
 });

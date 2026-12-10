@@ -4,13 +4,13 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { canRetryNeedCheckCutout, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { downscaleRgba, RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
-import { CATALOGUE_CHECK_KEYS, catalogueCheckKeyAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
+import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
-import { useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckEntry } from './useCatalogueCheckQueue';
+import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckEntry } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 const DRAFT_EDGE = 360;
@@ -19,7 +19,9 @@ const END_STATE_MS = 10_000;
 const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border border-control bg-input px-1 font-sans text-[11px] font-medium text-primary';
 /** Tall enough to judge a product photo, short enough that the grid's first row stays on a 720 px screen. */
 const PICTURE = 'h-[clamp(150px,25vh,250px)] w-[clamp(150px,25vh,250px)] shrink-0';
-const keyLabel = (action: CatalogueCheckKeyAction) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();
+const keyLabel = (action: Exclude<CatalogueCheckKeyAction, CatalogueCheckGroupAction>) => CATALOGUE_CHECK_KEYS[action][0]!.toUpperCase();
+/** The group line's buttons: quieter and smaller than the three decisions, so the line adds no height to the strip. */
+const GROUP_ACTION = 'focus-ring inline-flex min-h-6 min-w-0 items-center gap-1.5 rounded px-1 text-left text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
 export type CatalogueCheckCloseReason = 'settled' | 'closed' | 'nothing-here';
 
@@ -52,8 +54,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const host = useRef<HTMLElement>(null);
   const [currentRefId, setCurrentRefId] = useState<string | null>(initialRefId ?? null);
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
-  // Decisions made in this visit, newest last; U takes back the last one.
-  const made = useRef<CatalogueCheckDecision[]>([]);
+  // Decisions made in this visit, one entry per press (a group press holds many), newest last; U takes back the last.
+  const made = useRef<(readonly CatalogueCheckDecision[])[]>([]);
   const found = entries?.findIndex(entry => entry.row.documentRefId === currentRefId) ?? -1;
   // A decided photo leaves the list; the strip then shows whichever photo took its place.
   const lastIndex = useRef(0);
@@ -102,16 +104,30 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     if (!entry.decidable) { setMessage({ text: COPY.cannotDecide, alert: true }); return; }
     const decision = queue.decide(entry, kind);
     if (!decision) { setMessage({ text: COPY.notSaved, alert: true }); return; }
-    made.current.push(decision);
+    made.current.push([decision]);
     setMessage({ text: COPY.decided(title(entry.row.documentRefId), kind) });
     stayInPlace();
   };
+  const groupMembers = entry && entries ? catalogueCheckGroupMembers(entries, entry).decidable.length : 0;
+  /** The same decision for every open photo held for this reason; then on to the next reason's first photo. */
+  const decideGroup = (kind: 'original' | 'left-out') => {
+    if (!entry || !entries || groupMembers < 2) return;
+    const key = entry.group.groupKey;
+    const next = [...entries.slice(index + 1), ...entries.slice(0, index)].find(item => item.group.groupKey !== key);
+    const result = queue.decideGroup(entry, kind);
+    if (!result.ok) { setMessage({ text: COPY.notSaved, alert: true }); return; }
+    made.current.push(result.decisions);
+    setMessage({ text: COPY.groupDecided(result.decisions.length, kind, result.skipped) });
+    if (next) setCurrentRefId(next.row.documentRefId);
+    else stayInPlace();
+  };
   const undo = () => {
-    const decision = made.current.pop();
-    if (!decision) return;
-    if (!queue.undo(decision)) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
-    setCurrentRefId(decision.row.documentRefId);
-    setMessage({ text: COPY.undone(title(decision.row.documentRefId)) });
+    const decisions = made.current.pop();
+    if (!decisions?.length) return;
+    if (!queue.undo(decisions)) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
+    const first = decisions[0]!.row.documentRefId;
+    setCurrentRefId(first);
+    setMessage({ text: decisions.length === 1 ? COPY.undone(title(first)) : COPY.groupUndone(decisions.length) });
   };
   const askAvailable = Boolean(onOpenInAsk) && connected;
   const askReasonId = `catalogue-check-ask-reason-${jobId}`;
@@ -130,6 +146,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const run = (action: CatalogueCheckKeyAction) => {
     switch (action) {
       case 'original': case 'left-out': decide(action); return;
+      case 'original-group': decideGroup('original'); return;
+      case 'left-out-group': decideGroup('left-out'); return;
       case 'ask': ask(); return;
       case 'next': move(1); return;
       case 'previous': move(-1); return;
@@ -197,6 +215,17 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
           {action('left-out', COPY.leftOut, entry.decidable)}
           {onOpenInAsk ? action('ask', COPY.ask, askAvailable, askAvailable ? COPY.askNote : COPY.askNotConnected, askAvailable ? undefined : askReasonId) : null}
         </ul>
+        {groupMembers >= 2 ? <div aria-label={COPY.group} className="flex min-w-0 flex-col items-start" data-catalogue-check-group={entry.group.groupKey} role="group">
+          {needCheckDeliveryChoices(entry.group.kind).map(choice => {
+            const kind = choice === 'original' ? 'original' : 'left-out';
+            const letter = CATALOGUE_CHECK_SHIFT_KEYS[kind === 'original' ? 'original-group' : 'left-out-group'].toUpperCase();
+            return <button type="button" aria-keyshortcuts={`Shift+${letter}`} className={GROUP_ACTION} data-catalogue-check-group-action={kind} key={kind}
+              onClick={() => decideGroup(kind)}>
+              <kbd aria-hidden="true" className={KBD}>⇧{letter}</kbd>
+              <span className="truncate">{kind === 'original' ? COPY.groupOriginal(groupMembers) : COPY.groupLeftOut(groupMembers)}</span>
+            </button>;
+          })}
+        </div> : null}
         {onOpenInAsk && !askAvailable ? <p id={askReasonId} className="text-[11px] text-secondary" data-catalogue-check-ask-reason="true">{COPY.askNotConnected}</p> : null}
         </div>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-secondary" data-catalogue-check-legend="true">
