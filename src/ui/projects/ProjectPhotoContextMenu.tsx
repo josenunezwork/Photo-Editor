@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
 const ITEM = 'focus-ring flex cursor-default items-center justify-between gap-6 rounded px-3 py-2 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-50';
@@ -11,16 +11,30 @@ function Hint({ keys }: { keys?: string }) {
   return keys ? <span className="text-secondary" aria-hidden="true">{keys}</span> : null;
 }
 
+/** A fixed leading slot so a marked label does not shift against an unmarked one. */
+function Mark({ on }: { on: boolean }) {
+  return <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" data-menu-mark={on ? 'on' : undefined}>
+    {on ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}
+  </span>;
+}
+
+function Label({ marked, children }: { marked?: boolean; children: ReactNode }) {
+  return <span className="flex min-w-0 items-center gap-2"><Mark on={marked === true} />{children}{marked === true ? <span className="sr-only">, {COPY.menu.current}</span> : null}</span>;
+}
+
 /**
  * A photo's right-click menu. Each review action appears only when its handler is given, so a grid that backs
  * only Rename (the product families grid) keeps a one-item menu. Hints name keys the grid already handles.
  */
-export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, onRename, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
+export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, flag, rating, onRename, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
   children: ReactNode; disabled: boolean;
   /** The menu acts on a multi-photo selection, so Rename and Remove say Photos. */
   many?: boolean;
   /** False for a photo whose source is unavailable, which cannot open. */
   canOpen?: boolean;
+  /** What the photo has now (null = none). Left out when unknown, such as a multi-photo selection: no marks, all enabled. */
+  flag?: 'pick' | 'reject' | null;
+  rating?: number | null;
   onRename: () => void;
   onOpen?: () => void;
   onFlag?: (value: 'pick' | 'reject' | null) => void;
@@ -38,19 +52,19 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
           <ContextMenu.Separator className={SEPARATOR} />
         </> : null}
         {onFlag ? <>
-          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}>{COPY.menu.pick}<Hint keys="P" /></ContextMenu.Item>
-          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}>{COPY.menu.reject}<Hint keys="X" /></ContextMenu.Item>
-          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}</ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}><Label marked={flag === 'pick'}>{COPY.menu.pick}</Label><Hint keys="P" /></ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}><Label marked={flag === 'reject'}>{COPY.menu.reject}</Label><Hint keys="X" /></ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled || flag === null} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}</ContextMenu.Item>
         </> : null}
         {onRate ? <ContextMenu.Sub>
           <ContextMenu.SubTrigger disabled={disabled} className={ITEM}>
-            {COPY.menu.rating}<ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <span>{COPY.menu.rating}{typeof rating === 'number' && rating > 0 ? COPY.menu.ratingNow(rating) : ''}</span><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
             <ContextMenu.SubContent className={CONTENT} sideOffset={2} alignOffset={-4}>
-              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}>{COPY.menu.noRating}</ContextMenu.Item>
+              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}><Label marked={rating === null || rating === 0}>{COPY.menu.noRating}</Label></ContextMenu.Item>
               {[1, 2, 3, 4, 5].map(value => <ContextMenu.Item key={value} disabled={disabled} onSelect={() => onRate(value)} className={ITEM}>
-                {COPY.menu.stars(value)}<Hint keys={value.toString()} />
+                <Label marked={rating === value}>{COPY.menu.stars(value)}</Label><Hint keys={value.toString()} />
               </ContextMenu.Item>)}
             </ContextMenu.SubContent>
           </ContextMenu.Portal>
