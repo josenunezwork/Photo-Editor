@@ -1,6 +1,10 @@
 {
   "lane": "w-decodeproxy",
-  "files": ["scripts/marketplaceBatch/decode.ts"],
+  "files": [
+    "scripts/marketplaceBatch/decode.ts",
+    "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+    "src/lib/automation/project/jobs/projectMethodCandidate.ts"
+  ],
   "kind": "equivalent",
-  "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device."
+  "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device. Candidate checks now re-hash the current plane bytes instead of reusing pack-time digests: valid records validate identically, only mutated ones are newly refused, and no stored value changes."
 }
