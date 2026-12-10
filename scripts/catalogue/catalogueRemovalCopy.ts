@@ -12,6 +12,7 @@ const reason: Readonly<Record<string, string>> = {
   'no-grounded-artwork': 'The artwork could not be located reliably.',
   'empty-cohort-support': 'The removal could not be limited to the artwork.',
   'product-print-changed': 'The removal changed the product\'s own print.',
+  'product-print-unreadable': 'The product\'s own print under the artwork could not be checked.',
 };
 
 export const CATALOGUE_REMOVAL_COPY = {

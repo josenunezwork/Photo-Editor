@@ -31,11 +31,22 @@ brief erased it in 6 of 8 replies; the same request with one clause asking to ke
    source is unmixed with the fitted ink colour and opacity; pixels with strong contrast in the unmixed product (and on
    log luma, so the banner's own shadow is not read as print) are the product's print. Every draft, from the sibling,
    local or paid stage, must keep those pixels near their unmixed luma (brighter allowed by up to the banner's shadow)
-   with at least half of their edge, and must add no new ink under or beside the letters. A draft that fails is refused
+   with at least half of their edge, and must add no new ink under or beside the letters. Beside the letters (the gaps
+   of open lettering, inside the removal's permission) the product is seen directly, so its print there is read from
+   the source and checked the same way. A draft may also not lose print in one connected run of more than 40 px (an
+   erased digit), whatever share of the rest it kept. A draft that fails is refused
    as `product-print-changed` ("The removal changed the product's own print."), is never written, and the photo is held
    for review with the banner intact, never half removed.
-4. A bare surface (fewer than 48 print pixels read through the ink) and opaque ink run no check: those photos behave
-   exactly as before.
+4. A bare surface (fewer than 48 print pixels read under and beside the letters) and opaque ink run no check: those
+   photos behave exactly as before. Letters too thin to read through (under 30% of the footprint left after the 3 px
+   rim) with no print beside them are not called bare: every draft is refused as `product-print-unreadable` and the
+   photo is held with the banner intact.
+
+Review fixes (same lane, 2026-12-10): the first version read print only under the ink after the rim, so 6 px letters
+returned "no print" and skipped the check, and print erased only in the gaps between letters passed. Both are closed
+by the beside-the-letters read, the lost-run limit and the unreadable hold above. The offline review pilot
+(`generatedCleanPlateCli.ts`) deliberately keeps its earlier request and publishes nothing, so it gets neither the
+clause nor the check.
 
 ## Not changed
 
@@ -55,7 +66,9 @@ The check on every saved bannerkeep draft: truth kept 4 of 4; shipped-brief repl
 print and kept on the 2 that kept it; preserve-clause replies kept 12 of 12; local drafts refused 4 of 4. The invented
 punctuation sits in a gap between letters with no measurable added ink, so the check does not see it. On the 16 catnb3
 scenes (no print under the mark) every request is byte-identical apart from the clause on see-through ink, and the
-catalogue's own check accepts the same 8 truth replies as before.
+catalogue's own check accepts the same 8 truth replies as before; one of them (thin lettering, already refused by the
+rubric) is now held as `product-print-unreadable` without a review draft. Kept replies lose runs of at most 29 px;
+erasures and fades lose 77 px or more.
 
 ## Evidence (live, $0.41 of a $1.00 cap)
 

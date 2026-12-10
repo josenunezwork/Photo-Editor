@@ -8,8 +8,9 @@ import type { CohortInk } from './cohortGhostSuppression';
  *
  * Under the overlay's ink footprint the source is C = (1 - a) * B + a * ink, so the product beneath is
  * B = (C - a * ink) / (1 - a). Pixels of B with strong local contrast are print (door numbers, labels, plate edges).
- * A draft keeps the print when, on those pixels, its luma stays near B's and its edges keep most of their strength,
- * and it adds no new ink under or beside the letters.
+ * Beside the letters (the gaps of open lettering, inside the removal's permission) the product is seen directly, so its
+ * print there is read from the source itself. A draft keeps the print when, on both sets of pixels, its luma stays near
+ * the read and its edges keep most of their strength, and it adds no new ink under or beside the letters.
  */
 
 /** Ink at or below this transmittance hides what lies beneath (feasibilityClassifier's OPAQUE_TRANSMITTANCE). */
@@ -25,8 +26,20 @@ const PRINT_LOG_EDGE = 0.5;
 const MAX_OVERLAY_SHADOW = 0.5;
 /** Rim pixels of the footprint mix partial ink coverage and the overlay's drop shadow, so they are never read. */
 const FOOTPRINT_RIM_PX = 3;
-/** Fewer print pixels than this is a bare surface: there is nothing to keep, and no check runs. */
+/** Fewer print pixels than this (under and beside the letters) is a bare surface: nothing to keep, and no check runs. */
 export const MIN_PRINT_PIXELS = 48;
+/**
+ * Letters thinner than about two rims leave almost no readable interior, so what lies under them is unknown. Below this
+ * share of the footprint left after the rim, a read that finds no print beside the letters holds the photo
+ * (`unreadable`) instead of calling it a bare surface: thin lettering must never skip the check.
+ */
+const READABLE_SHARE = 0.3;
+/**
+ * Print lost in one connected run larger than this is an erased digit or stroke, whatever share of the print survives
+ * (an erased door number in the gaps of open lettering loses ~15% of the print). Faithful generated replies lose runs of
+ * at most ~30 px along redrawn edges; erasures and fades lose 75 px or more.
+ */
+const LOSS_CLUSTER_LIMIT = 40;
 /** A kept print pixel stays within this many luma levels of the unmixed source. */
 const LUMA_TOLERANCE = 40;
 /** A kept print pixel keeps at least this share of its unmixed edge strength. */
@@ -54,6 +67,12 @@ export interface ThroughInkPrint {
   readonly interior: Uint8Array;
   readonly print: Uint8Array;
   readonly printPixels: number;
+  /** Box-local print pixels beside the letters, read from the source directly (a subset of `print`). */
+  readonly besidePrint: Uint8Array;
+  readonly besidePrintPixels: number;
+  /** Too little of the footprint survives the rim to read, and nothing beside it shows print: the photo is held. */
+  readonly unreadable: boolean;
+  /** Per pixel: the unmixed product under the ink, the source itself elsewhere. */
   readonly unmixedLuma: Float32Array;
   readonly unmixedLogEdge: Float32Array;
   /** Box-local: permission pixels clear of the letters, where the product is seen directly, and the source luma. */
@@ -65,10 +84,38 @@ export interface ThroughInkPrintCheck {
   readonly printPixels: number;
   readonly keptPixels: number;
   readonly keptShare: number;
+  readonly besidePrintPixels: number;
+  readonly keptBesideShare: number;
+  readonly unreadable: boolean;
+  /** The largest 8-connected run of print pixels the draft lost: one erased digit, not scattered edge noise. */
+  readonly largestLoss: number;
   readonly addedEdgePixels: number;
   readonly addedInkUnder: number;
   readonly addedInkBeside: number;
   readonly kept: boolean;
+}
+
+function largestCluster(mask: Uint8Array, width: number, height: number): number {
+  const seen = new Uint8Array(mask.length), stack: number[] = [];
+  let largest = 0;
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start] || seen[start]) continue;
+    let size = 0;
+    seen[start] = 1;
+    stack.push(start);
+    while (stack.length) {
+      const i = stack.pop()!, x = i % width, y = (i - x) / width;
+      size++;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, j = ny * width + nx;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height || !mask[j] || seen[j]) continue;
+        seen[j] = 1;
+        stack.push(j);
+      }
+    }
+    if (size > largest) largest = size;
+  }
+  return largest;
 }
 
 const luma = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
@@ -98,7 +145,8 @@ function boxLuma(raster: Raster, box: PixelRect): Float32Array {
 /**
  * Reads the print under a see-through overlay. `footprint` is the overlay's ink on the source grid (non-zero = ink;
  * the catalogue's packed support marks ink 255 and shadow 128, so pass ink only). Null when the ink is opaque, the
- * footprint is empty, or fewer than MIN_PRINT_PIXELS print pixels show through: then there is no print to keep.
+ * footprint is empty, or a readable footprint and its surroundings show fewer than MIN_PRINT_PIXELS print pixels: then
+ * there is no print to keep. A footprint too thin to read with no print beside it is returned `unreadable`.
  * `permission` (source grid) is where a removal may write; beside the letters a draft may brighten, never add ink.
  */
 export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: CohortInk | undefined,
@@ -133,15 +181,8 @@ export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: 
       ? Math.min(255, Math.max(0, (data[p + c]! - opacity * ink.rgb[c]!) / transmittance)) : data[p + c]!;
     unmixedLuma[i] = luma(channel(0), channel(1), channel(2));
   }
-  const unmixedEdge = sobel(unmixedLuma, box.width, box.height, interior);
-  const unmixedLogEdge = sobel(logLuma(unmixedLuma), box.width, box.height, interior);
-  const print = new Uint8Array(local.length);
-  let printPixels = 0;
-  for (let i = 0; i < print.length; i++) {
-    if (interior[i] && unmixedEdge[i]! > PRINT_EDGE && unmixedLogEdge[i]! > PRINT_LOG_EDGE) { print[i] = 1; printPixels++; }
-  }
-  if (printPixels < MIN_PRINT_PIXELS) return null;
-  // Beside the letters (gaps, the shadow) the product is seen directly; a removal may brighten it, never ink it.
+  // Beside the letters (gaps, the shadow) the product is seen directly; a removal may brighten it, never ink it. The
+  // 2 px clearance keeps the 3x3 edge read off the letters' own outline.
   const rim = dilate(local, box.width, box.height, 2);
   const beside = new Uint8Array(local.length);
   const sourceLuma = boxLuma(source, box);
@@ -149,7 +190,25 @@ export function readThroughInkPrint(source: Raster, footprint: Uint8Array, ink: 
     const i = y * box.width + x;
     if (!rim[i] && permission?.[(y + box.y) * width + x + box.x]) beside[i] = 1;
   }
-  return { box, interior, print, printPixels, unmixedLuma, unmixedLogEdge, beside, sourceLuma };
+  // One reference grid: the unmixed product under the ink (read on the interior), the source beside the letters.
+  const reference = Float32Array.from(unmixedLuma, (value, i) => beside[i] ? sourceLuma[i]! : value);
+  const readAt = Uint8Array.from(interior, (inside, i) => inside || beside[i] ? 1 : 0);
+  const unmixedEdge = sobel(reference, box.width, box.height, readAt);
+  const unmixedLogEdge = sobel(logLuma(reference), box.width, box.height, readAt);
+  const print = new Uint8Array(local.length), besidePrint = new Uint8Array(local.length);
+  let printPixels = 0, besidePrintPixels = 0, footprintPixels = 0, interiorPixels = 0;
+  for (let i = 0; i < print.length; i++) {
+    footprintPixels += local[i]!;
+    interiorPixels += interior[i]!;
+    if (readAt[i] && unmixedEdge[i]! > PRINT_EDGE && unmixedLogEdge[i]! > PRINT_LOG_EDGE) {
+      print[i] = 1; printPixels++;
+      if (beside[i]) { besidePrint[i] = 1; besidePrintPixels++; }
+    }
+  }
+  const unreadable = interiorPixels < READABLE_SHARE * footprintPixels && besidePrintPixels < MIN_PRINT_PIXELS;
+  if (printPixels < MIN_PRINT_PIXELS && !unreadable) return null;
+  return { box, interior, print, printPixels, besidePrint, besidePrintPixels, unreadable, unmixedLuma: reference,
+    unmixedLogEdge, beside, sourceLuma };
 }
 
 /** Whether a draft on the source grid kept the print read through the ink, and whether it drew new marks there. */
@@ -158,16 +217,22 @@ export function checkThroughInkPrint(read: ThroughInkPrint, draft: Raster): Thro
   if (draft.width < box.x + box.width || draft.height < box.y + box.height) throw new Error('Through-ink print check needs the source grid.');
   const draftLuma = boxLuma(draft, box);
   const draftEdge = sobel(draftLuma, box.width, box.height, interior);
-  const draftLogEdge = sobel(logLuma(draftLuma), box.width, box.height, interior);
+  const readAt = Uint8Array.from(interior, (inside, i) => inside || read.beside[i] ? 1 : 0);
+  const draftLogEdge = sobel(logLuma(draftLuma), box.width, box.height, readAt);
   // The unmixed read still carries the overlay's own shadow, so a kept pixel may be brighter by up to that gain.
   const brightest = 1 / (1 - MAX_OVERLAY_SHADOW);
-  let keptPixels = 0;
+  let keptPixels = 0, keptBeside = 0;
+  const lost = new Uint8Array(print.length);
   for (let i = 0; i < print.length; i++) {
     if (!print[i]) continue;
     const value = draftLuma[i]!, read_ = unmixedLuma[i]!;
     if (value >= read_ - LUMA_TOLERANCE && value <= read_ * brightest + LUMA_TOLERANCE
-      && draftLogEdge[i]! >= EDGE_RETENTION * unmixedLogEdge[i]!) keptPixels++;
+      && draftLogEdge[i]! >= EDGE_RETENTION * unmixedLogEdge[i]!) {
+      keptPixels++;
+      keptBeside += read.besidePrint[i]!;
+    } else lost[i] = 1;
   }
+  const largestLoss = largestCluster(lost, box.width, box.height);
   const nearPrint = dilate(print, box.width, box.height, ADDED_EDGE_CLEARANCE_PX);
   let addedEdgePixels = 0;
   for (let i = 0; i < print.length; i++) {
@@ -180,8 +245,10 @@ export function checkThroughInkPrint(read: ThroughInkPrint, draft: Raster): Thro
     if (interior[i] && !clear[i] && draftLuma[i]! < unmixedLuma[i]! - ADDED_INK_DROP) addedInkUnder++;
     if (read.beside[i] && draftLuma[i]! < read.sourceLuma[i]! - ADDED_INK_DROP) addedInkBeside++;
   }
-  const keptShare = keptPixels / read.printPixels;
-  return { printPixels: read.printPixels, keptPixels, keptShare, addedEdgePixels, addedInkUnder, addedInkBeside,
-    kept: keptShare >= KEPT_SHARE && addedEdgePixels <= ADDED_EDGE_LIMIT
+  const keptShare = read.printPixels ? keptPixels / read.printPixels : 0;
+  const keptBesideShare = read.besidePrintPixels ? keptBeside / read.besidePrintPixels : 1;
+  return { printPixels: read.printPixels, keptPixels, keptShare, besidePrintPixels: read.besidePrintPixels, keptBesideShare,
+    unreadable: read.unreadable, largestLoss, addedEdgePixels, addedInkUnder, addedInkBeside,
+    kept: !read.unreadable && keptShare >= KEPT_SHARE && largestLoss <= LOSS_CLUSTER_LIMIT && addedEdgePixels <= ADDED_EDGE_LIMIT
       && addedInkUnder <= ADDED_INK_UNDER_LIMIT && addedInkBeside <= ADDED_INK_BESIDE_LIMIT };
 }

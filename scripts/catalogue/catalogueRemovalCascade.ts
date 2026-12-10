@@ -49,8 +49,8 @@ export function catalogueThroughInkPrint(native: Raster, support: Pick<Removal['
 
 /**
  * Any draft, from any stage, keeps the product's own print seen through a see-through overlay
- * (docs/adr/draft-bannerprint.md). A draft that changed it is refused and never written, so the photo is held with the
- * overlay intact rather than half removed.
+ * (docs/adr/draft-bannerprint.md). A draft that changed it, or any draft under lettering too thin to read through, is
+ * refused and never written, so the photo is held with the overlay intact rather than half removed.
  */
 export function guardProductPrint(attempt: Attempt, print: ThroughInkPrint | null): Attempt {
   if (!print || !attempt.draft) return attempt;
@@ -58,7 +58,7 @@ export function guardProductPrint(attempt: Attempt, print: ThroughInkPrint | nul
   const evidence = { ...(attempt.evidence && typeof attempt.evidence === 'object' ? attempt.evidence : { stage: attempt.evidence }), throughInkPrint: check };
   if (check.kept) return { ...attempt, evidence };
   const { draft: _refused, ...refused } = attempt;
-  return { ...refused, accepted: false, reason: 'product-print-changed', evidence };
+  return { ...refused, accepted: false, reason: check.unreadable ? 'product-print-unreadable' : 'product-print-changed', evidence };
 }
 
 export async function routeCatalogueRemoval(feasibility: PatchFeasibility, stages: {

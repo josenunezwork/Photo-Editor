@@ -17,8 +17,8 @@ const LETTERS: readonly Rect[] = [[40, 46, 200, 66], [40, 84, 200, 104], [150, 3
 const inside = (x: number, y: number, [x0, y0, x1, y1]: Rect) => x >= x0 && x < x1 && y >= y0 && y < y1;
 
 /** The product (grained surface, optional plate with print), then the banner composited at its opacity with a soft shadow. */
-function scene(options: { print?: boolean; shift?: number; opacity?: number; banner?: boolean } = {}) {
-  const { print = true, shift = 0, opacity = INK.opacity, banner = true } = options;
+function scene(options: { print?: boolean; shift?: number; opacity?: number; banner?: boolean; letters?: readonly Rect[] } = {}) {
+  const { print = true, shift = 0, opacity = INK.opacity, banner = true, letters = LETTERS } = options;
   const product: Raster = { width: W, height: H, data: new Uint8Array(W * H * 4) };
   const footprint = new Uint8Array(W * H);
   const permission = new Uint8Array(W * H);
@@ -29,7 +29,7 @@ function scene(options: { print?: boolean; shift?: number; opacity?: number; ban
       tone = edge ? 60 : STROKES.some(rect => inside(x - shift, y, rect)) ? 20 : 246;
     }
     product.data.set([tone, tone, tone, 255], (y * W + x) * 4);
-    if (LETTERS.some(rect => inside(x, y, rect))) footprint[y * W + x] = 1;
+    if (letters.some(rect => inside(x, y, rect))) footprint[y * W + x] = 1;
   }
   for (let i = 0; i < permission.length; i++) {
     const x = i % W, y = (i - x) / W;
@@ -42,7 +42,7 @@ function scene(options: { print?: boolean; shift?: number; opacity?: number; ban
     if (!footprint[i]) continue;
     // The overlay's own shadow darkens part of what lies under its letters (offset copy of the letters).
     const x = i % W, y = (i - x) / W;
-    const shade = LETTERS.some(rect => inside(x - 4, y - 3, rect)) && !LETTERS.some(rect => inside(x - 8, y - 6, rect)) ? 0.7 : 1;
+    const shade = letters.some(rect => inside(x - 4, y - 3, rect)) && !letters.some(rect => inside(x - 8, y - 6, rect)) ? 0.7 : 1;
     for (let c = 0; c < 3; c++) {
       source.data[i * 4 + c] = Math.round(product.data[i * 4 + c]! * shade * (1 - opacity) + INK.rgb[c]! * opacity);
     }
@@ -94,6 +94,39 @@ describe('through-ink print', () => {
     expect(seeThroughInk({ ...INK, opacity: 0.9 })).toBe(false);
     expect(readThroughInkPrint(opaque.source, opaque.footprint, { ...INK, opacity: 0.9 }, opaque.permission)).toBeNull();
     expect(readThroughInkPrint(source, new Uint8Array(W * H), INK, permission)).toBeNull();
+  });
+});
+
+describe('print the banner\'s letters do not cover', () => {
+  /** The number's strokes painted out only where the letters leave the plate in view (the gaps of open lettering). */
+  const erasedInGaps = (product: Raster, footprint: Uint8Array) => withPixels(product, (x, y) =>
+    STROKES.some(rect => inside(x, y, rect)) && !footprint[y * W + x] ? 246 : null);
+
+  it('fails a draft that erased the print in the gaps between thick letters while keeping it under them', () => {
+    const { product, source, footprint, permission } = scene();
+    const read = readThroughInkPrint(source, footprint, INK, permission)!;
+    expect(read.besidePrintPixels).toBeGreaterThan(100);
+    const check = checkThroughInkPrint(read, erasedInGaps(product, footprint));
+    expect(check.addedInkBeside).toBe(0);
+    expect(check.largestLoss).toBeGreaterThan(40);
+    expect(check.kept).toBe(false);
+  });
+
+  it('checks thin letters through the print beside them, and holds thin letters it cannot read at all', () => {
+    const thin: readonly Rect[] = [[40, 50, 200, 56], [40, 90, 200, 96], [150, 30, 156, 130]];
+    const printed = scene({ letters: thin });
+    const read = readThroughInkPrint(printed.source, printed.footprint, INK, printed.permission)!;
+    expect(read.unreadable).toBe(false);
+    expect(checkThroughInkPrint(read, printed.product).kept).toBe(true);
+    expect(checkThroughInkPrint(read, erasedInGaps(printed.product, printed.footprint)).kept).toBe(false);
+    expect(checkThroughInkPrint(read, scene({ print: false, letters: thin }).product).kept).toBe(false);
+    // Nothing readable under 6 px letters and no print beside them: unknown, so the photo is held, not called bare.
+    const bare = scene({ print: false, letters: thin });
+    const blind = readThroughInkPrint(bare.source, bare.footprint, INK, bare.permission)!;
+    expect(blind).toMatchObject({ unreadable: true });
+    expect(checkThroughInkPrint(blind, bare.product)).toMatchObject({ unreadable: true, kept: false });
+    expect(guardProductPrint({ draft: bare.product, accepted: true }, blind))
+      .toMatchObject({ accepted: false, reason: 'product-print-unreadable' });
   });
 });
 
