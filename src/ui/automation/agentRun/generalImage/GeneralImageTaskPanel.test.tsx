@@ -1539,7 +1539,7 @@ describe('GeneralImageTaskPanel', () => {
       const keep = within(layer).getByRole('button', { name: COPY.keep });
       expect(within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).queryByRole('button', { name: COPY.keep })).toBeNull();
       expect(keep).toHaveProperty('disabled', false);
-      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.tryAgain }));
+      fireEvent.click(within(layer).getByRole('button', { name: CANVAS_COPY.fixSomething }));
       expect(within(layer).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label })).toBe(document.activeElement);
       fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.label }));
       expect(task.controller.steer).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_TRY_AGAIN_REASONS[2]!.text);
@@ -2080,7 +2080,7 @@ it.each(['', 'Keep the background'])('continues a stopped assignment with the ex
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
     act(() => task.setView({ ...ready, phase: 'stopped' }));
     fireEvent.change(screen.getByRole('textbox', { name: COPY.continuationDirection }), { target: { value: sidebar } });
-    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.tryAgain }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: CANVAS_COPY.fixSomething }));
     const firstReason = GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!;
     fireEvent.click(within(workspace).getByRole('button', { name: firstReason.label }));
     expect(task.controller.continueAssignment).toHaveBeenCalledExactlyOnceWith(firstReason.text);

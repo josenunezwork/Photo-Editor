@@ -33,6 +33,8 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   lowerResolutionChangedAreas: 'New areas are lower resolution than your photo.',
   slider: 'Drag to compare before and after',
   tryAgain: 'Try Again',
+  /** The correction menu's button on the photo; the panel keeps Try Again. */
+  fixSomething: 'Fix something…',
   discard: 'Discard',
   reasons: 'What should change',
   reasonsMeaning: 'Choose what should change, or write a correction.',
@@ -48,28 +50,35 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   groundingPicks: 'Choose the area you meant',
   groundingPick: (pick: number, label: string) => `Area ${String(pick)} · ${label}`,
   progressRegion: 'Work in progress on your photo',
-  step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking the draft…', working: 'Working' }),
+  // One stage vocabulary on the photo and in the panel: Reading, Planning, Drafting, Checking, Refining.
+  step: Object.freeze({ planning: 'Planning', editing: 'Drafting', checking: 'Checking', working: 'Drafting' }),
   photoStep: Object.freeze({
-    reading: 'Reading your photo',
+    reading: 'Reading',
     planning: 'Planning',
-    painting: 'Painting',
+    painting: 'Drafting',
     checking: 'Checking',
   }),
-  expectedFirstRun: 'No timing history yet',
+  /** Drafting again after a first draft is on the photo. */
+  photoStepRefining: 'Refining',
+  /** Without a timing history there is no estimate to name: the pill shows the clock alone. */
+  expectedFirstRun: '',
   expectedSeconds: (seconds: number) => `usually about ${String(seconds)}s`,
   expectedMinutes: (minutes: number) => minutes === 1 ? 'usually about a minute' : `usually about ${String(minutes)} minutes`,
   expectedMinutesSeconds: (minutes: number, seconds: number) => `usually about ${String(minutes)}m ${String(seconds)}s`,
   pillTiming: (elapsedMs: number, expectedLabel: string) => {
     const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
     const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-    return `${clock} · ${expectedLabel}`;
+    return expectedLabel ? `${clock} · ${expectedLabel}` : clock;
   },
   partialAlt: 'Unfinished preview emerging on your photo',
   awayTitlePrefix: GENERAL_IMAGE_AWAY_TITLE_PREFIX,
   notificationTitle: 'Your photo edit is ready',
   notificationBody: 'Return to GIMPshop Web to review or keep it.',
   elapsed: (ms: number) => { const seconds = Math.floor(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} so far`; },
-  attemptLabel: (number: number) => `Draft ${String(number)} · still working`,
+  attemptLabel: (number: number) => `Draft ${String(number)} · still improving`,
+  /** Keep on a draft the engine is still improving: available, but not the accent. */
+  keepDraftNow: (number: number) => `Keep draft ${String(number)} now`,
+  keepThisDraftNow: 'Keep this draft now',
   attemptAlt: (number: number) => `Draft ${String(number)}, shown over your photo`,
   stop: 'Stop',
   draftVersionGroup: 'Draft version',

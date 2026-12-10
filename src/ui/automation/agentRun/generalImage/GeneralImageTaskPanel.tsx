@@ -2626,6 +2626,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         partialPreview={!selected ? view.partialPreview ?? null : null}
         editableMask={mask}
         suppressWaitTreatment={selected !== null}
+        draftNumber={draftSettle?.number ?? null}
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
@@ -2667,6 +2668,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepPrimary={draftSettle?.keepPrimary ?? true}
+        draftNumber={draftSettle?.number ?? null}
         checkedAlternative={checkedAlternative}
         criticWarning={criticWarning}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}
