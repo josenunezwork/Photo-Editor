@@ -1,15 +1,14 @@
 {
-  "base": "227faf469378dde86fd71ef341d84d167d0c7b4a32dcec04c8a6c8c14a9168ca",
-  "accepted": "3834e9619d3c534a0506bfacce735f18189db5c5adab87e180d0abbb466b450b",
+  "base": "3834e9619d3c534a0506bfacce735f18189db5c5adab87e180d0abbb466b450b",
+  "accepted": "bd18993c724b75f91f41d0fa944fd62f5cf109a3252fb3bc641fce93ae134d51",
   "declarations": [
     {
-      "lane": "w13-catfailures",
+      "lane": "w-alphacover",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/marketplace/cornerGraphic.ts"
+        "src/lib/automation/generalImage/methodLocalSubject.ts"
       ],
       "kind": "identity-change",
-      "reason": "A saved Look now holds a photo as adjacent-text-or-marks when a flat corner badge left in the cleaned source is still drawn in the framed result; such photos were released before. Photos without a corner badge render the same bytes. The badge detector (cornerGraphic.ts) joins the covered files, since it now decides that hold."
+      "reason": "deriveClassicalSubject admits a source-alpha cut-out (>= 1% of the frame at alpha <= 16) whose matte covers more than MASK_COVERAGE_MAX; such photos were held with 'mask covers ... of the frame' and now pass the source-alpha route. Opaque sources and the remaining sanity checks are unchanged."
     }
   ],
   "legacyIdentity": []
