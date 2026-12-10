@@ -136,6 +136,45 @@ describe('project run shadow context notes', () => {
     expect(await output(s)).toEqual(main);
   }, 60_000);
 
+  it('fix 1: records every held photo\'s note before the run returns, even when the context source is slow', async () => {
+    const s = await setup();
+    const notes: ContextNoteV1[] = [];
+    await run(s, { contextShadow: () => new Promise(resolve => setTimeout(() => resolve({ adjustments: keepSizeAdjustments(),
+      recordContextNote: (note: ContextNoteV1) => { notes.push(note); } }), 400)) });
+    // No waitFor: the notes are on disk when the job reaches its terminal state.
+    expect(notes.map(note => note.ordinal)).toEqual(HELD);
+    expect((await s.database.load('method-job')).job!.status).toBe('succeeded');
+  }, 60_000);
+
+  it('fix 1: a holder whose fence is no longer active writes no note', async () => {
+    const s = await setup();
+    let active = true;
+    const notes: ContextNoteV1[] = [];
+    const claimed = await s.database.claim('method-job', 'tab', 100_000);
+    if (claimed.status !== 'claimed') throw new Error('Missing method job');
+    await runProjectMethodJob(claimed.job, claimed.fence, s.database, { readSource: s.publication.readSource,
+      contextShadow: () => new Promise(resolve => setTimeout(() => {
+        active = false; // the lease is lost while the shadow is still loading
+        resolve({ adjustments: keepSizeAdjustments(), recordContextNote: (note: ContextNoteV1) => { notes.push(note); } });
+      }, 300)) }, async () => s.project, { assertActive() { if (!active) throw new Error('lease lost'); } }).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(active).toBe(false);
+    expect(notes).toEqual([]);
+  }, 60_000);
+
+  it('fix 1: a context source that resolves after the run returned writes nothing', async () => {
+    const s = await setup();
+    let release: (() => void) | null = null;
+    const notes: ContextNoteV1[] = [];
+    await run(s, { contextShadow: () => new Promise(resolve => {
+      release = () => resolve({ adjustments: keepSizeAdjustments(), recordContextNote: (note: ContextNoteV1) => { notes.push(note); } });
+    }) });
+    expect((await s.database.load('method-job')).job!.status).toBe('succeeded');
+    (release as (() => void) | null)?.();
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(notes).toEqual([]);
+  }, 60_000);
+
   it('builds the note purely from the photo values: no record for an invalid size, check-first applies nothing', () => {
     expect(projectMethodContextNote('job', 0, { nativeWidth: 0, nativeHeight: 10, holdReason: 'margin-text' }, [])).toBeNull();
     const checkFirst: ProjectAdjustmentV1 = { version: 1, reason: 'margin-text', kind: 'check-first',

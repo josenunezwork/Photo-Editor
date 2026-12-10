@@ -71,16 +71,25 @@ describe('createProjectMethodContextShadow', () => {
 });
 
 describe('context notes store', () => {
-  it('keeps at most 500 notes per job and 5 jobs per project, newest job first; replaces a resumed photo\'s note', () => {
-    const { storage, map } = memoryStorage();
+  it('keeps at most 500 notes per job; replaces a resumed photo\'s note', () => {
+    const { storage } = memoryStorage();
     for (let i = 0; i < MAX_CONTEXT_NOTES_PER_JOB + 20; i++) recordContextNote('p1', note('job-0', i), 100, () => storage);
     expect(recordContextNote('p1', note('job-0', 3, { wouldApply: 'none' }), 101, () => storage)).toBe(true);
-    let jobs = readContextNotes('p1', () => storage);
+    const { jobs } = readContextNotes('p1', () => storage);
     expect(jobs[0]!.notes).toHaveLength(MAX_CONTEXT_NOTES_PER_JOB);
     expect(jobs[0]!.notes[3]!.wouldApply).toBe('none');
-    for (let j = 1; j <= MAX_CONTEXT_NOTE_JOBS + 2; j++) recordContextNote('p1', note(`job-${j}`, 0), 200 + j, () => storage);
-    jobs = readContextNotes('p1', () => storage);
-    expect(jobs.map(entry => entry.jobId)).toEqual(['job-7', 'job-6', 'job-5', 'job-4', 'job-3']);
+  });
+
+  it('fix 2: a project at the job cap refuses a new job and never drops a stored one', () => {
+    const { storage, map } = memoryStorage();
+    for (let j = 0; j < MAX_CONTEXT_NOTE_JOBS; j++) expect(recordContextNote('p1', note(`job-${j}`, 0), 200 + j, () => storage)).toBe(true);
+    const before = map.get(contextNotesKey('p1'));
+    expect(recordContextNote('p1', note('job-new', 0), 300, () => storage)).toBe(false);
+    expect(map.get(contextNotesKey('p1'))).toBe(before);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId)).toEqual(['job-4', 'job-3', 'job-2', 'job-1', 'job-0']);
+    // A job already kept still takes notes.
+    expect(recordContextNote('p1', note('job-0', 1), 301, () => storage)).toBe(true);
+    expect(readContextNotes('p1', () => storage).jobs.map(entry => entry.jobId).sort()).toEqual(['job-0', 'job-1', 'job-2', 'job-3', 'job-4']);
     expect(map.get(contextNotesKey('p1'))!.length).toBeLessThan(200_000);
   });
 
@@ -95,13 +104,21 @@ describe('context notes store', () => {
     expect(recordContextNote('p1', { ...note('job-a', 2), holdReason: 'not-a-reason' as never }, 12, () => storage)).toBe(false);
     expect(recordContextNote('p1', note('job-a', 2), 12, () => { throw new Error('no storage'); })).toBe(false);
     for (const [key, value] of Object.entries(other)) expect(map.get(key)).toBe(value);
-    expect(readContextNotes('p1', () => storage)[0]!.notes.map(n => n.ordinal)).toEqual([0]);
+    expect(readContextNotes('p1', () => storage).jobs[0]!.notes.map(n => n.ordinal)).toEqual([0]);
   });
 
-  it('reads a malformed or foreign value as no notes', () => {
-    for (const raw of ['not json', '{"version":2,"jobs":[]}', '{"version":1,"jobs":[{"jobId":"j","updatedAt":1,"notes":[{"bad":1}]}]}']) {
-      const { storage } = memoryStorage({ [contextNotesKey('p1')]: raw });
-      expect(readContextNotes('p1', () => storage).flatMap(job => job.notes)).toEqual([]);
+  it('fix 3: reports a malformed or foreign value as corrupt and never writes over it', () => {
+    const valid = (notes: unknown[]) => JSON.stringify({ version: 1, jobs: [{ jobId: 'job-1', updatedAt: 1, notes }] });
+    for (const raw of ['not json', '{"version":2,"jobs":[]}', valid([{ bad: 1 }]), valid([note('job-1', 0), { ...note('job-1', 1), holdReason: 'x' }]),
+      JSON.stringify({ version: 1, jobs: [{ jobId: 'job-1', updatedAt: 1, notes: [] }, { jobId: 'job-1', updatedAt: 2, notes: [] }] })]) {
+      const { storage, map } = memoryStorage({ [contextNotesKey('p1')]: raw });
+      const read = readContextNotes('p1', () => storage);
+      expect(read.corrupt).toBe(true);
+      expect(recordContextNote('p1', note('job-2', 0), 5, () => storage)).toBe(false);
+      expect(map.get(contextNotesKey('p1'))).toBe(raw);
     }
+    const { storage } = memoryStorage({ [contextNotesKey('p1')]: valid([note('job-1', 0)]) });
+    expect(readContextNotes('p1', () => storage)).toEqual({ corrupt: false, jobs: [{ jobId: 'job-1', updatedAt: 1, notes: [note('job-1', 0)] }] });
+    expect(readContextNotes('none', () => memoryStorage().storage)).toEqual({ corrupt: false, jobs: [] });
   });
 });

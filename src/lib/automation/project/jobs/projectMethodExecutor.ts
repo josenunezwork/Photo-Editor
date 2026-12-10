@@ -126,6 +126,19 @@ export function projectMethodContextNote(jobId: string, ordinal: number, input: 
   return { jobId, ordinal, holdReason, wouldApply, why };
 }
 
+/** The longest a finished run waits for its shadow notes before its terminal write; later notes are dropped. */
+export const CONTEXT_NOTES_SETTLE_MS = 5_000;
+
+/** Waits for the run's queued notes, at most `CONTEXT_NOTES_SETTLE_MS`; never throws. */
+async function settleContextNotes(notes: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([notes, new Promise<void>(resolve => { timer = setTimeout(resolve, CONTEXT_NOTES_SETTLE_MS); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function startContextShadow(ports: ProjectMethodExecutionPorts,
   run: { readonly projectId: string; readonly lookId: string; readonly jobId: string }): Promise<ProjectMethodContextShadow | null> {
   try {
@@ -165,7 +178,8 @@ export interface ProjectMethodExecutionPorts {
   ) => CapabilitySandboxSession | Promise<CapabilitySandboxSession>;
   /**
    * Shadow mode: built once per run, never awaited by the photo loop. The serial path records one note per held photo
-   * through it after the photo's own write; nothing it returns or throws reaches a status, receipt or candidate.
+   * through it after the photo's own write, only while the run's lease is live; the run waits (bounded) for its notes
+   * before its terminal write and drops any later one. Nothing it returns or throws reaches a status, receipt or candidate.
    */
   readonly contextShadow?: (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string })
     => Promise<ProjectMethodContextShadow | null>;
@@ -494,6 +508,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     : [];
   let capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> = new Map();
   let firstReady = false;
+  // Shadow notes are written only while this run is open and its lease is live; closed when the run leaves this block.
+  const contextNotesGate = { open: true };
+  const contextNotesAllowed = () => {
+    if (!contextNotesGate.open) return false;
+    try { guard.assertActive(); return true; } catch { return false; }
+  };
   try {
     if (boundCapabilities.length > 0 && startOrdinal < scope.targets.length && markCheckError === null) {
       const openSandbox = await resolveBrowserCapabilitySandboxFactory(ports.openCapabilitySandbox);
@@ -587,7 +607,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
             contextNotes = contextNotes.then(async () => {
               const shadow = await contextShadow;
               const note = shadow ? projectMethodContextNote(job.id, ordinal, held, shadow.adjustments) : null;
-              if (shadow && note) shadow.recordContextNote(note);
+              if (shadow && note && contextNotesAllowed()) shadow.recordContextNote(note);
             }).catch(() => undefined);
           }
           continue;
@@ -632,8 +652,11 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           throw error;
         }
       }
+      // The notes reach storage before the run's terminal write (bounded, so a stuck source never holds the run).
+      await settleContextNotes(contextNotes);
     }
   } finally {
+    contextNotesGate.open = false;
     await closeMethodCapabilitySessions(capabilitySessions);
   }
   fresh = (await database.load(job.id)).job;
