@@ -89,9 +89,14 @@ class UnmixOverlayTextTests(unittest.TestCase):
             exec(compile(fh.read(), HELPER, "exec"), ns)
         unmix = ns["unmix_overlay_text"]
         clean, marked, stroke, mask = make_thin_stroke_scene(120)
+        # Without the opt-in the measured fit refuses exactly as before.
+        established = unmix(marked, mask, edit_mask=mask, report_opacity_evidence=True,
+                            _measured_evidence={}, _require_measured_fit=True)
+        np.testing.assert_array_equal(established["pixels"], marked)
+        self.assertNotIn("thinStrokeFit", established["measurements"])
         evidence = {}
         res = unmix(marked, mask, edit_mask=mask, report_opacity_evidence=True,
-                    _measured_evidence=evidence, _require_measured_fit=True)
+                    _measured_evidence=evidence, _require_measured_fit=True, _thin_stroke_fit=True)
         m = res["measurements"]
         self.assertEqual(m["thinStrokeFit"], 1)
         self.assertEqual(m["isTranslucent"], 1)
@@ -106,7 +111,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         (fits,) = [entry[2] for entry in evidence.values()]
         self.assertTrue(fits["without_shadow"]["thinFit"])
         # Callers outside measured removal never see the thin estimator.
-        plain = unmix(marked, mask, edit_mask=mask)
+        plain = unmix(marked, mask, edit_mask=mask, _thin_stroke_fit=True)
         np.testing.assert_array_equal(plain["pixels"], marked)
         self.assertNotIn("thinStrokeFit", plain["measurements"])
 
@@ -125,7 +130,7 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertFalse(ns["_uot_corroborated_fit"](thin))
         evidence = {}
         res = ns["unmix_overlay_text"](marked, mask, edit_mask=mask, report_opacity_evidence=True,
-                                       _measured_evidence=evidence, _require_measured_fit=True)
+                                       _measured_evidence=evidence, _require_measured_fit=True, _thin_stroke_fit=True)
         np.testing.assert_array_equal(res["pixels"], marked)
         self.assertNotIn("thinStrokeFit", res["measurements"])
         (fits,) = [entry[2] for entry in evidence.values()]

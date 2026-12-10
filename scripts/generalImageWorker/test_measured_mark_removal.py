@@ -53,12 +53,12 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         lab.assert_called_once()
         plates.assert_not_called()
 
-    def run_edit(self, source, *, lama=None, vent_guard=False):
+    def run_edit(self, source, *, lama=None, vent_guard=False, recover=recover_refused_overlay):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
         with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
                             refine_overlay_residue=refine_overlay_residue,
-                            recover_refused_overlay=recover_refused_overlay,
+                            recover_refused_overlay=recover,
                             inpaint_local_region=lama,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None,
                             _MEASURED_REMOVAL_VENT_GUARD=vent_guard):
@@ -269,6 +269,13 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
                     self.assertEqual(measurements["removalMethod"], 2)
                     self.assertEqual(measurements["measuredThinStrokeFit"], 1)
                     self.assertAlmostEqual(measurements["overlayAlpha"], 0.6, delta=0.03)
+                    # An established recovery still wins: the thin fit is tried only after it refuses.
+                    established = (marked.copy(), {"overlayAlpha": 0.5, "fitMae": 1.0})
+                    with patch.object(overlay_recovery, "_uot_estimate_overlay_thin") as thin:
+                        result = self.run_edit(marked, recover=lambda *args, **kwargs: established)
+                    thin.assert_not_called()
+                    self.assertEqual(result["measurements"]["overlayAlpha"], 0.5)
+                    self.assertNotIn("measuredThinStrokeFit", result["measurements"])
                 else:
                     self.assertNotEqual(measurements["removalMethod"], 2)
                     self.assertNotIn("measuredThinStrokeFit", measurements)

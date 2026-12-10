@@ -2124,6 +2124,7 @@ def unmix_overlay_text(
     allow_boundary_recovery=False,
     _measured_evidence=None,
     _require_measured_fit=False,
+    _thin_stroke_fit=False,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
@@ -2209,8 +2210,8 @@ def unmix_overlay_text(
     if est is None and int(stroke_seed.sum()) >= 16:
         def _estimate():
             fit = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow)
-            if fit is None and _require_measured_fit:
-                # Measured removal only: a thin-stroke fit is kept (and shared through the cache) only if corroborated.
+            if fit is None and _thin_stroke_fit and _require_measured_fit:
+                # Measured removal's last unmix attempt: a thin-stroke fit is kept only if corroborated.
                 thin = _uot_estimate_overlay_thin(rgb, stroke_seed, stroke_fringe, shadow)
                 fit = thin if _uot_corroborated_fit(thin) else None
             return fit
