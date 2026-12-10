@@ -1,18 +1,67 @@
 import type { ReactNode } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
+import { ChevronRight } from 'lucide-react';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
-export function ProjectPhotoContextMenu({ children, disabled, many = false, onRename }: {
-  children: ReactNode; disabled: boolean; /** The rename covers a multi-photo selection, so the item says Photos. */ many?: boolean; onRename: () => void;
+const ITEM = 'focus-ring flex cursor-default items-center justify-between gap-6 rounded px-3 py-2 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-50';
+const CONTENT = 'z-50 min-w-40 rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl';
+const SEPARATOR = 'my-1 h-px bg-border';
+
+function Hint({ keys }: { keys?: string }) {
+  return keys ? <span className="text-secondary" aria-hidden="true">{keys}</span> : null;
+}
+
+/**
+ * A photo's right-click menu. Each review action appears only when its handler is given, so a grid that backs
+ * only Rename (the product families grid) keeps a one-item menu. Hints name keys the grid already handles.
+ */
+export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, onRename, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
+  children: ReactNode; disabled: boolean;
+  /** The menu acts on a multi-photo selection, so Rename and Remove say Photos. */
+  many?: boolean;
+  /** False for a photo whose source is unavailable, which cannot open. */
+  canOpen?: boolean;
+  onRename: () => void;
+  onOpen?: () => void;
+  onFlag?: (value: 'pick' | 'reject' | null) => void;
+  /** Null clears the rating. */
+  onRate?: (value: number | null) => void;
+  onRemove?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  return <ContextMenu.Root>
+  return <ContextMenu.Root onOpenChange={onOpenChange}>
     <ContextMenu.Trigger asChild disabled={disabled}>{children}</ContextMenu.Trigger>
     <ContextMenu.Portal>
-      <ContextMenu.Content className="z-50 min-w-40 rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl">
-        <ContextMenu.Item disabled={disabled} onSelect={onRename}
-          className="focus-ring flex cursor-default items-center justify-between gap-6 rounded px-3 py-2 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-50">
-          {many ? COPY.rename : COPY.renameOne}<span className="text-secondary" aria-hidden="true">F2</span>
+      <ContextMenu.Content className={CONTENT} data-project-photo-menu="">
+        {onOpen ? <>
+          <ContextMenu.Item disabled={disabled || !canOpen} onSelect={() => onOpen()} className={ITEM}>{COPY.menu.open}<Hint keys="Enter" /></ContextMenu.Item>
+          <ContextMenu.Separator className={SEPARATOR} />
+        </> : null}
+        {onFlag ? <>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('pick')} className={ITEM}>{COPY.menu.pick}<Hint keys="P" /></ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag('reject')} className={ITEM}>{COPY.menu.reject}<Hint keys="X" /></ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onFlag(null)} className={ITEM}>{COPY.menu.clearFlag}</ContextMenu.Item>
+        </> : null}
+        {onRate ? <ContextMenu.Sub>
+          <ContextMenu.SubTrigger disabled={disabled} className={ITEM}>
+            {COPY.menu.rating}<ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+          </ContextMenu.SubTrigger>
+          <ContextMenu.Portal>
+            <ContextMenu.SubContent className={CONTENT} sideOffset={2} alignOffset={-4}>
+              <ContextMenu.Item disabled={disabled} onSelect={() => onRate(null)} className={ITEM}>{COPY.menu.noRating}</ContextMenu.Item>
+              {[1, 2, 3, 4, 5].map(value => <ContextMenu.Item key={value} disabled={disabled} onSelect={() => onRate(value)} className={ITEM}>
+                {COPY.menu.stars(value)}<Hint keys={value.toString()} />
+              </ContextMenu.Item>)}
+            </ContextMenu.SubContent>
+          </ContextMenu.Portal>
+        </ContextMenu.Sub> : null}
+        {onFlag || onRate ? <ContextMenu.Separator className={SEPARATOR} /> : null}
+        <ContextMenu.Item disabled={disabled} onSelect={() => onRename()} className={ITEM}>
+          {many ? COPY.rename : COPY.renameOne}<Hint keys="F2" />
         </ContextMenu.Item>
+        {onRemove ? <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={ITEM}>
+          {many ? COPY.menu.removeMany : COPY.menu.removeOne}
+        </ContextMenu.Item> : null}
       </ContextMenu.Content>
     </ContextMenu.Portal>
   </ContextMenu.Root>;

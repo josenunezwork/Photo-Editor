@@ -33,6 +33,12 @@ export const PROJECT_GRID_COPY = {
   quickLookBeforeLoading: 'Reading the before photo…',
   quickLookBeforeNoAccess: 'Before needs access to the original file.',
   quickLookBeforeUnavailable: 'The before photo can’t be read on this device.',
+  /** The photo right-click menu; Rename keeps `rename` / `renameOne` above. */
+  menu: {
+    open: 'Open', pick: 'Pick', reject: 'Reject', clearFlag: 'Clear Flag',
+    rating: 'Rating', noRating: 'No Rating', stars: (count: number) => `${count.toString()} Star${count === 1 ? '' : 's'}`,
+    removeOne: 'Remove from Project…', removeMany: 'Remove Photos from Project…',
+  },
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   keyboard: 'Arrows select · Shift-click range · Space previews · Enter opens · F2 renames · 1–5 rate · P/X pick/reject',
 };
