@@ -11,7 +11,7 @@ import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMeth
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
-import { readCatalogueCheckSession, rememberCatalogueCheckSession, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
+import { readCatalogueCheckSession, rememberCatalogueCheckReturn, rememberCatalogueCheckSession, takeCatalogueCheckReturn, type CatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
 import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
@@ -441,6 +441,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
     stripReturn.current = null;
+    rememberCatalogueCheckReturn(project.id, null);
     setMethodsOpenState(value);
   }, [project.id]);
   // The check strip under the status band. Its place survives a remount of this page (Keep, Ask) for the session.
@@ -463,7 +464,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const shown = readCatalogueCheckSession(project.id);
     setCheckStrip(null);
     setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks', ...(shown?.jobId === jobId && shown.refId ? { reviewPhotoId: shown.refId } : {}) });
-    if (returnToStrip) stripReturn.current = { jobId, refId: shown?.jobId === jobId ? shown.refId : null };
+    if (returnToStrip) {
+      stripReturn.current = { jobId, refId: shown?.jobId === jobId ? shown.refId : null };
+      rememberCatalogueCheckReturn(project.id, stripReturn.current);
+    }
   }, [project.id, setCheckStrip, setMethodsOpen]);
   const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
     const returned = returnedStrip.current === checkStripJobId;
@@ -2098,8 +2102,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       pending: exportPending,
       stopping: exportView.phase === 'stopping',
       label: exportPending
-        ? exportView.delivery ? PROJECT_BATCH_EXPORT_COPY.deliveryProgress(exportView.processed, exportView.total, exportView.current?.title)
-          : PROJECT_BATCH_EXPORT_COPY.progress(exportView.processed, exportView.total, exportView.requested, exportView.current?.title)
+        ? exportView.phase === 'stopping' ? PROJECT_BATCH_EXPORT_COPY.stoppingLine(exportView.processed, exportView.total)
+          : PROJECT_BATCH_EXPORT_COPY.runningLine(exportView.processed, exportView.total, exportView.pace, exportView.current?.title)
         : exportView.phase === 'unconfirmed' ? PROJECT_BATCH_EXPORT_COPY.unconfirmedDetail
           : PROJECT_BATCH_EXPORT_COPY.result(exportView.requested, exportView.failed, exportView.unrequested),
       problem: !exportPending && !(exportView.phase === 'completed' && exportView.failed === 0 && exportView.unrequested === 0),
@@ -2408,7 +2412,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
-        const back = stripReturn.current;
+        const back = stripReturn.current ?? takeCatalogueCheckReturn(project.id, methodsOpen.reviewJobId);
         setMethodsOpen(null);
         if (back && active?.id !== back.jobId) { returnedStrip.current = back.jobId; setCheckStrip(back); }
       }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
