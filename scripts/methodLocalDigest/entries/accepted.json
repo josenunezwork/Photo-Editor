@@ -370,12 +370,12 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
       "row": "2bbe12e1a6b7e69faf839d178e771162a9cf8b93c39f8456134b50dd9e2dfb82",
-      "accepted": "2bbe12e1a6b7e69faf839d178e771162a9cf8b93c39f8456134b50dd9e2dfb82"
+      "accepted": "ea971c64f1e440bab138dcafb2f2432c4445856148f4284195d103e5849589f2"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
       "row": "c4b086f85a2035518fd539b76480f008a57c6147b19c178283a67dff393caa0b",
-      "accepted": "c4b086f85a2035518fd539b76480f008a57c6147b19c178283a67dff393caa0b"
+      "accepted": "c5518e98fa7ec712e115dcd6c2b293a88e389ebe79be5e8f53b71636dbf40836"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
@@ -705,7 +705,7 @@
     {
       "file": "scripts/marketplaceBatch/decode.ts",
       "row": "9d8b16a9e7739c9b6ba9cd57ce8660a588a2ad2eba1dcf16ae936866a4286248",
-      "accepted": "9d8b16a9e7739c9b6ba9cd57ce8660a588a2ad2eba1dcf16ae936866a4286248"
+      "accepted": "a82f4fb676354ed0308773d2334fb4f4f9a269b0ca4a32735f0bc60abdad9f26"
     },
     {
       "file": "scripts/marketplaceBatch/iccConvert.ts",

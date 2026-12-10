@@ -1,14 +1,16 @@
 {
-  "base": "c0e5143fd4d32595751d5eccdfe5a1cb3905bd06b34e572973ef265777d46252",
-  "accepted": "09107c9038397e9b5f8d4ff8bf3ae309e46973cf4a3fb0800ec8004d8d6d0909",
+  "base": "09107c9038397e9b5f8d4ff8bf3ae309e46973cf4a3fb0800ec8004d8d6d0909",
+  "accepted": "00ea7cc2eb24a35692d62f26426b0e147c70c1661c56e8b24e34bcaa3bcb012a",
   "declarations": [
     {
-      "lane": "revert-1cf8c05d1",
+      "lane": "w-decodeproxy",
       "files": [
-        "scripts/marketplaceBatch/decode.ts"
+        "scripts/marketplaceBatch/decode.ts",
+        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+        "src/lib/automation/project/jobs/projectMethodCandidate.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Automatic revert of 1cf8c05d1 (Merge branch cx/w-decodeproxy) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+      "kind": "equivalent",
+      "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device. Candidate checks now re-hash the current plane bytes instead of reusing pack-time digests: valid records validate identically, only mutated ones are newly refused, and no stored value changes."
     }
   ],
   "legacyIdentity": []
