@@ -1,14 +1,15 @@
 {
-  "base": "a120bd3d57a948f7c240ec65c464477a49a95535400c2bc6f9121bba9cc07974",
-  "accepted": "227faf469378dde86fd71ef341d84d167d0c7b4a32dcec04c8a6c8c14a9168ca",
+  "base": "227faf469378dde86fd71ef341d84d167d0c7b4a32dcec04c8a6c8c14a9168ca",
+  "accepted": "3834e9619d3c534a0506bfacce735f18189db5c5adab87e180d0abbb466b450b",
   "declarations": [
     {
-      "lane": "w13-nativereplay",
+      "lane": "w13-catfailures",
       "files": [
-        "src/lib/automation/generalImage/matteEdge.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/lib/marketplace/cornerGraphic.ts"
       ],
-      "kind": "equivalent",
-      "reason": "copyLayerEdgeReplay copies one new optional field (donorRegion) of a component-local replay. Only the competition's mixed speck-heal candidate sets it; a replay without the field is copied byte for byte as before, so no saved Look output or hold changes."
+      "kind": "identity-change",
+      "reason": "A saved Look now holds a photo as adjacent-text-or-marks when a flat corner badge left in the cleaned source is still drawn in the framed result; such photos were released before. Photos without a corner badge render the same bytes. The badge detector (cornerGraphic.ts) joins the covered files, since it now decides that hold."
     }
   ],
   "legacyIdentity": []

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bdcd6fe69b6244a7be3a732222fbb892bfa9cf41",
-  "editorRevision": "bdcd6fe69b6244a7be3a732222fbb892bfa9cf41",
+  "qualifiedBase": "326d4190e4ffa3de5a6d75581ce4b261c759cf3c",
+  "editorRevision": "326d4190e4ffa3de5a6d75581ce4b261c759cf3c",
   "files": [
     {
       "path": "index.html",
@@ -5861,8 +5861,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "d2cbe19fb2e7164b27c832f6f53aeb10964912ab09d8bcf4beef11a847d7eb75",
-      "bytes": 19165
+      "sha256": "db9ad5425d5565eba790909ea623cf031ed3b02b0ce166f13ed39767814b9ca6",
+      "bytes": 19207
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -5901,8 +5901,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "90f7ad576a925cf8410ca69ceedfd7c54b819af161f7498073720543468f3964",
-      "bytes": 110597
+      "sha256": "0e51649ac443e00ebbff9e69ee6bc8ae1e7ff833f4f8771f207adf2d187801f7",
+      "bytes": 111331
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -9171,8 +9171,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoMeasurements.ts",
-      "sha256": "6a54b8af095c278490f085eedd7b2d112542cf22b896cc38ec921daa7b56d343",
-      "bytes": 7958
+      "sha256": "b132be41d459e62719136323200e4fa3ffdcd18bc6ab14a0fe3549363863111c",
+      "bytes": 8161
     },
     {
       "path": "src/lib/library/projectPhotoNames.ts",
@@ -9338,6 +9338,11 @@
       "path": "src/lib/marketplace/contrastSubjectCutout.ts",
       "sha256": "fa8d90236315ed41314f065bbeb16c5184c1ab8800b55e2648cfdda5a4f33f6c",
       "bytes": 11648
+    },
+    {
+      "path": "src/lib/marketplace/cornerGraphic.ts",
+      "sha256": "643e154a268150d29104256ce0388f6eb7be5a0ef224ae7baedeb25f91c6c9d8",
+      "bytes": 5395
     },
     {
       "path": "src/lib/marketplace/cutoutDetails.ts",

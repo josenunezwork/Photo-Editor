@@ -1,11 +1,11 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 20,
+  "epoch": 21,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "row": "90f7ad576a925cf8410ca69ceedfd7c54b819af161f7498073720543468f3964",
-      "accepted": "90f7ad576a925cf8410ca69ceedfd7c54b819af161f7498073720543468f3964"
+      "row": "0e51649ac443e00ebbff9e69ee6bc8ae1e7ff833f4f8771f207adf2d187801f7",
+      "accepted": "0e51649ac443e00ebbff9e69ee6bc8ae1e7ff833f4f8771f207adf2d187801f7"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -184,7 +184,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "row": "314d90a3aecc1460e9093f2cf9c35895d0933c8a1bc78437a3c2a6ca56527437",
+      "row": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f",
       "accepted": "a827008283dfc3e393b4b7cea596e4a0039c41797f26364f744fbcbdc907dc6f"
     },
     {
@@ -224,7 +224,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/matteEdge.ts",
-      "row": "99fb808357ff267fca62d762035bc921f752749969bfc4aeb62c678c540ee0d7",
+      "row": "07d4be76b695b5bfcef1a0bff165296c282ab7a47140a96d011390821b52596d",
       "accepted": "07d4be76b695b5bfcef1a0bff165296c282ab7a47140a96d011390821b52596d"
     },
     {
@@ -756,6 +756,11 @@
       "file": "src/lib/marketplace/brandMarks.ts",
       "row": "31ee0a57f5a16ea8a3905fd2f94e54d7d1bd320aeb03dcbf9b0169cd8383d93b",
       "accepted": "31ee0a57f5a16ea8a3905fd2f94e54d7d1bd320aeb03dcbf9b0169cd8383d93b"
+    },
+    {
+      "file": "src/lib/marketplace/cornerGraphic.ts",
+      "row": "643e154a268150d29104256ce0388f6eb7be5a0ef224ae7baedeb25f91c6c9d8",
+      "accepted": "643e154a268150d29104256ce0388f6eb7be5a0ef224ae7baedeb25f91c6c9d8"
     },
     {
       "file": "src/lib/marketplace/maskSanity.ts",
