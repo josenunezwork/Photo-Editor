@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bcfb341626b0e0a5cb7baf566859605b200c05ff",
-  "editorRevision": "bcfb341626b0e0a5cb7baf566859605b200c05ff",
+  "qualifiedBase": "a883a4e241e0bd5c10d17f704f990a022558ca97",
+  "editorRevision": "a883a4e241e0bd5c10d17f704f990a022558ca97",
   "files": [
     {
       "path": "index.html",
@@ -17061,8 +17061,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "e57737736e9543f44badd592ebf5aed62f466383aa55f5e4242b0f7113281131",
-      "bytes": 220749
+      "sha256": "55cb979ef05b53d580bf8a4d76027a56cd3725f1db1da63a6b5119c5a51da603",
+      "bytes": 220984
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17351,8 +17351,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckSession.ts",
-      "sha256": "d733ec1add9dbdc699f0fd3a2b9422cc8f313b972e53cda694a7eb5aa44615ac",
-      "bytes": 832
+      "sha256": "0f08607db0c1201f25974eec2e0adb190a7b69a44b20527a162b35a7ce0d4b94",
+      "bytes": 1539
     },
     {
       "path": "src/ui/projects/catalogue-flow/catalogueCheckStripCopy.ts",
