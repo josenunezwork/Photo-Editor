@@ -218,6 +218,12 @@ interface InternalTileData {
   undoReceipt: AskSetUndoReceipt | null;
   originalProjectPhoto?: AskSetProjectLookSample;
   keptProjectLook?: AskSetProjectLookSettings;
+  /**
+   * The person's own Keep All choice for this photo, set only by their click on its box (toggleChecked). `false` means
+   * they unticked it: no other path (Retry, the set's settle pass, Undo, a follow-up, a point fix, the engine) may tick
+   * it again; commitTiles holds every tile to it. Only a fresh set (new internals) clears it.
+   */
+  personChecked?: boolean;
   engineController?: GeneralImageTaskController;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
@@ -348,6 +354,16 @@ const sameWords = (a: readonly string[], b: readonly string[]) => a.length === b
 function engineTaskIdleOnQuestion(controller: GeneralImageTaskController): boolean {
   const task = controller.getSnapshot();
   return task.phase === 'needs-input' && task.question !== null && task.activeRequest === null && !task.transitionPending;
+}
+
+/**
+ * An engine task with work of its own under way: a call out, a transition pending, or a phase that leads to the next
+ * call. The spend line keeps reading the ledger while any task is working (engineSpendLive).
+ */
+function engineTaskWorking(controller: GeneralImageTaskController): boolean {
+  const task = controller.getSnapshot();
+  return task.activeRequest !== null || task.transitionPending
+    || task.phase === 'planning' || task.phase === 'experimenting' || task.phase === 'reviewing' || task.phase === 'publishing';
 }
 
 function abortEngineRuns(runs: Set<AbortController>): void {
@@ -880,7 +896,10 @@ export function useAskSetController(options: {
   const tilesRef = useRef<readonly AskSetTileView[]>([]);
   const commitTiles = useCallback(
     (nextOrUpdater: readonly AskSetTileView[] | ((prev: readonly AskSetTileView[]) => readonly AskSetTileView[])) => {
-      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(tilesRef.current) : nextOrUpdater;
+      const proposed = typeof nextOrUpdater === 'function' ? nextOrUpdater(tilesRef.current) : nextOrUpdater;
+      // The one place every path's tick lands: a photo the person unticked stays unticked (personChecked).
+      const unticked = (tile: AskSetTileView) => tile.checked && internalMapRef.current.get(tile.id)?.personChecked === false;
+      const next = proposed.some(unticked) ? proposed.map(tile => unticked(tile) ? { ...tile, checked: false } : tile) : proposed;
       tilesRef.current = next;
       setTiles(next);
       return next;
@@ -994,6 +1013,25 @@ export function useAskSetController(options: {
   /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it. */
   const engineAssignmentRef = useRef<{ readonly epoch: number; readonly limits: string; readonly id: string } | null>(null);
   const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
+  /**
+   * The tasks each live Run owns, one set per Run. A Run's catch, abort and finally act only on the tasks in its own
+   * set; endEngineTasks takes a task it keeps (idle on the person's question) out of every set, so from then on no
+   * Run stops it.
+   */
+  const engineRunOwnedRef = useRef(new Set<Set<GeneralImageTaskController>>());
+  /**
+   * Where the spend line reads the set's ledger: the latest Run's worker and the set's assignment, fenced by
+   * enginePollFenceRef. ensureEngineSpendPoll reads it while any task on the assignment is live (engineSpendLive),
+   * so a paid answer sent after the Run ended (or after Stop) still shows on the line.
+   */
+  const engineSpendSourceRef = useRef<{
+    readonly fence: number;
+    readonly assignmentId: string;
+    readonly spendLedger: ((assignmentId: string, signal: AbortSignal) => Promise<{
+      readonly ledgerState?: string; readonly assignment?: GeneralImageSpendLedgerSnapshot | null;
+    }>) | undefined;
+    polling: boolean;
+  } | null>(null);
   /** Photos whose answer to an engine question is being sent: in flight, so Stop stops them. */
   const engineRepliesInFlightRef = useRef(new Set<string>());
   const engineSourceGateRef = useRef<Promise<void>>(Promise.resolve());
@@ -1162,33 +1200,33 @@ export function useAskSetController(options: {
   }, [abortPrepRetries, isTileFrozen, judgementOf, markDraftNotUpdated, markPreparing]);
 
   /**
-   * Stops the set's engine work in flight: every Run's dispatch, and every task with a call in flight. Stop calls it,
-   * and so does a new set's or scope's lifecycle moment, so nothing of the old set's engine work goes on while the new
-   * set is read (no paid call, capture or ledger check waits for it to end). A task idle on the person's question
-   * (engineTaskIdleOnQuestion) is not in flight: it keeps its task, controller and question, which the person paid
-   * for, and stays answerable, so a cancelled new set brings it back and nothing is proposed or captured again. A
-   * photo whose stopped task left nothing to keep goes back to waiting for the engine, detached from that task: the
-   * next Run sends it again on the set's assignment and spend line, which stay until a new set's tiles replace the
-   * set (tearDownReplacedSet). A stopped task stays in engineControllersRef until then, so its stop settles and
-   * teardown disposes it.
+   * The one way the set's engine tasks are ended, by Stop, a new set's lifecycle moment (stopEngineWork, all tasks)
+   * and a Run's own catch (only the tasks that Run owns). Ownership is explicit:
+   * - A task idle on the person's question (engineTaskIdleOnQuestion) with no answer being sent is not in flight. It
+   *   is kept: its task, controller, own abort and question stay, which the person paid for, and it stays answerable.
+   *   It leaves every Run's ownership (engineRunOwnedRef) here, so no Run's catch, abort or finally stops it later.
+   * - Every other task is stopped and its own abort aborted. A photo whose stopped task left nothing to keep (still
+   *   waiting for the engine, no candidate) goes back to waiting, detached from that task, with `releasedNote`: the
+   *   next Run sends it again on the set's assignment and spend line. Its stopped task stays in engineControllersRef
+   *   until a new set's tiles replace the set (tearDownReplacedSet), so its stop settles and teardown disposes it.
    */
-  const stopEngineWork = useCallback(() => {
-    abortEngineRuns(engineAbortsRef.current);
-    const idle = new Set<GeneralImageTaskController>();
+  const endEngineTasks = useCallback((controllers: ReadonlySet<GeneralImageTaskController>, releasedNote: string = COPY.noteWaitingForEngine) => {
+    const kept = new Set<GeneralImageTaskController>();
     for (const tile of tilesRef.current) {
-      const internal = internalMapRef.current.get(tile.id);
-      const controller = internal?.engineController;
-      if (internal && controller && engineTaskIdleOnQuestion(controller) && !engineRepliesInFlightRef.current.has(tile.id)) idle.add(controller);
+      const controller = internalMapRef.current.get(tile.id)?.engineController;
+      if (controller && controllers.has(controller) && engineTaskIdleOnQuestion(controller) && !engineRepliesInFlightRef.current.has(tile.id)) kept.add(controller);
     }
-    for (const controller of engineControllersRef.current) if (!idle.has(controller)) controller.stop();
+    for (const owned of engineRunOwnedRef.current) for (const controller of kept) owned.delete(controller);
+    const stopped = new Set([...controllers].filter(controller => !kept.has(controller)));
+    for (const controller of stopped) controller.stop();
     for (const internal of internalMapRef.current.values()) {
-      if (internal.engineController && !idle.has(internal.engineController)) internal.engineAbort?.abort();
+      if (internal.engineController && stopped.has(internal.engineController)) internal.engineAbort?.abort();
     }
     const released = new Set<string>();
     for (const tile of tilesRef.current) {
       const internal = internalMapRef.current.get(tile.id);
       const controller = internal?.engineController;
-      if (!internal || !controller || idle.has(controller) || tile.status !== 'needs-engine' || controller.getSnapshot().candidates.length > 0) continue;
+      if (!internal || !controller || !stopped.has(controller) || tile.status !== 'needs-engine' || controller.getSnapshot().candidates.length > 0) continue;
       internal.engineController = undefined;
       internal.engineAbort = undefined;
       internal.refreshEngineTile = undefined;
@@ -1197,10 +1235,57 @@ export function useAskSetController(options: {
     }
     if (!released.size) return;
     commitTiles(tiles => tiles.map(tile => released.has(tile.id) && tile.status === 'needs-engine' ? {
-      ...tile, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, note: COPY.noteWaitingForEngine,
+      ...tile, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, note: releasedNote,
     } : tile));
     setEngineStarted(false);
   }, [commitTiles]);
+
+  /**
+   * Stops the set's engine work in flight: every Run's dispatch, and every task with a call in flight. Stop calls it,
+   * and so does a new set's or scope's lifecycle moment, so nothing of the old set's engine work goes on while the new
+   * set is read (no paid call, capture or ledger check waits for it to end). endEngineTasks keeps a task idle on the
+   * person's question, so a cancelled new set brings it back still answerable and nothing is proposed or captured
+   * again; the set's assignment and spend line stay until a new set's tiles replace the set.
+   */
+  const stopEngineWork = useCallback(() => {
+    abortEngineRuns(engineAbortsRef.current);
+    endEngineTasks(engineControllersRef.current);
+  }, [endEngineTasks]);
+
+  /** Whether any task on the set's assignment may still be charged: a Run dispatching, an answer out, a task working. */
+  const engineSpendLive = useCallback(() => engineRunActiveRef.current || engineRepliesRunningRef.current > 0
+    || [...engineControllersRef.current].some(engineTaskWorking), []);
+
+  /**
+   * Keeps the spend line reading the set's ledger while any task on the assignment is live. It stops only after a read
+   * that began when nothing was live and found nothing held, so the line ends on what was charged last. A Run starts
+   * it, and so does every answer to an engine question, Run or no Run.
+   */
+  const ensureEngineSpendPoll = useCallback(() => {
+    const source = engineSpendSourceRef.current;
+    if (!source || source.polling) return;
+    const fenced = () => enginePollFenceRef.current !== source.fence || engineSpendSourceRef.current !== source;
+    if (fenced()) return;
+    source.polling = true;
+    const tick = async () => {
+      const done = () => { source.polling = false; };
+      if (fenced()) return done();
+      if (!source.spendLedger) { setEngineSpendUnavailable(true); return done(); }
+      const liveBefore = engineSpendLive();
+      try {
+        const response = await source.spendLedger(source.assignmentId, new AbortController().signal);
+        if (fenced()) return done();
+        if (response.ledgerState && response.ledgerState !== 'ready') { setEngineSpendUnavailable(true); return done(); }
+        if (response.assignment) setEngineSpend(response.assignment);
+        if (!liveBefore && !engineSpendLive() && (!response.assignment || response.assignment.heldMicros === 0)) return done();
+      } catch {
+        if (!fenced()) setEngineSpendUnavailable(true);
+        return done();
+      }
+      setTimeout(() => { void tick(); }, 500);
+    };
+    void tick();
+  }, [engineSpendLive]);
 
   /**
    * The one place a new set tears the old one down: called only at the commit point, when the new set's tiles
@@ -1445,7 +1530,9 @@ export function useAskSetController(options: {
     const abort = new AbortController();
     engineAbortsRef.current.add(abort);
     engineRunActiveRef.current = true;
+    // The tasks this Run owns; endEngineTasks takes out any it keeps, and the Run's catch ends only what is left.
     const runControllers = new Set<GeneralImageTaskController>();
+    engineRunOwnedRef.current.add(runControllers);
     // The engine's own fence: only the commit point (tearDownReplacedSet), close and retire move it. A new set's
     // lifecycle moment fences the old set's edits (reviewRevisionRef), never its engine state.
     const witnessCurrent = () => engineValidityEpochRef.current === engineValidityEpoch;
@@ -1454,7 +1541,6 @@ export function useAskSetController(options: {
       return !abort.signal.aborted && witnessCurrent() && generalImageSessionSetup.get() === setup
         && Boolean(workerStatus && askSetEngineConsentKey(setup, workerStatus) === consentKey);
     };
-    let running = true;
     try {
       const { createGeneralImageWorkerClient } = await import('@/lib/automation/generalImage/client');
       const { createGeneralImageTaskController } = await import('@/automationRuntime/generalImage/generalImageTaskController');
@@ -1481,18 +1567,8 @@ export function useAskSetController(options: {
       setEngineStarted(true);
       if (!reuseAssignment) setEngineSpend(null);
       setEngineSpendUnavailable(false);
-      const poll = async () => {
-        if (enginePollFenceRef.current !== pollFence) return;
-        if (!worker.spendLedger) { setEngineSpendUnavailable(true); return; }
-        try {
-          const response = await worker.spendLedger(assignmentId, new AbortController().signal);
-          if (enginePollFenceRef.current !== pollFence) return;
-          if (response.ledgerState && response.ledgerState !== 'ready') { setEngineSpendUnavailable(true); return; }
-          if (response.assignment) setEngineSpend(response.assignment);
-          if ((!running && abort.signal.aborted) && (!response.assignment || response.assignment.heldMicros === 0)) return;
-        } catch { if (enginePollFenceRef.current === pollFence) setEngineSpendUnavailable(true); return; }
-        setTimeout(() => { void poll(); }, 500);
-      };
+      engineSpendSourceRef.current = { fence: pollFence, assignmentId, polling: false,
+        spendLedger: worker.spendLedger ? (id, signal) => worker.spendLedger!(id, signal) : undefined };
       const status = await worker.status(abort.signal);
       const gateStatus = await worker.deliveryGateStatus?.(abort.signal);
       if (!current()) return;
@@ -1523,7 +1599,7 @@ export function useAskSetController(options: {
         return;
       }
       let next = 0;
-      void poll();
+      ensureEngineSpendPoll();
       await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, async () => {
         while (current()) {
           const tile = targets[next++];
@@ -1775,7 +1851,8 @@ export function useAskSetController(options: {
         }
       }));
     } catch {
-      if (current()) {
+      const live = current();
+      if (live) {
         setEngineSpendUnavailable(true);
         // Only this run's photos say the batch stopped; a task an earlier run left open keeps its own question.
         commitTiles(existing => existing.map(item => item.status === 'needs-engine' && targets.some(tile => tile.id === item.id)
@@ -1783,14 +1860,16 @@ export function useAskSetController(options: {
         if (engineControllersRef.current.size === 0) setEngineStarted(false);
       }
       abort.abort();
-      for (const controller of runControllers) controller.stop();
+      // Only the tasks this Run still owns: a task Stop or a new set kept is no longer in runControllers. A task of
+      // this Run idle on its paid question is kept here too; the others are stopped and their photos sent back.
+      endEngineTasks(runControllers, live ? COPY.engineBatchUnavailable : COPY.noteWaitingForEngine);
     } finally {
-      running = false;
+      engineRunOwnedRef.current.delete(runControllers);
       engineRunActiveRef.current = false;
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [commitTiles, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
+  }, [commitTiles, endEngineTasks, ensureEngineSpendPoll, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
@@ -2544,6 +2623,8 @@ export function useAskSetController(options: {
             ...preserved.internal,
             // Its Keep belongs to the old set's log; on the new set it is no "undo that" target.
             keptSeq: undefined,
+            // A fresh set starts from no choice of the person's.
+            personChecked: undefined,
             id: entry.id,
             ordinal,
             name: entry.name,
@@ -3626,6 +3707,8 @@ export function useAskSetController(options: {
     const before = tilesRef.current.find(tile => tile.id === tileId);
     if (checked && before?.skipped && !isTileFrozen(tileId) && canKeepSetTile({ ...before, skipped: false })) {
       followUpStateRef.current = { ...followUpStateRef.current, lastFocusedOrdinals: [before.ordinal] };
+      const internal = internalMapRef.current.get(tileId);
+      if (internal) internal.personChecked = true;
       unskipTiles([tileId], 'include', () => true);
       return;
     }
@@ -3637,6 +3720,8 @@ export function useAskSetController(options: {
           ...followUpStateRef.current,
           lastFocusedOrdinals: [tile.ordinal],
         };
+        const internal = internalMapRef.current.get(tile.id);
+        if (internal) internal.personChecked = checked;
         return { ...tile, checked };
       }),
     );
@@ -4547,6 +4632,8 @@ export function useAskSetController(options: {
       const latest = controller.getSnapshot();
       if (latest.phase !== 'needs-input' || latest.taskId !== requested.taskId || latest.intentRevision !== requested.intentRevision
         || latest.question?.text !== question.text || Boolean(latest.question.canAuthorizeWholePhoto) !== Boolean(question.canAuthorizeWholePhoto)) return;
+      // The answer is a paid call on the set's assignment: the spend line follows it until the task settles.
+      ensureEngineSpendPoll();
       if (answer !== null) await controller.answer(answer);
       else await controller.authorizeWholePhoto?.();
     } catch {
