@@ -15,6 +15,17 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** The look keeps the photos' own size: the person reads it as "no resizing", not as a big number. */
   originalSize: (width: number, height: number) => `Original size (${width} × ${height} px)`,
   margin: (percent: number) => `${percent}% margin`,
+  /** The plain-words line names the shape, not the pixels; the exact size and margin sit under Details. */
+  plainSquare: 'Square',
+  plainPortrait: 'Portrait',
+  plainLandscape: 'Landscape',
+  plainOriginalSize: 'Original size',
+  /** `margin` is the share of each side left empty, so 0.075 leaves the product about 85% of the frame. */
+  plainFill: (margin: number) => margin <= 0.1 ? 'Product fills most of the frame'
+    : margin <= 0.2 ? 'Product with room around it' : 'Product with plenty of room around it',
+  details: 'Details',
+  /** The After frame while its sample is still being made: the photo shows, dimmed, until the result arrives. */
+  afterWorking: (name: string) => `${name} after, being made`,
   shadowRemoved: 'shadow removed',
   shadowAdded: 'soft shadow',
   logoRemoved: 'corner logos removed',

@@ -17,6 +17,7 @@ import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { projectTileEnergyTints } from './projectTileEnergy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
+import { useProjectReadyDraft } from './useProjectPhotoLookStates';
 
 /**
  * What a tile asks of the project view when a person acts on it. The view hands every tile the same ref and
@@ -144,6 +145,16 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
 
 const TILE_WORKING_ENERGY = energyView('working');
 
+/** The corner word over a run's prepared result, and what it says while the original is held up. */
+export const TILE_DRAFT_COPY = {
+  draft: 'Draft',
+  original: 'Original',
+  holdHint: 'Hold to see the original',
+} as const;
+
+/** A press held this long shows the original under a draft; a shorter one is an ordinary click. */
+const PEEK_HOLD_MS = 220;
+
 /**
  * The light around a photo while a Look run makes it. Mounted only on working tiles, so a grid of hundreds
  * animates only the few being made; it sits beside the thumbnail box (which clips) and covers no pixel of it.
@@ -170,6 +181,18 @@ function ProjectGridTileView({
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const runState = useProjectRunTileState(projectId, ref.id);
+  // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
+  const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
+  // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
+  const sawRun = useRef(false);
+  if (runState === 'waiting' || runState === 'working') sawRun.current = true;
+  const [peeking, setPeeking] = useState(false);
+  const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
+  const endHold = () => {
+    if (hold.current.timer !== null) window.clearTimeout(hold.current.timer);
+    hold.current.timer = null;
+    setPeeking(false);
+  };
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
@@ -192,20 +215,33 @@ function ProjectGridTileView({
       <div className={'relative w-full overflow-hidden rounded-lg bg-panel ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
-          tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
+          tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
+          onPointerDown={event => {
+            hold.current.engaged = false;
+            if (!draft || event.button !== 0) return;
+            hold.current.timer = window.setTimeout(() => { hold.current = { timer: null, engaged: true }; setPeeking(true); }, PEEK_HOLD_MS);
+          }}
+          onPointerUp={endHold} onPointerLeave={endHold} onPointerCancel={endHold}
           onFocus={event => call(actions => actions.focus(ref.id, event.currentTarget))}
           onBlur={event => call(actions => actions.blur(event))}
           onKeyDown={event => call(actions => actions.keyDown(event, ref))}
-          onClick={event => call(actions => actions.activate(ref, event))}
+          onClick={event => {
+            // The click that ends a held peek is not a selection.
+            if (hold.current.engaged) { hold.current.engaged = false; return; }
+            call(actions => actions.activate(ref, event));
+          }}
           onDoubleClick={event => {
             const opener = event.currentTarget;
             if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
           }}>
-          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
+          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking} />
         </button>
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
           className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
+        {draft ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
+          + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge={peeking ? 'original' : 'draft'}>
+          {peeking ? TILE_DRAFT_COPY.original : TILE_DRAFT_COPY.draft}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
