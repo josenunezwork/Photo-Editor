@@ -3521,7 +3521,9 @@ describe('measured paid removal before review', () => {
       expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' || mode === 'clean runner-up' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
       if (mode === 'rescue') {
-        expect(partialCenterValues).toEqual([65]);
+        // The local draft's step, then the same draft shown once while the paid call runs (paidWaitDraft); the paid
+        // render's own steps stay hidden until it wins its comparison.
+        expect(partialCenterValues).toEqual([65, 65]);
         expect(events.filter(event => event === 'repair')).toHaveLength(0);
         let previous: LayerProgram = {
           ...outcome.program!,
