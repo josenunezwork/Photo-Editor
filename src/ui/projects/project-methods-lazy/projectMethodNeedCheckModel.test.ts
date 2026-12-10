@@ -6,12 +6,14 @@ import { groupDecisionRowKey, type GroupDecisionRecord } from './projectMethodGr
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
+import { photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
 import {
   canRetryNeedCheckCutout,
   classifyNeedCheckRow,
   formatNeedCheckCsv,
   groupNeedCheckRows,
   needCheckCardDetail,
+  needCheckPlainBackground,
   needCheckRowDistance,
   splitNeedCheckDecisions,
 } from './projectMethodNeedCheckModel';
@@ -71,6 +73,56 @@ describe('projectMethodNeedCheckModel', () => {
     ]) {
       expect(canRetryNeedCheckCutout({ ...held, failure: { failures } })).toBe(false);
     }
+  });
+  it('offers the point fix for a person-or-animal flag only on a measured plain backdrop', () => {
+    const photo = (method: 'plain-background' | 'local-segmentation' | null, kind: 'snapshot' | 'handle' = 'snapshot'): LibraryDocumentRef => {
+      const ref: LibraryDocumentRef = {
+        id: 'p', title: 'Locker', width: 600, height: 400, layerCount: 1, thumbnail: null, addedAt: 1,
+        source: kind === 'snapshot' ? { kind: 'snapshot', tileDocumentId: 'tile-p' } : { kind: 'handle', handle: { name: 'p.jpg' } as FileSystemFileHandle },
+      };
+      const key = photoMeasurementSourceKey(ref);
+      return { ...ref, photoMeasurements: { sourceKey: key, fileKey: key, evidence: {
+        version: 1, width: 600, height: 400, sharpness: 1, sharpnessRegion: 'subject', noise: 1, hash: '0123456789abcdef',
+        exposure: { mean: 0.5, median: 0.5, highlightsClipped: 0, shadowsClipped: 0 },
+        colourCast: { red: 0, green: 0, blue: 0, strength: 0 },
+        subject: method ? { area: 0.3, x: 0.5, y: 0.5, method } : null,
+      } } } as LibraryDocumentRef;
+    };
+    expect(needCheckPlainBackground(photo('plain-background'))).toBe(true);
+    expect(needCheckPlainBackground(photo('local-segmentation'))).toBe(false);
+    expect(needCheckPlainBackground(photo(null))).toBe(false);
+    expect(needCheckPlainBackground(photo('plain-background', 'handle'))).toBe(false);
+    expect(needCheckPlainBackground({ ...photo('plain-background'), addedAt: 2 })).toBe(false);
+    expect(needCheckPlainBackground(undefined)).toBe(false);
+
+    for (const failures of [['person-or-animal'], ['not-separated; person-or-animal'], ['low-contrast; person-or-animal']]) {
+      const held = checkRow(0, 'p', { failure: { failures, subjectRoute: 'sam31-text' } });
+      expect(canRetryNeedCheckCutout(held, true), failures[0]).toBe(true);
+      // A busy or unmeasured photo keeps the refusal: it is a lifestyle photo to set aside.
+      expect(canRetryNeedCheckCutout(held), failures[0]).toBe(false);
+      expect(canRetryNeedCheckCutout(held, false), failures[0]).toBe(false);
+      expect(canRetryNeedCheckCutout({ ...held, failure: { failures, subjectRoute: 'busy-scene' } }, true)).toBe(false);
+    }
+    // Other holds the person flag rides along with still need their own review action.
+    for (const failures of [['cropped-at-source-frame; person-or-animal'], ['person-or-animal', 'margin-text'], ['incomplete-pair']]) {
+      expect(canRetryNeedCheckCutout(checkRow(0, 'p', { failure: { failures } }), true)).toBe(false);
+    }
+    // The backdrop only gates the person flag: other point holds are offered as before.
+    expect(canRetryNeedCheckCutout(checkRow(0, 'p', { failure: { failures: ['more-than-one-product'] } }), false)).toBe(true);
+
+    const groups = groupNeedCheckRows([checkRow(0, 'p', { reason: projectMethodReasonText(['person-or-animal']),
+      failure: { failures: ['person-or-animal'], subjectRoute: 'sam31-text' } })]);
+    expect(groups[0]!.kind).toBe('person-or-animal');
+    const csvStep = (ref: LibraryDocumentRef) => formatNeedCheckCsv(groups, new Map([['p', ref]]), true).split('\r\n')[1]!.split(',').at(-1);
+    expect(csvStep(photo('plain-background'))).toBe(PROJECT_METHOD_REVIEW_COPY.pointCutout);
+    expect(csvStep(photo('local-segmentation'))).not.toBe(PROJECT_METHOD_REVIEW_COPY.pointCutout);
+  });
+
+  it('words the person-or-animal hold as a possibility and names the click fix', () => {
+    expect(projectMethodReasonText(['person-or-animal'])).toBe('This may show a person or animal.');
+    expect(PROJECT_METHOD_NEED_CHECK_GROUPS['person-or-animal'].title).toBe('May show a person or animal');
+    expect(PROJECT_METHOD_NEED_CHECK_GROUPS['person-or-animal'].fix).toMatch(/^On a plain background, click the product to keep it\./);
+    expect(projectMethodReasonText(['person-or-animal'])).not.toMatch(/was found/);
   });
   it('groups mixed shop reasons largest-first, keeps single-photo groups, and orders size near-misses first', async () => {
     const version = await handBuiltMethodVersion({
