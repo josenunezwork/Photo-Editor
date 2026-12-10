@@ -242,6 +242,11 @@ export function cloneLayerForest(
       name: layer.id === renamedLayerId && requestedName?.trim()
         ? requestedName.trim()
         : rootNames.get(layer.id) ?? layer.name,
+      // A copy owns its adjustments and styles under fresh ids. Sharing the source's arrays
+      // repeats every id, and the .gimpshop reader refuses a manifest with a repeated effect or
+      // style id: the saved project would never open again. Empty lists stay shared.
+      effects: layer.effects.length > 0 ? layer.effects.map((effect) => ({ ...effect, id: createId('node') })) : layer.effects,
+      styles: layer.styles.length > 0 ? layer.styles.map((style) => ({ ...style, id: createId('style') })) : layer.styles,
     };
   });
 

@@ -147,6 +147,25 @@ describe('manual layer duplication', () => {
     expect(useEditorStore.getState().activeEditTarget?.layerId).toBe(useEditorStore.getState().activeLayerId);
   });
 
+  it('recognises its own copy of an adjusted, styled layer, whose effect and style ids are fresh', () => {
+    const source = {
+      ...createRasterLayer({ name: 'Product', width: 8, height: 8 }),
+      effects: [{ id: 'node-source', type: 'posterize' as const, params: { levels: 5 }, enabled: true, opacity: 1 }],
+      styles: [{ id: 'style-source', type: 'stroke' as const, enabled: true, params: { width: 2 } }],
+    };
+    useEditorStore.getState().setDocument(createDocument({ name: 'Scene', width: 8, height: 8, layers: [source], activeLayerId: source.id }));
+    const { result } = renderHook(useLayerDuplicateWorkflow);
+    act(() => result.current.begin({ options: true }));
+    const visit = result.current.review!.admission.visit;
+    act(() => result.current.confirm(visit, inspectLayerDuplicateSettlement));
+    const layers = useEditorStore.getState().document!.layers;
+    expect(layers).toHaveLength(2);
+    expect(layers[1]!.effects[0]).toEqual({ ...source.effects[0], id: expect.not.stringMatching(/^node-source$/) });
+    expect(layers[1]!.styles[0]).toEqual({ ...source.styles[0], id: expect.not.stringMatching(/^style-source$/) });
+    // An unrecognised publication keeps the review open as "uncertain".
+    expect(result.current.review).toBeNull();
+  });
+
   it('keeps optional naming reachable without changing the ordinary action', () => {
     const { result } = setup();
     act(() => result.current.begin({ options: true }));

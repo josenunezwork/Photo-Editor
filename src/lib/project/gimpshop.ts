@@ -39,7 +39,7 @@ import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
-import { validateProjectDimension } from '@/lib/dimensions';
+import { MAX_PROJECT_DIMENSION, validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';
 import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import {
@@ -50,6 +50,7 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
+import { reissueRepeatedEntryIds } from './projectEntryIds';
 
 const PROJECT_FORMAT = 'gimpshop-web';
 
@@ -123,6 +124,8 @@ const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
 ]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
+/** Save-time refusal for a document whose non-pixel description cannot fit a readable project file. */
+export const PROJECT_MANIFEST_TOO_LARGE_MESSAGE = 'This document has too much text, path and note data to save as a project it could open again. Shorten or remove some notes, text or paths, then save again.';
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
 const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
 const LUT_ASSET_PREFIX = 'luts/';
@@ -452,7 +455,19 @@ export async function createGimpshopArchive({
     layers: layerManifests,
   };
 
-  files[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
+  // The reader refuses a manifest over MAX_PROJECT_MANIFEST_BYTES, so the writer must never
+  // produce one: that file would save without complaint and then not open. Indentation is most of
+  // a large manifest, so one that only overflows when pretty-printed is written compact (the
+  // reader does not care); one that overflows either way is refused here, while the document is
+  // still open and can be saved another way.
+  let manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
+  if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
+    manifestBytes = strToU8(JSON.stringify(manifest));
+  }
+  if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
+    throw new Error(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+  }
+  files[MANIFEST_PATH] = manifestBytes;
   return zipSync(files, { level: 6 });
 }
 
@@ -681,8 +696,8 @@ function parseManifest(value: unknown): GimpshopManifest {
   const width = projectDimension(documentRecord.width, 'document.width');
   const height = projectDimension(documentRecord.height, 'document.height');
 
-  const parsedLayers = layersValue.map(parseLayerManifest);
-  assertUniqueManifestIds(parsedLayers);
+  const parsedLayers = reissueRepeatedEntryIds(layersValue.map(parseLayerManifest));
+  assertUniqueLayerIds(parsedLayers);
   const normalizedLayerMetadata = normalizeLayerClipping(parsedLayers);
   const layers = parsedLayers.map((layer, index) => ({
     ...layer,
@@ -707,7 +722,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
-      name: requiredString(documentRecord.name, 'document.name'),
+      name: documentRecord.name === '' ? 'Untitled' : requiredString(documentRecord.name, 'document.name'),
       width,
       height,
       dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
@@ -872,10 +887,14 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
-  const size = parseSize(record.size);
-  const sourceSize = record.sourceSize === undefined || record.sourceSize === null
-    ? size
-    : parseSize(record.sourceSize);
+  // A raster's `size` is its displayed geometry and is deliberately exact: scaling a layer to 50 %
+  // of an odd width, or past the canvas limit, is an ordinary edit. Only `sourceSize` names an
+  // allocation, so only it must be whole pixels within the limit. Demanding that of `size` too
+  // refused projects this app had just saved. A layer without `sourceSize` (pre-source-geometry
+  // archives, groups, adjustments) allocates from `size`, which therefore stays strict there.
+  const hasSourceSize = record.sourceSize !== undefined && record.sourceSize !== null;
+  const size = type === 'raster' && hasSourceSize ? parseDisplaySize(record.size) : parseSize(record.size);
+  const sourceSize = hasSourceSize ? parseSize(record.sourceSize) : size;
   const sourceProvenance = type === 'raster'
     ? parseRasterSourceProvenance(record.sourceProvenance)
     : undefined;
@@ -886,7 +905,8 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
 
   return {
     id: requiredString(record.id, 'layer.id'),
-    name: requiredString(record.name, 'layer.name'),
+    // An empty name is a saved state (an imported stack may carry one), not damage.
+    name: record.name === '' ? 'Layer' : requiredString(record.name, 'layer.name'),
     type,
     visible: booleanValue(record.visible, true),
     locked: booleanValue(record.locked, false),
@@ -1079,6 +1099,17 @@ function parseSize(value: unknown): Size {
   };
 }
 
+/** Display geometry may be fractional or past the canvas limit, but a file cannot ask for 1e300 px. */
+function parseDisplaySize(value: unknown): Size {
+  const record = expectRecord(value, 'size');
+  const bounded = (side: unknown, label: string) => {
+    const length = positiveNumber(side, label);
+    if (length > MAX_PROJECT_DIMENSION * 16) throw new Error(`${label} exceeds 16 times the maximum supported size of ${String(MAX_PROJECT_DIMENSION)}px.`);
+    return length;
+  };
+  return { w: bounded(record.w, 'size.w'), h: bounded(record.h, 'size.h') };
+}
+
 function parseBounds(value: unknown): SelectionBounds | null {
   if (value === null || value === undefined) {
     return null;
@@ -1163,21 +1194,11 @@ function colorSettingsWithEmbeddedByteLength(
   };
 }
 
-function assertUniqueManifestIds(layers: readonly GimpshopLayerManifest[]): void {
+function assertUniqueLayerIds(layers: readonly GimpshopLayerManifest[]): void {
   const layerIds = new Set<string>();
-  const effectIds = new Set<string>();
-  const styleIds = new Set<string>();
 
   for (const layer of layers) {
     assertUniqueProjectId(layer.id, layerIds, 'layer');
-
-    for (const effect of layer.effects) {
-      assertUniqueProjectId(effect.id, effectIds, 'effect');
-    }
-
-    for (const style of layer.styles) {
-      assertUniqueProjectId(style.id, styleIds, 'layer style');
-    }
   }
 }
 
