@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 
@@ -16,6 +16,8 @@ export interface ProjectMethodReviewMoreItem {
   /** A Meta line under the label; it also describes the item. */
   readonly help?: string;
   readonly disabled?: boolean;
+  /** Present for an on/off item: renders as a checkbox item with a check mark when on. */
+  readonly checked?: boolean;
   readonly hook: Readonly<Record<`data-${string}`, string>>;
   readonly onSelect: () => void;
 }
@@ -32,10 +34,18 @@ export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonl
       <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30" side="top" sideOffset={6}>
         {items.map(item => {
           const helpId = item.help ? `method-review-more-${item.key}-help` : undefined;
+          const help = item.help ? <span className="text-[11px] text-secondary" id={helpId}>{item.help}</span> : null;
+          if (item.checked !== undefined) {
+            return <DropdownMenu.CheckboxItem {...item.hook} aria-describedby={helpId} aria-label={item.help ? item.label : undefined} checked={item.checked}
+              className={ITEM} disabled={item.disabled} key={item.key} onSelect={item.onSelect}>
+              <span className="flex items-center gap-1.5">{item.label}{item.checked ? <Check aria-hidden="true" className="h-3 w-3 text-accent" /> : null}</span>
+              {help}
+            </DropdownMenu.CheckboxItem>;
+          }
           return <DropdownMenu.Item {...item.hook} aria-describedby={helpId} aria-label={item.help ? item.label : undefined} className={ITEM}
             disabled={item.disabled} key={item.key} onSelect={item.onSelect}>
             <span>{item.label}</span>
-            {item.help ? <span className="text-[11px] text-secondary" id={helpId}>{item.help}</span> : null}
+            {help}
           </DropdownMenu.Item>;
         })}
       </DropdownMenu.Content>
