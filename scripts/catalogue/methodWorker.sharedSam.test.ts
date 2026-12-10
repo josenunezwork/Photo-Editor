@@ -42,6 +42,7 @@ vi.mock('../generalImageWorker/sam31Runner', async importOriginal => {
 
 import { localMethodFixture } from '@/test/localMethodFixture';
 import { METHOD_SAM_VERSION, type MethodSamRequest } from '@/lib/automation/generalImage/methodSamProtocol';
+import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import { openCatalogueSubjectSupport } from './localMethod';
 import { methodSubjectAdmission } from './methodSubjectAdmission';
 import {
@@ -264,4 +265,30 @@ it('gives each four workers their own shared child, so a fifth photo does not sp
     expect(opened).toBe(1);
   } finally { await segmenters.close(); }
   expect(closed).toBe(1);
+});
+
+/** A SAM 3.1 stand-in that answers after `ms` and stops when its signal aborts, as the runner does. */
+function slowPort(ms: number): MethodSamPort {
+  return {
+    segment: (request, signal) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve({ version: METHOD_SAM_VERSION, requestId: request.requestId, masks: [] } as never), ms);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('sam31-cancelled')); }, { once: true });
+    }),
+  };
+}
+/** The signal methodLocalSam gives a photo's requests: its own budget clock unless the port times the budget. */
+const photoSignal = (port: MethodSamPort, budgetMs: number) => port.timesBudget ? new AbortController().signal : AbortSignal.timeout(budgetMs);
+
+it('does not spend a photo\'s SAM budget while it waits behind other photos for the shared child', async () => {
+  // Three photos in one queue, 50 ms of SAM work each, an 80 ms budget: the third waits 100 ms before its turn.
+  const shared = shareMethodSegmenter(slowPort(50), undefined, 80);
+  const answers = ['first', 'second', 'third'].map(photo => shared.segment(samRequest(photo, photo), photoSignal(shared, 80)));
+  expect((await Promise.all(answers)).map(response => response.requestId)).toEqual(['method-first', 'method-second', 'method-third']);
+});
+
+it('still cancels a photo whose own SAM 3.1 requests run past its budget', async () => {
+  const shared = shareMethodSegmenter(slowPort(50), undefined, 80);
+  const signal = photoSignal(shared, 80);
+  await expect(shared.segment(samRequest('one', 'p'), signal)).resolves.toMatchObject({ requestId: 'method-one' });
+  await expect(shared.segment(samRequest('two', 'p'), signal)).rejects.toThrow('sam31-cancelled');
 });

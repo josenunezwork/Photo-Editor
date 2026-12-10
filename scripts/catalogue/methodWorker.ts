@@ -17,7 +17,7 @@ import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecut
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
-import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 
 interface MethodWorkContext {
@@ -274,9 +274,23 @@ const SHARED_SEGMENTER_PHOTO_HOLD_MS = 250;
  * request for the photo the child has just answered goes first, and the child waits briefly for it, so one photo's
  * requests run together. An aborted request leaves the queue (or is cancelled in the runner, which drains the stale
  * answer itself).
+ *
+ * The port times each photo's SAM budget (`timesBudget`): the clock starts when the photo's first request reaches the
+ * child, so time spent queued behind other workers' photos is not counted, and the photo's later requests run against
+ * what is left of it.
  */
-export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMENTER_PHOTO_HOLD_MS): MethodSamPort {
+export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMENTER_PHOTO_HOLD_MS,
+  budgetMs = METHOD_SAM_PHOTO_BUDGET_MS): MethodSamPort {
   let active = 0;
+  const budgets = new Map<string, AbortSignal>();
+  const budgetFor = (photo: string) => {
+    let budget = budgets.get(photo);
+    if (!budget) {
+      budgets.set(photo, budget = AbortSignal.timeout(budgetMs));
+      budget.addEventListener('abort', () => { if (budgets.get(photo) === budget) budgets.delete(photo); }, { once: true });
+    }
+    return budget;
+  };
   let lastPhoto: string | null = null;
   let hold: NodeJS.Timeout | null = null;
   const waiting: { readonly photo: string; readonly go: () => void }[] = [];
@@ -290,6 +304,7 @@ export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMEN
     hold = setTimeout(() => { hold = null; next(); }, holdMs);
   };
   return {
+    timesBudget: true,
     async segment(request, signal) {
       if (signal.aborted) throw new Error('sam31-cancelled');
       const photo = `${request.source.sha256}:${request.source.width}x${request.source.height}`;
@@ -304,7 +319,11 @@ export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMEN
         });
       }
       lastPhoto = photo;
-      try { return await port.segment(request, signal); } finally { release(); }
+      try {
+        const budget = budgetFor(photo);
+        if (budget.aborted) throw new Error('sam31-cancelled');
+        return await port.segment(request, AbortSignal.any([signal, budget]));
+      } finally { release(); }
     },
   };
 }
@@ -479,6 +498,8 @@ function parentSegmenter(send: (message: FromWorker) => void,
   waiting: Map<number, { resolve(response: MethodSamResponse): void; reject(error: Error): void }>): MethodSamPort {
   let nextId = 0;
   return {
+    // The parent's shared port times each photo's budget, so the queue there does not spend it.
+    timesBudget: true,
     segment(request, signal) {
       return new Promise((resolve, reject) => {
         if (signal.aborted) { reject(new Error('sam31-cancelled')); return; }

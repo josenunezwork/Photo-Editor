@@ -29,8 +29,17 @@ import {
   type GeneralImageMethodRecipeArtifact,
 } from './methodRecipeTypes';
 
+/** How long one photo's SAM 3.1 requests may take in all. */
+export const METHOD_SAM_PHOTO_BUDGET_MS = 180_000;
+
 export interface MethodSamPort {
   segment(request: MethodSamRequest, signal: AbortSignal): Promise<MethodSamResponse>;
+  /**
+   * The port times each photo's budget itself, from when the photo's first request reaches SAM 3.1, so time a shared
+   * port spends queueing the photo behind other photos is not counted. Otherwise the budget starts with the photo's
+   * first request.
+   */
+  readonly timesBudget?: boolean;
 }
 
 interface MethodSubjectOptions {
@@ -473,7 +482,10 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   // The SAM 3.1 request for this photo, built once on first use: the subject search and the person check share it.
   let samSession = null as Promise<SamSession> | null;
   const openSam = (port: MethodSamPort) => samSession ??= (async () => {
-    const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(options.signal ? [options.signal] : [])]);
+    const signal = AbortSignal.any([
+      ...(port.timesBudget ? [] : [AbortSignal.timeout(METHOD_SAM_PHOTO_BUDGET_MS)]),
+      ...(options.signal ? [options.signal] : []),
+    ]);
     const { raster: model } = downscaleForSam(cleanSource);
     const digest = await sha256Bytes(model.rgba);
     const base = { version: METHOD_SAM_VERSION, requestId: 'method-' + digest.slice(0, 16),
