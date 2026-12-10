@@ -7,6 +7,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
@@ -95,6 +96,9 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
   }, [proofJson]);
   const photoSizes = useMemo(() => new Map(project.documents.flatMap(ref => ref.width > 0 && ref.height > 0
     ? [[ref.id, { width: ref.width, height: ref.height }] as const] : [])), [project.documents]);
+
+  const eligiblePhotoIds = useMemo(() => new Set(projectMethodPhotos(project).map(photo => photo.id)), [project]);
+  const pointCutout = useMemo(() => ({ lookDefinition, eligiblePhotoIds }), [eligiblePhotoIds, lookDefinition]);
 
   const current = loaded?.jobId === jobId ? loaded : null;
   const rawRows = current && 'rows' in current ? current.rows : null;
@@ -185,6 +189,8 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     entries,
     unavailable: Boolean(current && 'failed' in current) || !job || !scope || fixes.unreadable || !decisions.read.ok,
     live: Boolean(job) && !terminal,
+    /** What the click-the-product rule reads beyond a row (`canPointCutoutFix`): the run's Look and the project's method photos. */
+    pointCutout,
     decide, decideGroup, undo, beginAsk,
   };
 }

@@ -40,7 +40,7 @@ import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -580,7 +580,7 @@ export function ProjectMethodNeedCheckGroups({
     focusCheck(activeIndex < 0 ? (direction === 1 ? 0 : orderedChecks.length - 1) : activeIndex + direction);
   };
   const downloadChecks = (selection: readonly ProjectMethodNeedCheckGroup[]) => {
-    saveTextFile('check-list.csv', formatNeedCheckCsv(selection, refs, terminal), 'text/csv;charset=utf-8');
+    saveTextFile('check-list.csv', formatNeedCheckCsv(selection, refs, terminal, { lookDefinition, eligiblePhotoIds }), 'text/csv;charset=utf-8');
   };
   const teachStepHasEnoughPhotos = eligiblePhotoIds.size >= 6;
   const canOfferTeachStep = __AGENTIC_PROVIDERS__ && terminal && Boolean(onTeachStep);
@@ -831,8 +831,7 @@ export function ProjectMethodNeedCheckGroups({
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
     const canKeepMyEdit = group.kind === 'source-changed' && terminal && fixRead.ok && Boolean(row.recordedHead)
       && Boolean(ref && ref.source.kind !== 'placeholder' && projectMethodFixHead(ref));
-    const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
-      && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row, needCheckPlainBackground(ref));
+    const canPointCutout = canPointCutoutFix(row, needCheckPlainBackground(ref), terminal, lookDefinition, eligiblePhotoIds.has(row.documentRefId));
     const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
     const originalSize = (row.state === 'needs-check' ? row.failure?.sourceSize : undefined) ?? photoSizes.get(row.documentRefId);
     const target = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : undefined;

@@ -227,6 +227,11 @@ export function formatNeedCheckCsv(
   groups: readonly ProjectMethodNeedCheckGroup[],
   photos: ReadonlyMap<string, LibraryDocumentRef>,
   terminal: boolean,
+  /**
+   * What Review knows beyond the rows: the Look and the project's method photos. Given, the click-the-product step is
+   * named only where Review offers that button; left out (callers that cannot say), today's wording stands.
+   */
+  review?: { readonly lookDefinition: { readonly schema: string } | null | undefined; readonly eligiblePhotoIds: ReadonlySet<string> },
 ): string {
   const lines = ['filename,reason,width,height,suggested next step'];
   for (const group of groups) {
@@ -242,7 +247,9 @@ export function formatNeedCheckCsv(
       lines.push([
         filename, reason, size && size.width > 0 ? String(size.width) : '',
         size && size.height > 0 ? String(size.height) : '',
-        terminal && canRetryNeedCheckCutout(row, needCheckPlainBackground(photo)) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
+        (review
+          ? canPointCutoutFix(row, needCheckPlainBackground(photo), terminal, review.lookDefinition, review.eligiblePhotoIds.has(row.documentRefId))
+          : terminal && canRetryNeedCheckCutout(row, needCheckPlainBackground(photo))) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
       ].map(cell => /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join(','));
     }
   }
@@ -314,6 +321,22 @@ export function canRetryNeedCheckCutout(row: ProjectMethodResultRow, plainBackgr
     && !failure.failedCapability && !failure.capabilityVerdicts?.some(verdict => !verdict.pass)
     && isMethodPointCutoutFailure(failure.failures)
     && (!isMethodPersonFlagFailure(failure.failures) || (plainBackground && failure.subjectRoute !== 'busy-scene'));
+}
+
+/**
+ * Whether Review offers the click-the-product button on a photo, and so whether anything else may send a person there:
+ * the cut-out is one a click could retry, the run has ended, the Look is a `general-image-method-v6` Look and the photo
+ * is still one of the project's method photos. Review, the check strip and the need-a-check list all read this.
+ */
+export function canPointCutoutFix(
+  row: ProjectMethodResultRow,
+  plainBackground: boolean,
+  terminal: boolean,
+  lookDefinition: { readonly schema: string } | null | undefined,
+  eligible: boolean,
+): boolean {
+  return terminal && lookDefinition?.schema === 'general-image-method-v6' && eligible
+    && canRetryNeedCheckCutout(row, plainBackground);
 }
 
 /**
