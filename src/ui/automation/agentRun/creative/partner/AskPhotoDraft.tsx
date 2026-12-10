@@ -2,11 +2,12 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import { createPortal } from 'react-dom';
 import { ZoomIn } from 'lucide-react';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
+import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
-import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
+import { ASK_DRAFT_BAR_COPY, askDraftBarTightPercents, askDraftPercent, askDraftState } from './askDraftBarCopy';
 import { askReducedMotion } from './AskBeforePreview';
 import type { AskKeepControl } from './useAskKeep';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
@@ -82,6 +83,34 @@ export function askKeepHistoryName(name: string): Readonly<{ label: string; full
   const clean = stripDraftBarTrailingPeriod(name);
   return { label: ASK_DRAFT_BAR_COPY.historyLabel(clean.length > HISTORY_NAME_MAX ? askDraftBarReply(clean, true) : clean),
     full: ASK_DRAFT_BAR_COPY.historyLabel(clean) };
+}
+
+/** A new value for the same named change counts to its place ("Warmer +26%" to "+33%") rather than jumping. */
+const STATE_TWEEN_MS = 360;
+
+function useTweenedPercent(label: string | null, percent: number | null): number | null {
+  const [shown, setShown] = useState(percent);
+  const previous = useRef<{ label: string | null; percent: number | null }>({ label, percent });
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = { label, percent };
+    if (percent === null || label === null || from.label !== label || from.percent === null || from.percent === percent || askReducedMotion()) {
+      setShown(percent);
+      return undefined;
+    }
+    const start = performance.now();
+    const origin = shownRef.current ?? from.percent;
+    let frame = requestAnimationFrame(function step(now) {
+      const progress = Math.min(1, (now - start) / STATE_TWEEN_MS);
+      const eased = 1 - (1 - progress) ** 3;
+      setShown(Math.round(origin + (percent - origin) * eased));
+      if (progress < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [label, percent]);
+  return percent === null ? null : shown ?? percent;
 }
 
 function useElementWidth(host: HTMLElement | null): number {
@@ -201,6 +230,8 @@ export interface AskDraftComparisonControl {
 export interface AskDraftBarProps {
   /** The draft in plain words: the language lane's reply line once it exists, the person's own request until then. */
   readonly name: string;
+  /** The draft on the photo; when it is one named slider the bar names it by its value ("Warmer +33%") instead. */
+  readonly graph?: CreativeAssignmentGraphV1 | null;
   readonly keep: AskKeepControl;
   /** The panel's own label for this Keep (a partial result keeps the supported changes). */
   readonly keepLabel: string;
@@ -233,8 +264,11 @@ export interface AskDraftBarProps {
  * `useCanvasFitInsets` places beside or just above the view bar and the bell and reserves only when the bar would
  * otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own, and the bar's only filled control.
  */
-export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
-  const displayName = stripDraftBarTrailingPeriod(name);
+export function AskDraftBar({ name, graph = null, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+  const state = askDraftState(graph, name);
+  const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
+  const displayName = state && statePercent !== null ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(statePercent))
+    : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
   const host = useCanvasArea();
   const [section, setSection] = useState<HTMLElement | null>(null);
   const barRefLatest = useRef(barRef);

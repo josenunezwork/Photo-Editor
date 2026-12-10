@@ -62,14 +62,10 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
-  it('defers before-image work until a first draft exists', async () => {
+  it('reads the before picture once Ask has the photo, so the first draft of a session has one to wipe from', async () => {
     const photo = ports();
     const live = creativeAssignmentViewFixtureV1();
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
-    const rendered = render(<AskExperience {...props(live, { photo })} />);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    expect(photo.captureBefore).not.toHaveBeenCalled();
-    rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+    render(<AskExperience {...props(live, { photo })} />);
     await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
   });
 
@@ -134,36 +130,67 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(barKeep().disabled).toBe(false);
   });
 
-  it('wipes the before image away once per draft, over a layer that never takes a pointer', async () => {
+  it('wipes the before image away when the first draft lands, on the compositor, over a layer that never takes a pointer', async () => {
     const finish: Array<() => void> = [];
-    const animate = vi.fn(() => { const animation = { onfinish: null as null | (() => void), cancel: vi.fn() }; finish.push(() => animation.onfinish?.()); return animation; });
-    Object.defineProperty(HTMLCanvasElement.prototype, 'animate', { configurable: true, value: animate });
+    const animate = vi.fn(function animate(this: HTMLElement) {
+      const animation = { onfinish: null as null | (() => void), cancel: vi.fn() };
+      finish.push(() => animation.onfinish?.());
+      return animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
     try {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
       const live = creativeAssignmentViewFixtureV1();
-      const rendered = render(<AskExperience {...props(live)} />);
       const photo = ports();
-      rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+      const rendered = render(<AskExperience {...props(live, { photo })} />);
+      // The picture is in hand before any draft exists.
       await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
-      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
-      expect(animate).not.toHaveBeenCalled();
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      const arrivals = animate.mock.calls.length;
+      rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+      await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).not.toBeNull());
+      const layer = workspace.querySelector<HTMLElement>('[data-ask-before-layer="wipe"]')!;
+      expect(layer.className).toContain('pointer-events-none');
+      expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
+      // The window slides across the photo while the picture inside slides back by as much: only transforms move.
+      const wipe = (animate.mock.calls.slice(arrivals) as unknown as Array<[Keyframe[], KeyframeAnimationOptions]>)
+        .filter(([frames]) => 'transform' in frames[0]!);
+      expect(wipe[0]).toEqual([[{ transform: 'translateX(0px)' }, { transform: 'translateX(90px)' }], expect.objectContaining({ duration: 400 })]);
+      expect(wipe[1]).toEqual([[{ transform: 'translateX(0px)' }, { transform: 'translateX(-90px)' }], expect.objectContaining({ duration: 400 })]);
+      expect(layer.querySelector('[data-ask-before-seam="true"]')).not.toBeNull();
+      // The window's wipe ends the moment.
+      act(() => finish[animate.mock.calls.findIndex(call => (call as unknown as [Keyframe[]])[0][1]?.transform === 'translateX(90px)')]!());
+      expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
+      // A follow-up that changes the draft on the photo is not an arrival: the bar's value marks it instead.
       const next = { ...checked, currentDraft: { ...checked.currentDraft!, graphDigest: 'next' },
         displayedFrame: { ...checked.displayedFrame!, graphDigest: 'next' } };
       rendered.rerender(<AskExperience {...props(next, { photo })} />);
-      await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).not.toBeNull());
-      const layer = workspace.querySelector<HTMLElement>('[data-ask-before-layer="wipe"]')!;
-      expect(layer).not.toBeNull();
-      expect(layer.className).toContain('pointer-events-none');
-      expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
-      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
-      expect(animate.mock.calls[0]).toEqual([[{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }], expect.objectContaining({ duration: 400 })]);
-      act(() => finish[0]!());
-      expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
-      // The same draft again (for example, restored after an audition) does not wipe twice.
-      rendered.rerender(<AskExperience {...props(live)} />);
-      rendered.rerender(<AskExperience {...props(next, { photo })} />);
-      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
-    } finally { delete (HTMLCanvasElement.prototype as { animate?: unknown }).animate; }
+      expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).toBeNull();
+    } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
+  });
+
+  it('Discard plays the wipe backwards over the draft, then discards once the photo is covered', async () => {
+    const finish: Array<() => void> = [];
+    const animate = vi.fn(() => {
+      const animation = { onfinish: null as null | (() => void), cancel: vi.fn() };
+      finish.push(() => animation.onfinish?.());
+      return animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      const checked = await creativeAssignmentCheckedViewFixtureV1();
+      const onInput = vi.fn();
+      const photo = ports();
+      render(<AskExperience {...props(checked, { onInput, photo })} />);
+      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
+      expect(onInput).not.toHaveBeenCalled();
+      expect(workspace.querySelector('[data-ask-before-layer="unwipe"]')).not.toBeNull();
+      const back = animate.mock.calls.findIndex(call => (call as unknown as [Keyframe[]])[0][0]?.transform === 'translateX(90px)');
+      expect((animate.mock.calls[back] as unknown as [Keyframe[], KeyframeAnimationOptions])[1]).toEqual(expect.objectContaining({ duration: 240 }));
+      act(() => finish[back]!());
+      expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
+    } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
   });
 
   it('does not wipe under reduced motion', async () => {
