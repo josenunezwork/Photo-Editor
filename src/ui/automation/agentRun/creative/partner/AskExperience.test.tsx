@@ -1428,11 +1428,13 @@ it('offers White background on-device, shows skeleton starters immediately, and 
   expect(whiteBg.getAttribute('data-ask-starter')).toBe('on-device');
   expect(whiteBg.getAttribute('data-ask-starter-tile')).toBe('background');
 
-  const featuredTiles = [...document.querySelectorAll<HTMLButtonElement>('[data-ask-starter-tile="featured"]')];
-  expect(featuredTiles.length).toBeGreaterThan(0);
-  for (const tile of featuredTiles) {
-    expect(tile.className).not.toContain('invisible');
-    expect(tile.querySelector('[data-ask-starter-thumb="empty"]')?.className).toContain('animate-pulse');
+  // Until the photo's ranking is known the grid holds unlabelled photo tiles (no pulse), so no label moves later.
+  expect(document.querySelectorAll('[data-ask-starter-tile="featured"]')).toHaveLength(0);
+  const placeholders = [...document.querySelectorAll<HTMLElement>('[data-ask-starter-placeholder]')];
+  expect(placeholders.length).toBeGreaterThan(0);
+  for (const tile of placeholders) {
+    expect(tile.getAttribute('aria-hidden')).toBe('true');
+    expect(tile.querySelector('[data-ask-starter-thumb="placeholder"]')?.className).not.toContain('animate-pulse');
   }
 
   expect(screen.queryByRole('group', { name: ASK_COPY.withEngine })).toBeNull();
@@ -1499,6 +1501,7 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
           starterThumbnails: {
             plainUrl: 'data:image/jpeg;base64,PLAIN',
             looks: { 'golden hour': 'data:image/jpeg;base64,GOLDEN', enhance: null },
+            ranked: ['golden hour', 'Make it brighter'],
           },
         },
       })}
@@ -1517,12 +1520,12 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   expect(goldenThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,GOLDEN');
   expect(goldenThumb.querySelector('img')?.getAttribute('alt')).toBe('');
 
-  // Pending looks hold a same-size skeleton and their label while thumbnails compute.
+  // A ranked look still rendering holds a same-size, still square and its label while its thumbnail computes.
   const brighter = screen.getByRole('button', { name: 'Brighter' });
   const brighterThumb = brighter.querySelector('[data-ask-starter-thumb="empty"]')!;
   expect(brighterThumb.querySelector('img')).toBeNull();
   expect(brighter.className).not.toContain('invisible');
-  expect(brighterThumb.className).toContain('animate-pulse');
+  expect(brighterThumb.className).not.toContain('animate-pulse');
   expect(brighterThumb.className).toContain('aspect-square');
   expect(goldenThumb.className).toContain('aspect-square');
   expect(goldenHour.className).not.toContain('invisible');

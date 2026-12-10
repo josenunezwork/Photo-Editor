@@ -9,8 +9,10 @@ import {
   PROJECT_METHOD_FIX_KINDS, resolveFixedLookStates, validFixedPhotoIds,
   type ProjectMethodFixKind, type ProjectPhotoResolvedLookState,
 } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { projectRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { loadFixes, subscribeFixes } from './projectMethodFixes';
 
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
@@ -101,4 +103,68 @@ export function useProjectPhotoLookSnapshot(project: LibraryProject): {
       : jobRevision !== '[]' && snapshot?.states === null ? 'unavailable' : 'ready';
   const resolvedStates = useMemo(() => resolveFixedLookStates(states, fixedPhotoIds), [states, fixedPhotoIds]);
   return { states, resolvedStates, fixedPhotoIds, status };
+}
+
+/** Drafts kept as object URLs; the oldest is revoked past this count, so scrolling a large run holds a bounded set. */
+const DRAFT_URL_LIMIT = 200;
+const draftUrls = new Map<string, Promise<string | null>>();
+
+async function draftObjectUrl(jobId: string, ordinal: number): Promise<string | null> {
+  const stored = await automationJobsDatabase.readMethodCandidate(jobId, ordinal);
+  const preview = stored?.candidate.preview;
+  if (!preview || typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = preview.width; canvas.height = preview.height;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.putImageData(new ImageData(new Uint8ClampedArray(preview.rgba), preview.width, preview.height), 0, 0);
+  const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
+function readDraftUrl(jobId: string, ordinal: number): Promise<string | null> {
+  const key = `${jobId}\u0000${ordinal}`;
+  const hit = draftUrls.get(key);
+  if (hit) { draftUrls.delete(key); draftUrls.set(key, hit); return hit; }
+  // A failed or empty read is not remembered, so a tile that mounts again tries once more.
+  const read = draftObjectUrl(jobId, ordinal).catch(() => null).then(url => {
+    if (!url && draftUrls.get(key) === read) draftUrls.delete(key);
+    return url;
+  });
+  draftUrls.set(key, read);
+  for (const [oldKey, old] of draftUrls) {
+    if (draftUrls.size <= DRAFT_URL_LIMIT) break;
+    draftUrls.delete(oldKey);
+    void old.then(url => { if (url) URL.revokeObjectURL(url); });
+  }
+  return read;
+}
+
+/** The newest Look run in this project that targets the photo, as `jobId` NUL `ordinal`, or null. */
+function readyDraftKey(jobs: readonly AutomationJobRecord[], projectId: string, photoId: string): string | null {
+  let best: { job: AutomationJobRecord; ordinal: number } | null = null;
+  for (const job of jobs) {
+    if (job.plan.kind !== 'project-method-v1' || job.plan.target.kind !== 'project' || job.plan.target.projectId !== projectId) continue;
+    const ordinal = projectRunOrdinal(job, photoId);
+    if (ordinal !== undefined && (!best || job.createdAt > best.job.createdAt)) best = { job, ordinal };
+  }
+  return best ? `${best.job.id}\u0000${best.ordinal}` : null;
+}
+
+/**
+ * The run's prepared result for a photo whose look state is `ready`, as an image URL for its grid tile; null before
+ * the read lands, when the photo is not ready (kept photos show their stored head), or when no draft was staged. The
+ * pixels are the same staged preview the Check strip shows; nothing is written.
+ */
+export function useProjectReadyDraft(projectId: string, photoId: string, ready: boolean): string | null {
+  const key = useAutomationJobsStore(state => ready ? readyDraftKey(state.jobs, projectId, photoId) : null);
+  const [draft, setDraft] = useState<{ key: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    const [jobId, ordinal] = key.split('\u0000') as [string, string];
+    let active = true;
+    void readDraftUrl(jobId, Number(ordinal)).then(url => { if (active && url) setDraft({ key, url }); });
+    return () => { active = false; };
+  }, [key]);
+  return key && draft?.key === key ? draft.url : null;
 }

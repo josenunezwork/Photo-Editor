@@ -48,6 +48,12 @@ export interface PickObjectAtPointOptions {
    * Subject confirmations and a supplied cutout never set this, so their person and portrait rules stay as they are.
    */
   readonly selector?: { readonly mode: 'click' | 'stroke'; readonly points: readonly AskAreaPoint[] };
+  /**
+   * With a selector and a pixel reader, the quick pick runs beside the selector and its mask is handed here as soon
+   * as it is ready, while the selector is still working (a download or an encode). The answer this pick returns is
+   * the same as without it: the selector's mask when there is one, else the quick pick's.
+   */
+  readonly onQuickPick?: (mask: Float32Array) => void;
 }
 
 let anonymousSampleKeys = 0;
@@ -90,28 +96,104 @@ async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: 
   }
 }
 
-/** WebGPU is the selector's only fast path; without it the chunk is never loaded. */
-function selectorAvailable(options: PickObjectAtPointOptions): boolean {
-  return Boolean(options.selector) && !options.computeCutout && options.excludePeople !== true
-    && typeof navigator !== 'undefined' && 'gpu' in navigator && typeof Worker !== 'undefined';
+/** This browser can run the on-device selector at all (WebGPU and workers); without it the chunk is never loaded. */
+export function askAreaSelectorEnvironment(): boolean {
+  return typeof navigator !== 'undefined' && 'gpu' in navigator && typeof Worker !== 'undefined';
 }
+
+function selectorAvailable(options: PickObjectAtPointOptions): boolean {
+  return Boolean(options.selector) && !options.computeCutout && options.excludePeople !== true && askAreaSelectorEnvironment();
+}
+
+/**
+ * Aborted once the person cancels the selector's download (from a prefetch or a mark). Every selector call listens to
+ * it, so a mark waiting behind a cancelled download falls back to the quick pick instead of starting the download
+ * again.
+ */
+let declined = new AbortController();
+
+function withDeclined(signal: AbortSignal): { signal: AbortSignal; release: () => void } {
+  if (signal.aborted || declined.signal.aborted) return { signal: AbortSignal.abort(), release: () => undefined };
+  const both = new AbortController();
+  const stop = () => both.abort();
+  signal.addEventListener('abort', stop, { once: true });
+  declined.signal.addEventListener('abort', stop, { once: true });
+  return { signal: both.signal, release: () => { signal.removeEventListener('abort', stop); declined.signal.removeEventListener('abort', stop); } };
+}
+
+let prefetching: Promise<boolean> | null = null;
+
+/** Set once the selector has returned a mask this session; from then on a click skips the quick pick beside it. */
+let selectorAnswered = false;
+
+/**
+ * Starts the selector's chunk and model on their way before the first mark (Point or Brush hovered, focused or armed),
+ * so a click usually finds the selector warm; never while the browser asks to save data. Once per session; a failed
+ * attempt (offline, say) may be tried again later, a cancelled one never is. Download progress shows through
+ * askAreaSelectorDownload.ts like a mark's. Resolves true when the model is ready on this device. Never throws.
+ */
+export function prefetchAskAreaSelector(): Promise<boolean> {
+  if (!askAreaSelectorEnvironment() || declined.signal.aborted) return Promise.resolve(false);
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true) return Promise.resolve(false);
+  return prefetching ??= (async () => {
+    const token = {};
+    try {
+      const { askObjectSelectorDeclined, declineAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
+      if (askObjectSelectorDeclined()) { declined.abort(); return false; }
+      const { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');
+      const local = new AbortController();
+      const cancel = () => { declineAskObjectSelector(); declined.abort(); local.abort(); };
+      const prepared = await promptSegmentationClient().prepare({
+        signal: local.signal,
+        onProgress: progress => noteAskAreaSelectorProgress(token, progress, cancel),
+      });
+      // A machine that cannot run the selector keeps that answer for the session; anything else may be tried again.
+      if (!prepared.ok && prepared.reason !== 'cpu-only') prefetching = null;
+      return prepared.ok;
+    } catch {
+      prefetching = null;
+      return false;
+    } finally {
+      endAskAreaSelectorDownload(token);
+    }
+  })();
+}
+
+let quickPickWarm: Promise<void> | null = null;
+
+/**
+ * Loads the quick pick's worker and its subject model ahead of the first Point click, so the dashed quick outline is
+ * on the photo at once rather than after the worker's cold start. Once per session; never throws.
+ */
+export function warmAskAreaQuickPick(): void {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
+  quickPickWarm ??= import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')
+    .then(({ runSubjectCutoutWorker }) => runSubjectCutoutWorker(null, new AbortController().signal))
+    .then(() => undefined, () => undefined);
+}
+
+/** Test seam: forgets a prefetch and a Cancel, so the next mark or prefetch starts again. */
+export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; declined = new AbortController(); selectorAnswered = false; }
 
 /** The on-device selector's mask, or null for "use the quick pick". Never throws. */
 async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>): Promise<Float32Array | null> {
   const token = {};
+  const { signal, release } = withDeclined(options.signal);
   try {
     const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
     const result = await selectAskObject({
       sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
       read: options.sample, docWidth: options.docWidth, docHeight: options.docHeight,
       ...(options.sampleAt ? { readAt: options.sampleAt } : {}),
-      points: selector.points, mode: selector.mode, signal: options.signal,
-      onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, cancel),
+      points: selector.points, mode: selector.mode, signal,
+      // The selector's own Cancel declines it for the session; aborting `declined` also releases marks queued behind it.
+      onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, () => { cancel(); declined.abort(); }),
     });
     return result.ok ? noteAskAreaModelObject(result.mask) : null;
   } catch {
     return null;
   } finally {
+    release();
     endAskAreaSelectorDownload(token);
   }
 }
@@ -134,13 +216,26 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   ) {
     return null;
   }
+  let quick: Promise<{ mask: Float32Array | null; fellBack: boolean } | null | undefined> | null = null;
   if (options.selector && selectorAvailable(options)) {
+    // The quick pick runs beside the selector only for a caller that shows it, only from a reader (pixels handed over as
+    // an array move to the worker and could not be read again), and only until the selector has answered once: a warm
+    // selector beats it, and a pick nobody uses would hold the worker Brush shares. Cancelling it instead would drop
+    // the worker and leave the next quick pick cold.
+    if (!selectorAnswered && options.onQuickPick && typeof options.sample === 'function' && canPickInWorker(options)) {
+      const onQuickPick = options.onQuickPick;
+      quick = pickInWorker(options);
+      void quick.then((picked) => { if (picked?.mask && !picked.fellBack && !signal.aborted) onQuickPick(picked.mask); });
+    }
     const selected = await selectWithModel(options, options.selector);
     if (signal.aborted) return null;
-    if (selected) return selected;
+    if (selected) {
+      selectorAnswered = true;
+      return selected;
+    }
   }
   if (canPickInWorker(options)) {
-    const picked = await pickInWorker(options);
+    const picked = await (quick ?? pickInWorker(options));
     if (picked !== undefined) {
       if (!picked || signal.aborted) return null;
       if (picked.fellBack && options.onFallbackRefused) {

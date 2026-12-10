@@ -640,9 +640,13 @@ export function shadowShape(source: RgbaImage, image: RgbaImage, truth: RgbaImag
     correlation = vA > 1e-9 && vB > 1e-9 ? cov / Math.sqrt(vA * vB) : null;
   }
   const argmax = (v: Float64Array) => { let best = 0; for (let k = 1; k < v.length; k++) if (v[k]! > v[best]!) best = k; return best; };
-  const contactOffsetPx = totalA > 0 && totalB > 0
-    ? Math.hypot(argmax(rowA) - argmax(rowB), argmax(colA) - argmax(colB)) : null;
-  return { correlation, iou: union ? inter / union : null, contactOffsetPx };
+  const centroid = (v: Float64Array, total: number) => { let s = 0; for (let k = 0; k < v.length; k++) s += k * v[k]!; return s / total; };
+  const both = totalA > 0 && totalB > 0;
+  // Per-column drop is flat across wide products, so a column argmax is a tie-break artefact; the row argmax and the
+  // drop-weighted centroid column are stable. Both are absolute render-vs-truth distances in crop pixels.
+  const contactRowOffsetPx = both ? Math.abs(argmax(rowA) - argmax(rowB)) : null;
+  const centroidColOffsetPx = both ? Math.abs(centroid(colA, totalA) - centroid(colB, totalB)) : null;
+  return { correlation, iou: union ? inter / union : null, contactRowOffsetPx, centroidColOffsetPx };
 }
 
 /**
@@ -1675,7 +1679,8 @@ function summary(rows: readonly Row[]) {
       ...(first.route === 'studio-shadow' ? {
         shadowShapeCorrelationMean: mean(rendered.map(row => row.native.shadowShape?.correlation ?? null)),
         shadowShapeIouMean: mean(rendered.map(row => row.native.shadowShape?.iou ?? null)),
-        shadowContactOffsetPxMean: mean(rendered.map(row => row.native.shadowShape?.contactOffsetPx ?? null)),
+        shadowContactRowOffsetPxMean: mean(rendered.map(row => row.native.shadowShape?.contactRowOffsetPx ?? null)),
+        shadowCentroidColOffsetPxMean: mean(rendered.map(row => row.native.shadowShape?.centroidColOffsetPx ?? null)),
       } : {}),
       ...(first.family === 'studio-softbase' ? {
         contactRowErrorPxMean: mean(rendered.map(row => ('contactRow' in row ? row.contactRow?.rowError : null) ?? null)),

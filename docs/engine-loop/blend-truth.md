@@ -76,7 +76,7 @@ Measured on main `b8a7967270f14c00d593bb84b1635f7e5ba20e5a` (2026-12-09), rehear
 | Soft-edge studio shadow, `studio-shadow` | 20/20 | 16.73 → 9.90 | 20/20 | 17.31 → 10.31 |
 | Soft-base studio shadow, `studio-shadow` | 18/20 | 13.28 → 9.94 | 18/20 | 13.13 → 9.46 |
 
-Soft-edge by product (both splits): light, 24 cases, shadow MAE 17.19 → 10.60, band halo RMS 3.45; dark, 16 cases, 16.77 → 9.37, band halo RMS 4.00. Soft-edge shape score, fit and test: correlation 0.85 and 0.85, IoU 0.55 and 0.55, contact offset 73.7 and 91.6 px (the column component dominates: a flat-topped drop map has an arbitrary argmax column). Soft-base shape: correlation 0.72 and 0.73, IoU 0.36 and 0.39, contact offset 124.8 and 124.0 px. Soft-base contact-row error (render minus truth, rendered cases): fit mean -0.94 px and mean absolute 2.61 px, test -0.67 and 2.22 px. Soft-base by product: light, 24 cases, shadow MAE 12.89 → 8.78, band halo RMS 11.92; dark, 12 cases, 14.11 → 11.56, band halo RMS 17.32. Soft-base refusals (4 of 40): "couldn't find a clear product base on a plain backdrop bright enough to show the shadow". Cross-scene refusals: `match-reference-look` 40 of 40 (no measurable adjustment, as on the default bank) and `harmonize-appearance` 5 of 40 (it would change the object's own colours too much). No pass bar is set from these numbers.
+Soft-edge by product (both splits): light, 24 cases, shadow MAE 17.19 → 10.60, band halo RMS 3.45; dark, 16 cases, 16.77 → 9.37, band halo RMS 4.00. Soft-edge shape score, fit and test: correlation 0.85 and 0.85, IoU 0.55 and 0.55, contact row offset 0.45 and 0.45 px, centroid column offset 0.36 and 0.35 px (re-measured 2026-12-09; the retired argmax field read 73.7 and 91.6 px because a flat-topped drop map has an arbitrary argmax column). Soft-base shape: correlation 0.72 and 0.73, IoU 0.36 and 0.39, contact row offset 3.00 and 2.80 px, centroid column offset 0.64 and 0.64 px (retired argmax field: 124.8 and 124.0 px). Soft-base contact-row error (render minus truth, rendered cases): fit mean -0.94 px and mean absolute 2.61 px, test -0.67 and 2.22 px. Soft-base by product: light, 24 cases, shadow MAE 12.89 → 8.78, band halo RMS 11.92; dark, 12 cases, 14.11 → 11.56, band halo RMS 17.32. Soft-base refusals (4 of 40): "couldn't find a clear product base on a plain backdrop bright enough to show the shadow". Cross-scene refusals: `match-reference-look` 40 of 40 (no measurable adjustment, as on the default bank) and `harmonize-appearance` 5 of 40 (it would change the object's own colours too much). No pass bar is set from these numbers.
 
 ## Metrics
 
@@ -102,9 +102,10 @@ MAE on the studio-shadow route measures distance to the photo's own faint shadow
 | --- | --- |
 | `shadowShapeCorrelation` | Pearson correlation of the two drop maps over the region. `null` if either map has zero variance. Scale-invariant: a render that is the truth drop times 2 scores 1. |
 | `shadowShapeIou` | Intersection over union of the supports `drop >= 2` luma levels (threshold `SHADOW_SHAPE_SUPPORT_THRESHOLD = 2`). `null` if both supports are empty. |
-| `shadowContactOffsetPx` | Euclidean distance between the peak positions of the two maps: the row where the per-row sum of drop is largest and the column where the per-column sum is largest (first index on ties). `null` if either map is all zero. Pixels on the crop grid. |
+| `contactRowOffsetPx` | Absolute difference between the rows where the per-row sum of drop is largest, render versus truth (first index on ties). `null` if either map is all zero. Pixels on the crop grid. |
+| `centroidColOffsetPx` | Absolute difference between the drop-weighted centroid columns of the two maps (sum of column times per-column drop, over total drop). `null` if either map is all zero. Pixels on the crop grid. |
 
-Reading: correlation near 1 and IoU near 1 with a large MAE means the shadow has the right shape and a different strength (a deliberately visible shadow). A non-zero contact offset means the shadow sits in the wrong place. No pass bar is set from these numbers; they are diagnostics. The fields appear only on `studio-shadow` rows (preview and native) and as `shadowShape*Mean` in that route's summary rows; every other receipt field is unchanged.
+Reading: correlation near 1 and IoU near 1 with a large MAE means the shadow has the right shape and a different strength (a deliberately visible shadow). A non-zero row or centroid-column offset means the shadow sits in the wrong place. Rename (2026-12-09, q7-shapemetric): the earlier single field `shadowContactOffsetPx` (Euclidean distance between row-argmax and column-argmax positions) is retired and no new receipt carries it. Per-column drop is flat across wide products, so the column argmax landed at either end by tie-break: about 97 % of the old number was that artefact (row offset median 0 to 3 px, column 77 to 111 px). Summary rows report `shadowContactRowOffsetPxMean` and `shadowCentroidColOffsetPxMean`. No pass bar is set from these numbers; they are diagnostics. The fields appear only on `studio-shadow` rows (preview and native) and as `shadowShape*Mean` in that route's summary rows; every other receipt field is unchanged.
 
 ## Baseline
 
@@ -125,10 +126,23 @@ The two cutout rows (`ground-composite`, `studio-shadow`) were re-measured on ma
 
 The shape score was first measured on main `9901da5d04f239bf000dc23b226ff216a5797a7e` (2026-12-09), rehearsal commit `c6b27292ee82c5628fece240035bde0913a74208` (empty engine diff), same bank hash `1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d`, over the 40 cutout cases. Receipt SHA-256 `4ededa20bfa382e54eb9e135077340423e4fc9b2578a7b4b1af7f564e923065f`. The studio-shadow MAE and every other number matched the table above (fit 5.48 → 17.49, test 7.76 → 21.08). Means over rendered cases, native publication:
 
-| Split | Correlation | IoU (drop >= 2) | Contact offset, px |
+| Split | Correlation | IoU (drop >= 2) | Contact offset, px (retired argmax field) |
 | --- | ---: | ---: | ---: |
 | Fit | 0.42 | 0.28 | 80.2 |
 | Test | 0.45 | 0.16 | 107.4 |
+
+Re-measured with the replacement fields (2026-12-09) on main `b73dd2f934ff8ed1f18acc74240055f6ac772dec` (the receipt's recorded merge-base `def89c2208c9eb9d5f88ff8b84f4a3b606a3d6d1` for the default bank, `039a5d67800b3e2428231a01a9aabe6cd4532c3b` for the gaps bank), rehearsal head `2bd154e6ac7a507e3fa59178948cb3b3f911f1be` (scorer change only). Default bank manifest SHA-256 `1d2a1c014502bce50a9ae45c95e26a04ca4b3378bfd032bf569d2560db5e661d` (unchanged), receipt `f61570604509d0e4213d579d531cb215066b229932c13a918bba553e2ec4dd1a`. Gaps bank manifest SHA-256 `d840e53cb461dfb80d0cd2fbe73f35c4c6a2c55f1ee181ce50a4755d307e6529`, receipt `c0c95538ce7709229bbf9614dcebc992a91154b9c690d2b69e0e23907806d6ba`. Means over rendered cases:
+
+| Bank, family, split | Correlation | IoU | Contact row offset, px | Centroid column offset, px |
+| --- | ---: | ---: | ---: | ---: |
+| Default, cutout, fit | 0.42 | 0.28 | 5.90 | 20.7 |
+| Default, cutout, test | 0.41 | 0.16 | 11.65 | 29.2 |
+| Gaps, soft-edge, fit | 0.85 | 0.54 | 0.45 | 0.36 |
+| Gaps, soft-edge, test | 0.84 | 0.53 | 0.45 | 0.35 |
+| Gaps, soft-base, fit | 0.69 | 0.33 | 3.00 | 0.64 |
+| Gaps, soft-base, test | 0.69 | 0.36 | 2.80 | 0.64 |
+
+Reading: on the gaps families the shadow is placed correctly (centroid within 1 px, rows within 3 px); the 74 to 125 px offsets quoted before were the column-argmax artefact. On the default cutout bank the placement error is real but moderate (about 6 to 12 rows, 21 to 29 columns), not 80 to 107 px. The test correlation moved 0.45 to 0.41 because main moved between the two measurements; correlation and IoU code is unchanged.
 
 Reading: the route's shadow is only weakly shaped like the photo's own (correlation about 0.4, low overlap), and its drop peaks far from the truth's (about 80 to 107 px on a 320 × 256 crop). The large offset means it is placed in a different part of the floor, not merely weaker, so the MAE regression is not explained by strength alone. No pass bar is set.
 

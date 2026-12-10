@@ -6,6 +6,10 @@ the idea of a calm base with colour only at AI moments and improve on it for a p
 Amends: ADR 0112 (Graphite; the Ask signature and "the signature stays off the photo's edge"), ADR 0221
 (`--ask-glow` and the composer).
 
+Amended 2026-12-09 (lane energy-light-and-material): the whole-photo light is neutral and thin, and photo tones
+are used only on the composer. See "Amendment: a neutral comet" below; it replaces decisions 2 and 3 for a whole
+photo and restores ADR 0112's rule that no colour sits on the photo's edge.
+
 ## Context
 
 While Ask worked on a photo, the editor showed three moving indicators for one fact: a coral sheen swept across the
@@ -42,6 +46,27 @@ while a draft waited the focused composer glowed coral beside the coral Keep.
    photo's tone (the link between where it was asked and where it lands). While a draft waits a focused composer
    steps back to a neutral line, so Keep is the one lit control. The pill dots no longer pulse; the two panel
    spinners are one energy mark.
+
+## Amendment: a neutral comet (2026-12-09)
+
+On a warm photo the photo-toned halo read as a gold or brown picture frame around the work, which is the colour
+cast ADR 0112 kept off the photo's edge. For a whole photo:
+
+- **No coloured halo.** A 1px white hairline only; the light is a 3px core and a 12px bloom at half opacity, heavy enough to read on a light photo where the hairline is lost.
+- **A comet, not a frame.** A white head with an Ask-hue tail (`--ask-action`, light on both themes' canvas),
+  about a fifth of a turn long, turning once every 2400 ms. Its length still follows the step (0.18 of a turn
+  while reading, 0.23 while proving), so decision 5 holds, but it never reads as a frame.
+- **Steps glide, ends fade.** `--energy-arc` is a registered property and changes over `--energy-step` (600 ms);
+  when work ends the edge stays mounted for `--energy-settle` as a no-longer-live copy and fades in 160 ms.
+- **Photo tones only on the composer.** The composer keeps its 1px Ask line and a still glow in the photo's tone;
+  that is now the only place the photo's tone is used. Nothing pulses.
+- **Reduced motion** shows a still, even ring.
+
+A marked area and a marked shape keep their own rules above; a photo tile takes the same neutral comet. The same lane added named AI motion
+(`--motion-ai-enter|reveal|region`, `--ease-ai`, `--ease-ai-settle`) and state tokens (`--ai-working`,
+`--ai-ready`, `--ai-advisory` on `--ai-advisory-surface`, `--ai-error`, `--ai-error-raised`) and a stronger
+floating glass (saturate and blur, lower fill, inner highlight, two-layer shadow). Callers keep the edge mounted
+and pass a rest view when work ends, so the fade runs on the photo, Keep and the catalogue's trying sample.
 
 ## What does not change
 

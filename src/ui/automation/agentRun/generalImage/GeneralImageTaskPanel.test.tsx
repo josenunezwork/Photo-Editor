@@ -858,7 +858,7 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     expect(task.controller.start).toHaveBeenCalledTimes(1);
     await act(async () => { task.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
-    const hold = screen.getByRole('button', { name: COPY.holdAtNextStep });
+    const hold = screen.getByRole('button', { name: PROGRESS_COPY.pauseAfterDraft });
     expect(hold.hasAttribute('disabled')).toBe(false);
     fireEvent.click(hold);
     expect(task.controller.hold).toHaveBeenCalledTimes(1);
@@ -898,7 +898,7 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
     expect(second.controller.start).toHaveBeenCalledTimes(1);
     await act(async () => { second.setView({ ...idle, taskId: 'task-2', phase: 'planning' }); });
-    expect(screen.getByRole('button', { name: COPY.holdAtNextStep }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: PROGRESS_COPY.pauseAfterDraft }).hasAttribute('disabled')).toBe(false);
     await act(async () => { finishSecond(); });
   });
 
@@ -1268,13 +1268,18 @@ describe('GeneralImageTaskPanel', () => {
       const body = document.querySelector('[data-general-image-body] > .grid')!;
       const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
       const progress = screen.getByRole('region', { name: PROGRESS_COPY.progress });
-      expect(progress.querySelector('[data-general-image-now]')).toBeTruthy();
+      expect(progress.querySelector('[data-general-image-rail]')).toBeTruthy();
       expect(progress.querySelector('[data-general-image-spend="true"]')).toBeNull();
       expect(details.open).toBe(false);
       // Review advice stays beside the photo while the task status remains inside Details.
       // The result parts and their check lines are layout-transparent wrappers (display: contents).
       const blocks = (element: Element): Element[] => element.classList.contains('contents') ? [...element.children].flatMap(blocks) : [element];
-      expect([...body.children].flatMap(blocks).filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-review-advice]'), progress, details]);
+      // While it runs: the request, the pinned rail with Stop, the tries, then Details; no review advice beside it.
+      expect(body.querySelector('[data-general-image-review-advice]')).toBeNull();
+      expect([...body.children].flatMap(blocks).filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-request-quote]'), progress, body.querySelector('[data-general-image-tries]'), details].filter(Boolean));
+      expect(body.querySelector('[data-general-image-try="checking"]')).toBeTruthy();
+      // One control group: the action bar leaves its Pause to the rail.
+      expect(screen.getAllByRole('button', { name: new RegExp(`^(?:${COPY.holdAtNextStep}|${PROGRESS_COPY.pauseAfterDraft})$`) })).toHaveLength(1);
       expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       // The Keep description target and Stop stay where they were.
@@ -2425,6 +2430,44 @@ describe('a layer-program draft', () => {
       expect(element, marker).not.toBeNull();
       expect(following(element!, followups[0]!), marker).toBe(true);
     }
+  });
+
+  it('mid-run shows the request, the rail and the try with its plain critic label, and no verdict flip, fix chips or Try Again', async () => {
+    const flagged: Doubt = { ...doubt, note: 'crop-2 shows a 3px chromatic halo where inpainting met the table.' };
+    const repairing = { ...draft, review: 'revise' as const, reviewSummary: 'crop-2 shows a 3px chromatic halo where inpainting met the table.' };
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:attempt'), revokeObjectURL: vi.fn() }));
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+    try {
+    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'experimenting', source, goal: 'Remove the cable', startedAt: Date.now(),
+      activeRequest: { kind: 'experiment', startedAt: Date.now() }, candidates: [repairing], selectedCandidateId: repairing.id,
+      layerProgram: program, layerProgramVerdict: { state: 'look', doubts: [flagged] } });
+    // What the panel shows: everything outside the closed Details disclosure.
+    const shown = document.querySelector('[data-general-image-task]')!.cloneNode(true) as Element;
+    expect(shown.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')?.open).toBe(false);
+    shown.querySelectorAll('details[data-general-image-details="true"] > :not(summary)').forEach(node => node.remove());
+    const panelText = shown.textContent!;
+    expect(document.querySelector('[data-general-image-request-quote]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-general-image-rail-step]')).toHaveLength(4);
+    expect(document.querySelector('[data-general-image-try="flagged"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-try="drafting"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a thin coloured edge where fill met the table');
+    expect(panelText).not.toContain(LAYER_PROGRAM_COPY.verdictLook);
+    expect(panelText).not.toMatch(/crop-2|inpainting|\d+\s?s so far/i);
+    expect(document.querySelector('[data-general-image-doubt-repair-button]')).toBeNull();
+    expect(document.querySelector('[data-general-image-followups="true"]')).toBeNull();
+    expect(within(document.querySelector<HTMLElement>('[data-general-image-task]')!).queryByRole('button', { name: RESULT_COPY.tryAgain })).toBeNull();
+    // The repair round pins what it fixes on the photo without a hover.
+    await waitFor(() => expect(document.querySelector('[data-general-image-doubt-focus-box]')?.getAttribute('aria-label')).toBe(PROGRESS_COPY.fixing(PROGRESS_COPY.fixingNoun.seam)));
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('gives a paused run its review tools back: Fine-tune and the follow-ups show while held, the tries strip does not', async () => {
+    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'held', source, goal: 'Center the locker', startedAt: Date.now(),
+      candidates: [draft], selectedCandidateId: draft.id, layerProgram: program, layerProgramVerdict: { state: 'look', doubts: [doubt] } });
+    expect(document.querySelector('[data-general-image-layer-program-panel="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-followups="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-general-image-tries="true"]')).toBeNull();
   });
 
   it('keeps the follow-ups above the result headline for a draft without a layer program', async () => {

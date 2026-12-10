@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { canvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { createBlankDocument } from '@/model/Document';
+import { ENERGY_LEAVE_MS } from '@/ui/primitives/energyEdge';
 import { useEditorStore } from '@/state/editorStore';
 import * as generalImageCanvasHost from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { GeneralImageCanvasProgress, GeneralImageCanvasResult, generalImageCanvasResultFrame, generalImageRegionFrame, type GeneralImageCanvasReview, type GeneralImageCanvasResultProps } from './GeneralImageCanvasResult';
@@ -420,6 +421,23 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     const maskedSheen = workspace.querySelector<HTMLElement>('[data-general-image-photo-sheen="masked"]')!;
     expect(maskedSheen).toBeNull();
     expect(workspace.querySelector('[data-general-image-partial-support]')).not.toBeNull();
+  });
+
+  it('fades the photo light out when work ends instead of dropping it with its frame', () => {
+    vi.useFakeTimers();
+    const doc = createBlankDocument(200, 100, 'Portrait');
+    act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 10, panY: 20 } }));
+    const view = render(<GeneralImageCanvasProgress step="editing" photoStep="painting" latest={null} documentId={doc.id} />);
+    expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-live]')).not.toBeNull();
+    view.rerender(<GeneralImageCanvasProgress step="editing" photoStep={null} latest={null} documentId={doc.id} />);
+    expect(workspace.querySelector('[data-general-image-photo-pill]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-live]')).toBeNull();
+    expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-leaving]')).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS - 1); });
+    expect(workspace.querySelector('[data-general-image-photo-energy] [data-energy-leaving]')).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(workspace.querySelector('[data-general-image-photo-energy] .energy-edge')).toBeNull();
+    vi.useRealTimers();
   });
 
   it('respects prefers-reduced-motion with a static pill, a still lit edge, and an instant result reveal', () => {

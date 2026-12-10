@@ -1,14 +1,14 @@
 {
-  "base": "2ba4952a633bff5ac478b862cebc550edaed280e6d301a3df3e046f5eec6a070",
-  "accepted": "7ad6ec56c25d1cf6df7cd8454fcfdf871722c026eb50399fbc64303fe4baf445",
+  "base": "7ad6ec56c25d1cf6df7cd8454fcfdf871722c026eb50399fbc64303fe4baf445",
+  "accepted": "bc5022e4880b7394bfe14cf0df78a41f90c458f548f1c70ddb3bb1fed73c8a08",
   "declarations": [
     {
-      "lane": "q7-softbase",
+      "lane": "q7-cutoutharm",
       "files": [
-        "src/lib/automation/generalImage/studioShadowRaster.ts"
+        "src/lib/automation/generalImage/harmonizeAppearance.ts"
       ],
       "kind": "identity-change",
-      "reason": "studio-shadow floor samples that land inside a product matte's defocus ramp (nonzero coverage) move the same offset below the ramp's end. A studio shadow under an out-of-focus base that main refused now renders, and soft bases that already rendered get a backdrop colour from clear floor. Sharp and anti-aliased bases are byte-identical (default bank 320/320 rows, gaps-bank softedge 40/40)."
+      "reason": "harmonize-appearance now solves to identity when its scene ring is a flat neutral backdrop below studio white (L* spread < 2, >= 90% neutral) around a textured subject (L* spread >= 4); before, the Lab transfer read the backdrop level as exposure. A saved Look that harmonizes an object on such a sweep changes output; every other input is byte-identical."
     }
   ],
   "legacyIdentity": []

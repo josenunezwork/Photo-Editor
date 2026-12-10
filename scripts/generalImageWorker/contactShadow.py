@@ -741,8 +741,9 @@ def add_contact_shadow(image_rgba, subject_mask, *, light_dir_deg=None, contact_
     scene = (1.0 - cover) * (cover < 0.5)
     if broad_base:
         # Soften abrupt coverage cutoffs on the floor without widening support or detaching the contact seam.
-        # Treat the subject as solid alongside the floor so the fade starts only at exposed boundaries.
-        floor_edge = _shd_ndi.distance_transform_edt(((ground >= 0.5) | (cover >= 0.5)) & ~protected)
+        # Treat the subject as solid alongside the floor so the fade starts only at exposed boundaries. A soft
+        # matte's partial-coverage rim is subject too: fading from it left a light seam under the product edge.
+        floor_edge = _shd_ndi.distance_transform_edt(((ground >= 0.5) | (cover > 0)) & ~protected)
         fade_px = _shd_np.clip(0.25 * main["soft"], 2.0, 12.0)
         edge = _shd_np.clip((floor_edge - 0.5) / fade_px, 0.0, 1.0)
         if contact_strength > 0:
