@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9cfce9c9dee4a2057f757c038db9cea4c9c5d245",
-  "editorRevision": "9cfce9c9dee4a2057f757c038db9cea4c9c5d245",
+  "qualifiedBase": "b9986b9a4c82947f6c652622b020a90ed6a7071c",
+  "editorRevision": "b9986b9a4c82947f6c652622b020a90ed6a7071c",
   "files": [
     {
       "path": "index.html",
@@ -17801,8 +17801,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "16bce85bbd2e3934bb65806cbf8e7e507c0d4ab6cc146f9a7c8c954a8eca3fe8",
-      "bytes": 133744
+      "sha256": "268f2edd3948098a778dd11a64e143454a880b10495ad1b465a1a6b2ea3268da",
+      "bytes": 134740
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -17861,8 +17861,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "c298c3b88cf5de00aa78450240e51c0b0ce73a9be6c259ef1f6338602d23c5be",
-      "bytes": 125841
+      "sha256": "3641f86abf4ed3d802ddbf932588f016c2c59f2fa6e6bdb99a26b1562f964f0d",
+      "bytes": 126241
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -18076,8 +18076,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewCopy.ts",
-      "sha256": "e34b690ca9d6882295a0f001e05f0a94141f9044811b85e78084e1280d16050f",
-      "bytes": 2667
+      "sha256": "60f186a461ca7899ba173f59a086c01a509fa8196c6e890b8bc5efb926aeefd6",
+      "bytes": 2793
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodReviewKeysCopy.ts",
@@ -18098,6 +18098,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunControlCopy.ts",
       "sha256": "20f5b2513cbb6f5d7b46df22d5ca5225c8a4911ee7cae5510f4fdf7c134ec58b",
       "bytes": 3044
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectMethodRunRest.ts",
+      "sha256": "2d409812a1a94ffe56d7a8d529755d63dd3ad5ebfdbd39066c162fe07c71d0f3",
+      "bytes": 1121
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunningCopy.ts",
