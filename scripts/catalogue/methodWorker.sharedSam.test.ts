@@ -31,10 +31,10 @@ vi.mock('../generalImageWorker/sam31Runner', async importOriginal => {
       super({ ...options, verifyRuntime: async () => undefined, spawn: () => spawn(process.execPath, ['-e', program]),
         onChildStarted: pid => sam.children.push(pid) });
     }
-    override async segment(...args: Parameters<actual.Sam31Runner['segment']>) {
-      const request = args[0];
+    override async segment(...args: Parameters<InstanceType<typeof actual.Sam31Runner>['segment']>) {
+      const [request, signal] = args;
       sam.seen.push(request.mode === 'text' ? request.text : request.requestId);
-      return super.segment(...args);
+      return super.segment(request, signal);
     }
   }
   return { ...actual, Sam31Runner };
@@ -125,8 +125,8 @@ function inProcessFork(killers: (() => void)[]) {
         return true;
       },
       disconnect: kill,
-      on: (event: string, listener: (...args: never[]) => void) => toParent.on(event, listener),
-      once: (event: string, listener: (...args: never[]) => void) => toParent.once(event, listener),
+      on: (event: string, listener: (...args: unknown[]) => void) => toParent.on(event, listener),
+      once: (event: string, listener: (...args: unknown[]) => void) => toParent.once(event, listener),
     } as MethodWorkerChild;
   };
 }
