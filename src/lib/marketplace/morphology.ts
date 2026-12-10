@@ -15,6 +15,11 @@ export { labelComponents, type LabelledMask, type MaskComponent } from '@/lib/pi
 /**
  * Squared Euclidean distance from every pixel to the nearest non-zero site
  * (Felzenszwalb–Huttenlocher lower envelope). No site gives `Infinity`.
+ *
+ * The column input is only 0 or "no site", so the column pass is two linear sweeps (down, then up) for the nearest
+ * site in the column; only the row pass needs the envelope. A column with no site carries `INF` into the row pass,
+ * where every such parabola stays off the envelope inside the row once any finite value exists, so the output is
+ * the same as running the envelope on both passes (morphology.exact.test.ts proves it per element).
  */
 export function squaredDistanceTransform(sites: Uint8Array, width: number, height: number): Float64Array {
   const INF = 1e20;
@@ -38,10 +43,22 @@ export function squaredDistanceTransform(sites: Uint8Array, width: number, heigh
       d[q] = (q - v[k]!) * (q - v[k]!) + f[v[k]!]!;
     }
   };
-  for (let x = 0; x < width; x += 1) {
-    for (let y = 0; y < height; y += 1) f[y] = sites[y * width + x] ? 0 : INF;
-    pass(height);
-    for (let y = 0; y < height; y += 1) out[y * width + x] = d[y]!;
+  // Column pass, row-major for cache order: `out` first holds the distance to the nearest site above (or at) each pixel.
+  const last = new Int32Array(width).fill(-1);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (sites[row + x]) { last[x] = y; out[row + x] = 0; } else out[row + x] = last[x]! < 0 ? Infinity : y - last[x]!;
+    }
+  }
+  last.fill(-1);
+  for (let y = height - 1; y >= 0; y -= 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (sites[row + x]) last[x] = y;
+      const below = last[x]! < 0 ? Infinity : last[x]! - y, nearest = Math.min(out[row + x]!, below);
+      out[row + x] = nearest === Infinity ? INF : nearest * nearest;
+    }
   }
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) f[x] = out[y * width + x]!;
@@ -107,14 +124,23 @@ function binaryCopy(mask: Uint8Array): Uint8Array {
 
 export function erode(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
   if (radius <= 0) return binaryCopy(mask);
-  const outside = new Uint8Array(mask.length);
-  for (let i = 0; i < mask.length; i += 1) outside[i] = mask[i] ? 0 : 1;
-  const distance = squaredDistanceTransform(outside, width, height);
   const out = new Uint8Array(mask.length), limit = radius * radius;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = y * width + x, frame = Math.min(x + 1, width - x, y + 1, height - y);
-      out[i] = mask[i] && distance[i]! > limit && frame * frame > limit ? 1 : 0;
+  // A mask pixel's nearest in-frame outside pixel lies in the mask's bounds grown by one: clamping any farther one onto
+  // that ring keeps it in the frame and outside the mask while neither coordinate difference grows. Where the frame cuts
+  // the ring, the frame-exterior clause below decides, as it does for the whole frame.
+  const bounds = siteBounds(mask, width, height, 1);
+  if (!bounds) return out;
+  const outside = new Uint8Array(bounds.width * bounds.height);
+  for (let y = 0; y < bounds.height; y += 1) {
+    const from = (bounds.y + y) * width + bounds.x, to = y * bounds.width;
+    for (let x = 0; x < bounds.width; x += 1) outside[to + x] = mask[from + x] ? 0 : 1;
+  }
+  const distance = squaredDistanceTransform(outside, bounds.width, bounds.height);
+  for (let cy = 0; cy < bounds.height; cy += 1) {
+    const y = bounds.y + cy;
+    for (let cx = 0; cx < bounds.width; cx += 1) {
+      const x = bounds.x + cx, i = y * width + x, frame = Math.min(x + 1, width - x, y + 1, height - y);
+      out[i] = mask[i] && distance[cy * bounds.width + cx]! > limit && frame * frame > limit ? 1 : 0;
     }
   }
   return out;
