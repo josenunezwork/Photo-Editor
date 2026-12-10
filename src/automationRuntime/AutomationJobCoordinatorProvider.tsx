@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
+import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishEnding, type RunFinishNotifier } from '@/lib/platform/runFinishNotice';
 import { getPreset } from '@/engine/ops/presets';
 import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
@@ -364,6 +365,56 @@ export function runningHereProgress(jobs: readonly AutomationJobRecord[], ownerI
   if (job.steps.length === 0) return -1;
   const settled = job.steps.filter((step) => step.status === 'succeeded' || step.status === 'skipped').length;
   return Math.floor((settled / job.steps.length) * 100);
+}
+
+/** The id of the run working in this tab, or `null`. */
+export function runningHereJobId(jobs: readonly AutomationJobRecord[], ownerId: string): string | null {
+  return jobs.find((candidate) => candidate.status === 'running' && candidate.lease.ownerId === ownerId)?.id ?? null;
+}
+
+/** How a run that left `running` ended, for the away notice; `null` while it is still queued or running. */
+export function runFinishEnding(job: AutomationJobRecord | undefined): RunFinishEnding | null {
+  if (!job) return null;
+  const counts = { ready: job.batchSummary?.processed ?? 0, needsCheck: job.batchSummary?.needsCheck ?? 0 };
+  switch (job.status) {
+    case 'succeeded': return { kind: 'finished', ...counts };
+    case 'failed':
+    case 'cancelled': return { kind: 'stopped', ...counts };
+    case 'paused':
+    case 'interrupted': return { kind: 'paused', reason: job.methodHold?.kind === 'storage-full' ? 'storage-full' : 'needs-you', ...counts };
+    case 'queued':
+    case 'running': return null;
+  }
+}
+
+export interface RunFinishWatch {
+  /** The run working in this tab now (`null`: none). Sends one notice when a run goes to none. */
+  update(runningJobId: string | null): void;
+}
+
+/**
+ * Watches the run in this tab and, when it ends, reads that job's end state and hands it to the notifier
+ * (which sends only while the tab is hidden and permission is granted). A run handing straight to the next
+ * job is not an ending. Teardown sends nothing: the provider disposes the notifier instead.
+ */
+export function createRunFinishWatch(
+  readJob: (jobId: string) => AutomationJobRecord | undefined,
+  notifier: Pick<RunFinishNotifier, 'notify' | 'clear'>,
+): RunFinishWatch {
+  let previous = null as string | null;
+  return {
+    update(current) {
+      const ended = previous;
+      previous = current;
+      if (current !== null) {
+        if (ended === null) notifier.clear();
+        return;
+      }
+      if (ended === null) return;
+      const ending = runFinishEnding(readJob(ended));
+      if (ending) notifier.notify(ended, ending);
+    },
+  };
 }
 
 const RUN_TITLE_PREFIX = /^\d{1,3}% · /u;
@@ -763,6 +814,20 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   useEffect(() => {
     presenceRef.current?.update(runningHere);
   }, [runningHere]);
+  const runningHereJob = useAutomationJobsStore((state) => runningHereJobId(state.jobs, ownerIdRef.current!));
+  const finishWatchRef = useRef<RunFinishWatch | null>(null);
+  useEffect(() => {
+    const notifier = createRunFinishNotifier(browserRunFinishEnvironment());
+    finishWatchRef.current = createRunFinishWatch((jobId) => useAutomationJobsStore.getState().jobs.find((job) => job.id === jobId), notifier);
+    return () => {
+      finishWatchRef.current = null;
+      notifier.dispose();
+    };
+  }, []);
+  // Declared after the presence effect so the progress prefix is gone before the done marker goes on.
+  useEffect(() => {
+    finishWatchRef.current?.update(runningHereJob);
+  }, [runningHereJob]);
 
   pumpRef.current = async () => {
     if (pumpRunningRef.current || !mountedRef.current) return;

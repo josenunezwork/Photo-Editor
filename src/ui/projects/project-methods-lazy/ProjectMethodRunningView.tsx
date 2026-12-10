@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { readRunNoticePermission, requestRunNoticePermission, type RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
 
 /** One reason photos went to Need a check, with how many so far. */
@@ -116,6 +117,34 @@ export function ProjectMethodRunningView({ summary, recent }: {
         {reasons.map(reason => <li className="before:mr-1 before:content-['·'] first:before:content-none" key={reason.key}>{COPY.reason(reason.title, reason.count)}</li>)}
       </ul>
     </div> : null}
-    <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
+      <RunFinishNoticeOptIn />
+    </div>
   </section>;
+}
+
+export interface RunNoticePermissionPort {
+  readonly read: () => RunNoticePermission;
+  /** Asks the browser; called only from the opt-in click. */
+  readonly request: () => Promise<RunNoticePermission>;
+}
+
+const BROWSER_NOTICE_PERMISSION: RunNoticePermissionPort = { read: readRunNoticePermission, request: requestRunNoticePermission };
+
+/**
+ * The one place the app asks for notification permission, and only from this click. The browser's answer is the
+ * setting: granted shows a line saying a notice will come, refused or unsupported shows one plain line instead.
+ */
+export function RunFinishNoticeOptIn({ permission = BROWSER_NOTICE_PERMISSION }: { readonly permission?: RunNoticePermissionPort }) {
+  const [state, setState] = useState<RunNoticePermission>(() => permission.read());
+  const [asking, setAsking] = useState(false);
+  if (state === 'granted') return <p className="text-[11px] text-secondary" data-run-finish-notice="on">{COPY.notifyOn}</p>;
+  if (state !== 'default') return <p className="text-[11px] text-secondary" data-run-finish-notice="unavailable">{COPY.notifyUnavailable}</p>;
+  return <button className="focus-ring h-6 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"
+    data-run-finish-notice="ask" disabled={asking} type="button"
+    onClick={() => {
+      setAsking(true);
+      void permission.request().then(setState, () => setState(permission.read())).finally(() => setAsking(false));
+    }}>{COPY.notifyMe}</button>;
 }
