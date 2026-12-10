@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "99eb7eac19f0719f7e3d05c456a71cba95e7bd99",
-  "editorRevision": "99eb7eac19f0719f7e3d05c456a71cba95e7bd99",
+  "qualifiedBase": "a9eeee01badb385d42fea54a07e795eeda076c96",
+  "editorRevision": "a9eeee01badb385d42fea54a07e795eeda076c96",
   "files": [
     {
       "path": "index.html",
@@ -6746,8 +6746,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/upscaleLiteRt.ts",
-      "sha256": "5d94a4b4a7d4c50d17a3c5b94d96abc6da7f9bd7ac7605073fdd913f6f051b3c",
-      "bytes": 2206
+      "sha256": "eee9b930f134be19529cb8f280ba5331a290df38837bc74c15a542bf07380982",
+      "bytes": 2568
     },
     {
       "path": "src/lib/automation/generalImage/upscaleRaster.ts",
