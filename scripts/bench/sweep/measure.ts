@@ -3,7 +3,9 @@
 // refuses, each at 768x768, 768x576 and 512x768. No photos, no file decoding. For each canvas and profile it times a
 // fresh call, a repeat call with equal bytes in a different array (the remembered answer, when there is one), and a
 // full byte comparison of the raster: median of 9 after 3 warm-ups. Prints one table; numbers go to .tmp/bench/sweep/.
-// Usage: npx vite-node scripts/bench/sweep/measure.ts [--label main]
+// Usage: npx vite-node scripts/bench/sweep/measure.ts [--label main]. A label that already has a record is refused
+// before any timing (and the write itself is create-only), so an earlier measurement is never replaced.
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { arch, cpus, platform } from 'node:os';
 import { resolve } from 'node:path';
@@ -25,6 +27,8 @@ function arg(name: string, fallback: string): string {
 }
 const label = arg('label', 'run');
 if (/hold-?out|held-?out/i.test(label)) throw new Error('Refusing a held-out label.');
+const outFile = resolve(outDir, `${label}.json`);
+if (existsSync(outFile)) throw new Error(`${outFile} already holds a record; pass a new --label or move that file first.`);
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -101,4 +105,4 @@ for (const r of rows) {
 }
 console.log(lines.join('\n'));
 await mkdir(outDir, { recursive: true });
-await writeFile(resolve(outDir, `${label}.json`), `${JSON.stringify({ label, machine, memory: Boolean(reset), warmups: WARMUPS, samples: SAMPLES, rows }, null, 2)}\n`);
+await writeFile(outFile, `${JSON.stringify({ label, machine, memory: Boolean(reset), warmups: WARMUPS, samples: SAMPLES, rows }, null, 2)}\n`, { flag: 'wx' });
