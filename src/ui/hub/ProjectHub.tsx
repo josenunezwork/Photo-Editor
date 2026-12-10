@@ -12,13 +12,14 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FolderKanban, History, Search, Sparkles, X } from 'lucide-react';
+import { Compass, FolderKanban, History, Search, X } from 'lucide-react';
 
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -59,7 +60,7 @@ import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
-  Sparkles,
+  Compass,
 ];
 
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
@@ -721,7 +722,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
-  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-border hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const askProjectId = hubSection === 'projects' ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
@@ -779,7 +780,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
               disabled title={ASK_ENTRY_COPY.legacyBusy}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
             <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
           </>
         ) : (
@@ -797,7 +798,7 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
 

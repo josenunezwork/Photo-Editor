@@ -1,5 +1,5 @@
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import type { AskSetRequest } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import type { AskSetReviewSurfaceProps } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -3164,13 +3164,13 @@ describe('Ask entered from a project', () => {
       const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
       const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
       const header = rendered.container.querySelector('[data-ask-header]')!;
-      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 2)).className).not.toContain('sr-only');
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2)).className).not.toContain('sr-only');
       expect(within(header as HTMLElement).queryByText(ASK_COPY.wholePhoto)).toBeNull();
       act(() => {
         rememberProjectPhotoSelection(project.id, []);
         useAgentWorkspaceStore.getState().openWorkspace();
       });
-      expect(within(header as HTMLElement).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(project.name, 3))).toBeTruthy();
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.project(project.name, 3))).toBeTruthy();
       act(() => {
         rememberProjectPhotoSelection(project.id, ['product-1', 'product-3']);
         useAgentWorkspaceStore.getState().openWorkspace();
@@ -3178,6 +3178,10 @@ describe('Ask entered from a project', () => {
       fireEvent.change(composer, { target: { value: words } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const draft = JSON.parse((await screen.findByTestId('set-draft')).textContent!);
+      // The set runtime (mocked here) has not reported its own scope line yet: the set in scope stands in, so the
+      // header never drops to "No Photo Yet" between the click and the first draft.
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2))).toBeTruthy();
+      expect(within(header as HTMLElement).queryByText(ASK_COPY.noPhoto)).toBeNull();
       expect(draft.engineStepWords).toBeNull();
       if (words.includes('consistent')) expect(draft.toneMatch).toBe('full');
       else expect(draft.backgroundFill.hex).toBe('#ffffff');
@@ -3452,7 +3456,7 @@ it('updates Ask’s selection label live when the grid selection shrinks without
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
-  expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 5))).toBeTruthy();
+  expect(within(header).getByText(ASK_SET_HEADER_COPY.selection(project.name, 5))).toBeTruthy();
   await waitFor(() => expect(rendered.container.querySelector('[data-ask-set-start="true"]')).not.toBeNull());
   expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
 
@@ -3460,7 +3464,7 @@ it('updates Ask’s selection label live when the grid selection shrinks without
     rememberProjectPhotoSelection(project.id, ['shot-3']);
   });
 
-  expect(within(header).getByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeTruthy();
+  expect(within(header).getByText(ASK_SET_HEADER_COPY.selection(project.name, 1))).toBeTruthy();
   expect(rendered.container.querySelector('[data-ask-project-set-hint="true"]')).toBeNull();
   expect(detectAvailableAskSetContext()).toMatchObject({
     availableCount: 1,
@@ -3499,7 +3503,7 @@ it('restores document Ask on an unrelated editor tab when leaving Hub Ask', asyn
   const rendered = render(<CreativePartnerWorkspaceHost active presentation="column" />);
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = () => rendered.container.querySelector('[data-ask-header]') as HTMLElement;
-  expect(within(header()).getByText(ASK_SET_REVIEW_COPY.projectScopeHint(droppedProject.name, 2))).toBeTruthy();
+  expect(within(header()).getByText(ASK_SET_HEADER_COPY.project(droppedProject.name, 2))).toBeTruthy();
   expect(admitSource).not.toHaveBeenCalled();
 
   // Back out of the project grid and press Escape to return to the editor tab.
@@ -3508,7 +3512,7 @@ it('restores document Ask on an unrelated editor tab when leaving Hub Ask', asyn
     useEditorStore.setState({ hubOpen: false });
   });
 
-  await waitFor(() => expect(within(header()).queryByText(ASK_SET_REVIEW_COPY.projectScopeHint(droppedProject.name, 2))).toBeNull());
+  await waitFor(() => expect(within(header()).queryByText(ASK_SET_HEADER_COPY.project(droppedProject.name, 2))).toBeNull());
   expect(within(header()).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
   expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
   expect(actions.createCreativePartnerSession).toHaveBeenCalled();
@@ -3543,7 +3547,7 @@ it('keeps Editor Ask scoped to This Photo even when a project tile left a 1-phot
   await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   const header = rendered.container.querySelector('[data-ask-header]') as HTMLElement;
   expect(within(header).getByText(ASK_COPY.wholePhoto)).toBeTruthy();
-  expect(within(header).queryByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeNull();
+  expect(within(header).queryByText(ASK_SET_HEADER_COPY.selection(project.name, 1))).toBeNull();
   expect(rendered.container.querySelector('[data-ask-set-start]')).toBeNull();
   expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
 });

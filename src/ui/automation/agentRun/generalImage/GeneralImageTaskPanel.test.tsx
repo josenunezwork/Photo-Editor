@@ -104,6 +104,14 @@ it('shows the clean-source advisory and calls the paid override only on an expli
   expect(task.keep).not.toHaveBeenCalled();
 });
 
+it('heads the engine view as Ask, with the mark and an Image engine subtitle', () => {
+  render(<GeneralImageTaskPanel initialGoal="" onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)}
+    captureCurrentPhoto={vi.fn(async () => null)} />);
+  const heading = screen.getByRole('heading', { name: `${COPY.title} ${COPY.subtitle}` });
+  expect(heading.querySelector('[data-ask-mark="true"]')).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.backToAsk }).textContent).toBe('Back to Ask');
+});
+
 it('names the on-device upscaler in the panel heading as soon as Ask opens it', () => {
   const photo = createBlankDocument(320, 240, 'Photo');
   act(() => useEditorStore.setState({ document: photo }));
@@ -112,8 +120,8 @@ it('names the on-device upscaler in the panel heading as soon as Ask opens it', 
     render(<GeneralImageTaskPanel initialGoal="Upscale this photo 2×" autoStartLocalUpscale
       onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => null)}
       captureCurrentPhoto={vi.fn(async () => null)} createLocalUpscaleController={() => controller()} />);
-    expect(screen.getByRole('heading', { name: UPSCALE_COPY.start })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: COPY.title })).toBeNull();
+    expect(screen.getByRole('heading', { name: `${COPY.title} ${UPSCALE_COPY.start}` })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: `${COPY.title} ${COPY.subtitle}` })).toBeNull();
     expect(pairWorker).not.toHaveBeenCalled();
   } finally { act(() => useEditorStore.setState({ document: null })); }
 });

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
-import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
+import { ArrowRight, CircleX, CornerDownLeft, Lightbulb, Search, Star, X } from 'lucide-react';
 
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
 import {
@@ -692,7 +692,7 @@ export function CommandPalette({
                   <div className="mb-2 flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
-                        <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
+                        <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
                         {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
                       </div>
                       <p className="mt-0.5 text-[11px] leading-4 text-muted">
@@ -964,14 +964,14 @@ export function CommandPalette({
                           // One line, so the row keeps the list's row height
                           // wherever it sits and the star rail stays aligned.
                           <span className="flex min-w-0 items-center gap-1.5 text-[13px]" title={COMMAND_PALETTE_EFFECT_COPY.servedSubtitle(agentOfferGoal)}>
-                            <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                            <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
                             <span className="shrink-0">{command.title}</span>
                             <span className="min-w-0 truncate text-[11px] text-muted">{commandPaletteAgentOfferSubtitle(agentOfferGoal)}</span>
                           </span>
                         ) : (
                           <span className="min-w-0">
                             <span className="flex items-center gap-1.5 text-[13px]">
-                              <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                              <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
                               <span className="truncate">{command.title}</span>
                             </span>
                             <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted">

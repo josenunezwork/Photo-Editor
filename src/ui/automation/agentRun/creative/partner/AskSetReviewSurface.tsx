@@ -13,7 +13,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { askSetProgress, canKeepSetTile, countAskSetOutcomes, needsSetProductChoice } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
+import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
 import type { AskSetProjectLookOffer } from './askSetToProjectLook';
 import type {
@@ -621,6 +621,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const keepAllCount = counts.eligible;
   const target = view.scope === 'tabs' ? ASK_SET_COPY.tabs
     : view.scope === 'selection' ? COPY.selectionTarget(view.projectName) : COPY.projectTarget(view.projectName);
+  // Same order and separator as the Ask header ("8 photos · Products"), so the two lines never read in reverse.
+  const scopeLine = waitingForTiles ? target
+    : view.scope === 'tabs' ? ASK_SET_HEADER_COPY.openTabs(counts.total)
+      : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
+        : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
   const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped);
 
   // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
@@ -680,8 +685,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
-            <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true">{target}</p>
-            {!waitingForTiles ? <span data-ask-set-photo-count="true" className="text-[12px] text-secondary">{COPY.photoCount(counts.total)}</span> : null}
+            <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
+              data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
           </div>
           <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{askSetProgress(view, modelDownload)}</p>
           {view.toneReviewLine ? <p className="text-[11px] leading-4 text-secondary">{view.toneReviewLine}</p> : null}
