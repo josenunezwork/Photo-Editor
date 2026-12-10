@@ -275,7 +275,8 @@ async function main(): Promise<void> {
   process.stdout.write(`${JSON.stringify(head)}\n`);
 }
 
-if (isEntryModule(import.meta.url)) {
+// The replay's own command line names this file after --variant, which isEntryModule reads as "this is the entry".
+if (isEntryModule(import.meta.url) && !process.argv.includes('--variant')) {
   main().catch(error => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
