@@ -490,7 +490,7 @@ async function reduceRunCapabilitySet(
 
 const SOURCE_HEADER_BYTES = 512 * 1024;
 /** Pixel count of the largest photo, read from file headers; undefined when any photo's size cannot be read. */
-async function largestSourcePixels(input: string, entries: readonly string[]): Promise<number | undefined> {
+export async function largestSourcePixels(input: string, entries: readonly string[]): Promise<number | undefined> {
   const prefix = new Uint8Array(SOURCE_HEADER_BYTES);
   let largest = 0;
   for (const name of entries) {

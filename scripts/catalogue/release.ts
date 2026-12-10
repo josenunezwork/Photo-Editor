@@ -1,4 +1,5 @@
 import { lstat, readdir } from 'node:fs/promises';
+import { availableParallelism, freemem } from 'node:os';
 import { join, posix, resolve } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -47,19 +48,48 @@ export const RELEASE_BLOCKING_QC = ['segmentation', 'drift', 'halo', 'fill', 'ce
 export const RELEASE_MAX_ENLARGEMENT = 1.5;
 
 const MAX_RELEASE_WORKERS = 8;
+const GIB = 1024 ** 3;
+/**
+ * The least memory one release Method worker is given, whatever its photo size. Method's own estimate (2 GiB for a 1 to
+ * 8 MP photo, 5 GiB at most) leaves out the local SAM 3.1 child a release worker starts on a hard photo: measured
+ * 2026-12-10 on 12 synthetic 1000x1000 photos that needed SAM 3.1 and the object model, each worker's process tree
+ * peaked at 7.1 GiB footprint (node 0.4, SAM 3.1 child 6.7) at 4 jobs. Rounded up to a quarter GiB.
+ */
+export const RELEASE_METHOD_WORKER_MIN_BYTES = 7.25 * GIB;
 function workerNumber(name: string, value: number | undefined, max: number): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error(`${name} must be an integer from 1 to ${max}.`);
   return value;
 }
-/** Defaults follow the Method runner's own cores-and-memory budget, capped so a big machine stays responsive. */
-export async function releaseWorkers(options: Pick<ReleaseOptions, 'concurrency' | 'jobs'>): Promise<{ concurrency: number; jobs: number }> {
+/** What the default worker count is sized from; absent fields mean this machine now and a photo size nobody read. */
+export interface ReleaseWorkerSizing {
+  /** The folder's largest original in pixels, from headers; undefined (any size unreadable) keeps the largest estimate. */
+  readonly largestSourcePixels?: () => Promise<number | undefined>;
+  readonly available?: number;
+  readonly cores?: number;
+}
+/**
+ * Explicit numbers are returned as given. Otherwise one count for both stages: the cores, and the memory left after
+ * 1 GiB of headroom at Method's per-worker estimate for the folder's largest original (never below the measured floor),
+ * capped so a big machine stays responsive.
+ */
+export async function releaseWorkers(options: Pick<ReleaseOptions, 'concurrency' | 'jobs'>, sizing: ReleaseWorkerSizing = {}): Promise<{ concurrency: number; jobs: number }> {
   const concurrency = workerNumber('--concurrency', options.concurrency, 8);
   const jobs = workerNumber('--jobs', options.jobs, 32);
   if (concurrency !== undefined && jobs !== undefined) return { concurrency, jobs };
-  const { methodWorkerCount } = await import('./methodWorker');
-  const derived = Math.min(MAX_RELEASE_WORKERS, methodWorkerCount(undefined));
+  const { methodWorkerMemoryEstimate } = await import('./methodWorker');
+  const perWorker = Math.max(RELEASE_METHOD_WORKER_MIN_BYTES, methodWorkerMemoryEstimate(await sizing.largestSourcePixels?.()));
+  const available = sizing.available ?? process.availableMemory?.() ?? freemem();
+  const cores = sizing.cores ?? availableParallelism();
+  const derived = Math.max(1, Math.min(MAX_RELEASE_WORKERS, cores, Math.floor((available - GIB) / perWorker)));
   return { concurrency: concurrency ?? derived, jobs: jobs ?? derived };
+}
+/** A folder's own sizing: its originals' headers, read only when a count is left to derive. */
+async function folderWorkers(options: ReleaseOptions, input: string, sources: readonly { source: string }[], machine?: ReleaseDependencies['machine']) {
+  return releaseWorkers(options, { ...machine?.(), largestSourcePixels: async () => {
+    const { largestSourcePixels } = await import('./methodRun');
+    return largestSourcePixels(input, sources.map(({ source }) => source));
+  } });
 }
 type PrepareRow = Pick<ImageRow, 'sourceImage' | 'listingId' | 'imageId' | 'status' | 'complete' | 'approvedForRelease' | 'sourceSha256'> & {
   holdReason?: ImageRow['holdReason'];
@@ -79,6 +109,8 @@ interface ReleaseDependencies {
   outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
   /** The person check over the originals about to be released, whatever stage released them. */
   personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
+  /** Free memory and cores for the default worker count; absent, this machine now. */
+  machine?: () => { available?: number; cores?: number };
 }
 const dependencies: ReleaseDependencies = {
   prepare: async options => {
@@ -435,7 +467,7 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
   return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !paid, providerRequests: 0, providerSpend: 0,
     count: run.sources.length, skipped: run.skipped, sourceBytes: bytes, resumesExistingRun: resumes,
     stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
-    ...(await releaseWorkers(options)), report: join(run.out, 'report.json'),
+    ...(await folderWorkers(options, run.input, run.sources)), report: join(run.out, 'report.json'),
     ...(paid ? { paidOutline: { spendCapMicros: options.paidOutlineCapMicros, sends: 'held photos with no on-device outline, one 1K copy each' } } : {}) };
 }
 
@@ -449,7 +481,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
   const { input, out, sources, skipped, invocation, spec, listings, binding, existed, ownEntry, frame } = await resolveRelease(options, tree);
   const smaller = options.noSmaller ? {} : { allowSmaller: true };
-  const workers = await releaseWorkers(options);
+  const workers = await folderWorkers(options, input, sources, ports.machine);
   if (!existed) await directory(out);
   const unlock = await batchLock(out);
   try {
@@ -560,8 +592,11 @@ async function planReleaseTree(options: ReleaseOptions) {
   return { schema: 'catalogue-release-plan-v1', dryRun: true, recursive: true, localOnly: true, providerRequests: 0, providerSpend: 0,
     count: plans.reduce((sum, { plan }) => sum + plan.count, 0), skipped: tree.skipped,
     sourceBytes: plans.reduce((sum, { plan }) => sum + plan.sourceBytes, 0), stages: ['prepare', 'method'],
-    ...(await releaseWorkers(options)), report: join(tree.out, RELEASE_TREE_REPORT),
-    folders: plans.map(({ folder, plan }) => ({ folder: folder.folder || '.', count: plan.count, resumesExistingRun: plan.resumesExistingRun, report: plan.report })) };
+    // Each folder is sized on its own originals; the tree's numbers are the most any one folder runs.
+    concurrency: Math.max(...plans.map(({ plan }) => plan.concurrency)), jobs: Math.max(...plans.map(({ plan }) => plan.jobs)),
+    report: join(tree.out, RELEASE_TREE_REPORT),
+    folders: plans.map(({ folder, plan }) => ({ folder: folder.folder || '.', count: plan.count, resumesExistingRun: plan.resumesExistingRun, report: plan.report,
+      concurrency: plan.concurrency, jobs: plan.jobs })) };
 }
 
 async function runReleaseTree(options: ReleaseOptions, ports: ReleaseDependencies) {

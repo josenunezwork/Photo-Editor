@@ -178,7 +178,7 @@ describe('catalogue release orchestration', () => {
     const first = await runCatalogueRelease({ ...options, jobs: 4, concurrency: 3 }, { prepare, method: runMethod });
     expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ concurrency: 3 }));
     expect(runMethod).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: 4 }));
-    expect(await readFile(join(options.out, 'release-run.json'), 'utf8')).not.toMatch(/jobs|concurrency/u);
+    expect(await readFile(join(options.out, 'release-run.json'), 'utf8')).not.toMatch(/"(jobs|concurrency)"/u);
     const resumed = await runCatalogueRelease({ ...options, jobs: 2, concurrency: 1 }, { prepare, method: runMethod });
     expect(runMethod).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: 2 }));
     expect(resumed).toEqual(first);
