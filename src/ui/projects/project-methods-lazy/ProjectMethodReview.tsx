@@ -683,7 +683,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           .find(card => card.dataset.projectMethodResult === focusRefId && !card.closest('[data-project-method-resolved]'));
         if (card) {
           focusProjectMethodResultCard(card);
-          Array.from(card.querySelectorAll('button')).find(button => !button.disabled && button.textContent === REVIEW_COPY.pointCutout)?.focus({ preventScroll: true });
+          Array.from(card.querySelectorAll<HTMLButtonElement>('button[data-project-method-point-cutout]')).find(button => !button.disabled)?.focus({ preventScroll: true });
           return;
         }
       }

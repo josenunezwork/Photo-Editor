@@ -958,7 +958,7 @@ export function ProjectMethodNeedCheckGroups({
             />
           </div>
         ) : null}
-        {canPointCutout ? <button
+        {canPointCutout ? <button data-project-method-point-cutout="true"
           tabIndex={tab}
           aria-expanded={pointCutoutOpen}
           className={`${BUTTON} justify-self-start`}

@@ -432,10 +432,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
   const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
+  // Review opened from the strip by the person reopens the strip at its photo on close, once; a strip so reopened
+  // that finds nothing left closes to the band instead of reopening Review, until it shows a photo.
+  const stripReturn = useRef<CatalogueCheckSession | null>(null);
+  const returnedStrip = useRef<string | null>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     if (value) setReviewReturn(null);
+    stripReturn.current = null;
     setMethodsOpenState(value);
   }, [project.id]);
   // The check strip under the status band. Its place survives a remount of this page (Keep, Ask) for the session.
@@ -446,20 +451,24 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [project.id]);
   const checkStripJobId = checkStrip?.jobId;
   const rememberCheckStripPhoto = useCallback((refId: string | null) => {
+    returnedStrip.current = null;
     if (checkStripJobId) rememberCatalogueCheckSession(project.id, { jobId: checkStripJobId, refId });
   }, [checkStripJobId, project.id]);
   const focusCatalogueBand = useCallback(() => {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]')?.focus({ preventScroll: true }));
   }, []);
-  const openFullCheckReview = useCallback((jobId: string) => {
+  const openFullCheckReview = useCallback((jobId: string, returnToStrip = false) => {
     rememberDialogOpener(document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band-primary]'));
     // The strip's current photo lives in the session (onPosition), not in the state it opened with.
     const shown = readCatalogueCheckSession(project.id);
     setCheckStrip(null);
     setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks', ...(shown?.jobId === jobId && shown.refId ? { reviewPhotoId: shown.refId } : {}) });
+    if (returnToStrip) stripReturn.current = { jobId, refId: shown?.jobId === jobId ? shown.refId : null };
   }, [project.id, setCheckStrip, setMethodsOpen]);
   const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
-    if (reason === 'nothing-here' && checkStripJobId) { openFullCheckReview(checkStripJobId); return; }
+    const returned = returnedStrip.current === checkStripJobId;
+    returnedStrip.current = null;
+    if (reason === 'nothing-here' && checkStripJobId && !returned) { openFullCheckReview(checkStripJobId); return; }
     setCheckStrip(null);
     focusCatalogueBand();
   }, [checkStripJobId, focusCatalogueBand, openFullCheckReview, setCheckStrip]);
@@ -2399,7 +2408,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
+        const back = stripReturn.current;
         setMethodsOpen(null);
+        if (back && active?.id !== back.jobId) { returnedStrip.current = back.jobId; setCheckStrip(back); }
       }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
@@ -2746,7 +2757,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Photos needing a check, one at a time, under the band that named them. Review stays one button away. */}
       {checkStrip && !methodsOpen ? <Suspense fallback={null}><CatalogueCheckStrip key={checkStrip.jobId} project={project} jobId={checkStrip.jobId}
         initialRefId={checkStrip.refId} onPosition={rememberCheckStripPhoto} onClose={closeCheckStrip}
-        onOpenFullReview={() => openFullCheckReview(checkStrip.jobId)}
+        onOpenFullReview={() => openFullCheckReview(checkStrip.jobId, true)}
         onOpenInAsk={openPhotoInAsk} /></Suspense> : null}
 
       {rename.view && rename.view.phase !== 'draft' ? <div className="mt-3 space-y-2">

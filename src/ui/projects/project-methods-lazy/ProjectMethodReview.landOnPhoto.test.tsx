@@ -39,7 +39,7 @@ vi.mock('./ProjectMethodNeedCheckGroups', async importOriginal => {
   const module = await importOriginal<typeof import('./ProjectMethodNeedCheckGroups')>();
   const Groups = (props: ComponentProps<typeof module.ProjectMethodNeedCheckGroups>) => fake.on
     ? <details data-testid="reason-group"><summary>Outline</summary><ul>{props.rows.map(row => <li data-project-method-result={row.documentRefId} key={row.ordinal} tabIndex={-1}>
-      <button type="button">{REVIEW_COPY.pointCutout}</button>
+      <button data-project-method-point-cutout="true" type="button">{REVIEW_COPY.pointCutout}</button>
     </li>)}</ul></details>
     : <module.ProjectMethodNeedCheckGroups {...props} />;
   return { ...module, ProjectMethodNeedCheckGroups: Groups };
