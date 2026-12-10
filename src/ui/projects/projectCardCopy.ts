@@ -62,6 +62,8 @@ export const PROJECT_CARD_COPY = {
   importUnsupported: 'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
   importFailed: 'Could not add the dropped files.',
   stopPreparingTooltip: 'Stop before adding files',
+  renameAction: 'Rename…',
+  renameFailed: (name: string) => `Could not rename “${name}”. Check the project name before trying again.`,
   duplicateAction: 'Duplicate Project',
   duplicateTitle: 'Duplicate Project',
   duplicatePending: (name: string) => `Creating a local copy of “${name}”…`,
