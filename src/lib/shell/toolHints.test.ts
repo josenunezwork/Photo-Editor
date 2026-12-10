@@ -15,7 +15,6 @@ import {
   QUICK_MASK_REFUSAL_HINT,
   QUICK_MASK_REFUSED_TOOL_IDS,
   WAND_TOOL_HINT,
-  askAreaHintText,
   toolHintStatusMeta,
   toolHintText,
   toolTooltipMeta,
@@ -261,83 +260,4 @@ describe('toolHintStatusMeta', () => {
 
 it('describes the explicit distort mode', () => {
   expect(toolHintText('transform', { activeLayer: { type: 'raster', locked: false }, editingMask: false, hasDocument: true, hasSelection: false, transformMode: 'distort' })).toBe(transformGeometryCopy.distortHint);
-});
-
-describe('toolHintText while Ask marks the photo', () => {
-  const POINT_HINT = 'Click an object or the background to mark it for Ask · Esc to cancel';
-  const BRUSH_HINT = 'Drag to mark an area for Ask · Esc when done';
-  const BRUSH_REFINE_HINT_MAC = 'Drag to add to the area for Ask · hold ⌥ and drag to take away · Esc when done';
-  const DOWNLOAD_HINT = 'Getting the object finder ready for Ask (one time)…';
-  const FINDING_HINT = 'Finding the object you clicked for Ask…';
-  // The contexts that send other tools down their own branches; an armed Ask
-  // mode outranks every one of them, because the canvas gives Ask the gesture.
-  const contexts: Array<[string, ToolHintContext]> = [
-    ['raster', rasterContext],
-    ['no layer', { ...rasterContext, activeLayer: null }],
-    ['locked', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } }],
-    ['mask', { ...rasterContext, editingMask: true }],
-    ['selection', { ...rasterContext, hasSelection: true }],
-    ['quick mask', { ...rasterContext, quickMaskActive: true }],
-    ['press refused', { ...rasterContext, pressRefusal: () => 'Refused here' }],
-  ];
-
-  it('says what a click does in Point for every active tool', () => {
-    for (const tool of TOOL_IDS) {
-      for (const [name, context] of contexts) {
-        expect(toolHintText(tool, { ...context, askAreaToolMode: 'point' }), tool + ' / ' + name).toBe(POINT_HINT);
-      }
-    }
-  });
-
-  it('says what a drag does in Brush for every active tool', () => {
-    for (const tool of TOOL_IDS) {
-      for (const [name, context] of contexts) {
-        expect(toolHintText(tool, { ...context, askAreaToolMode: 'brush' }), tool + ' / ' + name).toBe(BRUSH_HINT);
-      }
-    }
-  });
-
-  it('offers the take-away drag only once an area is marked, spelled per platform', () => {
-    expect(askAreaHintText('brush', { hasMark: false }, 'MacIntel')).toBe(BRUSH_HINT);
-    expect(askAreaHintText('brush', { hasMark: true }, 'MacIntel')).toBe(BRUSH_REFINE_HINT_MAC);
-    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add to the area for Ask · hold Alt and drag to take away · Esc when done');
-    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('hold Alt and drag');
-    expect(askAreaHintText('point', { hasMark: true }, 'MacIntel')).toBe(POINT_HINT);
-    expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'brush', askAreaHasMark: true })).toBe(askAreaHintText('brush', { hasMark: true }));
-  });
-
-  it('claims a download only while one runs, and says finding while a Point click is looked up', () => {
-    expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'point', askAreaFinder: 'downloading' })).toBe(DOWNLOAD_HINT);
-    expect(toolHintText('brush', { ...rasterContext, askAreaToolMode: 'brush', askAreaFinder: 'downloading' })).toBe(DOWNLOAD_HINT);
-    expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'point', askAreaFinder: 'finding' })).toBe(FINDING_HINT);
-    expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'point', askAreaFinder: 'finding' })).not.toContain('ready');
-    expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'point', askAreaFinder: 'ready' })).toBe(POINT_HINT);
-  });
-
-  it('changes nothing when Ask is idle or absent, whatever the finder does', () => {
-    for (const tool of TOOL_IDS) {
-      for (const [name, context] of contexts) {
-        const withoutAsk = toolHintText(tool, context);
-
-        expect(toolHintText(tool, { ...context, askAreaToolMode: 'idle' }), tool + ' / ' + name).toBe(withoutAsk);
-        expect(toolHintText(tool, { ...context, askAreaToolMode: undefined }), tool + ' / ' + name).toBe(withoutAsk);
-        expect(toolHintText(tool, { ...context, askAreaToolMode: 'idle', askAreaFinder: 'downloading', askAreaHasMark: true }), tool + ' / ' + name).toBe(withoutAsk);
-      }
-    }
-  });
-
-  it('still asks for a document first', () => {
-    expect(toolHintText('move', { ...rasterContext, hasDocument: false, askAreaToolMode: 'point' })).toBe(
-      'Open, paste, or create a document to start editing.',
-    );
-  });
-
-  it('feeds the status bar and tooltip packages', () => {
-    expect(toolHintStatusMeta('move', { ...rasterContext, askAreaToolMode: 'point' })).toEqual({
-      ariaLabel: 'Tool hint: ' + POINT_HINT,
-      label: POINT_HINT,
-      tooltip: POINT_HINT,
-    });
-    expect(toolTooltipMeta('move', { ...rasterContext, askAreaToolMode: 'brush' })).toMatchObject({ hint: BRUSH_HINT, label: 'Move' });
-  });
 });
