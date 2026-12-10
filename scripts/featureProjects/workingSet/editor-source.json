@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "91af2b8a75bb52eda94387d1e9d6a23d506871b2",
-  "editorRevision": "91af2b8a75bb52eda94387d1e9d6a23d506871b2",
+  "qualifiedBase": "a79102cee96a0760c31b6234f736bad8b146e8ea",
+  "editorRevision": "a79102cee96a0760c31b6234f736bad8b146e8ea",
   "files": [
     {
       "path": "index.html",
@@ -6928,6 +6928,11 @@
       "path": "src/lib/automation/project/context/projectInference.ts",
       "sha256": "759a7b43555b14690831c94ae5a8503537fa24b519abf905fd7f45f2e47e5181",
       "bytes": 4919
+    },
+    {
+      "path": "src/lib/automation/project/context/shadowNoteScore.ts",
+      "sha256": "18e60f4541002c6e3b1d77f2027082b7066b538b85080147b6982b15c31d7648",
+      "bytes": 4834
     },
     {
       "path": "src/lib/automation/project/jobs/adaptiveCanary.ts",
