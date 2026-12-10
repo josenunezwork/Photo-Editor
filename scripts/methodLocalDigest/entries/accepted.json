@@ -20,7 +20,7 @@
     {
       "file": "src/lib/automation/generalImage/methodLocalSam.ts",
       "row": "fea6c5401e0b315fad1ff524f190652564d7b20fc7f2ef04395c05fe48349787",
-      "accepted": "fea6c5401e0b315fad1ff524f190652564d7b20fc7f2ef04395c05fe48349787"
+      "accepted": "8b32018ac97685b75e6f12ac472889041e733520099ae290036fe4bce8c7868a"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
@@ -650,12 +650,12 @@
     {
       "file": "scripts/catalogue/localMethod.ts",
       "row": "751736d477e0eef87144d94833b76cb67470a4e4568c41fad195c0daa242be4e",
-      "accepted": "751736d477e0eef87144d94833b76cb67470a4e4568c41fad195c0daa242be4e"
+      "accepted": "2ed7e1689b8869cf94bb72f8dc1df68335f7e872bfe587c7c3cfa50838ce2fc9"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
       "row": "996d4a0721751a417f3fae96e54cd1c438d50aed4dd9c39983036d2fa35ff305",
-      "accepted": "996d4a0721751a417f3fae96e54cd1c438d50aed4dd9c39983036d2fa35ff305"
+      "accepted": "6ac121d392b32ed5a66c2ee8448ab5b0cd7115d2c9df90d80085391b620b1194"
     },
     {
       "file": "scripts/catalogue/methodRecurringCaptions.ts",
@@ -670,7 +670,7 @@
     {
       "file": "scripts/catalogue/methodWorker.ts",
       "row": "6c503fbeee8562283d338a6a9ac95cdaccc322242e11c50212d034a3d9590a64",
-      "accepted": "6c503fbeee8562283d338a6a9ac95cdaccc322242e11c50212d034a3d9590a64"
+      "accepted": "82e05f59d680bbc3faea05d59cc7f7362f5dc302d4fce16ea1ddb5213b70b3fc"
     },
     {
       "file": "scripts/catalogue/lifestyleSource.ts",

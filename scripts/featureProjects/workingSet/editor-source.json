@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5a4637f7f1c682e52ddb7cbe0e0e50c7ab7026a6",
-  "editorRevision": "5a4637f7f1c682e52ddb7cbe0e0e50c7ab7026a6",
+  "qualifiedBase": "402b11c823a1724ee6b7ea642969996dff1561ef",
+  "editorRevision": "402b11c823a1724ee6b7ea642969996dff1561ef",
   "files": [
     {
       "path": "index.html",
@@ -5906,8 +5906,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "fea6c5401e0b315fad1ff524f190652564d7b20fc7f2ef04395c05fe48349787",
-      "bytes": 37680
+      "sha256": "8b32018ac97685b75e6f12ac472889041e733520099ae290036fe4bce8c7868a",
+      "bytes": 38164
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
