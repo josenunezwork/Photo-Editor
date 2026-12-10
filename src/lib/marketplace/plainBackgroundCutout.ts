@@ -382,7 +382,6 @@ export function estimateStudioSweepField(source: PixelBuffer, options?: StudioSw
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 160 || height < 160 || rgba.length !== width * height * 4) {
     return null;
   }
-  const n = width * height;
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) return null;
 
   const ring: number[] = [];
@@ -405,6 +404,75 @@ export function estimateStudioSweepField(source: PixelBuffer, options?: StudioSw
   if (options?.profile === 'mid-tone' ? !midToneSweepBorder(borderRgb, borderChroma)
     : Math.min(...borderRgb) < 150 || borderChroma > 34) return null;
 
+  // Every refusal above costs less than comparing the raster, so only the full fit is remembered.
+  const remembered = recallStudioSweep(width, height, rgba, options);
+  if (remembered !== undefined) return remembered;
+  const field = fitStudioSweepField(width, height, rgba, ring, borderRgb, borderChroma);
+  rememberStudioSweep(width, height, rgba, options, field);
+  return field;
+}
+
+/**
+ * Up to this many recent fits are kept per realm (a worker serves one photo at a time, and one photo's steps fit
+ * the same working raster several times). An entry is at most one 768 px working raster (2.4 MB) plus its field.
+ */
+const STUDIO_SWEEP_MEMORY_SIZE = 4;
+
+interface RememberedStudioSweep {
+  readonly width: number;
+  readonly height: number;
+  readonly profile: StudioSweepFieldOptions['profile'];
+  /** A private copy of the fitted raster: a caller may edit its own array in place between calls. */
+  readonly bytes: Uint8Array;
+  readonly field: StudioSweepField | null;
+}
+
+/** Most recently used first. Remembered fields are shared between callers, who only read them. */
+const studioSweepMemory: RememberedStudioSweep[] = [];
+
+/** Test-only: forget every remembered fit, so the next call computes afresh. */
+export function resetStudioSweepMemoryForTests(): void {
+  studioSweepMemory.length = 0;
+}
+
+function sameBytes(a: Uint8Array | Uint8ClampedArray, b: Uint8Array): boolean {
+  const len = a.length;
+  if (len !== b.length) return false;
+  let i = 0;
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0) {
+    const words = len >> 2;
+    const wa = new Uint32Array(a.buffer, a.byteOffset, words), wb = new Uint32Array(b.buffer, b.byteOffset, words);
+    for (let w = 0; w < words; w += 1) if (wa[w] !== wb[w]) return false;
+    i = words << 2;
+  }
+  for (; i < len; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function recallStudioSweep(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray,
+  options: StudioSweepFieldOptions | undefined): StudioSweepField | null | undefined {
+  const profile = options?.profile;
+  for (let k = 0; k < studioSweepMemory.length; k += 1) {
+    const entry = studioSweepMemory[k]!;
+    if (entry.width !== width || entry.height !== height || entry.profile !== profile || !sameBytes(rgba, entry.bytes)) continue;
+    // A field whose arrays were transferred away (detached) is no longer an answer.
+    if (entry.field && entry.field.cleanSweep.length !== width * height) { studioSweepMemory.splice(k, 1); return undefined; }
+    if (k > 0) { studioSweepMemory.splice(k, 1); studioSweepMemory.unshift(entry); }
+    return entry.field;
+  }
+  return undefined;
+}
+
+function rememberStudioSweep(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray,
+  options: StudioSweepFieldOptions | undefined, field: StudioSweepField | null): void {
+  studioSweepMemory.unshift({ width, height, profile: options?.profile, bytes: new Uint8Array(rgba), field });
+  if (studioSweepMemory.length > STUDIO_SWEEP_MEMORY_SIZE) studioSweepMemory.length = STUDIO_SWEEP_MEMORY_SIZE;
+}
+
+/** The fit behind `estimateStudioSweepField`, once the raster is opaque and its border median passed the profile's gate. */
+function fitStudioSweepField(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray, ring: readonly number[],
+  borderRgb: [number, number, number], borderChroma: number): StudioSweepField | null {
+  const n = width * height, m = ring.length;
   const win = Math.max(4, Math.min(32, Math.round(m / 160)));
   const pref = [new Float64Array(2 * m + 1), new Float64Array(2 * m + 1), new Float64Array(2 * m + 1)];
   for (let k = 0; k < 2 * m; k += 1) {
