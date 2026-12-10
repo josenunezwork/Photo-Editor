@@ -9,6 +9,7 @@ import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock'
 import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishNotifier } from '@/lib/platform/runFinishNotice';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
 
@@ -140,7 +141,11 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     // A new export here replaces the last one's done marker and notice.
     notifierRef.current?.clear();
     const noticeAway = (ending: { outcome: 'completed' | 'stopped' | 'unconfirmed'; exported: number; toCheck: number }) => {
-      if (mounted.current) awayNotifier().notify(`export-${receiptId}`, { kind: 'export', ...ending }, targetName);
+      if (mounted.current) awayNotifier().notify(`export-${receiptId}`, { kind: 'export', ...ending }, targetName, () => {
+        // Runs at click time and reads stores only; a deleted project leaves the window as it was.
+        if (!useLibraryStore.getState().projects.some(entry => entry.id === targetId)) return;
+        openProjectHub({ section: 'projects', projectId: targetId });
+      });
     };
     const retire = () => {
       attempt.presentation = false;
