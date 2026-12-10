@@ -68,3 +68,42 @@ it('E: an own-prompt internal error after a silent run, with an old rate-limit l
     await backend.close?.();
   }
 }, 40_000);
+
+/** A fake agy whose every prompt is answered with a quota JSON-RPC error, after a thought frame when `streamFirst`. */
+async function quotaBackend(name: string, streamFirst: boolean) {
+  const path = join(root, name);
+  await writeFile(path, `#!${process.execPath}
+    const rl = require('node:readline').createInterface({ input: process.stdin });
+    let n = 0;
+    const out = v => console.log(JSON.stringify({ jsonrpc: '2.0', ...v }));
+    rl.on('line', line => {
+      const msg = JSON.parse(line);
+      if (msg.method === 'initialize') out({ id: msg.id, result: { protocolVersion: 1 } });
+      else if (msg.method === 'session/new') out({ id: msg.id, result: { sessionId: 's-' + (++n), configOptions: [{ id: 'thought_level', currentValue: 'low', options: [{ value: 'low' }] }] } });
+      else if (msg.method === 'session/prompt') {
+        if (${String(streamFirst)}) out({ method: 'session/update', params: { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Looking at the chair.' } } } });
+        setTimeout(() => out({ id: msg.id, error: { code: 429, message: 'RESOURCE_EXHAUSTED: You have exhausted your quota for this model.' } }), 100);
+      } else if (msg.id !== undefined) out({ id: msg.id, result: {} });
+    });
+  `);
+  await chmod(path, 0o700);
+  const s = await stat(path);
+  vi.mocked(verifyAgyExecutable).mockResolvedValue({ path, requestedPath: path, identity: [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode].join(':') });
+  return createAgyCliGeneralImageProviderBackend({ executablePath: path, workerId: 'worker', turnTimeoutMs: 20_000 });
+}
+
+it.each([
+  ['refused before any frame', false, true],
+  ['refused after a thought frame (a model turn ran)', true, false],
+])('F: a quota error on the turn\'s own prompt, %s: named provider-quota, marked "no model turn ran" only when nothing streamed', async (_label, streamFirst, marked) => {
+  root ||= await mkdtemp(join(await realpath(tmpdir()), 'zz-review-agy-'));
+  const backend = await quotaBackend(`fake-agy-quota-${String(streamFirst)}`, streamFirst);
+  try {
+    const error = await backend.propose(request('task-q'), new AbortController().signal).then(() => null, thrown => thrown as unknown);
+    expect(error).toBeInstanceOf(GeneralImageModelTurnError);
+    expect((error as GeneralImageModelTurnError).refusalCause).toBe('provider-quota');
+    expect((error as GeneralImageModelTurnError).detail?.endsWith(AGY_REFUSED_BEFORE_ANY_TURN) ?? false).toBe(marked);
+  } finally {
+    await backend.close?.();
+  }
+}, 40_000);
