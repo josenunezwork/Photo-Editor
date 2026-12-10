@@ -38,6 +38,8 @@ describe('release person check pool', () => {
     expect(parallel.state).toMatchObject({ opened: 3, closed: 3, maxInFlight: 3, reads: sources.length });
     expect([...many.keys()]).toEqual(sources);
     expect([...many.entries()]).toEqual([...one.entries()]);
+    // Each photo carries its own reading, not a neighbour's.
+    expect([...many.entries()]).toEqual(sources.map(source => [source, reading(source)]));
   });
 
   it('opens no more readers than photos, and at least one', async () => {

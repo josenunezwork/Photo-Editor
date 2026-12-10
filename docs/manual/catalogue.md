@@ -27,7 +27,7 @@ npm run catalogue:release -- --in /absolute/path/to/product-photos --out /privat
 npm run catalogue:release -- --in /absolute/path/to/product-photos --out /private/work/custom-release --look /private/work/shop.look.json
 ```
 
-Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32)
+Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method and person-check workers, 1 to 32)
 default to this machine's cores and memory, capped at 8; they are not part of the saved run, so a
 resume may use different numbers. `--dry-run` checks the originals, Look and output folder, prints the
 plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
