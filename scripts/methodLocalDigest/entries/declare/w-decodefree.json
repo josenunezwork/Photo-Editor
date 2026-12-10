@@ -1,1 +1,0 @@
-{ "lane": "w-decodefree", "files": ["scripts/marketplaceBatch/decode.ts"], "kind": "equivalent", "reason": "Decoded pixels, width, height and orientation are byte-identical for orientations 1-8 (decode.memory.test.ts compares each against a private reference copy of the old path); the only change detaches the dead pre-orientation raster after an oriented copy replaced it." }

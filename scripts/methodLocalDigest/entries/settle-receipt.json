@@ -1,14 +1,14 @@
 {
-  "base": "4d890537eb7b46378c863e64a509c3212eceda7aac527f85e8a0073a9ed8db5b",
-  "accepted": "0a35641232ff91427ad8c15e7c6afe9e2093c414e0aad241d9b89008b7e9bb3e",
+  "base": "0a35641232ff91427ad8c15e7c6afe9e2093c414e0aad241d9b89008b7e9bb3e",
+  "accepted": "6b1761c61d50e0481ab83a7dabb929ed02cfa9b1cfeee6866cdde7974387777f",
   "declarations": [
     {
-      "lane": "w-sqdtint32",
+      "lane": "w-decodefree",
       "files": [
-        "src/lib/marketplace/morphology.ts"
+        "scripts/marketplaceBatch/decode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds squaredDistanceTransformInto and a sentinel constant; squaredDistanceTransform and every other export are byte-for-byte unchanged and no caller adopts the new function. morphology.int32.test.ts pins the Float64 output against a private reference."
+      "reason": "Decoded pixels, width, height and orientation are byte-identical for orientations 1-8 (decode.memory.test.ts compares each against a private reference copy of the old path); the only change detaches the dead pre-orientation raster after an oriented copy replaced it."
     }
   ],
   "legacyIdentity": []
