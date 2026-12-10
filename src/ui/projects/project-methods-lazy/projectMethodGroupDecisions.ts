@@ -175,21 +175,29 @@ export function createProjectMethodGroupDecisions(
       const kept = decodeReasons(local.getItem(reasonsStorageKey));
       const result = change(envelope);
       if (!result.ok) return result;
-      // Written first and pruned to the records being saved: a crash before the envelope write leaves only a reason
-      // that matches no record, which reads as nothing and is dropped by the next write.
+      // Written first as a superset: every kept reason plus the ones being saved. Pruning to the saved records waits
+      // until the decisions write commits, so a failure between the two writes never drops a surviving record's
+      // reason; a reason left for a removed record matches nothing (keyed by `decidedAt`) and the next write prunes it.
       const reasons: Record<string, string> = {};
+      const saved: Record<string, string> = {};
+      for (const [reasonId, reason] of kept) reasons[reasonId] = reason;
       for (const record of envelope.records.values()) {
-        const reason = record.reason ?? kept.get(reasonKey(record));
-        if (reason !== undefined) reasons[reasonKey(record)] = reason;
+        const reasonId = reasonKey(record);
+        const reason = record.reason ?? kept.get(reasonId);
+        if (reason !== undefined) reasons[reasonId] = saved[reasonId] = reason;
       }
-      try {
-        local.setItem(reasonsStorageKey, JSON.stringify({ version: 1, reasons }));
-      } catch {
-        // Best effort: the entry's own reason still carries it for tabs on this code.
-      }
+      const writeReasons = (value: Record<string, string>) => {
+        try {
+          local.setItem(reasonsStorageKey, JSON.stringify({ version: 1, reasons: value }));
+        } catch {
+          // Best effort: the entry's own reason still carries it for tabs on this code.
+        }
+      };
+      writeReasons(reasons);
       local.setItem(key, JSON.stringify({
         version: 1, lastDecidedAt: envelope.lastDecidedAt, entries: [...envelope.records.values()],
       }));
+      writeReasons(saved);
     } catch {
       return { ok: false, reason: 'storage' };
     }

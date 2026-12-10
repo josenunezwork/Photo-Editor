@@ -103,6 +103,30 @@ describe('group decision hold reasons and project history', () => {
     expect(history().map(({ kind, reason }) => [kind, reason])).toEqual([['original', 'unknown']]);
   });
 
+  it('keeps a reason when Undo fails between the reasons write and the decisions write', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1);
+    const store = createProjectMethodGroupDecisions(project);
+    expect(store.setGroupDecision(captureGroupDecision('job', 'logo-overlap', 'omit', [row(0, 'a'), row(1, 'b')])))
+      .toEqual({ ok: true });
+    // An older tab drops the entry's own reason copy, so the kept one is the only one left.
+    const [first, second] = storedEntries();
+    const strip = ({ reason: _reason, ...entry }: Record<string, unknown>) => entry;
+    saveEnvelope([strip(first!), strip(second!)], 1);
+    const failing = {
+      getItem: (name: string) => localStorage.getItem(name),
+      setItem: (name: string, value: string) => {
+        if (name === key) throw new Error('quota');
+        localStorage.setItem(name, value);
+      },
+    } as unknown as Storage;
+    const read = store.load('job');
+    if (!read.ok) throw new Error('Unreadable fixture decisions');
+    const undone = [...read.records.values()].filter(record => record.ordinal === 0);
+    expect(createProjectMethodGroupDecisions(project, () => failing).undo({ jobId: 'job', entries: undone }))
+      .toEqual({ ok: false, reason: 'storage' });
+    expect(history().map(({ ordinal, reason }) => [ordinal, reason])).toEqual([[0, 'logo-overlap'], [1, 'logo-overlap']]);
+  });
+
   it('still fails closed on a malformed envelope', () => {
     localStorage.setItem(key, '{');
     expect(createProjectMethodGroupDecisions(project).loadProjectHistory()).toEqual({ ok: false });
