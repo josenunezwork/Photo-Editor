@@ -1,5 +1,7 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectAskFixNoteFor, projectAskFixNoteRevision, subscribeProjectAskFixNote } from '@/lib/library/projectAskFixNote';
+import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -10,6 +12,7 @@ import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
 import { ASK_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
 import { ASK_SET_START_COPY as COPY } from './askSetCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
+import { ASK_HELD_PHOTO_SUGGESTED, askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
 
 const STRIP_LIMIT = 8;
 const PREVIEW_LIMIT = 4;
@@ -104,7 +107,7 @@ export function askSetStartPhotos(project: LibraryProject | null, selectedIds: r
   return chosen.length > 0 ? chosen : usable;
 }
 
-function useAskSetPhotos(): readonly LibraryDocumentRef[] {
+function useAskSetPhotos(): { projectId: string | null; targets: readonly LibraryDocumentRef[] } {
   const scopeId = useEffectiveAskProjectScopeId();
   const openDocId = useEditorStore(state => state.document?.id ?? null);
   const hubProjectId = useLibraryStore(state => state.hubProjectId);
@@ -115,8 +118,26 @@ function useAskSetPhotos(): readonly LibraryDocumentRef[] {
   return useMemo(() => {
     void revision;
     const project = projectId ? projects.find(item => item.id === projectId) ?? null : null;
-    return askSetStartPhotos(project, project ? projectPhotoSelection(project.id) : []);
+    return { projectId: project?.id ?? null, targets: askSetStartPhotos(project, project ? projectPhotoSelection(project.id) : []) };
   }, [projectId, projects, revision]);
+}
+
+/** Why the one targeted photo was handed to Ask from a held result, if it was; null for a set or a plain open. */
+function useHeldPhotoAnswer(projectId: string | null, targets: readonly LibraryDocumentRef[]): AskHeldPhotoAnswer | null {
+  const revision = useSyncExternalStore(subscribeProjectAskFixNote, projectAskFixNoteRevision, projectAskFixNoteRevision);
+  return useMemo(() => {
+    void revision;
+    if (!projectId || targets.length !== 1) return null;
+    const note = projectAskFixNoteFor(projectId, targets[0]!);
+    return note ? askHeldPhotoAnswer(note.kind as ProjectMethodNeedCheckGroupKind) : null;
+  }, [projectId, targets, revision]);
+}
+
+/** The answering starter first, when the starters on offer have it; otherwise the list as it is. */
+export function suggestedStarterFirst(starters: readonly AskStarter[], starterId: string | undefined): { starters: readonly AskStarter[]; suggested: string | null } {
+  const index = starterId ? starters.findIndex(starter => starter.id === starterId) : -1;
+  if (index < 0) return { starters, suggested: null };
+  return { starters: [starters[index]!, ...starters.slice(0, index), ...starters.slice(index + 1)], suggested: starterId! };
 }
 
 // Indicative previews drawn from the stored thumbnails; the draft itself is computed per photo after the click.
@@ -143,19 +164,21 @@ function SetPreviewImage({ value, preview }: { value: LibraryDocumentRef['thumbn
     onLoad={preview === 'white' ? () => setLoaded(value) : undefined} />;
 }
 
-function SetTile({ label, preview, photos, onClick, project = false }: Readonly<{
-  label: string; preview: Preview; photos: readonly LibraryDocumentRef[]; onClick: () => void; project?: boolean;
+function SetTile({ label, preview, photos, onClick, project = false, suggested = false }: Readonly<{
+  label: string; preview: Preview; photos: readonly LibraryDocumentRef[]; onClick: () => void; project?: boolean; suggested?: boolean;
 }>) {
   const shown = photos.slice(0, PREVIEW_LIMIT);
   return <button type="button" onClick={onClick}
     data-ask-set-tile={preview} data-ask-project-methods={project ? 'true' : undefined}
-    data-ask-starter={project ? undefined : 'on-device'}
-    className="focus-ring ask-focus-ring flex min-w-0 flex-col items-stretch overflow-hidden rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted">
+    data-ask-starter={project ? undefined : 'on-device'} data-ask-set-suggested={suggested ? 'true' : undefined}
+    className={`focus-ring ask-focus-ring flex min-w-0 flex-col items-stretch overflow-hidden rounded border ${suggested ? 'border-ask' : 'border-border'} bg-panel p-0 text-left transition-colors duration-150 hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted`}>
     {shown.length > 0 ? <span aria-hidden="true" data-ask-set-tile-preview="true"
       className="flex h-10 w-full shrink-0 gap-px overflow-hidden bg-inset">
       {shown.map(photo => <SetPreviewImage key={photo.id} value={photo.thumbnail} preview={preview} />)}
     </span> : null}
-    <span className="flex min-h-7 items-center justify-center px-1 py-1 text-center text-[11px] leading-3.5 text-primary">{label}</span>
+    <span className="flex min-h-7 items-center justify-center px-1 py-1 text-center text-[11px] leading-3.5 text-primary">
+      {suggested ? <span className="sr-only">{`${ASK_HELD_PHOTO_SUGGESTED}: `}</span> : null}{label}
+    </span>
   </button>;
 }
 
@@ -171,7 +194,8 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
   onMakeConsistent?: () => void;
   renderChip: (starter: AskStarter) => ReactNode;
 }>) {
-  const targets = useAskSetPhotos();
+  const { projectId, targets } = useAskSetPhotos();
+  const held = useHeldPhotoAnswer(projectId, targets);
   const photos = targets.filter(photo => hasLibraryThumbnail(photo.thumbnail));
   const [assessedThumbs, setAssessedThumbs] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const assessStripThumb = (photo: LibraryDocumentRef, img: HTMLImageElement) => {
@@ -189,7 +213,7 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
     });
   };
   const plainProductSet = useMemo(() => isMostlyPlainBackgroundSet(targets, assessedThumbs), [targets, assessedThumbs]);
-  const starters = plainProductSet ? ASK_SHOP_SET_STARTERS : ASK_SET_STARTERS;
+  const { starters, suggested } = suggestedStarterFirst(plainProductSet ? ASK_SHOP_SET_STARTERS : ASK_SET_STARTERS, held?.starterId);
   const makeConsistent = targets.length >= 3 ? onMakeConsistent : undefined;
   const strip = photos.slice(0, STRIP_LIMIT);
   const hidden = photos.length - strip.length;
@@ -206,12 +230,16 @@ export function AskSetStartingPoints({ label, sendable, onChoose, onMakeConsiste
       </li> : null}
     </ul> : null}
     {label ? <p data-ask-project-set-hint="true" className="text-[12px] leading-4 text-secondary">{label}</p> : null}
+    {held ? <div data-ask-held-reason="true" className="grid gap-0.5 text-[12px] leading-4">
+      <p className="text-primary">{askHeldPhotoReason(held.reason)}</p>
+      {held.line ? <p className="text-secondary">{held.line}</p> : null}
+    </div> : null}
     {sendable || makeConsistent ? <div role="group" aria-label={ASK_COPY.starters} data-ask-set-starters="true"
       data-ask-set-kind={plainProductSet ? 'shop-plain' : 'default'} className="grid gap-1.5">
       <div className="grid grid-cols-2 gap-1">
         {makeConsistent ? <SetTile label={PROJECT_METHODS_LAUNCH} preview="consistent" photos={photos} onClick={makeConsistent} project /> : null}
         {sendable ? tiles.map(starter => <SetTile key={starter.id} label={starter.label} preview={previewKind(starter)}
-          photos={photos} onClick={() => onChoose(starter)} />) : null}
+          photos={photos} onClick={() => onChoose(starter)} suggested={starter.id === suggested} />) : null}
       </div>
       {sendable && chips.length > 0 ? <div className="flex flex-wrap gap-1">{chips.map(renderChip)}</div> : null}
     </div> : null}

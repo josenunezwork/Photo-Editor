@@ -5,6 +5,8 @@ import { projectMethodFixHead, type ProjectMethodFixHead, type ProjectMethodFixK
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
+import { classifyNeedCheckRow } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
@@ -90,6 +92,10 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     const photo = photoOf(project, row.documentRefId);
     const openedHead = photo && projectMethodFixHead(photo);
     const recordedHead = fixHeadOf(row.recordedHead);
+    // Ask learns why the photo was held even when the ledger cannot record this fix later.
+    if (kind === 'ask') {
+      rememberProjectAskFixNote({ projectId: id, documentRefId: row.documentRefId, kind: classifyNeedCheckRow(row), head: photo ? projectAskFixHeadKey(photo) : null });
+    }
     if (!openedHead || !recordedHead) return;
     const key = pendingKey(id, createdAt, jobId, row.ordinal);
     pending.delete(key);

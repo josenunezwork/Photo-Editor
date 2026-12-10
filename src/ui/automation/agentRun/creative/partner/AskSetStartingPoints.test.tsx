@@ -9,7 +9,11 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_METHODS_LAUNCH } from '@/ui/projects/projectMethodsRequest';
-import { AskSetStartingPoints, askSetStartPhotos, isMostlyPlainBackgroundSet, isPlainBackgroundBorderRgba } from './AskSetStartingPoints';
+import { AskSetStartingPoints, askSetStartPhotos, isMostlyPlainBackgroundSet, isPlainBackgroundBorderRgba, suggestedStarterFirst } from './AskSetStartingPoints';
+import { projectAskFixHeadKey, rememberProjectAskFixNote, resetProjectAskFixNotes } from '@/lib/library/projectAskFixNote';
+import { PROJECT_METHOD_NEED_CHECK_GROUPS } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { askHeldPhotoAnswer, askHeldPhotoReason } from './askStartingPointsCopy';
 import { ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS } from './askCopy';
 import { ASK_SET_START_COPY } from './askSetCopy';
 
@@ -30,7 +34,7 @@ beforeEach(() => {
   useEditorStore.setState({ document: null, hubOpen: false });
   useAgentWorkspaceStore.setState({ hubAskProjectId: null, projectScopeId: 'strip-project' });
 });
-afterEach(() => { cleanup(); rememberProjectPhotoSelection('strip-project', []); });
+afterEach(() => { cleanup(); rememberProjectPhotoSelection('strip-project', []); resetProjectAskFixNotes(); });
 
 it('uses the remembered selection, or every photo with pixels when nothing is selected', () => {
   const p = project(4);
@@ -192,4 +196,84 @@ it('detects uniform borders with corner marks while rejecting busy room-scene bo
   const mostlyBusy = new Map(docs.map((doc, i) => [`${doc.id}\n${doc.thumbnail ?? ''}`, i < 2]));
   expect(isMostlyPlainBackgroundSet(docs, mostlyPlain)).toBe(true);
   expect(isMostlyPlainBackgroundSet(docs, mostlyBusy)).toBe(false);
+});
+
+const chip = (starter: { id: string; label: string }) => <button key={starter.id} type="button">{starter.label}</button>;
+const holdNote = (p: LibraryProject, kind: ProjectMethodNeedCheckGroupKind, documentRefId = 'p1') => rememberProjectAskFixNote({
+  projectId: p.id, documentRefId, kind, head: projectAskFixHeadKey(p.documents.find(doc => doc.id === documentRefId)!),
+});
+const tileOrder = (container: HTMLElement) => [...container.querySelectorAll('[data-ask-set-tile]')].map(tile => tile.getAttribute('data-ask-set-tile'));
+
+it('names why a held photo came to Ask and offers the starter that answers it first', () => {
+  const p = project(4);
+  useLibraryStore.setState({ projects: [p] });
+  holdNote(p, 'busy-background');
+  rememberProjectPhotoSelection(p.id, ['p1']);
+  const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+  expect(view.container.querySelector('[data-ask-held-reason]')?.textContent).toBe(askHeldPhotoReason('background is too busy'));
+  expect(view.getByText('The look held this photo: background is too busy.')).toBeTruthy();
+  const suggested = view.container.querySelector('[data-ask-set-suggested]')!;
+  expect(suggested.getAttribute('data-ask-set-tile')).toBe('white');
+  expect(tileOrder(view.container)[0]).toBe('white');
+  // Selecting other photos ends the note, and the panel reads as it does today.
+  act(() => rememberProjectPhotoSelection(p.id, ['p0']));
+  expect(view.container.querySelector('[data-ask-held-reason]')).toBeNull();
+  expect(view.container.querySelector('[data-ask-set-suggested]')).toBeNull();
+});
+
+it('gives a held photo with no matching starter a line instead, and offers no new starter', () => {
+  const p = project(4);
+  useLibraryStore.setState({ projects: [p] });
+  holdNote(p, 'multiple-products');
+  rememberProjectPhotoSelection(p.id, ['p1']);
+  const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+  const held = view.container.querySelector('[data-ask-held-reason]')!;
+  expect(held.textContent).toContain(askHeldPhotoReason('more than one product in the photo'));
+  expect(held.textContent).toContain(askHeldPhotoAnswer('multiple-products').line!);
+  expect(view.container.querySelector('[data-ask-set-suggested]')).toBeNull();
+  expect(view.getAllByRole('button').map(button => button.textContent)).toEqual(ASK_SET_STARTERS.map(starter => starter.label));
+});
+
+it('renders as today for two photos, or for one photo with no note', () => {
+  const p = project(4);
+  useLibraryStore.setState({ projects: [p] });
+  holdNote(p, 'busy-background');
+  rememberProjectPhotoSelection(p.id, ['p1', 'p2']);
+  const two = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+  expect(two.container.querySelector('[data-ask-held-reason]')).toBeNull();
+  expect(two.container.querySelector('[data-ask-set-suggested]')).toBeNull();
+  const twoHtml = two.container.innerHTML;
+  two.unmount();
+  resetProjectAskFixNotes();
+  const plain = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+  expect(plain.container.innerHTML).toBe(twoHtml);
+  plain.unmount();
+  rememberProjectPhotoSelection(p.id, ['p1']);
+  const one = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={chip} />);
+  expect(one.container.querySelector('[data-ask-held-reason]')).toBeNull();
+  expect(one.container.querySelector('[data-ask-set-suggested]')).toBeNull();
+  expect(tileOrder(one.container)).toEqual(['white', 'warmer', 'brighter']);
+});
+
+it('moves an answering starter to the front only when the starters on offer have it', () => {
+  expect(suggestedStarterFirst(ASK_SET_STARTERS, 'brighter').starters.map(s => s.id).slice(0, 3)).toEqual(['brighter', 'set-white-background', 'warmer']);
+  expect(suggestedStarterFirst(ASK_SET_STARTERS, 'not-a-starter')).toEqual({ starters: ASK_SET_STARTERS, suggested: null });
+  expect(suggestedStarterFirst(ASK_SET_STARTERS, undefined).suggested).toBeNull();
+});
+
+it('words every need-a-check reason as the strip does and names only starters Ask has', () => {
+  const kinds = [...Object.keys(PROJECT_METHOD_NEED_CHECK_GROUPS), 'storage-full'] as ProjectMethodNeedCheckGroupKind[];
+  const offered = new Set([...ASK_SET_STARTERS, ...ASK_SHOP_SET_STARTERS].map(starter => starter.id));
+  for (const kind of kinds) {
+    const answer = askHeldPhotoAnswer(kind);
+    expect(answer.reason.length, kind).toBeGreaterThan(0);
+    if (answer.starterId) expect(offered.has(answer.starterId), kind).toBe(true);
+    if (kind !== 'storage-full') {
+      const title = PROJECT_METHOD_NEED_CHECK_GROUPS[kind as keyof typeof PROJECT_METHOD_NEED_CHECK_GROUPS].title;
+      expect(answer.reason, kind).toBe(title.charAt(0).toLowerCase() + title.slice(1));
+    }
+  }
+  expect(askHeldPhotoAnswer('busy-background').starterId).toBe('set-white-background');
+  expect(askHeldPhotoAnswer('outline-uncertain').line).toBeTruthy();
+  expect(askHeldPhotoAnswer('no-product-found').line).toBeTruthy();
 });
