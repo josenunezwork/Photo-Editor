@@ -62,6 +62,16 @@ describe('normalizeHoldReason', () => {
     expect(normalizeHoldReason(42)).toBe('unknown');
   });
 
+  it('is idempotent for every closed reason and every raw reason in the table', () => {
+    for (const reason of CONTEXT_HOLD_REASONS) {
+      expect([reason, normalizeHoldReason(reason)]).toEqual([reason, reason]);
+      expect([reason, normalizeHoldReason(normalizeHoldReason(reason))]).toEqual([reason, normalizeHoldReason(reason)]);
+    }
+    for (const [raw] of RAW_REASONS) {
+      expect([raw, normalizeHoldReason(normalizeHoldReason(raw))]).toEqual([raw, normalizeHoldReason(raw)]);
+    }
+  });
+
   it('keeps the inlined Copy in step with the project Copy', () => {
     expect(CONTEXT_STALE_SOURCE_COPY).toBe(PROJECT_METHOD_COPY.staleSource);
     expect(CONTEXT_FAILED_CHECKS_COPY).toBe(PROJECT_METHOD_COPY.failedChecks);

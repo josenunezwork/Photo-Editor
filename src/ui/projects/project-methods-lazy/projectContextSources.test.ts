@@ -116,6 +116,27 @@ describe('readProjectContextEvents', () => {
     expect(events.filter(event => event.ordinal === 0 || event.ordinal === 1)).toEqual([]);
   });
 
+  it("uses the run's own hold reason for a decided row and the stored group key only as a fallback", async () => {
+    const { deps, documents } = fixture();
+    const groupDeps: ProjectContextSourceDeps = { ...deps, loadFixes: () => ({ ok: true, fixes: [] }),
+      decisions: { loadProjectHistory: () => ({ ok: true, records: [
+        // Review group keys, not run tokens: 'logo-overlap' groups the run's 'mark-overlap'.
+        { ...decision('job-1', 0, 'logo-overlap', 'omit', 80), documentRefId: 'a' },
+        { ...decision('job-1', 1, 'fix-this-photo', 'original', 75), documentRefId: 'b' },
+        // The row is gone (ordinal 8 has no item): the stored key is the fallback.
+        decision('job-1', 8, 'more-than-one-product', 'original', 70),
+        // Same ordinal, another photo: not the decided row, so the fallback applies.
+        { ...decision('job-1', 2, 'would-enlarge', 'omit', 60), documentRefId: 'not-c' },
+      ] }) } };
+    const events = await readProjectContextEvents({ ...project, documents }, LOOK, groupDeps);
+    expect(events.filter(event => event.at >= 60)).toEqual([
+      { jobId: 'job-1', ordinal: 0, reason: 'mark-overlap', outcome: 'omit', at: 80 },
+      { jobId: 'job-1', ordinal: 1, reason: 'overlay-text', outcome: 'original', at: 75 },
+      { jobId: 'job-1', ordinal: 8, reason: 'more-than-one-product', outcome: 'original', at: 70 },
+      { jobId: 'job-1', ordinal: 2, reason: 'unknown', outcome: 'omit', at: 60 },
+    ]);
+  });
+
   it('reads nothing from another Look', async () => {
     const { deps, documents } = fixture();
     expect(await readProjectContextEvents({ ...project, documents }, 'look-missing', deps)).toEqual([]);

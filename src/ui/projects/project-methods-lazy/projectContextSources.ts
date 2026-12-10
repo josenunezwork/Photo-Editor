@@ -85,24 +85,36 @@ export async function readProjectContextEvents(
   const events: ProjectContextEvent[] = [];
 
   const history = (deps.decisions ?? createProjectMethodGroupDecisions(project)).loadProjectHistory();
-  if (history.ok) {
-    for (const record of history.records) {
-      if (!jobIds.has(record.jobId)) continue;
-      events.push({ jobId: record.jobId, ordinal: record.ordinal, reason: normalizeHoldReason(record.reason),
-        outcome: record.kind, at: record.decidedAt });
-    }
-  }
-
+  const decisions = history.ok ? history.records.filter(record => jobIds.has(record.jobId)) : [];
   const ledger = (deps.loadFixes ?? loadFixes)(project);
   const fixes = ledger.ok ? ledger.fixes : [];
+
+  // Each run's items once; rows only for runs with a decision or a fix to join. Rows are read without the current
+  // project, so a photo a fix re-saved keeps the failure the run recorded.
+  const runs: { job: typeof lookJobs[number]; items: Awaited<ReturnType<typeof database.listItems>>['items'];
+    rows: readonly ProjectMethodResultRow[]; fixes: readonly ProjectMethodFix[] }[] = [];
   for (const job of lookJobs) {
     signal?.throwIfAborted();
     const { items } = await database.listItems(job.id);
     const jobFixes = fixes.filter(fix => fix.jobId === job.id);
-    if (jobFixes.length) {
-      // Rows are read without the current project, so a photo a fix re-saved keeps the failure the run recorded.
-      events.push(...fixEvents(job.id, await projectMethodRowsFromItems(items), jobFixes, project.documents));
-    }
+    const needsRows = jobFixes.length > 0 || decisions.some(record => record.jobId === job.id);
+    runs.push({ job, items, rows: needsRows ? await projectMethodRowsFromItems(items) : [], fixes: jobFixes });
+  }
+
+  // A group decision's reason is the run's own hold reason for that photo; the stored Review group key is only the
+  // fallback (a missing row, or a row whose failure maps to nothing), since group keys are Review kinds, not tokens.
+  const rowsByJob = new Map(runs.map(run => [run.job.id, run.rows]));
+  for (const record of decisions) {
+    const row = rowsByJob.get(record.jobId)
+      ?.find(entry => entry.ordinal === record.ordinal && entry.documentRefId === record.documentRefId);
+    const fromRow = row?.failure ? normalizeHoldReason(rowHoldReason(row)) : 'unknown';
+    events.push({ jobId: record.jobId, ordinal: record.ordinal,
+      reason: fromRow !== 'unknown' ? fromRow : normalizeHoldReason(record.reason),
+      outcome: record.kind, at: record.decidedAt });
+  }
+
+  for (const { job, items, rows, fixes: jobFixes } of runs) {
+    if (jobFixes.length) events.push(...fixEvents(job.id, rows, jobFixes, project.documents));
     for (const item of items) {
       if (item.status !== 'succeeded' || !item.methodResult || item.endedAt === null) continue;
       signal?.throwIfAborted();
