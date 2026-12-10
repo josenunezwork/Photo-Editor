@@ -272,7 +272,7 @@ async function loadCase(directory: string, id: string): Promise<DraftChoiceCase>
     }
     if (sha256(data) !== candidate.rasterSha256) throw new Error(`${id} draft ${candidate.id} does not match its recorded digest.`);
     candidates.push(Object.freeze({
-      id: candidate.id, route: candidate.id.slice(candidate.id.lastIndexOf(':') + 1),
+      id: candidate.id, route: routeOf(candidate.id),
       hardChecks: candidate.hardChecks, raster: { width, height, data },
       ...(candidate.physical ? { physical: candidate.physical } : {}),
     }));
@@ -374,19 +374,34 @@ export const signalTournamentSelector: DraftSelector = view => {
   return holder.candidate.id;
 };
 
+/** Text after the last colon of a draft id, for example `lama` or `donor`. */
 const routeOf = (id: string) => id.slice(id.lastIndexOf(':') + 1);
+
+/** What the route prior may read about a draft: its id and whether it passed the hard checks. No truth value. */
+export interface RoutePriorDraft {
+  readonly id: string;
+  readonly hardChecks: boolean;
+}
 
 /**
  * A route prior, read from draft ids and hard checks only: when the recorded choice is the single-tone `match-ring`
  * fill and a `lama` draft passed the hard checks, take the `lama` draft; otherwise keep the recorded choice. The
  * physical ranking scores a draft on ring and boundary terms, which a fill built from the ring satisfies by
- * construction. This row exists to confirm or kill that lead on a fresh dump; no engine code follows it yet.
+ * construction. The rule switches on the choice main recorded, which is the physical leader in all but a handful of
+ * dumped cases; a fresh dump should count that gap again before the rule is read as "the leader yields".
  */
-export const matchRingYieldsToLamaChooser: DraftChooser = ({ truth }) => {
-  const main = truth.mainChoice;
-  if (main === null || routeOf(main) !== 'match-ring') return main;
-  return truth.candidates.find(candidate => candidate.hardChecks && routeOf(candidate.id) === 'lama')?.id ?? main;
-};
+export function matchRingYieldsToLama(recordedChoice: string | null, drafts: readonly RoutePriorDraft[]): string | null {
+  if (recordedChoice === null || routeOf(recordedChoice) !== 'match-ring') return recordedChoice;
+  return drafts.find(draft => draft.hardChecks && routeOf(draft.id) === 'lama')?.id ?? recordedChoice;
+}
+
+/**
+ * `matchRingYieldsToLama` as a meter row. It hands the rule the recorded choice and each draft's id and hard-check
+ * result, never a truth record. This row exists to confirm or kill that lead on a fresh dump; no engine code follows
+ * it yet.
+ */
+export const matchRingYieldsToLamaChooser: DraftChooser = ({ truth }) => matchRingYieldsToLama(
+  truth.mainChoice, truth.candidates.map(({ id, hardChecks }) => ({ id, hardChecks })));
 
 /** One-sided sign test: the chance of at least `improved` wins among `improved + worse` when neither side is favoured. */
 export function signTestP(improved: number, worse: number): number {

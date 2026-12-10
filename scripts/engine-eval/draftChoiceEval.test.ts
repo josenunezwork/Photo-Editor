@@ -422,6 +422,22 @@ describe('match-ring route prior', () => {
     expect(matchRingYieldsToLamaChooser(routed('e', null, [['match-ring', 20, true], ['lama', 6, true]]))).toBeNull();
   });
 
+  it('never reads a truth value', () => {
+    const item = routed('a', 'remove-planted-mark:match-ring', [['match-ring', 20, true], ['lama', 6, true]]);
+    const guarded: DraftChoiceCase = {
+      ...item,
+      truth: {
+        ...item.truth,
+        get noDraft(): never { throw new Error('the route prior read the no-draft truth'); },
+        candidates: item.truth.candidates.map(candidate => ({
+          id: candidate.id, hardChecks: candidate.hardChecks,
+          get truth(): never { throw new Error('the route prior read a draft truth'); },
+        })),
+      },
+    };
+    expect(matchRingYieldsToLamaChooser(guarded)).toBe('remove-planted-mark:lama');
+  });
+
   it('is scored against the recorded choice like any other row', () => {
     const report = evaluateDraftChoice([routed('a', 'remove-planted-mark:match-ring', [['match-ring', 20, true], ['lama', 6, true]])],
       matchRingYieldsToLamaChooser);
