@@ -61,7 +61,9 @@ const backendEnvironment = await generalImageLauncherCredentials(credentialSourc
 const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
 }, workerId);
-const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid) }) : undefined;
+// `sam31-coreml` (flag or saved setting): auto (default) or off; GIMPSHOP_SAM31_COREML still wins inside the runner.
+const sam31Coreml = stringArgument('--sam31-coreml');
+const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid), ...(sam31Coreml === null ? {} : { coreml: sam31Coreml === 'auto' ? 'auto' : 'off' }) }) : undefined;
 const lamaConfiguration = lamaNativeConfiguration(stringArgument);
 const lamaNative = lamaConfiguration ? new LamaNativeRunner(lamaConfiguration) : undefined;
 const stateDirectory = port === 48732

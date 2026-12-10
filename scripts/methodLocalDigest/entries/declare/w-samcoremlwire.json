@@ -1,0 +1,6 @@
+{
+  "lane": "w-samcoremlwire",
+  "files": ["src/lib/segmentation/localSamIdentity.ts", "src/lib/segmentation/sam31Protocol.ts", "scripts/catalogue/methodSubjectAdmission.ts", "scripts/generalImageWorker/sam31Runner.ts"],
+  "kind": "identity-change",
+  "reason": "SAM 3.1 image encoder can now run as a compiled Core ML fp16 model (sam31-coreml auto, when sam31CoremlConvert.py has set one up). Subject masks then differ by a few pixels from the MPS encoder (min IoU 0.99986 over 40 masks on 20 synthetic images through the product child, 259 pixels in all), so a saved Look whose proof used SAM subject masks can differ; the response and Method run admission now carry the encoder."
+}
