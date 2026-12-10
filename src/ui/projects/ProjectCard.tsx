@@ -218,6 +218,8 @@ export function ProjectCard({
   const [renaming, setRenaming] = useState(false);
   const actions = useCanvasActions();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Right-click opens the menu at the pointer (a zero-size anchor there); null keeps the ⋯ button as the anchor.
+  const [pointerAt, setPointerAt] = useState<{ x: number; y: number } | null>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const duplicateHandoff = useRef(false);
   const renameHandoff = useRef(false);
@@ -260,6 +262,9 @@ export function ProjectCard({
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     menuProjectCreatedAt.current = project.createdAt;
+    // The keyboard context-menu key reports no pointer button; it keeps the ⋯ anchor.
+    const fromPointer = event.button === 2 || event.ctrlKey;
+    setPointerAt(fromPointer ? { x: event.clientX, y: event.clientY } : null);
     setMenuOpen(true);
   };
 
@@ -360,7 +365,7 @@ export function ProjectCard({
         : null}
 
       <DropdownMenu.Root onOpenChange={(open) => {
-        if (open) menuProjectCreatedAt.current = project.createdAt;
+        if (open) { menuProjectCreatedAt.current = project.createdAt; setPointerAt(null); }
         setMenuOpen(open);
       }} open={menuOpen}>
         <DropdownMenu.Trigger asChild>
@@ -379,11 +384,22 @@ export function ProjectCard({
             <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
           </button>
         </DropdownMenu.Trigger>
+        {pointerAt ? (
+          <DropdownMenu.Trigger asChild>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none fixed h-0 w-0"
+              data-project-card-menu-pointer-anchor={project.id}
+              style={{ left: pointerAt.x, top: pointerAt.y }}
+            />
+          </DropdownMenu.Trigger>
+        ) : null}
         <DropdownMenu.Portal>
           <DropdownMenu.Content
-            align="end"
+            align={pointerAt ? 'start' : 'end'}
             className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden floating-material rounded-floating border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
-            sideOffset={4}
+            data-project-card-menu-anchor={pointerAt ? 'pointer' : 'button'}
+            sideOffset={pointerAt ? 0 : 4}
             onCloseAutoFocus={event => {
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
               if (renameHandoff.current) { event.preventDefault(); renameHandoff.current = false; }
