@@ -82,6 +82,7 @@ import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles'
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
+import type { LookSettingsHandBack } from '@/ui/projects/catalogue-flow/useCatalogueLookProposal';
 import { methodSize, NEW_LOOK_SETTINGS, readSource, readSourceWithoutPrompt, sameHandSettings, sizeMixText, useProjectLookAuthoring, withAuthoredSettings, type ProjectLookSaved } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -105,8 +106,12 @@ export interface ProjectMethodsDialogProps {
   readonly makeConsistent?: boolean;
   /** Change… on the project page's suggested look: open on the settings step with its samples, size and settings. */
   readonly lookProposal?: ProjectLookProposalHandoff;
-  /** Called as the dialog closes without saving, with the settings it holds, so the suggestion can adopt a change made here. */
-  readonly onLookSettings?: (settings: HandBuiltMethodSettings) => void;
+  /**
+   * Called as the dialog closes without saving, only when the person changed a look setting the suggestion shows (size,
+   * margin, background, shadow), so the suggestion can adopt that change. `marginSetByPerson` says whether the margin
+   * is theirs or the dialog's own automatic one.
+   */
+  readonly onLookSettings?: (settings: LookSettingsHandBack) => void;
   readonly onLooksChanged?: () => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
@@ -316,7 +321,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     tryVersion,
     measuringMargin,
     requestBlockedReason,
-    usePhotoSize,
+    usePhotoSize: followPhotoSize,
     updateSettings,
     applyAuthoredSettings,
     mappedSettings,
@@ -376,6 +381,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const initialMethodId = useRef(newPhotos?.methodId);
   const initialStaleLookId = useRef(staleLookId);
   const initialLookProposal = useRef(lookProposal);
+  // What the person changed by hand among the settings the page's suggestion shows; only that is handed back on close.
+  const lookEdits = useRef({ knobs: false, margin: false });
   const [loadMessage, setLoadMessage] = useState<string | null>(null);
   // The saved-edit store is only worth a button once this project has remembered or saved something to repeat.
   // Both stores are read through the role runner, which shares the image task's code; it loads on demand so
@@ -1066,6 +1073,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setVersion(null);
     setAuthoredSettings(null);
     handSettingsEdited.current = false;
+    lookEdits.current = { knobs: false, margin: false };
     setMarginEdited(false);
     setSettings({
       ...NEW_LOOK_SETTINGS,
@@ -1092,6 +1100,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     setRenaming(null);
     onReviewJob?.(null, validIds);
     setView('request');
+  };
+  // A hand change on the settings step. Automatic writes through the same path (reference tone, approved margin marks,
+  // capability toggles) leave the four settings the page's suggestion shows alone, so they never count as an edit.
+  const editSettings = (next: HandBuiltMethodSettings) => {
+    const marginChanged = next.margin !== settings.margin;
+    const sizeChanged = next.size?.width !== settings.size?.width || next.size?.height !== settings.size?.height;
+    if (marginChanged || sizeChanged || next.background !== settings.background || next.shadow !== settings.shadow) lookEdits.current.knobs = true;
+    if (marginChanged) lookEdits.current.margin = true;
+    updateSettings(next);
   };
   const startRename = async () => {
     if (!renaming) return;
@@ -1301,7 +1318,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
-    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); if (lookProposal) onLookSettings?.(settings); onClose(); } }}>
+    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
@@ -1327,7 +1344,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             }} type="button">{COPY.reviewTitle}</button> : null}
             <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
             <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
-            <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
+            <button className={primaryApplyId ? BUTTON : PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; lookEdits.current = { knobs: false, margin: false }; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
         {fixedScope ? <p className="text-[12px] text-secondary">{COPY.runSelection(fixedScope.length)}{fixedScope.length < 3 ? ` · ${COPY.tooFewInGroup}` : ''}</p> : null}
@@ -1662,8 +1679,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         markScopeLabel={markScopeLabel}
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}
-        onUsePhotoSize={usePhotoSize} onLogosEdited={() => setLogosEdited(true)} sizeScope={sourcePhotos}
-        onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} footerHost={requestFooterHost} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
+        onUsePhotoSize={() => { lookEdits.current.knobs = true; followPhotoSize(); }} onLogosEdited={() => setLogosEdited(true)} sizeScope={sourcePhotos}
+        onSettingsChange={editSettings} onTry={() => void tryOnSamples()} footerHost={requestFooterHost} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
         lastRun={lastEngineRun} canUseAuthoredSettings={!sameHandSettings(settings, mappedSettings)}
         onUseOnDevice={() => applyAuthoredSettings(mappedSettings)}
         onReturnToResults={version && trials.length === samples.length && trials.length > 0 && trials.every(trial => samples.includes(trial.refId))
