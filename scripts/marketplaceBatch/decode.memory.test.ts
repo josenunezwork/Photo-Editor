@@ -2,6 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import { applyOrientation, decodeSource } from './decode';
 
+// decodeSource decodes JPEGs through the vendored decoder; record what it returns so the release test can see the raster.
+const decoded = vi.hoisted(() => ({ seen: [] as Uint8Array[] }));
+vi.mock('./jpegDecodeRgba', async importOriginal => {
+  const real = await importOriginal<typeof import('./jpegDecodeRgba')>();
+  return { ...real, decodeJpegRgba: (...args: Parameters<typeof real.decodeJpegRgba>) => { const out = real.decodeJpegRgba(...args); decoded.seen.push(out.data); return out; } };
+});
+
 /** Big-endian EXIF APP1 segment carrying only the orientation tag. */
 function exifSegment(orientation: number): Buffer {
   const tiff = Buffer.alloc(26);
@@ -67,11 +74,7 @@ describe('decodeSource releases the pre-orientation raster', () => {
   }
 
   it('detaches the pre-orientation buffer only when orientation made a copy', () => {
-    const real = jpeg.decode;
-    const seen = [] as Uint8Array[];
-    vi.spyOn(jpeg, 'decode').mockImplementation(((...args: Parameters<typeof real>) => {
-      const out = real(...args); seen.push(out.data as Uint8Array); return out;
-    }) as typeof real);
+    const seen = decoded.seen;
     for (let orientation = 1; orientation <= 8; orientation++) {
       seen.length = 0;
       const result = decodeSource(syntheticJpeg(33, 65, orientation));
