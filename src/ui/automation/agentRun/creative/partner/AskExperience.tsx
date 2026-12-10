@@ -58,7 +58,6 @@ import { findWholePhotoCropV1, orderedCreativeAssignmentFrameV1 } from '@/lib/au
 import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
-
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
 const ASK_OPTION_GROUP_CLASS = 'grid gap-0.5 border-t border-border pt-2';
 const ASK_OPTION_GROUP_LABEL_CLASS = 'px-2 pb-0.5 text-[11px] font-medium leading-4 text-secondary';
@@ -1176,7 +1175,6 @@ export function AskExperience(props: AskExperienceProps) {
       });
     }
   }, [areaMode, canDraftInRegion, hasOpenPhoto, latestWords, lightingAreaPrompt, liveDraftActive, namedSubjectCorrection, needsLightingPoint, needsSubjectPointConfirm, presentation, replyLine, replyRequestKey, replySettled, setReviewOpen, subjectBackgroundFailure, taskWorkspaceActive]);
-
   const discardDisabled = !view.actions['dismiss-preview'].enabled || view.publication === 'committing' || keepControl.pending;
   const discardDraft = () => { setHolding(false); playAskDiscardWipe(() => emit({ type: 'dismiss-preview' })); inputRef.current?.focus({ preventScroll: true }); };
   const returnFocusToCanvas = (event: KeyboardEvent<HTMLElement>) => {
