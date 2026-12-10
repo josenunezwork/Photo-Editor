@@ -2,9 +2,11 @@ import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, it as vitestIt } from 'vitest';
 
 const roots: string[] = [];
+// Running a .ts file directly needs Node's built-in type stripping (CI's Node 24 has it); skip on older Node.
+const it = process.features.typescript ? vitestIt : vitestIt.skip;
 afterAll(async () => { await Promise.all(roots.map(root => rm(root, { recursive: true, force: true }))); });
 
 async function run(body: string) {
@@ -13,7 +15,10 @@ async function run(body: string) {
   roots.push(root);
   const script = join(root, 'run.ts');
   await writeFile(script, `import { exitIfStillHeld } from '${resolve('scripts/catalogue/cliExit.ts')}';\n${body}\n`);
-  return promisify(execFile)(process.execPath, ['node_modules/vite-node/vite-node.mjs', script], { timeout: 60_000 })
+  // Plain Node (type stripping), not vite-node: vite-node closes its Vite server after the script returns, and under
+  // load that close holds file and esbuild pipe handles for up to seconds, which outlasted the 200 ms grace and made
+  // the drain case fail most runs on a busy machine.
+  return promisify(execFile)(process.execPath, [script], { timeout: 60_000 })
     .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
 }
 
