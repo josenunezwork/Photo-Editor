@@ -1,6 +1,5 @@
-import { Bot } from 'lucide-react';
-
 import { Tooltip } from '@/ui/primitives';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -32,8 +31,8 @@ export function LocalAgentRunShortcut({ onOpen, disabled = false }: { onOpen: ()
         onClick={onOpen}
         type="button"
       >
-        {/* Grey at rest with the Ask hue on the glyph only; lit by `data-ask-button-energy` (the rule is `askButtonEnergy`). */}
-        <Bot aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ask" />
+        {/* Grey at rest with the Ask hue on the mark only; lit by `data-ask-button-energy` (the rule is `askButtonEnergy`). */}
+        <AskMark size={14} />
         <span className="hidden whitespace-nowrap text-[11px] font-medium min-[360px]:max-[479px]:inline min-[1180px]:inline">{ASK_ENTRY_COPY.label}</span>
       </button>
     </Tooltip>

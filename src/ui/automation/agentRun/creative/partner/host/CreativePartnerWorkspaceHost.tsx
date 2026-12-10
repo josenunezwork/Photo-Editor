@@ -35,7 +35,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
-import { ASK_SET_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
+import { ASK_SET_COPY, ASK_SET_HEADER_COPY, ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
@@ -541,7 +541,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // Inside the single-photo editor, Ask stays bound to the open photo rather than
     // adopting a 1-photo grid selection left behind by double-clicking a project tile.
     if (!hubOpen && currentDocumentId !== null) {
-      return { availableCount: 0, label: null };
+      return { availableCount: 0, label: null, header: null };
     }
     const linkedProjectId = currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId ?? null : null;
     const pid = projectScopeId ?? linkedProjectId ?? hubProjectId;
@@ -554,6 +554,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return {
           availableCount: selectedIds.length,
           label: ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, selectedIds.length),
+          header: ASK_SET_HEADER_COPY.selection(project.name, selectedIds.length),
         };
       }
       const validDocs = project.documents.filter(doc => doc.source.kind !== 'placeholder');
@@ -561,6 +562,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return {
           availableCount: validDocs.length,
           label: ASK_SET_REVIEW_COPY.projectScopeHint(project.name, validDocs.length),
+          header: ASK_SET_HEADER_COPY.project(project.name, validDocs.length),
         };
       }
     }
@@ -568,9 +570,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return {
         availableCount: documentTabsCount,
         label: ASK_SET_REVIEW_COPY.openTabsScopeHint(documentTabsCount),
+        header: ASK_SET_HEADER_COPY.openTabs(documentTabsCount),
       };
     }
-    return { availableCount: 0, label: null };
+    return { availableCount: 0, label: null, header: null };
   }, [currentDocumentId, documentTabsCount, hubOpen, hubProjectId, libraryProjects, projectScopeId, scopeNavigation, selectionRevision]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
@@ -2337,7 +2340,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           useEditorStore.getState().setHubOpen(true);
         } : undefined}
         projectSetLabel={askSet.view.open || projectScopeId ? null : availableSet.label}
-        projectScopeLabel={askSet.view.open ? askSet.scopeLabel : projectScopeId ? availableSet.label : null}
+        // The header's short set line. While a set draft opens, its runtime has not reported a label yet; the set in
+        // scope stands in, so the header never drops to "No Photo Yet" between the click and the first draft.
+        projectScopeLabel={askSet.view.open ? askSet.scopeLabel ?? availableSet.header : projectScopeId ? availableSet.header : null}
         setReviewOpen={askSet.view.open}
         setReviewStatus={askSet.status}
         setReviewPreparing={askSet.preparing}

@@ -6,6 +6,7 @@ import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creative
 import { AskHeader, AskHeaderOptions, type AskHeaderOptionsProps, type AskHeaderProps } from './AskHeader';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_COPY } from './askCopy';
+import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_AREA_COPY } from './area/askAreaCopy';
 import { resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
 import { createBlankDocument } from '@/model/Document';
@@ -192,7 +193,7 @@ it('keeps the title and the name on one Meta line before and after the first req
   mounted.rerender(<AskHeader {...input} simplifiedEmpty={false} />);
   expect(screen.getByRole('heading', { name: ASK_COPY.title })).toBe(title);
   expect(screen.getByLabelText(ASK_COPY.source).className).toContain('truncate');
-  expect(screen.getByLabelText(ASK_COPY.source).className).toContain('text-[11px]');
+  expect(screen.getByLabelText(ASK_COPY.source).className).toContain('text-[12px]');
   expect(header().className).toContain('h-11');
 });
 
@@ -211,5 +212,33 @@ describe('Ask area has one name', () => {
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: 4, height: 2 }, mask));
     expect(screen.getByText(ASK_COPY.selectedArea)).toBeTruthy();
     expect(screen.queryByText(ASK_COPY.wholePhoto)).toBeNull();
+  });
+});
+
+describe('AskHeader identity', () => {
+  it('leads with the Ask mark and keeps the heading name exactly "Ask"', () => {
+    render(<AskHeader {...props()} />);
+    const mark = header().querySelector('svg[data-ask-mark="true"]');
+    expect(mark, 'mark').not.toBeNull();
+    expect(mark!.getAttribute('aria-hidden')).toBe('true');
+    expect(mark!.getAttribute('width')).toBe('16');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(ASK_COPY.title);
+  });
+
+  it('shows a set as its short count-first line with the set-aware sentence on hover', () => {
+    const line = ASK_SET_HEADER_COPY.project('Spring catalogue', 8);
+    render(<AskHeader {...props({ projectScopeLabel: line })} />);
+    expect(line).toBe('8 photos · Spring catalogue');
+    const scope = within(header()).getByText(line);
+    expect(scope.className).toContain('truncate');
+    expect(scope.getAttribute('title')).toBe(ASK_SET_HEADER_COPY.title(line));
+    expect(scope.getAttribute('title')).toContain('your photos');
+    expect(within(header()).queryByText(ASK_COPY.noPhoto)).toBeNull();
+  });
+
+  it('keeps the single-photo scope without a set tooltip', () => {
+    render(<AskHeader {...props()} />);
+    const scope = header().querySelector('p')!;
+    expect(scope.getAttribute('title')).toBeNull();
   });
 });
