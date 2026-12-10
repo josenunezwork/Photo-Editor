@@ -246,6 +246,8 @@ export interface AgyProcessResult {
    * sibling failed by another turn's error never carries it.
    */
   readonly ownPromptRefused?: true;
+  /** With `ownPromptRefused`: that turn's own prompt error (JSON, at most 512 chars), the only text its cause is read from. */
+  readonly ownPromptError?: string;
 }
 
 /** Session updates that are session bookkeeping, not the start of a model reply. */
@@ -379,6 +381,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   let errorText = '';
   let replyStarted = false;
   let ownPromptRefused = false;
+  let ownPromptError = '';
   let resolveClose!: () => void;
   const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
   let resolveWork!: () => void;
@@ -492,7 +495,10 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
       if (msg.error !== undefined) {
         protocolErrored = true;
-        if (msg.id === AGY_ACP_ID_PROMPT && !replyStarted) ownPromptRefused = true;
+        if (msg.id === AGY_ACP_ID_PROMPT && !replyStarted) {
+          ownPromptRefused = true;
+          ownPromptError = JSON.stringify(msg.error).slice(0, 512);
+        }
         clearInactivity();
         errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
         child?.stdin?.end();
@@ -660,7 +666,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     ...(notSignedIn ? { notSignedIn: true as const } : {}),
     ...(usageLimited ? { usageLimited: true as const } : {}),
     ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
-    ...(!succeeded && ownPromptRefused ? { ownPromptRefused: true as const } : {}),
+    ...(!succeeded && ownPromptRefused ? { ownPromptRefused: true as const, ownPromptError } : {}),
   });
 }
 
@@ -684,6 +690,8 @@ interface WarmTurnState {
   replyStarted: boolean;
   /** This turn's own session/prompt response was an error. */
   promptErrored: boolean;
+  /** This turn's own session/prompt error (JSON, at most 512 chars). */
+  promptErrorText: string;
   onActivity?: () => void;
   failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
 }
@@ -1151,6 +1159,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         errorText: '',
         replyStarted: false,
         promptErrored: false,
+        promptErrorText: '',
       };
 
       const clearInactivity = () => {
@@ -1384,6 +1393,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
               recordFrame(rawLine);
               if (msg.error !== undefined) {
                 turn.promptErrored = true;
+                turn.promptErrorText = JSON.stringify(msg.error).slice(0, 512);
                 turn.errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
               }
             },
@@ -1501,7 +1511,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         ...(notSignedIn ? { notSignedIn: true as const } : {}),
         ...(usageLimited ? { usageLimited: true as const } : {}),
         ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
-        ...(!succeeded && turn.promptErrored && !turn.replyStarted ? { ownPromptRefused: true as const } : {}),
+        ...(!succeeded && turn.promptErrored && !turn.replyStarted ? { ownPromptRefused: true as const, ownPromptError: turn.promptErrorText } : {}),
       });
     },
 

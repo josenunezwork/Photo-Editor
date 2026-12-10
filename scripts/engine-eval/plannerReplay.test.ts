@@ -554,7 +554,7 @@ describe('agy 429 quota refusal through the real agy provider (q4-replayerrors)'
 
   it.each([
     ['an AGY_ERROR reply notice', () => stream(QUOTA)],
-    ['a prompt JSON-RPC error on its own prompt', () => processFailure('protocol-error', { usageLimited: true, quotaExhausted: true, ownPromptRefused: true })],
+    ['a prompt JSON-RPC error on its own prompt', () => processFailure('protocol-error', { usageLimited: true, quotaExhausted: true, ownPromptRefused: true, ownPromptError: JSON.stringify({ code: -32000, message: QUOTA }) })],
   ] as const)('a first-dispatch 429 as %s: outcome names provider-quota, the run stops at once, the hold is released', async (_shape, result) => {
     turn.mockImplementation(async () => result());
     const { summary, attempts } = await runPlannerReplay({ bank, captureIds: ['cap-a', 'cap-b'], repeats: 3, concurrency: 1, backend: backend() });

@@ -26,6 +26,7 @@ import {
   AGY_REFUSED_BEFORE_ANY_TURN,
   admitAgyStream,
   agyRefusalCause,
+  classifyAgyFailureText,
   projectAgyRequest,
   type AgyCliProjectedRequest,
   type AgyCliStreamDiagnostic,
@@ -414,7 +415,12 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             // Decided from THIS turn's own prompt response (never the shared server diagnostics): a sibling failed by another
             // turn's error, or a turn whose reply had started, keeps its hold.
-            const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && result.ownPromptRefused === true;
+            // The cause behind that mark is read from this turn's own prompt error alone; an error that names no quota,
+            // rate limit or sign-in (an internal error after a silent run) is an unknown failure and keeps its hold.
+            const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
+              ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
+              : null;
+            const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && ownCause !== null;
             throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause);
           }
           stage = 'admission';
