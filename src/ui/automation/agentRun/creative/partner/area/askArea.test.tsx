@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
-import { AskAreaComposerBar } from './AskAreaComposerBar';
+import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
 import {
@@ -16,6 +16,7 @@ import {
   getAskAreaRawState,
   resetAskAreaState,
   resolveActiveAskArea,
+  setAskAreaFinding,
   setAskAreaToolMode,
   setAskMarkedArea,
   subscribeAskAreaPendingRequestComplete,
@@ -508,6 +509,42 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(control.getAttribute('aria-pressed')).toBe('true');
     expect(control.className).toContain('bg-accent-surface-strong');
     fireEvent.click(control);
+  });
+
+  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])(
+    '%s says why it is unavailable while typing, by tooltip and by name, and does not toggle',
+    async (label) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+      render(<AskAreaComposerTools disabled />);
+      const control = screen.getByRole('button', { name: `${label}. ${ASK_AREA_COPY.toolsWaitForTyping}` });
+      // Focusable and aria-disabled, not native disabled: a native disabled button never opens its tooltip.
+      expect(control.hasAttribute('disabled')).toBe(false);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.focus(control);
+      expect((await screen.findByRole('tooltip')).textContent).toContain(ASK_AREA_COPY.toolsWaitForTyping);
+      fireEvent.click(control);
+      expect(getAskAreaRawState().toolMode).toBe('idle');
+    },
+  );
+
+  it('names the finder as the reason while an object is being found, over typing, and keeps the on tool\'s tooltip shut', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+    act(() => { setAskAreaToolMode('point'); setAskAreaFinding(true); });
+    render(<AskAreaComposerTools disabled />);
+    const brush = screen.getByRole('button', { name: `${ASK_AREA_COPY.brushToolLabel}. ${ASK_AREA_COPY.toolsWaitForFinder}` });
+    expect(brush.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.focus(brush);
+    expect((await screen.findByRole('tooltip')).textContent).toContain(ASK_AREA_COPY.toolsWaitForFinder);
+    fireEvent.click(brush);
+    expect(getAskAreaRawState().toolMode).toBe('point');
+    fireEvent.blur(brush);
+    // Point is on: no tooltip layer may open on it, or it would take the Escape that cancels marking.
+    const point = screen.getByRole('button', { name: `${ASK_AREA_COPY.pointToolLabel}. ${ASK_AREA_COPY.toolsWaitForFinder}` });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    fireEvent.focus(point);
+    fireEvent.pointerEnter(point);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {

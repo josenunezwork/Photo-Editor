@@ -21,6 +21,9 @@ export const ASK_AREA_COPY = Object.freeze({
   brushTool: 'Brush Area',
   brushToolShort: 'Brush',
   brushToolTooltip: 'Drag across the photo to mark a rough area',
+  /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
+  toolsWaitForFinder: 'Finding the object you clicked; Point and Brush are back in a moment',
+  toolsWaitForTyping: 'Finish typing, then mark an area',
   areaControlsGroup: 'Area marking',
   canvasOverlayRegion: 'Marked area on photo',
   canvasWashLabel: 'Marked area wash',
