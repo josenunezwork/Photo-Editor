@@ -199,7 +199,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     expect(screen.queryByTestId('engine-task')).toBeNull();
   });
 
-  it('holds the express hand-off its unpaused send makes, behind the one paused line (no silent express start; fix round 3)', async () => {
+  it('holds the express hand-off its unpaused send makes, behind the one paused line whose button opens it for review (round 4)', async () => {
     installSession();
     pause();
     generalImageSessionSetup.set(remembered);
@@ -207,10 +207,15 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     mount();
     await submit('Put it on a beach');
     expect(screen.queryByTestId('engine-task')).toBeNull();
-    // The route is the unpaused one (Ask never sees the send); only its hand-off waits, flagged express.
+    // The route is the unpaused one (Ask never sees the send); only its hand-off waits. The paused line's button
+    // opens it as a review with Start, never an express start (round 4 ruling 1).
     expect(document.body.textContent).not.toContain('“Put it on a beach”');
     expect((document.body.textContent ?? '').split(ENGINE_FAIL_FAST_COPY.paused).length - 1).toBe(1);
-    expect(document.querySelector('[data-ask-engine-paused]')?.getAttribute('data-express')).toBe('true');
+    expect(document.querySelector('[data-ask-engine-paused]')?.getAttribute('data-express')).toBe('false');
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-ask-engine-paused] button')!);
+    for (let i = 0; i < 4; i += 1) await act(async () => {});
+    expect(screen.getByTestId('engine-task').dataset.express).toBe('false');
     expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
@@ -223,7 +228,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     expect(screen.getByTestId('engine-task').dataset.express).toBe('true');
   });
 
-  it('never blocks the person naming the engine: it opens the engine review (no express start) and that is the retry', async () => {
+  it('never blocks the person naming the engine: it opens the engine review (no express start), which is not a retry (round 4)', async () => {
     installSession();
     pause();
     generalImageSessionSetup.set(remembered);
@@ -232,7 +237,7 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     await submit('Use the image engine to put it on a beach');
     const task = screen.getByTestId('engine-task');
     expect(task.dataset.express).toBe('false');
-    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
   it('clears the pause when the provider comes back (ready false -> true), not on mount', async () => {
@@ -300,7 +305,7 @@ describe('Every route to the engine gives the same answer while paused (fix roun
     const task = await pausedAnswer(words);
     expect(task.dataset.express).toBe('false');
     expect(task.textContent).toBe(words);
-    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
   it('a glass realism request: the same line, and the retry opens the review its unpaused send opens', async () => {
@@ -308,14 +313,15 @@ describe('Every route to the engine gives the same answer while paused (fix roun
     expect(await unpausedSubmission(words)).toBe('false');
     const task = await pausedAnswer(words);
     expect(task.dataset.express).toBe('false');
-    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
-  it('an ordinary request: the same line, and the retry is the hand-off its unpaused send makes', async () => {
+  it('an ordinary request: the same line, and its button opens the unpaused express send as a review with Start (round 4)', async () => {
     const words = 'Put it on a beach';
-    const unpaused = await unpausedSubmission(words);
+    expect(await unpausedSubmission(words)).toBe('true');
     const task = await pausedAnswer(words);
-    expect(task.dataset.express).toBe(unpaused);
-    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(task.dataset.express).toBe('false');
+    expect(task.textContent).toBe(words);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 });

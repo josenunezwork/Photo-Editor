@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImagePresentedPhase } from './generalImageRecoveryContext';
-import { ENGINE_FAIL_FAST, engineFailFastGuard, engineProviderOutcome, isEngineProviderFailure, nextEngineFailFastState, type EngineFailFastState } from './engineFailFastGuard';
+import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
+import { ENGINE_FAIL_FAST, engineFailFastGuard, engineProviderOutcome, isEngineProviderError, isEngineProviderFailure, nextEngineFailFastState, type EngineFailFastState } from './engineFailFastGuard';
 
 const MINUTE = 60_000;
 const empty: EngineFailFastState = { failures: [], paused: false };
@@ -155,12 +156,25 @@ describe('isEngineProviderFailure', () => {
       expect(isEngineProviderFailure({ ...refused, modelRefusalCause: cause })).toBe(false);
       expect(isEngineProviderFailure({ ...refused, phase: 'partial', modelRefusalCause: cause })).toBe(false);
     }
-    for (const cause of ['provider-unavailable', 'provider-auth', 'provider-rate-limited', 'provider-quota', 'turn-deadline', null] as const) {
+    for (const cause of ['provider-unavailable', 'provider-auth', 'provider-rate-limited', 'provider-quota'] as const) {
       expect(isEngineProviderFailure({ ...refused, modelRefusalCause: cause })).toBe(true);
     }
   });
 
-  const base = { phase: 'failed', terminalReason: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;
+  it('counts only a provider cause, or no cause while the engine\'s status header says the provider is limited (round 4)', () => {
+    const refused = { phase: 'failed', terminalReason: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;
+    // A program task's own error, a request the browser never sent, a routing change: no cause, provider not limited.
+    expect(isEngineProviderFailure({ ...refused, modelRefusalCause: null })).toBe(false);
+    expect(isEngineProviderFailure(refused)).toBe(false);
+    expect(isEngineProviderFailure({ ...refused, modelRefusalCause: 'turn-deadline' })).toBe(false);
+    // The worker said the provider is unavailable without a cause, and its status header names a quota, rate limit,
+    // sign-out or halt.
+    expect(isEngineProviderFailure({ ...refused, modelRefusalCause: null }, true)).toBe(true);
+    // A request-level refusal stays uncounted whatever the header says.
+    expect(isEngineProviderFailure({ ...refused, modelRefusalCause: 'allowance-exhausted' }, true)).toBe(false);
+  });
+
+  const base = { phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;
   const candidate = { id: 'c1' } as GeneralImageCandidate;
 
   it('is true for a failed request the model provider could not serve', () => {
@@ -189,7 +203,7 @@ describe('isEngineProviderFailure', () => {
 });
 
 describe('engineProviderOutcome (fix round 1)', () => {
-  const view = (patch: Partial<GeneralImageTaskView>) => ({ phase: 'ready', terminalReason: 'accepted', candidates: [{ id: 'c1' }], steps: [], modelCalls: 1, ...patch }) as unknown as GeneralImageTaskView;
+  const view = (patch: Partial<GeneralImageTaskView>) => ({ phase: 'ready', terminalReason: 'accepted', modelRefusalCause: 'provider-quota', candidates: [{ id: 'c1' }], steps: [], modelCalls: 1, ...patch }) as unknown as GeneralImageTaskView;
   it('a delivered candidate the provider served is a success', () => {
     expect(engineProviderOutcome(view({}))).toBe('success');
     expect(engineProviderOutcome(view({ phase: 'published' }))).toBe('success');
@@ -217,5 +231,83 @@ describe('engineProviderOutcome (fix round 1)', () => {
     expect(engineProviderOutcome(view({ phase: 'planning', terminalReason: null }))).toBeNull();
     expect(engineProviderOutcome(view({ phase: 'stopped' }))).toBeNull();
     expect(engineProviderOutcome(null)).toBeNull();
+  });
+});
+
+describe('isEngineProviderError: what a start that throws counts (round 4)', () => {
+  it('counts a provider cause or the worker saying the provider is unavailable', () => {
+    expect(isEngineProviderError(new GeneralImageModelTurnError('model-provider-unavailable'))).toBe(true);
+    expect(isEngineProviderError(new GeneralImageModelTurnError('provider-refused', null, null, 'provider-quota'))).toBe(true);
+    expect(isEngineProviderError(Object.assign(new Error('admission'), { reason: 'provider-unavailable', refusalCause: 'provider-rate-limited' }))).toBe(true);
+  });
+  it('does not count a local bug, a capture or read failure, an unsent request or a request-level refusal', () => {
+    expect(isEngineProviderError(new Error('worker down'))).toBe(false);
+    expect(isEngineProviderError(new TypeError('x is undefined'))).toBe(false);
+    expect(isEngineProviderError(new GeneralImageUnsentModelRequestError('invalid-request'))).toBe(false);
+    expect(isEngineProviderError(new GeneralImageUnsentModelRequestError('transport-mismatch'))).toBe(false);
+    expect(isEngineProviderError(new GeneralImageModelTurnError('routing-policy-changed'))).toBe(false);
+    expect(isEngineProviderError(new GeneralImageModelTurnError('provider-refused', null, null, 'request-too-large'))).toBe(false);
+    expect(isEngineProviderError(null)).toBe(false);
+    expect(isEngineProviderError('quota')).toBe(false);
+  });
+});
+
+describe('engineFailFastGuard clock (round 4)', () => {
+  afterEach(() => { engineFailFastGuard.clear(); vi.useRealTimers(); });
+  const fakeClocks = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] });
+
+  it('failures stamped before a clock set back leave the window windowMs of real time later (postcheck A2)', () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    vi.setSystemTime(500 * MINUTE - 180 * MINUTE);
+    vi.advanceTimersByTime(ENGINE_FAIL_FAST.windowMs);
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('failures hours apart in real time do not count as one streak after a clock set back (postcheck A)', () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    vi.advanceTimersByTime(MINUTE);
+    engineFailFastGuard.recordFailure();
+    vi.advanceTimersByTime(50 * MINUTE);
+    vi.setSystemTime(Date.now() - 60 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('a failure stamped in the future is clamped to now and leaves the window on time', () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    engineFailFastGuard.recordFailure(Date.now() + 60 * MINUTE);
+    engineFailFastGuard.recordFailure(Date.now() + 60 * MINUTE);
+    vi.advanceTimersByTime(ENGINE_FAIL_FAST.windowMs);
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('a read after a forward jump notifies subscribers without waiting for the timer (postcheck clock forward)', async () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    const listener = vi.fn();
+    const unsubscribe = engineFailFastGuard.subscribe(listener);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    listener.mockClear();
+    vi.advanceTimersByTime(5_000);
+    vi.setSystemTime(Date.now() + 60 * MINUTE);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    await Promise.resolve();
+    expect(listener).toHaveBeenCalledTimes(1);
+    // Reading again with nothing new to say notifies no one.
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    await Promise.resolve();
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 });

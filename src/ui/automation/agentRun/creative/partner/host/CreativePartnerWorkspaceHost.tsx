@@ -525,9 +525,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
   const [connectionGoal, setConnectionGoal] = useState<string | null>(null);
   // A hand-off Ask was about to make on its own while the engine keeps failing; Open in engine beside the paused line
-  // makes exactly it. A new send, another photo, the engine's panel opening or the pause lifting drops it.
+  // opens it for review. A new send, another photo or the engine's panel opening drops it. The pause lifting (its
+  // minute, or the provider recovering) keeps it: the line then says the engine is available again, with the same
+  // button, so the request is never lost (its words may not be in the transcript, and the composer was cleared).
   const [heldHandOff, setHeldHandOff] = useState<EngineHandOff | null>(null);
-  useEffect(() => { if (!engineAutoOpenPaused) setHeldHandOff(null); }, [engineAutoOpenPaused]);
   useEffect(() => {
     setHeldHandOff(null);
     setEngineSetupRequest(0);
@@ -2125,9 +2126,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /**
    * The engine's pause applies here and nowhere else: every route decides its hand-off exactly as it does unpaused, and
    * only an automatic one (Ask acting on a send, never the person's click, engine words or Send) is held while the
-   * engine keeps failing. A held hand-off shows the one paused line with Open in engine, whose click makes the same
-   * hand-off (same goal, same express flag). The person's own hand-off is the retry, so it lifts the pause. An
-   * on-device request in the engine's panel (a local upscale or frame) never reaches the provider, so it is never held.
+   * engine keeps failing. A held hand-off shows the one paused line with Open in engine (`openHeldHandOff`). Handing off
+   * never clears the failure streak: only the person's Start in the engine's panel, a provider-served result or the
+   * provider's recovery does. An on-device request in the engine's panel (a local upscale or frame) never reaches the
+   * provider, so it is never held.
    */
   const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource) => {
     const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
@@ -2135,10 +2137,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       setHeldHandOff(handOff);
       return;
     }
-    if (how === 'person' && engineFailFastGuard.isPaused()) engineFailFastGuard.clear();
     setHeldHandOff(null);
     deliverHandOff(handOff);
   };
+  /**
+   * Open in engine beside the paused (or available again) line: the held request opens in the engine's review with the
+   * same goal and setup. A send that would have started on its own (express, or a continuation that sends) opens its
+   * Start card instead, so this button only ever opens the engine, as its label says; the person's Start sends.
+   */
+  const reviewedHandOff = (handOff: EngineHandOff): EngineHandOff => handOff.sink === 'express' || handOff.sink === 'continue' ? { sink: 'review', goal: handOff.goal } : handOff;
+  const openHeldHandOff = (handOff: EngineHandOff) => handOffToEngine(reviewedHandOff(handOff), 'person');
   /**
    * Opens the engine's panel with these words in its request box, by the person's click. It never starts a request:
    * `GeneralImageTaskEntry`'s `openRequest` opens the ordinary panel as its launch control does, so the first request
@@ -2440,7 +2448,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         } : undefined}
         onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) || readMarkRemovalRequest(text) ? text : connectionGoal ?? text) : undefined}
         onAutoOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) || readMarkRemovalRequest(text) ? text : connectionGoal ?? text, 'automatic') : undefined}
-        enginePaused={heldHandOff ? { goal: heldHandOff.goal, express: heldHandOff.sink === 'express', onOpen: () => handOffToEngine(heldHandOff, 'person') } : null}
+        engineAutoOpenPaused={engineAutoOpenPaused}
+        enginePaused={heldHandOff ? { goal: heldHandOff.goal, express: reviewedHandOff(heldHandOff).sink === 'express', available: !engineAutoOpenPaused, onOpen: () => openHeldHandOff(heldHandOff) } : null}
         onReviewDeclinedRemoval={engineOffered ? reviewDeclinedRemoval : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { handOffToEngine({ sink: 'express', goal: text }, 'person'); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.

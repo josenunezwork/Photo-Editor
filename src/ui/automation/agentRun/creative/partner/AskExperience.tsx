@@ -104,8 +104,16 @@ export type AskExperienceProps = BaseAskExperienceProps & Readonly<{
   onReviewDeclinedRemoval?: (words: string) => void;
   /** Ask's own automatic open after a send (no click); the host may hold it. Without it, `onOpenEngine` is used. */
   onAutoOpenEngine?: (words: string) => void;
-  /** A hand-off the host held because the engine keeps failing; its `onOpen` makes exactly that hand-off. */
-  enginePaused?: Readonly<{ goal: string; express: boolean; onOpen: () => void }> | null;
+  /**
+   * A hand-off the host held because the engine keeps failing; its `onOpen` opens it in the engine. `available` once the
+   * pause has lifted: the request stays, under a line saying the engine is available again.
+   */
+  enginePaused?: Readonly<{ goal: string; express: boolean; available?: boolean; onOpen: () => void }> | null;
+  /**
+   * The engine keeps failing and the host holds Ask's automatic hand-offs. Known before the hand-off is held, so a
+   * removal's first settled reply (the one the transcript keeps) already leaves out the optional engine clause.
+   */
+  engineAutoOpenPaused?: boolean;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
@@ -811,8 +819,10 @@ export function AskExperience(props: AskExperienceProps) {
   }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
+      // While a removal is held (or about to be), the paused line is the only engine copy: no "or try the optional image
+      // engine". The transcript keeps a request's first settled reply, which comes before the host holds the hand-off.
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
-        canOfferEngine && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
+        canOfferEngine && !engineHeld && props.engineAutoOpenPaused !== true && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? ASK_COPY.previousDraftStillReady
@@ -1338,10 +1348,10 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
         {engineReplyShown && !hasTools && !retouchReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {/* A hand-off to the engine held while it keeps failing: the one paused line, and Open in engine carrying the
-            exact request Ask was about to open (same goal, same express flag); its click makes that hand-off. */}
+        {/* A hand-off to the engine held while it keeps failing: the one paused line (or, once the pause lifts, the
+            engine is available again), and Open in engine, which opens the held request in the engine for review. */}
         {props.enginePaused ? <div className="grid gap-2" data-ask-engine-paused="true" data-express={String(props.enginePaused.express)}>
-          <p className="text-[12px] leading-5 text-primary">{ENGINE_FAIL_FAST_COPY.paused}</p>
+          <p className="text-[12px] leading-5 text-primary">{props.enginePaused.available ? ENGINE_FAIL_FAST_COPY.available : ENGINE_FAIL_FAST_COPY.paused}</p>
           <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.enginePaused.onOpen}>{ASK_COPY.openInEngine}</button>
         </div> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}

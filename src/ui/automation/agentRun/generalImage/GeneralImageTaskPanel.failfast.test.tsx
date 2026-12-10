@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -233,9 +233,9 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
   });
 
   /** Pairs a worker and starts one request whose controller reports what `onStart` sets (the lane's follow-up). */
-  async function startOne(onStart: (setView: (next: GeneralImageTaskView) => void) => Promise<void>) {
+  async function startOne(onStart: (setView: (next: GeneralImageTaskView) => void) => Promise<void>, status: GeneralImageWorkerStatus = worker) {
     const controller = childController(onStart);
-    const pairWorker = vi.fn(async () => ({ controller, status: worker }));
+    const pairWorker = vi.fn(async () => ({ controller, status }));
     render(
       <TooltipProvider>
         <GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)}
@@ -251,7 +251,7 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     for (let i = 0; i < 4; i += 1) await act(async () => {});
     return controller;
   }
-  const providerFailure = (taskId: string): GeneralImageTaskView => ({ ...idle, taskId, phase: 'failed', terminalReason: 'provider-unavailable', source, error: 'Model provider unavailable.' });
+  const providerFailure = (taskId: string): GeneralImageTaskView => ({ ...idle, taskId, phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-unavailable', source, error: 'Model provider unavailable.' });
 
   it('records a provider failure once per task, however often the view repeats it', async () => {
     engineFailFastGuard.recordFailure();
@@ -289,10 +289,63 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     expect(engineFailFastGuard.isPaused()).toBe(false);
   });
 
-  it('a start that throws records one failure', async () => {
+  it('a start that throws a provider failure records one failure', async () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    await startOne(async () => { throw new GeneralImageModelTurnError('model-provider-unavailable'); });
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it('a start that throws a local bug or a capture/read failure is not counted (round 4)', async () => {
     engineFailFastGuard.recordFailure();
     engineFailFastGuard.recordFailure();
     await startOne(async () => { throw new Error('worker down'); });
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    cleanup();
+    await startOne(async () => { throw new GeneralImageUnsentModelRequestError('invalid-request'); });
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('a program task error with no provider cause is not counted (round 4)', async () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    await startOne(async setView => { setView({ ...providerFailure('task-local'), modelRefusalCause: null }); });
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('no cause counts while the worker\'s status header says its provider is halted (round 4)', async () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    await startOne(async setView => { setView({ ...providerFailure('task-halt'), modelRefusalCause: null }); },
+      { ...worker, providerState: { kind: 'halted', since: Date.now() - 1_000 } });
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it('the person\'s Start while paused is the retry and lifts the pause; while not paused it keeps the streak (round 4)', async () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    await startOne(async () => {});
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    cleanup();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    await startOne(async () => {});
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it('an express start (no click) does not lift the pause (round 4)', async () => {
+    generalImageSessionSetup.set({ pairingAddress: 'remembered', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    const controller = childController(async () => {});
+    const pairWorker = vi.fn(async () => ({ controller, status: worker }));
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    render(<TooltipProvider><GeneralImageTaskPanel express initialGoal="White background" onClose={vi.fn()} pairWorker={pairWorker}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
     expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 });

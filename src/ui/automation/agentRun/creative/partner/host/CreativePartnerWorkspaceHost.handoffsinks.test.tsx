@@ -259,6 +259,8 @@ const FAMILIES: readonly Family[] = [
  * left out because its lazy parts load on their own timing.
  */
 const handOffs = () => [...effects.log];
+/** What the paused line's Open in engine makes of a hand-off: a send that would start on its own opens as a review. */
+const asReviewed = (log: readonly string[]) => log.map(entry => entry.replace(/^(express|continue):/, 'open:'));
 /** Whether anything began a run: the photo captured for a send, or the provider called. */
 const started = () => effects.capture.mock.calls.length > 0 || effects.propose.mock.calls.length > 0;
 /** Lets the engine's panel load and act on a request (its parts load lazily), so a started run would show. */
@@ -323,19 +325,72 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
       // While paused, nothing reaches the engine's panel and no run starts.
       expect(handOffs()).toEqual([]);
       expect(started()).toBe(false);
-      // The one paused line, once, with one Open in engine carrying the hand-off's express flag.
+      // The one paused line, once, with one Open in engine; it never starts a run, so it is never express.
       expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      // No other engine copy beside it, in the reply line or the transcript.
+      expect(occurrences(ASK_COPY.engineReply)).toBe(0);
+      expect(occurrences('or try the optional image engine')).toBe(0);
       const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
-      expect(block.dataset.express).toBe(String(unpaused.some(entry => entry.startsWith('express:'))));
+      expect(block.dataset.express).toBe('false');
+      expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })).toHaveLength(1);
+      fireEvent.click(block.querySelector('button')!);
+      // Opening the review is not a retry: the streak and the pause stand until Start or a provider-served success.
+      // (Read at once: a later connection poll turning the provider ready is the recovery path, which may clear it.)
+      expect(engineFailFastGuard.isPaused()).toBe(true);
+      await settle();
+      // The click makes the unpaused send's hand-off as a review (round 4): an express send opens its Start card
+      // with the same goal and setup, so nothing starts until the person presses Start.
+      expect(handOffs()).toEqual(asReviewed(unpaused));
+      expect(started()).toBe(false);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+    });
+
+    it(`${family.name}: the pause lifting keeps the held request on screen with Open in engine (round 4)`, async () => {
+      await run(family, true);
+      await settle(20);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      // The same state change the minute's expiry or the provider's recovery makes.
+      act(() => { engineFailFastGuard.clear(); });
+      await settle();
+      expect(handOffs()).toEqual([]);
+      expect(started()).toBe(false);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.available)).toBe(1);
+      const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
       expect(screen.getAllByRole('button', { name: ASK_COPY.openInEngine })).toHaveLength(1);
       fireEvent.click(block.querySelector('button')!);
       await settle();
-      // The click makes the hand-off the unpaused send made, and is the retry.
-      expect(handOffs()).toEqual(unpaused);
-      expect(engineFailFastGuard.isPaused()).toBe(false);
-      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      expect(handOffs()).toHaveLength(1);
+      expect(handOffs()[0]!.startsWith('express:')).toBe(false);
+      expect(started()).toBe(false);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.available)).toBe(0);
     });
   }
+
+  it('a held express hand-off opened from the paused line pairs, captures and starts nothing until Start (round 4)', async () => {
+    await run(FAMILIES.find(family => family.name === 'express')!, true);
+    await settle(20);
+    const block = document.querySelector<HTMLElement>('[data-ask-engine-paused]')!;
+    expect(block.dataset.express).toBe('false');
+    fireEvent.click(block.querySelector('button')!);
+    await settle(20);
+    expect(handOffs()).toEqual(['open:Put it on a beach']);
+    expect(effects.capture).not.toHaveBeenCalled();
+    expect(effects.propose).not.toHaveBeenCalled();
+    // The express chain (pair, capture, start) never runs. A worker status read may still come from the connection
+    // poll or the review card's one worker check (ADR 0097); neither reaches the provider.
+    expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+  });
+
+  it('while a removal is held, the retouch reply leaves out the optional engine clause (round 4)', async () => {
+    for (const family of FAMILIES.filter(each => each.name === 'removal' || each.name === 'marked-area removal')) {
+      await run(family, true);
+      await settle(20);
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+      expect(occurrences('or try the optional image engine')).toBe(0);
+      reset();
+    }
+  });
 
   it('between them the families reach both kinds of sink a send can end in: the review and an express send', () => {
     // The third kind, a continuation of a kept engine result, goes through the same helper; it needs a kept result.
