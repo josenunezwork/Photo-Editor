@@ -1,9 +1,0 @@
-{
-  "lane": "ctx-photoscene",
-  "files": [
-    "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-    "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Shadow-only scene class: computed in prepareProjectMethodItem only on held paths when onPhotoContext is set, passed only to that callback, and copied by projectMethodContextNote into the shadow note. No result, hold, receipt, worker message or pixel changes; photoSceneClass.test.ts proves byte-identical methodJobJson for held results and toEqual for passed results, and 0 scene calls on passed photos."
-}

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "29d8c3c14debcf4cb0bfbadb6ba5ed0d45a99bc3",
-  "editorRevision": "29d8c3c14debcf4cb0bfbadb6ba5ed0d45a99bc3",
+  "qualifiedBase": "4b7227cc9c4e8a95e6254aeaf8339b50b7c5ec1b",
+  "editorRevision": "4b7227cc9c4e8a95e6254aeaf8339b50b7c5ec1b",
   "files": [
     {
       "path": "index.html",
@@ -6901,13 +6901,13 @@
     },
     {
       "path": "src/lib/automation/project/context/contextNotesStore.ts",
-      "sha256": "a745e89d111e8774963d455b3d4bc96c273b0cc7889993555aefb9f791554cb5",
-      "bytes": 7376
+      "sha256": "47d5039e21afa5592f401f5ac489da6218259a53223bf24ed6ccc0fb4981455f",
+      "bytes": 7564
     },
     {
       "path": "src/lib/automation/project/context/contextTypes.ts",
-      "sha256": "a09dcf53e97ba613a6910accf3335f1f08cdf5b1c4b2363c976b1ce4c3420b80",
-      "bytes": 7929
+      "sha256": "13bb68fb58886ee73385d136ba0118f563c868c65cc7a322f6d5f870a468443c",
+      "bytes": 9498
     },
     {
       "path": "src/lib/automation/project/context/contextWhyCopy.ts",
@@ -6916,8 +6916,13 @@
     },
     {
       "path": "src/lib/automation/project/context/photoContext.ts",
-      "sha256": "a7cbe6e53019b6c38f4184dfd6234918ca147a053b503eeb0d68252d9c05f6df",
-      "bytes": 2809
+      "sha256": "92fcf30cd04be21b72d0ed1b81a506a520fb5b320c27bda18adc8b1c85c2384c",
+      "bytes": 3172
+    },
+    {
+      "path": "src/lib/automation/project/context/photoSceneClass.ts",
+      "sha256": "c2de0c3d6e0c0c8be375c400834b920cba26acbcd971a9e577a0e9efeae32c4e",
+      "bytes": 4324
     },
     {
       "path": "src/lib/automation/project/context/projectContext.ts",
@@ -7071,8 +7076,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "sha256": "181f20d24d3bb8343071076081d760d6de26d04cfa0581c199dbbb7e945612cf",
-      "bytes": 37216
+      "sha256": "d54ffcf090d57fcf6f52a2c5cf02f5d6cc0275fe66d20cd1f409cf17240d87a2",
+      "bytes": 37264
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodFixedPhotos.ts",
@@ -7101,8 +7106,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "sha256": "1e363faa37601e3f916f3621d3afc5e74d59f4a6e256cb949d6e3ab8b7c4354f",
-      "bytes": 5820
+      "sha256": "76405b97dfe3993b84768ac0f77fb27d25026425f6cf7ea756d212adf7fd1710",
+      "bytes": 6269
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodResources.ts",

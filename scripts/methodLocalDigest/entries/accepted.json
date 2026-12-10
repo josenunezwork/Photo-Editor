@@ -390,7 +390,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
       "row": "181f20d24d3bb8343071076081d760d6de26d04cfa0581c199dbbb7e945612cf",
-      "accepted": "181f20d24d3bb8343071076081d760d6de26d04cfa0581c199dbbb7e945612cf"
+      "accepted": "d54ffcf090d57fcf6f52a2c5cf02f5d6cc0275fe66d20cd1f409cf17240d87a2"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodPlan.ts",
@@ -400,7 +400,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
       "row": "1e363faa37601e3f916f3621d3afc5e74d59f4a6e256cb949d6e3ab8b7c4354f",
-      "accepted": "1e363faa37601e3f916f3621d3afc5e74d59f4a6e256cb949d6e3ab8b7c4354f"
+      "accepted": "76405b97dfe3993b84768ac0f77fb27d25026425f6cf7ea756d212adf7fd1710"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodResources.ts",
