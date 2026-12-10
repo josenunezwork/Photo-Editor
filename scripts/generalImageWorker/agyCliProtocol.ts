@@ -333,6 +333,13 @@ export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usage
 
 /** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
 const MAX_REFUSAL_NOTICE_BYTES = 2048;
+/** agy's own service-error prefix; a reply text is read as a refusal notice only when it starts with it. */
+const AGY_ERROR_NOTICE = /^\s*AGY_ERROR\b/u;
+/**
+ * Suffix on a refusal's operator detail when the provider knows no model turn ran in that call: the first and only
+ * dispatch met agy's own refusal (an AGY_ERROR notice or a prompt JSON-RPC error), not a deadline or inactivity.
+ */
+export const AGY_REFUSED_BEFORE_ANY_TURN = ' [no-turn-ran]';
 
 /** Independently verifies the captured ACP JSON-RPC transcript and admits only tool-free, schema-valid proposals. */
 export function admitAgyStream(
@@ -511,8 +518,11 @@ export function admitAgyStream(
 
   const messageText = messageParts.join('');
   // agy can end a turn with its service error (a 429 quota notice, a sign-in prompt) as the reply text. Only a short,
-  // non-JSON reply from a turn that reported no usage is read as that notice; anything else stays the model's reply.
-  const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES ? agyRefusalCause(classifyAgyFailureText(messageText)) : null;
+  // non-JSON, AGY_ERROR-prefixed reply from a turn that reported no usage is read as that notice; anything else (prose
+  // that merely mentions a quota included) stays the model's reply and keeps its JSON retry.
+  const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES && AGY_ERROR_NOTICE.test(messageText)
+    ? agyRefusalCause(classifyAgyFailureText(messageText))
+    : null;
   const jsonText = extractAgyJsonText(messageText);
   if (jsonText === null) return refuse('binding-refused', 'invalid-json', notice());
   let parsed: unknown;

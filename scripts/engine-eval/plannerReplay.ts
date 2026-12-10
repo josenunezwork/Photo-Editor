@@ -50,7 +50,7 @@ import { GeneralImageModelTurnError, type GeneralImageModelRefusalCause } from '
 import { isEntryModule } from '../lib/isEntryModule';
 import { AGY_CLI_DEFAULT_EXECUTABLE, type AgyCliExecutableProfile } from '../generalImageWorker/agyCliProcess';
 import { AGY_CLI_PLANNER_ADAPTER_REVISION, createAgyCliGeneralImageProviderBackend } from '../generalImageWorker/agyCliProvider';
-import type { AgyCliProjectedRequest } from '../generalImageWorker/agyCliProtocol';
+import { AGY_REFUSED_BEFORE_ANY_TURN, type AgyCliProjectedRequest } from '../generalImageWorker/agyCliProtocol';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import type { GeneralImageProviderBackend } from '../generalImageWorker/provider';
 import { assertRepositoriesIgnore } from './captureBank';
@@ -445,7 +445,8 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     /**
      * Settles one dispatched call: reported usage when it is a whole number >= 0, otherwise (error, timeout, cancel,
      * missing or malformed usage) the full reservation stays spent. Only a call the provider itself says did not run
-     * releases its hold: a turn error with no receipt, or a quota, rate-limit or sign-in refusal that reports no usage.
+     * releases its hold: a turn error with no receipt, or a quota, rate-limit or sign-in refusal with no usage that the
+     * provider marks as met before any model turn ran (`AGY_REFUSED_BEFORE_ANY_TURN`).
      */
     let heldMicros = 0;
     let released = null as (() => void) | null;
@@ -493,7 +494,10 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
             const refused = thrown.refusalCause !== null && REFUSED_BEFORE_RUN.has(thrown.refusalCause);
             // Never retry on a quota, rate limit or sign-in refusal: stop launching (named by its cause) and keep what is measured.
             if (refused) stoppedEarly ??= thrown.refusalCause;
-            settle(thrown.receipt, thrown.receipt !== null && !(refused && thrown.receipt.usage == null));
+            // Released only when the provider itself says no model turn ran in this call (its first and only dispatch
+            // met agy's refusal); a retry after a turn that ran, a deadline or an inactivity stop keeps the full hold.
+            const noTurnRan = refused && thrown.receipt?.usage == null && (thrown.detail?.endsWith(AGY_REFUSED_BEFORE_ANY_TURN) ?? false);
+            settle(thrown.receipt, thrown.receipt !== null && !noTurnRan);
             settled = true;
             error = thrown.refusalCause ? `${thrown.reason}/${thrown.refusalCause}` : thrown.reason;
           } else if (signal.aborted) {
