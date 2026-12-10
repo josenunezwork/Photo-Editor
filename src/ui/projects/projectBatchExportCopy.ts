@@ -1,5 +1,5 @@
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
-import type { ExportPace } from './projectBatchExportPace';
+import { isExportFinishing, type ExportFinishing, type ExportPace } from './projectBatchExportPace';
 
 const EXPORT_ESTIMATING = 'Working out the time left…';
 const exportTimeLeft = (seconds: number) => seconds > 3600 ? 'more than an hour left'
@@ -53,8 +53,9 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   deliveryProgress: (done: number, total: number, title?: string) =>
     `${done} of ${countNoun(total, 'photo')} processed${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
   /** Running line, full and compact: count, then pace or the estimating note; the title only in the full variant. */
-  runningLine: (done: number, total: number, pace: ExportPace | null | undefined, title?: string) =>
-    `${done} of ${countNoun(total, 'photo')} · ${pace ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
+  runningLine: (done: number, total: number, pace: ExportPace | ExportFinishing | null | undefined, title?: string) =>
+    isExportFinishing(pace) ? `All ${countNoun(total, 'photo')} prepared · ${pace.finishing === 'zip' ? 'saving the ZIP…' : 'finishing the folder…'}`
+    : `${done} of ${countNoun(total, 'photo')} · ${pace && !isExportFinishing(pace) ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
   stoppingLine: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')}`,
   estimating: EXPORT_ESTIMATING,
   requestsSent: (requested: number) => `${countNoun(requested, 'download request')} sent so far.`,

@@ -147,6 +147,8 @@ export interface ControlledProjectExportProgress {
   requested: number;
   failed: number;
   current: { id: string; title: string } | null;
+  /** Set once every photo is handled and the archive or the export list is still being saved. */
+  finishing?: 'zip' | 'folder';
 }
 
 export interface ControlledProjectExportResult {
@@ -216,9 +218,10 @@ export async function runControlledProjectExport(
       if (ref && !prepared.has(entry)) prepared.set(entry, prepare(ref));
     }
   };
-  const publish = (entry: BatchExportPlanEntry | null) => control.progress({
+  const publish = (entry: BatchExportPlanEntry | null, finishing?: 'zip' | 'folder') => control.progress({
     total: documents.length, processed, requested: succeeded, failed: failed.length,
     current: entry ? { id: entry.id, title: entry.title } : null,
+    ...(finishing ? { finishing } : {}),
   });
 
   const skipped: BatchExportFailure[] = [];
@@ -299,6 +302,7 @@ export async function runControlledProjectExport(
     if (deps.delivery?.kind === 'folder' && writer?.finish && written.length) {
       // The folder already contains these photos. Only the optional CSV is still pending.
       try {
+        publish(null, 'folder');
         if (!current() || !await writer.finish(current)) {
           manifestIssue = 'stopped';
           stopped = true;
@@ -325,6 +329,7 @@ export async function runControlledProjectExport(
         return false;
       };
       try {
+        publish(null, 'zip');
         if (await writer.finish(canPublish)) succeeded = written.length;
         else {
           stopped = true;

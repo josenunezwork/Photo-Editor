@@ -58,3 +58,11 @@ export function exportPace(samples: readonly ExportPaceSample[], total: number):
   if (!Number.isFinite(secondsLeft)) return null;
   return { perMinute: perMs * 60_000, secondsLeft };
 }
+
+/** The last stretch of an export: every photo is handled and the ZIP or the folder's list is still being saved. */
+export type ExportFinishing = { readonly finishing: 'zip' | 'folder' };
+
+export function isExportFinishing(value: unknown): value is ExportFinishing {
+  const kind = (value as { finishing?: unknown } | null | undefined)?.finishing;
+  return kind === 'zip' || kind === 'folder';
+}
