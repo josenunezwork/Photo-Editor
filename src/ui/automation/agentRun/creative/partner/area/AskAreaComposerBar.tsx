@@ -14,10 +14,13 @@ import {
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { prefetchAskAreaSelector } from './askAreaSegmentation';
+import { prefetchAskAreaSelector, prepareAskAreaQuickPick } from './askAreaSegmentation';
 
-/** Hovering or focusing Point or Brush starts the object finder on its way, so the first click finds it warm. */
-const warmSelector = () => { void prefetchAskAreaSelector(); };
+/**
+ * Hovering or focusing Point or Brush starts the object finder on its way and the photo's quick pick matte, so the
+ * first click finds both warm.
+ */
+const warmSelector = () => { prepareAskAreaQuickPick(); void prefetchAskAreaSelector(); };
 
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;

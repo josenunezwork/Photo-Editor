@@ -20,6 +20,25 @@ function configure(wasmUrl: string): void {
   configured = true;
 }
 
+/** A pick's subject matte from the same model a page-side pick loads, kept loaded here between clicks. */
+const retainedCutout = (source: Parameters<typeof computeSubjectCutout>[0], signal: AbortSignal) =>
+  computeSubjectCutout(source, signal, undefined, { retainRuntime: true });
+
+/** Starts a photo's subject matte for Ask Point ahead of the first click; answers once it is ready (or failed). */
+async function preparePointObject(data: Extract<SubjectCutoutWorkerRequest, { kind: 'point-object-prepare' }>): Promise<SubjectCutoutWorkerResponse> {
+  try {
+    const job = await import('./pointObjectWorkerJob');
+    // Taken before any other await, as a pick's are, so a pick posted right after finds these pixels.
+    if (!job.admitPointObjectSample(data.job)) return { id: data.id, ok: true, kind: 'point-object-prepare', prepared: false };
+    configure(data.wasmUrl);
+    await configureSubjectCutoutRuntime(data.wasmUrl);
+    const prepared = await job.preparePointObjectCutout({ ...data.job, sample: null }, retainedCutout);
+    return { id: data.id, ok: true, kind: 'point-object-prepare', prepared };
+  } catch (error) {
+    return { id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' };
+  }
+}
+
 /** One Ask Point pick, next to the retained subject model. The resulting mask is transferred, not copied. */
 async function runPointObject(
   data: Extract<SubjectCutoutWorkerRequest, { kind: 'point-object' }>,
@@ -33,9 +52,9 @@ async function runPointObject(
     if (!sample) return { response: { id: data.id, ok: true, kind: 'point-object', pick: 'sample-missing' }, transfer: [] };
     configure(data.wasmUrl);
     await configureSubjectCutoutRuntime(data.wasmUrl);
-    // The same subject model a page-side pick loads, kept warm here between clicks.
+    // One subject matte per photo revision, shared with a prepare and with earlier picks on the same photo.
     const pick = await job.isolatePointForAsk({ ...data.job, sample }, signal,
-      (source, cutoutSignal) => computeSubjectCutout(source, cutoutSignal, undefined, { retainRuntime: true }));
+      job.sharedPointObjectCutout(data.job.sampleKey, retainedCutout));
     const buffer = pick.mask?.buffer;
     return { response: { id: data.id, ok: true, kind: 'point-object', pick }, transfer: buffer instanceof ArrayBuffer ? [buffer] : [] };
   } catch (error) {
@@ -50,6 +69,11 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
   // Project photo measurements share this worker's segmentation code instead of shipping a second copy.
   if (data.kind === 'photo-measurement') {
     self.postMessage(await measurePhotoMessage(data, data.subject ? analyzeProjectPhotoSubject : undefined));
+    return;
+  }
+  // A prepare is never cancelled: a later pick on the same photo waits for its matte.
+  if (data.kind === 'point-object-prepare') {
+    self.postMessage(await preparePointObject(data));
     return;
   }
   const controller = new AbortController();
