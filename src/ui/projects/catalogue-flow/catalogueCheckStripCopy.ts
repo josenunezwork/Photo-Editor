@@ -1,7 +1,11 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
+import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisionCopy';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 
+// The group buttons' own words without the count, so the confirmation names the decision the person pressed.
+const GROUP_ORIGINAL_NAME = GROUP.original(0).replace(/ \(0\)$/, '');
+const GROUP_OMIT_NAME = GROUP.omit(0).replace(/ \(0\)$/, '');
 const KEEP_OR_OUT = `${PROJECT_METHOD_FIX_COPY.original} or ${PROJECT_METHOD_FIX_COPY.leftOut}`;
 const WITH_ASK = (what: string) => `${what}, ${PROJECT_METHOD_FIX_COPY.original}, or ${PROJECT_METHOD_FIX_COPY.leftOut}.`;
 
@@ -20,11 +24,11 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
   const O = PROJECT_METHOD_FIX_COPY.original;
   const L = PROJECT_METHOD_FIX_COPY.leftOut;
   switch (kind) {
-    case 'busy-background': return ask('Fix with Ask', `${O} keeps its own background, or ${L}.`);
+    case 'busy-background': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} keeps its own background, or ${L}.`);
     case 'low-contrast': return `The product is too close in tone to its background to cut out. ${KEEP_OR_OUT}.`;
-    case 'multiple-products': return ask('Fix with Ask', `${O} keeps every product in it, or ${L}.`);
-    case 'outline-uncertain': return ask('Fix with Ask', `${O} skips the cutout, or ${L}.`);
-    case 'no-product-found': return ask('Fix with Ask', `${O} if it belongs in the catalogue, or ${L}.`);
+    case 'multiple-products': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} keeps every product in it, or ${L}.`);
+    case 'outline-uncertain': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} skips the cutout, or ${L}.`);
+    case 'no-product-found': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} if it belongs in the catalogue, or ${L}.`);
     case 'overlay-text': case 'possible-overlay-text': case 'edge-text-or-marks': case 'adjacent-text-or-marks':
       return ask('Clean it up with Ask', `${O} keeps the text and marks as they are, or ${L}.`);
     case 'person-or-animal':
@@ -41,7 +45,7 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
     case 'capability-held':
       return `A step held this photo so the look wouldn’t change it. ${KEEP_OR_OUT}.`;
     case 'other-check':
-      return ask('Fix with Ask', `${KEEP_OR_OUT}.`);
+      return ask(PROJECT_METHOD_FIX_COPY.ask, `${KEEP_OR_OUT}.`);
   }
 }
 
@@ -55,7 +59,7 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   // The same names Review's Fix This Photo menu uses, so one decision has one name.
   original: PROJECT_METHOD_FIX_COPY.original,
   leftOut: PROJECT_METHOD_FIX_COPY.leftOut,
-  ask: 'Fix with Ask',
+  ask: PROJECT_METHOD_FIX_COPY.ask,
   askNote: PROJECT_METHOD_FIX_COPY.askNote,
   askNotConnected: 'Connect Ask on this device to fix a photo with it.',
   cannotDecide: 'This photo changed since the run. Open the full review to settle it.',
@@ -81,10 +85,10 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   legend: 'Keys',
   // One press for every open photo held for the same reason.
   group: 'Every photo like this',
-  groupOriginal: (count: number) => `Use Original for all ${count} like this`,
-  groupLeftOut: (count: number) => `Leave Out all ${count}`,
+  groupOriginal: (count: number) => GROUP.original(count),
+  groupLeftOut: (count: number) => GROUP.omit(count),
   groupDecided: (count: number, kind: 'original' | 'left-out', skipped: number) =>
-    `${count} set to ${kind === 'original' ? 'Use Original' : 'Leave Out'}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}. Press U to undo.`,
+    `${count} set to ${kind === 'original' ? GROUP_ORIGINAL_NAME : GROUP_OMIT_NAME}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}. Press U to undo.`,
   groupUndone: (count: number, changed = 0) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} a check again.${changed > 0
     ? ` ${countNoun(changed, 'photo')} decided again since ${changed === 1 ? 'was' : 'were'} left as ${changed === 1 ? 'it is' : 'they are'}.` : ''}`,
 } as const;

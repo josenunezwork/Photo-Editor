@@ -59,7 +59,7 @@ describe('CatalogueCheckStrip: checks settled on the page, one key per photo', (
     expect(document.querySelector('[data-catalogue-check-reason]')?.textContent).toBeTruthy();
     expect(shown()).toBe('p0');
     for (const key of ['O', 'L', '←', '→', 'U', 'Esc']) expect([...strip().querySelectorAll('kbd')].some(kbd => kbd.textContent === key)).toBe(true);
-    expect(screen.getByRole('button', { name: new RegExp(COPY.original) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: new RegExp(`^${COPY.original}$`) })).toBeTruthy();
     expect(screen.getByRole('button', { name: new RegExp(COPY.leftOut) })).toBeTruthy();
   });
 
