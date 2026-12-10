@@ -250,10 +250,18 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
  * starts on first use over a local pipe. The on-device object model (off with GIMPSHOP_LOCAL_OBJECT_MODEL=off)
  * also loads on first need. Its only request is the one-time download of the pinned model file.
  */
-export async function openCatalogueSubjectSupport(options: { readonly method: unknown; readonly matteDirectory?: string }): Promise<{ support: CatalogueSubjectSupport; close(): Promise<void> }> {
+export async function openCatalogueSubjectSupport(options: {
+  readonly method: unknown;
+  readonly matteDirectory?: string;
+  /**
+   * A SAM 3.1 port someone else owns (a Method worker's line to the run's one shared child). It is used in place of
+   * starting a runner here; without it the support starts its own child as it always has.
+   */
+  readonly segmenter?: MethodSamPort;
+}): Promise<{ support: CatalogueSubjectSupport; close(): Promise<void> }> {
   const parsed = parseStoredGeneralImageMethodDefinition(options.method);
   let runner: Sam31Runner | null = null;
-  if (parsed?.schema === 'general-image-method-v6' && methodRequiresSubject(parsed.artifact)) {
+  if (!options.segmenter && parsed?.schema === 'general-image-method-v6' && methodRequiresSubject(parsed.artifact)) {
     const settings = await readEngineSettings(engineSettingsPath(process.env));
     const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
     if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot });
@@ -261,11 +269,11 @@ export async function openCatalogueSubjectSupport(options: { readonly method: un
   // On by default: it loads only for a photo the classical routes refuse, and its one download carries no photograph.
   const objectModel = process.env.GIMPSHOP_LOCAL_OBJECT_MODEL === 'off' ? null : openLocalObjectModel();
   return {
-    support: { ...(runner ? { segmenter: {
+    support: { ...(options.segmenter ? { segmenter: options.segmenter } : runner ? { segmenter: {
       async segment(request, signal) {
         return { ...await runner!.segment({ ...request, version: SAM31_VERSION }, signal), version: METHOD_SAM_VERSION };
       },
-    } } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}), ...(objectModel ? { objectModel } : {}) },
+    } satisfies MethodSamPort } : {}), ...(options.matteDirectory ? { matteDirectory: options.matteDirectory } : {}), ...(objectModel ? { objectModel } : {}) },
     close: async () => { objectModel?.close(); await runner?.close(); },
   };
 }
