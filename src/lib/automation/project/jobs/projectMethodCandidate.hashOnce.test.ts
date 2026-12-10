@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import {
-  createMethodCandidateRecord, methodCandidatePayloadDigest, packMethodCandidateRecord, validateMethodCandidate,
-  type PackedMethodCandidateDigests,
+  createMethodCandidateRecord, methodCandidatePayloadDigest, validateMethodCandidate,
 } from './projectMethodCandidate';
-import { decodeStoredCandidate, encodeStoredCandidate } from './projectMethodCandidateCodec';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
@@ -39,18 +37,18 @@ async function fixture(dimensions?: { readonly targetEdge: number; readonly sour
     definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined,
     reviewDraft: plan.projectMethod!.reviewDrafts });
   if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
-  const pack = () => packMethodCandidateRecord('method-job', 0, structuredClone(prepared.result), undefined, projectMethodTargetHead(target), true);
+  const pack = async () => ({ record: await createMethodCandidateRecord('method-job', 0, structuredClone(prepared.result), undefined, projectMethodTargetHead(target), true) });
   return { s, plan, pack };
 }
 
 describe('method candidate hashing', () => {
-  it('a worker-style pack + check hashes each plane once and never re-reads the plan', async () => {
+  it('a worker-style create + check hashes each plane once per step (the check re-reads mutable bytes) and never re-reads the plan', async () => {
     const { plan, pack } = await fixture();
     const parsedPlan = await readProjectMethodPlan(plan);
     hash.mockClear(); readPlan.mockClear();
-    const { record, digests } = await pack();
-    expect(await validateMethodCandidate(plan, record, { parsedPlan, packed: digests })).toBe(true);
-    expect(passes(record)).toEqual({ source: 1, mask: 1, preview: 1 });
+    const { record } = await pack();
+    expect(await validateMethodCandidate(plan, record, { parsedPlan })).toBe(true);
+    expect(passes(record)).toEqual({ source: 2, mask: 2, preview: 2 });
     expect(readPlan).not.toHaveBeenCalled();
   });
 
@@ -71,25 +69,6 @@ describe('method candidate hashing', () => {
     const plain = await createMethodCandidateRecord('method-job', 0, { candidate: record.candidate, receipt: record.receipt } as never,
       undefined, record.sourceHead);
     expect(plain.payloadDigest).toBe(record.payloadDigest);
-  });
-
-  it('packed digests are honoured only for the record object they were issued with', async () => {
-    const { plan, pack } = await fixture();
-    const { record, digests } = await pack();
-    const clone = structuredClone(record);
-    clone.candidate.source.rgba[0] ^= 1;
-    hash.mockClear();
-    expect(await validateMethodCandidate(plan, clone, { packed: digests })).toBe(false);
-    expect(passes(clone).source).toBe(1);
-    // Storage and Review receive records from IndexedDB or postMessage: a row round-tripped through the codec is new.
-    const restored = await decodeStoredCandidate(structuredClone((await encodeStoredCandidate(record)).row));
-    expect(restored).not.toBeNull();
-    hash.mockClear();
-    expect(await validateMethodCandidate(plan, restored!, { packed: digests })).toBe(true);
-    expect(passes(restored!)).toEqual({ source: 1, mask: 1, preview: 1 });
-    // @ts-expect-error A caller cannot hand in digests of its own making.
-    const forged: PackedMethodCandidateDigests = { source: 'x', mask: 'x', preview: 'x', logo: null };
-    expect(await validateMethodCandidate(plan, record, { packed: forged })).toBe(true);
   });
 
   describe('every refusal still refuses (break and restore)', () => {
@@ -142,24 +121,23 @@ describe('method candidate hashing', () => {
 
     it('a wrong payload digest', async () => {
       const { plan, pack } = await fixture();
-      const { record, digests } = await pack();
+      const { record } = await pack();
       const good = record.payloadDigest;
       const broken = { ...record, payloadDigest: good.replace(/^./, c => (c === '0' ? '1' : '0')) };
       expect(await validateMethodCandidate(plan, broken)).toBe(false);
       (record as { payloadDigest: string }).payloadDigest = broken.payloadDigest;
-      expect(await validateMethodCandidate(plan, record, { packed: digests })).toBe(false);
+      expect(await validateMethodCandidate(plan, record)).toBe(false);
       (record as { payloadDigest: string }).payloadDigest = good;
-      expect(await validateMethodCandidate(plan, record, { packed: digests })).toBe(true);
+      expect(await validateMethodCandidate(plan, record)).toBe(true);
     });
 
     it('a record checked against another plan', async () => {
       const { plan, pack } = await fixture();
       const other = await fixture({ targetEdge: 40, sourceScale: 1 });
-      const { record, digests } = await pack();
+      const { record } = await pack();
       expect(await validateMethodCandidate(other.plan, record)).toBe(false);
-      expect(await validateMethodCandidate(other.plan, record, { packed: digests })).toBe(false);
-      expect(await validateMethodCandidate(other.plan, record, { parsedPlan: await readProjectMethodPlan(other.plan), packed: digests })).toBe(false);
-      expect(await validateMethodCandidate(plan, record, { packed: digests })).toBe(true);
+      expect(await validateMethodCandidate(other.plan, record, { parsedPlan: await readProjectMethodPlan(other.plan) })).toBe(false);
+      expect(await validateMethodCandidate(plan, record)).toBe(true);
     });
   });
 });

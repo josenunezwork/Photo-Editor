@@ -16,7 +16,7 @@ import type {
 } from './projectMethodBatchProtocol';
 import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
 import { encodeStoredCandidate, encodedCandidateTransfers } from './projectMethodCandidateCodec';
-import { materializeProjectMethodCandidate, packMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
+import { materializeProjectMethodCandidate, createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { ProjectMethodSourceError, readProjectMethodPixels } from './projectMethodSourceReader';
@@ -146,11 +146,11 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
   if (prepared.kind !== 'passed') return prepared;
   try {
     const { jobId, plan: expectedPlan } = config;
-    const { record, digests } = await measureProjectMethodTiming('prepare.pack-candidate',
-      () => packMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
-    // The record was packed just above on this thread: its plane digests and the parsed plan are reused, not recomputed.
+    const record = await measureProjectMethodTiming('prepare.pack-candidate',
+      () => createMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
+    // The parsed plan is reused, not re-read; the planes are hashed again because they are mutable.
     if (!await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record, {
-      packed: digests, ...(expectedPlan === planSource ? { parsedPlan } : {}),
+      ...(expectedPlan === planSource ? { parsedPlan } : {}),
     }))) {
       return { kind: 'skip', reason: COPY.storageRefused };
     }

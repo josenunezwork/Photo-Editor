@@ -30,6 +30,7 @@ const CPU_SEPARATION_CHECKPOINT_REVISION = 1;
 
 export const CPU_SEPARATION_SOURCES = [
   'package-lock.json',
+  'scripts/cli/loopbackEgress.ts',
   'scripts/gate/pythonRuntime.mjs',
   'scripts/marketplaceBatch/decode.ts',
   'scripts/marketplaceBatch/iccConvert.ts',
