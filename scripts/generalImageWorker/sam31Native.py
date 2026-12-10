@@ -1,4 +1,4 @@
-import argparse, base64, hashlib, json, os, re, statistics, sys, time
+import argparse, base64, gc, hashlib, json, os, re, statistics, sys, time
 
 import numpy as np
 import torch
@@ -47,6 +47,32 @@ def source_image(source):
     if hashlib.sha256(rgba).hexdigest() != source['sha256'] or len(rgba) != width * height * 4:
         raise ValueError('source')
     return np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[:, :, [2, 1, 0]]
+
+def half_state_dict(checkpoint):
+    """The checkpoint's tensors as CPU fp16 (other dtypes copied), read through a memory map one tensor at a time.
+
+    Every weight reaches MPS as fp16 anyway, and widening fp16 to the fp32 model and narrowing it again is exact, so
+    the device weights are bit-identical to loading the fp32 file (sam31Native_load_test.py compares them). Holding
+    1.6 GiB of fp16 instead of the 3.3 GiB fp32 dict beside the fp32 model lowers the load peak (RSS and
+    phys_footprint) by about 1.6 GiB. The map is released before the model is built.
+    """
+    mapped = torch.load(checkpoint, map_location='cpu', mmap=True, weights_only=True)
+    state, value = {}, None
+    for name in list(mapped.keys()):
+        value = mapped.pop(name)
+        if isinstance(value, torch.Tensor):
+            value = value.to(torch.float16) if value.is_floating_point() else value.clone()
+        state[name] = value
+    del mapped, value
+    gc.collect()
+    return state
+
+def load_core(checkpoint, make):
+    # The caller verified checkpoint_sha256 first. The fp16 dict lives only for the build: it is released here, before
+    # the caller's device move, so the fp32 CPU model and the MPS copy never sit beside it.
+    core = make(half_state_dict(checkpoint), strict_load=True, weights_only=True)
+    gc.collect()
+    return core
 
 ENCODER_MPS = 'mps'
 ENCODER_COREML = 'coreml-fp16'
@@ -116,7 +142,7 @@ class ImageEncoder:
 
     def restore_mps(self):
         from muggled_sam.v3p1_sam.make_sam_v3p1 import make_samv3p1_from_state_dict
-        fresh = make_samv3p1_from_state_dict(self.checkpoint, strict_load=True, weights_only=True)
+        fresh = load_core(self.checkpoint, make_samv3p1_from_state_dict)
         fresh.image_encoder.to(device='mps', dtype=torch.float16)
         weights = dict(fresh.image_encoder.named_parameters())
         for name, parameter in self.core.image_encoder.named_parameters():
@@ -504,7 +530,7 @@ def main():
         raise SystemExit(2)
     sys.path.insert(0, args.code_root)
     from muggled_sam.v3p1_sam.make_sam_v3p1 import make_samv3p1_from_state_dict
-    core = make_samv3p1_from_state_dict(args.checkpoint, strict_load=True, weights_only=True)
+    core = load_core(args.checkpoint, make_samv3p1_from_state_dict)
     core.to(device='mps', dtype=torch.float16)
     detector, interactive = core.get_detector_context(), core.get_interactive_context()
     cache = {}
