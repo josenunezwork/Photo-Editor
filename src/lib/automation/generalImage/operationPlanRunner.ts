@@ -228,6 +228,27 @@ export function applyRetainedMaskedPatch(
   const recolor = step.nativeReplay?.kind === 'recolor';
   const structural = step.nativeReplay?.kind === 'seam' || step.nativeReplay?.kind === 'rail';
   const stepReplay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
+  if (stepReplay?.kind === 'component-local' && stepReplay.donorRegion && stepReplay.declined) {
+    // A mixed patch: the donor's own replay answers for its region; the specks heal natively (or resample) elsewhere.
+    const { donorRegion, donorDetail, declined, seed, excluded } = stepReplay;
+    const cells = workingRoi.width * workingRoi.height;
+    if (mapping || step.mask?.length !== cells || donorRegion.length !== cells) {
+      return applyRetainedMaskedPatch(current, { ...step, nativeReplay: undefined }, permission, tileEdge, expansion);
+    }
+    const donor = applyRetainedMaskedPatch(current, { ...step, detail: donorDetail ?? step.detail, nativeReplay: declined },
+      permission, tileEdge, expansion);
+    const healed = applyRetainedMaskedPatch(current, {
+      ...step, mask: step.mask.map((value, i) => donorRegion[i] ? 0 : value), nativeReplay: { kind: 'component-local', seed, excluded },
+    }, permission, tileEdge, expansion);
+    const inDonor = project(donorRegion);
+    const data = healed.data.slice();
+    for (let i = 0; i < inDonor.length; i += 1) {
+      if (!inDonor[i]) continue;
+      const o = ((nativeRoi.y + Math.floor(i / nativeRoi.width)) * current.width + nativeRoi.x + i % nativeRoi.width) * 4;
+      data.set(donor.data.subarray(o, o + 4), o);
+    }
+    return { ...healed, data };
+  }
   if (stepReplay?.kind === 'component-local') {
     // On an edge matte the heal writes only inside the matte; outer cells the edge fit grew keep the edge replay.
     const { declined } = stepReplay;
