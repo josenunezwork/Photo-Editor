@@ -1,0 +1,6 @@
+{
+  "lane": "w-poolbudget",
+  "files": ["src/lib/automation/project/jobs/projectMethodBatchPool.ts"],
+  "kind": "equivalent",
+  "reason": "Only the browser pool's worker count changes (8 GiB device memory gets a measured 1.5 GiB ceiling); results still commit in ordinal order whatever the worker count, so Method output does not change. Evidence: projectMethodBatchPool.parity.test.ts settles the same candidates, journals and refs in serial and with four workers, the new 4 MP count."
+}

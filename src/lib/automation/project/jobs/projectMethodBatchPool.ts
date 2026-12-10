@@ -17,6 +17,14 @@ import { projectMethodSourceInput, type ProjectMethodReadPermission, type Projec
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const WITNESS_CACHE_BYTES = 128 * MIB;
+/** Pool ceiling where the browser does not report 8 GiB of device memory (under 8, unknown, or heap limit only). */
+const BASE_POOL_CEILING_BYTES = 768 * MIB;
+/**
+ * Pool ceiling where the browser reports 8 GiB (Chrome's top value). Half the largest total that held in every
+ * run of scripts/bench/poolMemory/measure.ts (3 GiB of worker buffers, no failed allocation, no crash, p95 frame
+ * gap under 50 ms, 2026-12-10): a headless tab with synthetic buffers is not the editor with a document open.
+ */
+const MEASURED_POOL_CEILING_BYTES = 1536 * MIB;
 
 export interface BatchPoolSizingInput {
   readonly hardwareConcurrency: number;
@@ -64,12 +72,14 @@ export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
     : input.jsHeapLimitBytes !== null ? input.jsHeapLimitBytes * 0.45 : 768 * MIB;
   // Workers share renderer memory with the editor. Bitmap and canvas backing stores
   // escape V8's heap limit, and the candidate window has its own queued buffers.
-  const poolBudgetBytes = Math.min(768 * MIB, deviceBudget);
+  const ceiling = input.deviceMemoryGiB !== null && input.deviceMemoryGiB >= 8 ? MEASURED_POOL_CEILING_BYTES : BASE_POOL_CEILING_BYTES;
+  const poolBudgetBytes = Math.min(ceiling, deviceBudget);
   const cpuCap = Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
   const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
   const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
   return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes, poolBudgetBytes,
-    maxInFlightCandidateBytes: Math.floor(poolBudgetBytes * 0.5) };
+    // Queued results are not what the measured ceiling raised: they stay on the base budget.
+    maxInFlightCandidateBytes: Math.floor(Math.min(BASE_POOL_CEILING_BYTES, deviceBudget) * 0.5) };
 }
 
 export function browserProjectBatchPoolLimits(maxTargetPixels: number, targetCount: number) {
