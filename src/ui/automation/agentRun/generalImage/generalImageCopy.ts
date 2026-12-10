@@ -86,6 +86,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   repeat: 'Do the Same to Other Photos',
   kept: 'Kept.',
   refineKept: 'Refine This Result',
+  exportKept: 'Export…',
+  exportKeptUnavailable: 'Export is not available right now.',
   keptUndone: 'Undone. Your photo is back as it was.',
   undoKeep: 'Undo',
   expressConnecting: 'Connecting to the engine…',
