@@ -68,7 +68,7 @@ const AREA_TOOLS = {
  * One area tool. While it cannot be used (an object is being found, or an input method is composing) it stays a
  * focusable button with `aria-disabled`, so its tooltip and accessible name can say why; a native `disabled` button
  * takes no pointer or focus and Radix would never open the reason. A tool that is on says what to do in the hint below;
- * its tooltip (which names its chord) stays shut so Esc reaches the marking.
+ * its tooltip (the chord, or the reason while the finder runs) stays shut so Esc reaches the marking.
  */
 function AreaToolButton({ tool, active, unavailableReason }: {
   readonly tool: 'point' | 'brush';
@@ -79,7 +79,7 @@ function AreaToolButton({ tool, active, unavailableReason }: {
   const chord = ASK_AREA_TOOL_CHORDS[tool];
   const content = unavailableReason ?? askKeyTitle(tooltip, shortcutDisplayLabel(chord));
   return (
-    <Tooltip content={content} side="top" {...(active && unavailableReason === null ? { open: false } : {})}>
+    <Tooltip content={content} side="top" {...(active ? { open: false } : {})}>
       <button
         type="button"
         data-ask-area-tool={tool}
