@@ -246,7 +246,15 @@ interface InternalTileData {
    * The point the person chose the product with, stored when the point fix lands: a Retry cuts the photo again
    * from it, so the retried draft is the photo the person made, not the automatic cutout.
    */
-  chosenPoint?: { readonly point: { readonly x: number; readonly y: number }; readonly faceOverridden: boolean };
+  chosenPoint?: {
+    readonly point: { readonly x: number; readonly y: number };
+    /** The click overrode the photo's person-or-pet flag (a "Choose the Product" photo). */
+    readonly faceOverridden: boolean;
+    /** The face flag the point fix stored on its cutout. */
+    readonly hasFace: boolean;
+    /** The photo the person clicked: a Retry of a changed photo never reuses the click. */
+    readonly sourceStamp: InternalTileData['sourceStamp'];
+  };
   /**
    * The Keep that kept this photo, in the follow-up log's order (one Keep All shares one place). "undo that" names
    * the newest Keep's photos still kept when that Keep is newer than the newest words in effect.
@@ -351,6 +359,8 @@ interface AskSetUnskipResult {
 /** The note a photo shows when the person includes it again: its error cause, its queue note, or its draft note. */
 function includedTileNote(tile: AskSetTileView, internal: InternalTileData | undefined): string {
   if (tile.status === 'error') return internal?.errorNote ?? tile.note;
+  // An engine draft's note is the engine's own (its summary or question), never the device draft's default.
+  if (tile.engineDraft) return tile.note;
   if (tile.status === 'needs-engine') return internal?.queuedNote ?? tile.note;
   return internal?.defaultNote ?? tile.note;
 }
@@ -877,6 +887,13 @@ export function useAskSetController(options: {
     return own ? `${internal.defaultNote} · ${own.words}` : internal.defaultNote;
   }, []);
   /**
+   * Whether the photo belongs to the image engine: queued for it, failed in it (its Retry goes back to the engine),
+   * or holding an engine task (open, or the draft it made). Words never reach such a photo, and words never bring a
+   * skipped one back (unskipTiles, the "#N" words); only an include does. The one predicate for that rule.
+   */
+  const engineHeld = useCallback((tile: AskSetTileView): boolean => tile.status === 'needs-engine' || tile.engineRetry === true
+    || tile.engineTaskOpen === true || tile.engineDraft || Boolean(internalMapRef.current.get(tile.id)?.engineController), []);
+  /**
    * Whether whole-set words reach this photo: its draft now, or the draft its preview Retry or product choice makes.
    * The one predicate for "make them all …": the log leaves out every other photo, and only these are redrafted and
    * named in the reply, so the log and the photos the words changed cannot disagree. Kept, skipped, reference,
@@ -884,10 +901,10 @@ export function useAskSetController(options: {
    */
   const setWordsReach = useCallback((tile: AskSetTileView): boolean => {
     const internal = internalMapRef.current.get(tile.id);
-    if (!internal || isTileFrozen(tile.id) || tile.skipped || tile.isReferenceSource || tile.engineDraft) return false;
+    if (!internal || isTileFrozen(tile.id) || tile.skipped || tile.isReferenceSource || engineHeld(tile)) return false;
     if (tile.status === 'error' || tile.status === 'preparing') return isAwaitingRetry(tile);
     return tile.status === 'ready' && (internal.drafted || tile.subjectReview === 'choose-product');
-  }, [isAwaitingRetry, isTileFrozen]);
+  }, [engineHeld, isAwaitingRetry, isTileFrozen]);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
@@ -1779,49 +1796,66 @@ export function useAskSetController(options: {
       // very read; a failure shows the error again and the next Retry reads again.
       const working = await readWorkingPixelsForTarget(entry, mode === 'set' ? project : null);
       if (signal.aborted) return 'aborted' as const;
+      // The person's click belongs to the photo they clicked: a photo changed since is prepared as a new photo.
+      const click = chosen && chosen.sourceStamp === working.sourceStamp ? chosen : undefined;
 
       let cutoutSeed = compiled.backgroundFill && compiled.subjectFilter !== 'portrait' ? cutoutFromSourceAlpha(working) : null;
       let cutoutMethod: SubjectCutoutMethod | null = null;
       let cutoutRefusalReason: 'more-than-one-product' | null = null;
       let hasFace = false;
+      /** What the cut itself found, before any override: what the photo shows when the click does not land again. */
+      let cutHasFace = false;
+      let cutSeed = cutoutSeed;
 
       if (segmentationMod && !cutoutSeed) {
         try {
-          const cut = await cutTileSubject(segmentationMod, working, entry.id, signal, chosen?.point);
+          const cut = await cutTileSubject(segmentationMod, working, entry.id, signal, click?.point);
           if (signal.aborted) return 'aborted' as const;
           ({ seed: cutoutSeed, method: cutoutMethod, refusal: cutoutRefusalReason, hasFace } = cut);
-          // The person's click overrode the face flag: the cutout stores that, exactly as the point fix stored it,
-          // so follow-up renders, Keep and the inspection read the same flag the draft was rendered with.
-          if (chosen?.faceOverridden) {
-            hasFace = false;
-            if (cutoutSeed) cutoutSeed = { ...cutoutSeed, hasFace: false };
+          cutHasFace = hasFace;
+          cutSeed = cutoutSeed;
+          // The point fix overrode the face flag on the cutout its click made: a Retry that cuts the same photo from
+          // the same click and finds the same flag stores exactly what the fix stored (its face flag on its seed).
+          // Nothing else is overridden: no seed, or no face found, leaves the cut as it is.
+          if (click?.faceOverridden && cutHasFace && cutoutSeed) {
+            hasFace = click.hasFace;
+            cutoutSeed = { ...cutoutSeed, hasFace: click.hasFace };
           }
         } catch {
           if (signal.aborted) return 'aborted' as const;
         }
       }
 
-      const analyzed = await askPreparationWorkerClient.analyzeSetTile(
+      const analyzeWith = (faceFlag: boolean, seed: typeof cutoutSeed) => askPreparationWorkerClient.analyzeSetTile(
         {
           tileId: entry.id,
           width: working.width,
           height: working.height,
           rgba: working.data,
-          cutoutAlpha: cutoutSeed?.workingAlpha ?? null,
-          cutoutWidth: cutoutSeed?.workingWidth,
-          cutoutHeight: cutoutSeed?.workingHeight,
+          cutoutAlpha: seed?.workingAlpha ?? null,
+          cutoutWidth: seed?.workingWidth,
+          cutoutHeight: seed?.workingHeight,
           cutoutMethod,
-          ...(chosen ? { cutoutPoint: chosen.point } : {}),
-          sourceAlphaCutout: cutoutSeed?.sourceAlphaCutout,
+          ...(click ? { cutoutPoint: click.point } : {}),
+          sourceAlphaCutout: seed?.sourceAlphaCutout,
           cutoutRefusalReason,
-          hasFace,
+          hasFace: faceFlag,
           needsCutout: Boolean(compiled.backgroundFill),
           frameSubjectRequested: Boolean(compiled.backgroundFill?.frameSubject),
           previewMaxEdge: PREVIEW_THUMB_MAX_EDGE,
         },
         signal,
       );
+      let analyzed = await analyzeWith(hasFace, cutoutSeed);
       if (signal.aborted) return 'aborted' as const;
+      if (analyzed && hasFace !== cutHasFace && analyzed.matteConfidence === 'low') {
+        // The override applies only where the click lands again (a product matte): otherwise the photo is what the
+        // cut found, face flag included, so "Choose the Product" offers the click again.
+        hasFace = cutHasFace;
+        cutoutSeed = cutSeed;
+        analyzed = await analyzeWith(hasFace, cutoutSeed);
+        if (signal.aborted) return 'aborted' as const;
+      }
       // The worker reports a failed step as ok:false, which the client returns as null: the same failure as a
       // throw, so it reaches the caller's error path.
       if (!analyzed) throw new Error('set tile analysis failed');
@@ -1833,7 +1867,7 @@ export function useAskSetController(options: {
         cutoutSeed = { ...cutoutSeed, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact };
       }
       // The chosen point still isolates the product: the person's choice stands, as the point fix decided it.
-      const pointLanded = Boolean(chosen && cutoutSeed && !hasFace && analyzed.matteConfidence !== 'low');
+      const pointLanded = Boolean(click && cutoutSeed && !hasFace && analyzed.matteConfidence !== 'low');
       const isProductCutout = Boolean(compiled.backgroundFill && compiled.subjectFilter !== 'portrait');
       // The person-or-pet flag can be wrong on a product. Where a click can still pick the product (a
       // plain backdrop), the photo asks the person to choose it instead of being skipped as a portrait.
@@ -3496,7 +3530,7 @@ export function useAskSetController(options: {
       const engineLocked = tile.status === 'needs-engine'
         && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController));
       if (isTileFrozen(tile.id) || engineLocked) held.push(tile.ordinal);
-      else if (tile.status === 'needs-engine' && by === 'words') engineSkipped.push(tile.ordinal);
+      else if (engineHeld(tile) && by === 'words') engineSkipped.push(tile.ordinal);
       else {
         (tile.status === 'needs-engine' ? requeued : included).push(tile.ordinal);
         admitted.add(tile.id);
@@ -3509,7 +3543,7 @@ export function useAskSetController(options: {
     }
     if (requeued.length > 0) setEngineStarted(false);
     return { included, requeued, held, engineSkipped };
-  }, [commitTiles, isTileFrozen]);
+  }, [commitTiles, engineHeld, isTileFrozen]);
 
   const toggleChecked = useCallback((tileId: string, checked: boolean) => {
     if (refuseWhileBusy()) return;
@@ -3888,7 +3922,7 @@ export function useAskSetController(options: {
           cutout: { ...cut.seed, hasFace: pointedHasFace, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
           steerWords: wordsFor(internal.ordinal, followUpLogRef.current),
           drafted: true,
-          chosenPoint: { point: clamped, faceOverridden },
+          chosenPoint: { point: clamped, faceOverridden, hasFace: pointedHasFace, sourceStamp: internal.sourceStamp },
           defaultNote: COPY.notePointFixed(describeDefaultTileNote(activeIntent, 'high')),
         };
         compileTileOperations(candidate, activeIntent, referenceProfileRef.current);
@@ -4199,9 +4233,9 @@ export function useAskSetController(options: {
       if (action.type === 'adjust') {
         const { words } = action;
         const heldOrdinals = matchedTiles.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        // A skipped photo waiting for the image engine never takes words: they would put it back in the paid queue
+        // A skipped photo that belongs to the image engine (engineHeld) never takes words: they would put it back in the paid queue
         // (unskipTiles). It stays skipped, and the reply says so and how to include it.
-        const waitsSkipped = (tile: AskSetTileView) => tile.skipped && tile.status === 'needs-engine';
+        const waitsSkipped = (tile: AskSetTileView) => tile.skipped && engineHeld(tile);
         const engineSkipped = matchedTiles.filter(tile => !isTileFrozen(tile.id) && waitsSkipped(tile)).map(tile => tile.ordinal);
         const openTiles = matchedTiles.filter(tile => !isTileFrozen(tile.id) && !waitsSkipped(tile));
         // A photo whose preview failed takes the words through the log; its Retry drafts with them.
@@ -4308,7 +4342,7 @@ export function useAskSetController(options: {
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, draftNote, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
+    [applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles],
   );
   /**
