@@ -405,8 +405,8 @@ export function runFinishProjectName(
  */
 export function openRunFinishProject(projectId: string, jobId: string): void {
   if (!useLibraryStore.getState().projects.some((project) => project.id === projectId)) return;
-  openProjectHub({ section: 'projects', projectId });
-  requestProjectMethodReview(projectId, jobId);
+  // The Review request waits for the hub to move, so declining the export-departure prompt leaves nothing queued.
+  openProjectHub({ section: 'projects', projectId, onApplied: () => requestProjectMethodReview(projectId, jobId) });
 }
 
 export interface RunFinishWatch {

@@ -82,6 +82,20 @@ describe('the default opener', () => {
     off();
     expect(guard).toHaveBeenCalledTimes(1);
     expect(useLibraryStore.getState().hubProjectId).toBe('p2');
+    expect(takeProjectMethodReview('p1')).toBeNull();
+  });
+
+  it('queues the Review only once the export prompt is confirmed', () => {
+    useLibraryStore.setState({ projects: [project('p1'), project('p2')], hubProjectId: 'p2' });
+    useEditorStore.setState({ hubOpen: true });
+    let proceed: (() => void) | undefined;
+    const off = registerExportDepartureGuard((next) => { proceed = next; });
+    openRunFinishProject('p1', 'job-1');
+    off();
+    expect(takeProjectMethodReview('p1')).toBeNull();
+    proceed?.();
+    expect(useLibraryStore.getState().hubProjectId).toBe('p1');
+    expect(takeProjectMethodReview('p1')).toBe('job-1');
   });
 
   it('a real click through the notifier lands on the project', () => {
