@@ -38,18 +38,19 @@ export function GeneralImageRecovery({ view, selected, error, onSelect, canRetry
   const unmet = view.unmet.filter(text => text !== cause && text !== view.summary).flatMap(text => generalImagePlainNote(text) ?? []).filter(text => text !== summary);
   const reviewStatus = generalImageRecoveryReview(selected, view);
   const rejected = view.candidates.filter(candidate => candidate.review === 'rejected' || candidate.review === 'revise');
+  // One surface: the status sits flat in Details, with dividers instead of boxes inside it.
   return <section aria-label={COPY.taskStatus} className="grid gap-2 py-2">
     {cause ? <p className="break-words text-[13px] font-medium leading-5 text-primary">{cause}</p> : null}
-    {guidance ? <p className="break-words text-[12px] leading-5 text-primary">{guidance}</p> : null}
-    <dl className="grid gap-1 break-words text-[12px] leading-5 text-secondary">
+    {guidance ? <p className="break-words text-[12px] leading-4 text-primary">{guidance}</p> : null}
+    <dl className="grid gap-1 break-words text-[12px] leading-4 text-secondary">
       {summary ? <><dt className="font-medium text-primary">{COPY.taskSummary}</dt><dd>{summary}</dd></> : null}
       {unmet.length ? <><dt className="font-medium text-primary">{COPY.unmet}</dt><dd><ul className="list-disc pl-4">{unmet.map((text, index) => <li key={index}>{text}</li>)}</ul></dd></> : null}
       {reviewStatus ? <><dt className="font-medium text-primary">{COPY.reviewStatus}</dt><dd>{reviewStatus}</dd></> : null}
       {selected?.reviewSummary ? <><dt className="font-medium text-primary">{COPY.candidateCritique}</dt><dd>{hasEarlierGeneralImageCritique(selected, view) ? <p>{COPY.earlierDirectionReview}</p> : selected.review === 'accepted' && !isCurrentGeneralImageReview(selected, view) ? <p>{TASK_COPY.reviewOutdated}</p> : null}{selected.reviewSummary}</dd></> : null}
     </dl>
-    {hasUnmetGeneralImageMethodRequirements(view) ? <p className="text-[12px] leading-5 text-secondary">{COPY.methodRequirementsUnmet}</p> : null}
-    {working && hasUnmetGeneralImageRequirements(view) ? <p className="text-[12px] leading-5 text-secondary">{COPY.workingResultPartial}</p> : null}
-    {working ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.imageVariantsPending || view.transitionPending || ['planning', 'experimenting', 'reviewing', 'publishing', 'held'].includes(view.phase)} onClick={() => onSelect(working.id)}>{COPY.viewWorking}</button> : null}
-    {rejected.length ? <details><summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.rejectedCritiques}</summary><div className="grid gap-2">{rejected.map(candidate => <article key={candidate.id} className="grid gap-1 rounded border border-border p-2 text-[12px] leading-5 text-secondary"><h5 className="font-medium text-primary">{candidate.id}</h5><p>{candidate.summary}</p><p>{candidate.reviewSummary || TASK_COPY.resultNeedsChanges}</p>{hasEarlierGeneralImageCritique(candidate, view) ? <p>{COPY.earlierDirectionReview}</p> : null}</article>)}</div></details> : null}
+    {hasUnmetGeneralImageMethodRequirements(view) ? <p className="text-[12px] leading-4 text-secondary">{COPY.methodRequirementsUnmet}</p> : null}
+    {working && hasUnmetGeneralImageRequirements(view) ? <p className="text-[12px] leading-4 text-secondary">{COPY.workingResultPartial}</p> : null}
+    {working ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.imageVariantsPending || view.transitionPending || ['planning', 'experimenting', 'reviewing', 'publishing', 'held'].includes(view.phase)} onClick={() => onSelect(working.id)}>{COPY.viewWorking}</button> : null}
+    {rejected.length ? <details><summary className="focus-ring flex min-h-7 cursor-pointer items-center text-[12px] font-medium text-primary [@media(pointer:coarse)]:min-h-11">{COPY.rejectedCritiques}</summary><div className="grid gap-2">{rejected.map(candidate => <article key={candidate.id} className="grid gap-1 border-t border-border pt-2 text-[12px] leading-4 text-secondary"><h5 className="font-medium text-primary">{candidate.id}</h5><p>{candidate.summary}</p><p>{candidate.reviewSummary || TASK_COPY.resultNeedsChanges}</p>{hasEarlierGeneralImageCritique(candidate, view) ? <p>{COPY.earlierDirectionReview}</p> : null}</article>)}</div></details> : null}
   </section>;
 }
