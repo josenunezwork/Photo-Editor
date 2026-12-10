@@ -370,12 +370,12 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
       "row": "d588b78a2c60c43e65e08d97d115e9ebde405d7a9afb1973913ddb98d24d7d7c",
-      "accepted": "d588b78a2c60c43e65e08d97d115e9ebde405d7a9afb1973913ddb98d24d7d7c"
+      "accepted": "2bbe12e1a6b7e69faf839d178e771162a9cf8b93c39f8456134b50dd9e2dfb82"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
       "row": "5323998ef8193a26b3bd1e37ce61efac98a832af49bf629600a02a314cb3aa38",
-      "accepted": "5323998ef8193a26b3bd1e37ce61efac98a832af49bf629600a02a314cb3aa38"
+      "accepted": "c4b086f85a2035518fd539b76480f008a57c6147b19c178283a67dff393caa0b"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",

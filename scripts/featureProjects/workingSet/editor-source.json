@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b20f43391f9cb3fb19c117f3cafad88bcc92a74b",
-  "editorRevision": "b20f43391f9cb3fb19c117f3cafad88bcc92a74b",
+  "qualifiedBase": "d91ddb160727df73ebce740816fd05e97c7fd167",
+  "editorRevision": "d91ddb160727df73ebce740816fd05e97c7fd167",
   "files": [
     {
       "path": "index.html",
@@ -6996,8 +6996,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-      "sha256": "d588b78a2c60c43e65e08d97d115e9ebde405d7a9afb1973913ddb98d24d7d7c",
-      "bytes": 10801
+      "sha256": "2bbe12e1a6b7e69faf839d178e771162a9cf8b93c39f8456134b50dd9e2dfb82",
+      "bytes": 11117
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
@@ -7011,13 +7011,13 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
-      "sha256": "5323998ef8193a26b3bd1e37ce61efac98a832af49bf629600a02a314cb3aa38",
-      "bytes": 14878
+      "sha256": "c4b086f85a2035518fd539b76480f008a57c6147b19c178283a67dff393caa0b",
+      "bytes": 18142
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidateCodec.ts",
-      "sha256": "fafee8838d03160883c85ee287f7737a7c2899930b56ee6dc46868c4d4f3b0d2",
-      "bytes": 14244
+      "sha256": "cb44951e32f6934cac13c0a1ccd6cac912977ddcdea45b5990a5757b878fb515",
+      "bytes": 14868
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCopy.ts",

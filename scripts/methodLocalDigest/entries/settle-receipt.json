@@ -1,14 +1,15 @@
 {
-  "base": "df6844fc68c37d016ae0521a010f7cf542664cbf2998571e50a17c25ec6600b7",
-  "accepted": "5eff79095ee436794fd99ba47a8b4199bc6d8b9b77ed2d23783df812384e9272",
+  "base": "5eff79095ee436794fd99ba47a8b4199bc6d8b9b77ed2d23783df812384e9272",
+  "accepted": "ec4253564bc9f960cf4324b850813121729fdaa677b27ace780ab594687550fe",
   "declarations": [
     {
-      "lane": "w-shadowseam",
+      "lane": "w-candhash",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts"
+        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+        "src/lib/automation/project/jobs/projectMethodCandidate.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Added contact shadow (shadow 'add') now casts under the product's soft edge (rendered alpha below 1, mask-neighbour pixels included) and the preview composite darkens only the backdrop share of those pixels; the cast also fades to 0 over a band of 2 sigma at the frame. Every added-shadow output, its stored shadow plane and recorded digests change, so outputs of passing rows with shadow 'add' change; shadow keep/remove outputs and other Looks are byte-identical (methodLocalRunner.addedShadowSeam.test.ts pins main digests). Old digest requires fresh qualification."
+      "kind": "equivalent",
+      "reason": "Hashing reuse only: the candidate check hashes the source plane once (witness pixel digest and payload source digest share it), takes the plane digests packing just computed for the same record object, and takes an already-parsed plan; the run worker compresses without per-slice timer waits. Same digest values, same refusals, same stored bytes, same record shape (projectMethodCandidate.hashOnce.test.ts, projectMethodCandidateCodec.workerFeed.test.ts)."
     }
   ],
   "legacyIdentity": []
