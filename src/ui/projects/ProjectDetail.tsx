@@ -62,7 +62,7 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
-import { ProjectGridTile, type ProjectGridTileHost } from './ProjectGridTile';
+import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
@@ -2292,6 +2292,24 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
       renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
       rename: ref => grid.beginRename(ref, [ref]),
+      menuTargets: ref => selection.ids.has(ref.id) ? selection.ids.size : 1,
+      flagFromMenu: (ref, value) => {
+        if (working) return;
+        const route = projectMenuMarkRoute(selection.ids.has(ref.id), value);
+        if (route === 'photo' && value !== null) gridMetadata.flag(ref.id, value);
+        else selection.run({ kind: 'flag', value }, route === 'selection' ? captureSelectedDocuments() : [ref]);
+      },
+      rateFromMenu: (ref, value) => {
+        if (working) return;
+        const route = projectMenuMarkRoute(selection.ids.has(ref.id), value);
+        if (route === 'photo' && value !== null) gridMetadata.rate(ref.id, value);
+        else selection.run({ kind: 'rating', value }, route === 'selection' ? captureSelectedDocuments() : [ref]);
+      },
+      removeFromMenu: (ref, opener) => {
+        if (working) return;
+        if (!selection.ids.has(ref.id)) { setRemoveTarget(ref); return; }
+        if (selection.requestRemoval(captureProjectDocumentTargets(captureSelectedDocuments()))) rememberDialogOpener(opener);
+      },
       detailsChange: (ref, open) => {
         // A closing panel clears only itself, and does not pull focus back when another photo's panel just
         // opened (that focus move would dismiss the new panel).

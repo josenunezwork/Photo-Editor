@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
@@ -31,4 +31,88 @@ it('does not expose Rename while project work is running', async () => {
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
   expect(screen.queryByRole('menuitem')).toBeNull();
   expect(rename).not.toHaveBeenCalled();
+});
+
+function renderFull(disabled = false, canOpen = true) {
+  const handlers = { open: vi.fn(), flag: vi.fn(), rate: vi.fn(), rename: vi.fn(), remove: vi.fn() };
+  render(<ProjectPhotoContextMenu disabled={disabled} canOpen={canOpen} onOpen={handlers.open} onFlag={handlers.flag} onRate={handlers.rate}
+    onRename={handlers.rename} onRemove={handlers.remove}><button>Photo</button></ProjectPhotoContextMenu>);
+  return handlers;
+}
+
+it('offers the review actions in order, with hints only for keys the grid has', async () => {
+  const user = userEvent.setup();
+  renderFull();
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  const items = await screen.findAllByRole('menuitem');
+  expect(items.map(item => item.textContent)).toEqual([
+    COPY.menu.open + 'Enter', COPY.menu.pick + 'P', COPY.menu.reject + 'X', COPY.menu.clearFlag, COPY.menu.rating,
+    COPY.renameOne + 'F2', COPY.menu.removeOne,
+  ]);
+});
+
+it.each([
+  ['open', COPY.menu.open, [] as unknown[]],
+  ['flag', COPY.menu.pick, ['pick']],
+  ['flag', COPY.menu.reject, ['reject']],
+  ['flag', COPY.menu.clearFlag, [null]],
+  ['rename', COPY.renameOne, []],
+  ['remove', COPY.menu.removeOne, []],
+] as const)('calls %s for %s', async (handler, name, args) => {
+  const user = userEvent.setup();
+  const handlers = renderFull();
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp('^' + name) }));
+  expect(handlers[handler]).toHaveBeenCalledOnce();
+  expect(handlers[handler]).toHaveBeenCalledWith(...args);
+  for (const [other, fn] of Object.entries(handlers)) if (other !== handler) expect(fn).not.toHaveBeenCalled();
+});
+
+it('rates 0-5 from the Rating submenu, where No Rating clears', async () => {
+  const user = userEvent.setup();
+  const handlers = renderFull();
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  await user.click(await screen.findByRole('menuitem', { name: COPY.menu.rating }));
+  const sub = await screen.findAllByRole('menuitem', { name: /Star|No Rating/u });
+  expect(sub.map(item => item.textContent)).toEqual([COPY.menu.noRating, ...[1, 2, 3, 4, 5].map(n => COPY.menu.stars(n) + n.toString())]);
+  // Radix closes a submenu when the pointer crosses back over its trigger, which jsdom's pointer path does; click directly.
+  fireEvent.click(screen.getByRole('menuitem', { name: new RegExp('^' + COPY.menu.stars(3)) }));
+  expect(handlers.rate).toHaveBeenCalledWith(3);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  await user.click(await screen.findByRole('menuitem', { name: COPY.menu.rating }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: COPY.menu.noRating }));
+  expect(handlers.rate).toHaveBeenLastCalledWith(null);
+});
+
+it('says Photos for Rename and Remove when the menu covers a selection', async () => {
+  const user = userEvent.setup();
+  render(<ProjectPhotoContextMenu disabled={false} many onRename={vi.fn()} onRemove={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  expect(await screen.findByRole('menuitem', { name: COPY.menu.removeMany })).toBeTruthy();
+});
+
+it('disables Open for a photo that cannot open', async () => {
+  const user = userEvent.setup();
+  const handlers = renderFull(false, false);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  const open = await screen.findByRole('menuitem', { name: new RegExp('^' + COPY.menu.open) });
+  expect(open.getAttribute('aria-disabled')).toBe('true');
+  await user.click(open);
+  expect(handlers.open).not.toHaveBeenCalled();
+});
+
+it('exposes nothing while project work is running', async () => {
+  const user = userEvent.setup();
+  const handlers = renderFull(true);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  expect(screen.queryByRole('menu')).toBeNull();
+  for (const fn of Object.values(handlers)) expect(fn).not.toHaveBeenCalled();
+});
+
+it('renders only Rename when only onRename is given (the product families grid)', async () => {
+  const user = userEvent.setup();
+  render(<ProjectPhotoContextMenu disabled={false} onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  const items = await screen.findAllByRole('menuitem');
+  expect(items.map(item => item.textContent)).toEqual([COPY.renameOne + 'F2']);
 });

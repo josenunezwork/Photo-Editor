@@ -34,11 +34,28 @@ export interface ProjectGridTileHost {
   /** Renames the selection when the photo belongs to it, otherwise just this photo. */
   renameFromMenu: (photo: LibraryDocumentRef) => void;
   rename: (photo: LibraryDocumentRef) => void;
+  /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
+  menuTargets: (photo: LibraryDocumentRef) => number;
+  /** Flags the selection when the photo belongs to it, otherwise just this photo. Null clears the flag. */
+  flagFromMenu: (photo: LibraryDocumentRef, value: 'pick' | 'reject' | null) => void;
+  /** Rates the selection when the photo belongs to it, otherwise just this photo. Null clears the rating. */
+  rateFromMenu: (photo: LibraryDocumentRef, value: number | null) => void;
+  /** Asks to remove the selection (or just this photo) through the existing confirm. */
+  removeFromMenu: (photo: LibraryDocumentRef, opener: HTMLElement | null) => void;
   detailsChange: (photo: LibraryDocumentRef, open: boolean) => void;
   /** True while this photo's versions list is open, which takes the details panel's opening focus. */
   versionsOpen: (photo: LibraryDocumentRef) => boolean;
   /** True when another photo's details panel has just opened, so this one must not pull focus back as it closes. */
   otherDetailsOpen: (photo: LibraryDocumentRef) => boolean;
+}
+
+/**
+ * Where a right-click flag or rating goes. A photo in the selection marks the whole selection through the batch path
+ * (one Undo); a lone photo uses the quiet single-photo write the P/X/1-5 keys use, except a clear, which only the
+ * batch path can write.
+ */
+export function projectMenuMarkRoute(inSelection: boolean, value: unknown): 'selection' | 'photo-batch' | 'photo' {
+  return inSelection ? 'selection' : value === null ? 'photo-batch' : 'photo';
 }
 
 export interface ProjectGridTileProps {
@@ -187,6 +204,8 @@ function ProjectGridTileView({
   const sawRun = useRef(false);
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;
   const [peeking, setPeeking] = useState(false);
+  const [menuMany, setMenuMany] = useState(false);
+  const target = useRef<HTMLButtonElement>(null);
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
   // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
   // it clears the flag there and a later keyboard activation is not swallowed.
@@ -204,7 +223,13 @@ function ProjectGridTileView({
   const showEditedBadge = edited || (edits !== null && edits > 0);
   const call = <T,>(run: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? run(host.current) : undefined);
   return (
-    <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
+    <ProjectPhotoContextMenu disabled={working} many={menuMany} canOpen={!isPlaceholder}
+      onOpenChange={open => { if (open) setMenuMany((call(actions => actions.menuTargets(ref)) ?? 1) > 1); }}
+      onOpen={() => { if (target.current) { const opener = target.current; call(actions => actions.open(ref, opener)); } }}
+      onFlag={value => call(actions => actions.flagFromMenu(ref, value))}
+      onRate={value => call(actions => actions.rateFromMenu(ref, value))}
+      onRename={() => call(actions => actions.renameFromMenu(ref))}
+      onRemove={() => call(actions => actions.removeFromMenu(ref, target.current))}>
     <div
       className={
         'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
@@ -216,7 +241,7 @@ function ProjectGridTileView({
       data-project-doc-flag={flag ?? 'none'}
     >
       <div className={'relative w-full overflow-hidden rounded-lg bg-panel ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
-        <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
+        <button ref={target} aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
           onPointerDown={event => {
