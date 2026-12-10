@@ -60,6 +60,7 @@ export interface DesktopBridge {
 
 type Rec = Readonly<Record<string, unknown>>;
 
+// eslint-disable-next-line no-restricted-syntax -- this file must import nothing (desktop main and preload compile it alone), and it is stricter than the shared tier: only Object.prototype or null prototypes, never arrays.
 function isRecord(value: unknown): value is Rec {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value) as unknown;
