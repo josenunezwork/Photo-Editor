@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "71b203b06de5fe83589726ccc4fd7e63e0033981",
-  "editorRevision": "71b203b06de5fe83589726ccc4fd7e63e0033981",
+  "qualifiedBase": "2164ea4364384ef799e2a214c05377588dc4db8c",
+  "editorRevision": "2164ea4364384ef799e2a214c05377588dc4db8c",
   "files": [
     {
       "path": "index.html",
@@ -11585,6 +11585,16 @@
       "bytes": 2118
     },
     {
+      "path": "src/ui/automation/agentRun/creative/partner/askRouteLine.ts",
+      "sha256": "f977aa2500cb0d48bd8543d069d313772e5623e025f1a21a9ac500d90f13ff6d",
+      "bytes": 1175
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askRouteLineCopy.ts",
+      "sha256": "e56a1c3e316c5de8286c464cb795adcb331488f0507990eac6f7d12ea62fbf5c",
+      "bytes": 717
+    },
+    {
       "path": "src/ui/automation/agentRun/creative/partner/askSessionMessages.ts",
       "sha256": "7128296beb7accbc30ba2b91f1e791046780d214dde53491ffebefc8a84c1392",
       "bytes": 1320
@@ -11881,8 +11891,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "3c93bf303d5b11abb90a7bdde5ddf9c919eb7c297b68f7bbc95652128973dce9",
-      "bytes": 169283
+      "sha256": "bf7db1b2ce2f23cae78186a236486339e1359df010311f577a98336dbbdcc58c",
+      "bytes": 170312
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
