@@ -129,3 +129,32 @@ describe('trimmed cut-out review round 1', () => {
     expect(deriveClassicalSubject(source).evidence).toMatchObject({ reason: null, route: 'source-alpha', trimmedCutout: true });
   });
 });
+
+describe('trimmed cut-out review round 2', () => {
+  function cutoutWithCornerMark() {
+    const w = 400, h = 400, rgba = new Uint8Array(w * h * 4);
+    const fill = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) rgba.set([90, 60, 40, 255], (y * w + x) * 4);
+    };
+    fill(120, 120, 280, 300); fill(12, 12, 36, 36);
+    return { width: w, height: h, rgba };
+  }
+
+  it('N1: a source-alpha matte whose corner mark was set aside upstream is admitted by a recheck without the flag', () => {
+    const source = cutoutWithCornerMark();
+    const initial = deriveClassicalSubject(source, false, null, undefined, undefined, true).evidence;
+    expect(initial).toMatchObject({ reason: null, route: 'source-alpha', cornerMarksSetAside: 1 });
+    const rechecked = deriveLocalSubjectEvidence(source,
+      { alpha: initial.alpha, confidence: initial.confidence, reason: null, route: 'source-alpha', borderContact: 0 }, false);
+    expect(rechecked.reason).toBeNull();
+    expect(rechecked.alpha![20 * 400 + 20]).toBe(0);
+    expect(rechecked.alpha![200 * 400 + 200]).toBe(255);
+  });
+
+  it('N1: without an upstream set-aside the same source still counts two pieces', () => {
+    const source = cutoutWithCornerMark();
+    const full = Uint8Array.from({ length: 400 * 400 }, (_, i) => source.rgba[i * 4 + 3]!);
+    expect(deriveLocalSubjectEvidence(source,
+      { alpha: full, confidence: 1, reason: null, route: 'source-alpha', borderContact: 0 }, false).reason).toBe('more-than-one-product');
+  });
+});

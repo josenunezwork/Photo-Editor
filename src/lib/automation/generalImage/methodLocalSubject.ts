@@ -282,8 +282,11 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
   // A source-alpha matte on a real cut-out is the source's own alpha: the classical cut-out judgement (coverage, trim)
   // applies, not the generic admission. Its refusal stands; admitted, the supplied matte is kept within the classical one.
+  // The judgement reads the supplied matte (within the source alpha), so a corner mark set aside upstream stays aside.
   if (admitted.route === 'source-alpha' && sourceHasTransparentExterior(source.rgba)) {
-    const classical = deriveClassicalSubject(source, anchorClipped, clearedMark, undefined, undefined, setAsideCornerMarks).evidence;
+    const judged = { width: source.width, height: source.height, rgba: source.rgba.slice() };
+    for (let i = 0; i < admitted.alpha.length; i += 1) judged.rgba[i * 4 + 3] = Math.min(judged.rgba[i * 4 + 3]!, admitted.alpha[i]!);
+    const classical = deriveClassicalSubject(judged, anchorClipped, clearedMark, undefined, undefined, setAsideCornerMarks).evidence;
     if (classical.reason || !classical.alpha) return { ...classical, alpha: null };
     const kept = admitted.alpha.slice();
     for (let i = 0; i < kept.length; i += 1) kept[i] = Math.min(kept[i]!, classical.alpha[i]!);
