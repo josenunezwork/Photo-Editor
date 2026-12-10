@@ -17,6 +17,8 @@ import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecut
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
+import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 
 interface MethodWorkContext {
   readonly catalogueRelease?: boolean;
@@ -190,6 +192,20 @@ const WORKER_MIN_BYTES = 2 * GIB;
 /** The estimate reaches this at about 58 megapixels, just under the decoder's 64-megapixel ceiling. */
 const WORKER_MAX_BYTES = 5 * GIB;
 
+/**
+ * The one SAM 3.1 child a run shares across its workers, set aside once from free memory. Measured 2026-12-10 with
+ * `top` footprint (MPS memory included, which RSS misses) on 12 synthetic textured 1000x1000 photos that all needed
+ * SAM 3.1: the shared child peaked at 6.68 GiB at 4 and at 8 jobs. Rounded up to a quarter GiB.
+ */
+export const SHARED_SAM_RESERVE_BYTES = 6.75 * GIB;
+/**
+ * The most workers a default count gives a run that shares one SAM 3.1 child. Measured on the same 12 photos: main
+ * (a child per worker) 134 s at 4 jobs; shared 148 s at 4 jobs and 165 s at 8, because the one child answers one
+ * request at a time. Four is the fastest shared count measured. An explicit job count is not capped; a run with more
+ * workers than this starts a further shared child per group of this many (`shareMethodSegmenters`).
+ */
+export const SHARED_SAM_MAX_WORKERS = 4;
+
 /** Memory to set aside for one worker; an unknown largest source takes the most. */
 export function methodWorkerMemoryEstimate(largestSourcePixels?: number) {
   if (largestSourcePixels === undefined || !Number.isFinite(largestSourcePixels) || largestSourcePixels <= 0) return WORKER_MAX_BYTES;
@@ -198,24 +214,28 @@ export function methodWorkerMemoryEstimate(largestSourcePixels?: number) {
 
 /**
  * An explicit request is the person's decision and is returned as given. Otherwise the count fits the cores and the
- * memory left after 1 GiB of headroom, at one estimate per worker for the largest source in the set.
+ * memory left after 1 GiB of headroom and any shared reserve (the run's one SAM 3.1 child), at one estimate per worker
+ * for the largest source in the set.
  */
 export function methodWorkerCount(
   requested: number | undefined,
   available = process.availableMemory?.() ?? freemem(),
   cores = availableParallelism(),
   largestSourcePixels?: number,
+  reserve = 0,
 ) {
   if (requested !== undefined) {
     if (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_JOBS) throw new Error('Jobs must be an integer from 1 to 32.');
     return requested;
   }
-  return Math.max(1, Math.min(MAX_JOBS, cores, Math.floor((available - GIB) / methodWorkerMemoryEstimate(largestSourcePixels))));
+  return Math.max(1, Math.min(MAX_JOBS, cores, Math.floor((available - GIB - reserve) / methodWorkerMemoryEstimate(largestSourcePixels))));
 }
 
 interface WorkerContext {
   readonly run: MethodWorkContext;
   readonly subjectAdmission: MethodSubjectAdmission;
+  /** The parent answers this worker's SAM 3.1 requests from the run's one child; the worker starts none of its own. */
+  readonly sharedSegmenter?: boolean;
 }
 type Request =
   | { readonly type: 'prepare'; readonly photo: MethodSetPhoto }
@@ -227,38 +247,226 @@ type Reply =
   | { readonly type: 'executed'; readonly result: MethodWorkResult }
   | { readonly type: 'admission-error'; readonly changes: readonly string[] }
   | { readonly type: 'error'; readonly reason: string };
+/**
+ * Every message names its kind and an id. A photo request and its reply share one id; a SAM 3.1 exchange the worker
+ * starts while it executes that photo has ids of its own, so the two never answer each other.
+ */
+type ToWorker =
+  | { readonly kind: 'request'; readonly id: number; readonly request: Request }
+  | { readonly kind: 'segmented'; readonly id: number; readonly response: MethodSamResponse }
+  | { readonly kind: 'segment-failed'; readonly id: number; readonly reason: string };
+type FromWorker =
+  | { readonly kind: 'reply'; readonly id: number; readonly reply: Reply }
+  | { readonly kind: 'segment'; readonly id: number; readonly request: MethodSamRequest }
+  | { readonly kind: 'segment-cancel'; readonly id: number };
 
-function launchMethodWorker() {
-  const child = fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-    [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
+/** How many shared SAM 3.1 requests run at once. The runner answers one at a time and refuses a second. */
+const SHARED_SEGMENTER_CONCURRENCY = 1;
+/**
+ * How long the child is kept for the photo it has just answered. A photo asks SAM 3.1 several times in a row (each
+ * excluded noun, then the product), and the child keeps one encoded photo: if another worker's photo ran in between,
+ * every request would encode again. The worker's next request follows its answer within milliseconds of IPC and
+ * mask decoding.
+ */
+const SHARED_SEGMENTER_PHOTO_HOLD_MS = 250;
+/**
+ * One SAM 3.1 port for every worker of a run: requests reach the port one at a time, first in first out by photo. A
+ * request for the photo the child has just answered goes first, and the child waits briefly for it, so one photo's
+ * requests run together. An aborted request leaves the queue (or is cancelled in the runner, which drains the stale
+ * answer itself).
+ *
+ * The port times each job's SAM budget (`timesBudget`): the clock starts when the job's first request reaches the
+ * child, so time spent queued behind other workers' photos is not counted, and the job's later requests run against
+ * what is left of it. A job is one photo's execution: the `job` the caller names (the parent names one per photo
+ * request it sends a worker), else the caller's signal, which methodLocalSam shares across one photo's requests. It is
+ * never the photo's bytes, so two jobs on byte-identical photos each keep their own budget.
+ */
+export function shareMethodSegmenter(port: MethodSamPort, holdMs = SHARED_SEGMENTER_PHOTO_HOLD_MS,
+  budgetMs = METHOD_SAM_PHOTO_BUDGET_MS): SharedMethodSamPort {
+  let active = 0;
+  const budgets = new Map<object, AbortSignal>();
+  const budgetFor = (job: object) => {
+    let budget = budgets.get(job);
+    if (!budget) {
+      budgets.set(job, budget = AbortSignal.timeout(budgetMs));
+      budget.addEventListener('abort', () => { if (budgets.get(job) === budget) budgets.delete(job); }, { once: true });
+    }
+    return budget;
+  };
+  let lastPhoto: string | null = null;
+  let hold: NodeJS.Timeout | null = null;
+  const waiting: { readonly photo: string; readonly go: () => void }[] = [];
+  const next = () => {
+    const index = waiting.findIndex(entry => entry.photo === lastPhoto);
+    const entry = waiting.splice(index >= 0 ? index : 0, 1)[0];
+    if (entry) entry.go(); else active--;
+  };
+  const release = () => {
+    if (waiting.some(entry => entry.photo === lastPhoto) || holdMs <= 0) { next(); return; }
+    hold = setTimeout(() => { hold = null; next(); }, holdMs);
+  };
+  return {
+    timesBudget: true,
+    async segment(request, signal, job: object = signal) {
+      if (signal.aborted) throw new Error('sam31-cancelled');
+      const photo = `${request.source.sha256}:${request.source.width}x${request.source.height}`;
+      if (hold && photo === lastPhoto) { clearTimeout(hold); hold = null; }
+      else if (active < SHARED_SEGMENTER_CONCURRENCY) active++;
+      else {
+        await new Promise<void>((resolve, reject) => {
+          const entry = { photo, go: () => { signal.removeEventListener('abort', drop); resolve(); } };
+          const drop = () => { waiting.splice(waiting.indexOf(entry), 1); reject(new Error('sam31-cancelled')); };
+          waiting.push(entry);
+          signal.addEventListener('abort', drop, { once: true });
+        });
+      }
+      lastPhoto = photo;
+      try {
+        const budget = budgetFor(job);
+        if (budget.aborted) throw new Error('sam31-cancelled');
+        return await port.segment(request, AbortSignal.any([signal, budget]));
+      } finally { release(); }
+    },
+  };
+}
+
+/** A shared SAM 3.1 port; `job` names the photo execution whose budget a request spends (`shareMethodSegmenter`). */
+export interface SharedMethodSamPort extends MethodSamPort {
+  segment(request: MethodSamRequest, signal: AbortSignal, job?: object): Promise<MethodSamResponse>;
+}
+
+/**
+ * The SAM 3.1 ports for a run's workers. One child is shared by at most `perChild` workers, so a photo never queues
+ * behind more photos than the default count measured, and an explicit job count is not capped. Workers past the first group share a
+ * further child each, opened with `open` on their first request and closed by `close`.
+ */
+export function shareMethodSegmenters(first: MethodSamPort,
+  open: () => Promise<{ readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> }>,
+  perChild = SHARED_SAM_MAX_WORKERS) {
+  const ports: SharedMethodSamPort[] = [];
+  const opened: Promise<{ readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> }>[] = [];
+  const later = (): MethodSamPort => {
+    let support: (typeof opened)[number] | undefined;
+    return {
+      async segment(request, signal) {
+        if (!support) opened.push(support = open());
+        const port = (await support).support.segmenter;
+        if (!port) throw new Error('sam31-unavailable');
+        return port.segment(request, signal);
+      },
+    };
+  };
+  return {
+    forWorker(index: number): SharedMethodSamPort {
+      const group = Math.floor(index / Math.max(1, perChild));
+      return ports[group] ??= shareMethodSegmenter(group === 0 ? first : later());
+    },
+    async close() { await Promise.allSettled(opened.map(support => support.then(done => done.close()))); },
+  };
+}
+
+/** The parent's end of one worker process; tests substitute an in-process pair. */
+export interface MethodWorkerChild {
+  readonly connected: boolean;
+  readonly pid?: number;
+  send(message: ToWorker, callback: (error: Error | null) => void): unknown;
+  disconnect(): void;
+  on(event: 'message', listener: (message: FromWorker) => void): unknown;
+  once(event: 'exit' | 'disconnect', listener: () => void): unknown;
+  once(event: 'error', listener: (error: Error) => void): unknown;
+}
+export interface MethodWorkerOptions {
+  /** The run's shared SAM 3.1 port; without it each worker starts its own child when a photo needs one. */
+  readonly segmenter?: SharedMethodSamPort;
+  readonly fork?: () => MethodWorkerChild;
+}
+
+function forkMethodWorker(): MethodWorkerChild {
+  return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
+    [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] }) as MethodWorkerChild;
+}
+
+function launchMethodWorker(options: MethodWorkerOptions) {
+  const child = (options.fork ?? forkMethodWorker)();
+  let gone = false;
+  let nextId = 0;
+  /**
+   * The photo request in flight, as the shared port's budget key: a worker runs one photo at a time, so its SAM 3.1
+   * requests belong to the latest photo request sent. A fresh object per request, never the photo's bytes.
+   */
+  let job: object = {};
+  const pending = new Map<number, { resolve(reply: Reply): void; reject(error: Error): void }>();
+  /** This worker's SAM 3.1 requests still queued or running in the parent; dropped when the worker goes. */
+  const segments = new Map<number, AbortController>();
+  const send = (message: ToWorker) => {
+    if (!gone && child.connected) child.send(message, cause => { if (cause) leave(cause); });
+  };
+  const leave = (cause: Error) => {
+    if (gone) return;
+    gone = true;
+    for (const controller of segments.values()) controller.abort();
+    segments.clear();
+    for (const waiter of pending.values()) waiter.reject(cause);
+    pending.clear();
+  };
   const exited = new Promise<void>(resolve => {
     // Explicitly disconnecting this IPC-only child can leave Node without a close event.
-    child.once('exit', () => resolve());
+    child.once('exit', () => { leave(new Error('method-worker-exited')); resolve(); });
     if (child.pid === undefined) child.once('error', () => resolve());
   });
+  child.once('disconnect', () => leave(new Error('method-worker-exited')));
+  child.once('error', cause => leave(cause));
+  child.on('message', message => {
+    if (message.kind === 'reply') {
+      const waiter = pending.get(message.id);
+      pending.delete(message.id);
+      waiter?.resolve(message.reply);
+      return;
+    }
+    if (message.kind === 'segment-cancel') {
+      const controller = segments.get(message.id);
+      segments.delete(message.id);
+      controller?.abort();
+      return;
+    }
+    const { id, request } = message;
+    const segmenter = options.segmenter;
+    if (gone || segments.has(id)) return;
+    if (!segmenter) { send({ kind: 'segment-failed', id, reason: 'sam31-unavailable' }); return; }
+    const controller = new AbortController();
+    segments.set(id, controller);
+    void segmenter.segment(request, controller.signal, job).then(
+      response => ({ kind: 'segmented', id, response }) as const,
+      (error: unknown) => ({ kind: 'segment-failed', id, reason: error instanceof Error ? error.message : 'sam31-failed' }) as const,
+    ).then(answer => {
+      // An answer is only ever sent back to the worker that asked, and never once it has gone or cancelled.
+      if (segments.get(id) !== controller || controller.signal.aborted) return;
+      segments.delete(id);
+      send(answer);
+    });
+  });
   return {
-    get connected() { return child.connected; },
+    get connected() { return !gone && child.connected; },
     request(request: Request): Promise<Reply> {
       return new Promise((resolve, reject) => {
-        const cleanup = () => { child.off('message', message); child.off('disconnect', disconnect); child.off('error', error); };
-        const message = (reply: Reply) => { cleanup(); resolve(reply); };
-        const disconnect = () => { cleanup(); reject(new Error('method-worker-exited')); };
-        const error = (cause: Error) => { cleanup(); reject(cause); };
-        child.once('message', message); child.once('disconnect', disconnect); child.once('error', error);
-        child.send(request, cause => { if (cause) error(cause); });
+        if (gone) { reject(new Error('method-worker-exited')); return; }
+        const id = ++nextId;
+        job = {};
+        pending.set(id, { resolve, reject });
+        child.send({ kind: 'request', id, request }, cause => { if (cause) leave(cause); });
       });
     },
     async close() { if (child.connected) child.disconnect(); await exited; },
   };
 }
 
-export function createMethodWorker() {
+export function createMethodWorker(options: MethodWorkerOptions = {}) {
   let child: ReturnType<typeof launchMethodWorker> | undefined;
   let configured = false;
   const request = async (makeRequest: () => Request) => {
     if (!child?.connected) {
       await child?.close();
-      child = launchMethodWorker();
+      child = launchMethodWorker(options);
       configured = false;
     }
     const reply = await child.request(makeRequest());
@@ -278,7 +486,8 @@ export function createMethodWorker() {
       return reply.photo;
     },
     async execute(photo: MethodPhoto, context: WorkerContext) {
-      const reply = await request(() => ({ type: 'execute', photo, ...(configured ? {} : { context }) }));
+      const shared = { ...context, ...(options.segmenter ? { sharedSegmenter: true } : {}) };
+      const reply = await request(() => ({ type: 'execute', photo, ...(configured ? {} : { context: shared }) }));
       if (reply.type !== 'executed') throw new Error('Unexpected method worker reply.');
       configured = true;
       return reply.result;
@@ -287,26 +496,70 @@ export function createMethodWorker() {
   };
 }
 
-if (process.argv.includes('--method-worker')) {
+/** The worker's end of its parent; `process` in a real worker. */
+export interface MethodWorkerParent {
+  readonly connected: boolean;
+  send?(message: FromWorker, callback: (error: Error | null) => void): unknown;
+  disconnect?(): void;
+  on(event: 'message', listener: (message: ToWorker) => void): unknown;
+  once(event: 'disconnect', listener: () => void): unknown;
+}
+
+/** A SAM 3.1 port that asks the parent over IPC and waits for its answer. */
+function parentSegmenter(send: (message: FromWorker) => void,
+  waiting: Map<number, { resolve(response: MethodSamResponse): void; reject(error: Error): void }>): MethodSamPort {
+  let nextId = 0;
+  return {
+    // The parent's shared port times each photo's budget, so the queue there does not spend it.
+    timesBudget: true,
+    segment(request, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) { reject(new Error('sam31-cancelled')); return; }
+        const id = ++nextId;
+        const cancel = () => { waiting.delete(id); send({ kind: 'segment-cancel', id }); reject(new Error('sam31-cancelled')); };
+        signal.addEventListener('abort', cancel, { once: true });
+        waiting.set(id, {
+          resolve: response => { signal.removeEventListener('abort', cancel); resolve(response); },
+          reject: error => { signal.removeEventListener('abort', cancel); reject(error); },
+        });
+        send({ kind: 'segment', id, request });
+      });
+    },
+  };
+}
+
+/** The worker side: answers photo requests and, when the run shares SAM 3.1, asks the parent for every segmentation. */
+export function serveMethodWorker(parent: MethodWorkerParent, options: {
+  readonly execute?: typeof executeMethodWork;
+  readonly exit?: () => void;
+} = {}) {
+  const execute = options.execute ?? executeMethodWork;
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const getDecoder = () => decoder ??= startBrowserColorDecoder();
   let context: WorkerContext | undefined;
   let subject: ReturnType<typeof openCatalogueSubjectSupport> | undefined;
   let capabilityHandles: ReturnType<typeof openMethodCapabilitySessions> | undefined;
+  const segments = new Map<number, { resolve(response: MethodSamResponse): void; reject(error: Error): void }>();
   let closing = false;
   const close = async () => {
     if (closing) return;
     closing = true;
+    for (const waiter of segments.values()) waiter.reject(new Error('sam31-closed'));
+    segments.clear();
     await Promise.allSettled([
       capabilityHandles?.then(handles => handles.close()),
       subject?.then(opened => opened.close()),
       decoder?.then(opened => opened.close()),
     ]);
-    process.exit();
+    (options.exit ?? (() => process.exit()))();
   };
-  process.once('disconnect', () => { void close(); });
-  process.once('SIGTERM', () => { void close(); });
-  process.once('SIGINT', () => { void close(); });
+  parent.once('disconnect', () => { void close(); });
+  const send = (message: FromWorker) => {
+    if (parent.connected) parent.send?.(message, error => {
+      if (error && parent.connected) parent.disconnect?.();
+    });
+  };
+  const segmenter = parentSegmenter(send, segments);
 
   async function respond(request: Request): Promise<Reply> {
     if (request.type === 'prepare') {
@@ -317,11 +570,13 @@ if (process.argv.includes('--method-worker')) {
     }
     context ??= request.context;
     if (!context) throw new Error('Method worker context is missing.');
-    const { run, subjectAdmission } = context;
-    const result = await executeMethodWork({ ...run, ...request.photo }, getDecoder,
+    const { run, subjectAdmission, sharedSegmenter } = context;
+    const result = await execute({ ...run, ...request.photo }, getDecoder,
       async () => {
+        // A shared run asks the parent only when the parent admitted SAM 3.1, so the two admissions stay equal.
+        const shared = sharedSegmenter && subjectAdmission.sam31.enabled ? { segmenter } : {};
         const { support } = await (subject ??= openCatalogueSubjectSupport({ method: run.method,
-          ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}) }));
+          ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}), ...shared }));
         assertMethodSubjectAdmission(subjectAdmission, methodSubjectAdmission(support));
         return support;
       },
@@ -340,19 +595,29 @@ if (process.argv.includes('--method-worker')) {
     return { type: 'executed', result };
   }
 
-  const send = (reply: Reply) => {
-    if (process.connected) process.send?.(reply, error => {
-      if (error && process.connected) process.disconnect?.();
-    });
-  };
-  process.on('message', (request: Request) => {
-    void respond(request).then(send, (error: unknown) => {
+  parent.on('message', message => {
+    if (message.kind === 'segmented' || message.kind === 'segment-failed') {
+      const waiter = segments.get(message.id);
+      segments.delete(message.id);
+      if (message.kind === 'segmented') waiter?.resolve(message.response);
+      else waiter?.reject(new Error(message.reason));
+      return;
+    }
+    const { id, request } = message;
+    void respond(request).then(reply => send({ kind: 'reply', id, reply }), (error: unknown) => {
       if (error instanceof MethodSubjectAdmissionError) {
-        send({ type: 'admission-error', changes: error.changes });
+        send({ kind: 'reply', id, reply: { type: 'admission-error', changes: error.changes } });
       } else {
         reportMethodExecutionError(error);
-        send({ type: 'error', reason: INTERNAL_METHOD_ERROR });
+        send({ kind: 'reply', id, reply: { type: 'error', reason: INTERNAL_METHOD_ERROR } });
       }
     });
   });
+  return { close };
+}
+
+if (process.argv.includes('--method-worker')) {
+  const served = serveMethodWorker(process as MethodWorkerParent);
+  process.once('SIGTERM', () => { void served.close(); });
+  process.once('SIGINT', () => { void served.close(); });
 }

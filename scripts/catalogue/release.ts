@@ -50,12 +50,12 @@ export const RELEASE_MAX_ENLARGEMENT = 1.5;
 const MAX_RELEASE_WORKERS = 8;
 const GIB = 1024 ** 3;
 /**
- * The least memory one release Method worker is given, whatever its photo size. Method's own estimate (2 GiB for a 1 to
- * 8 MP photo, 5 GiB at most) leaves out the local SAM 3.1 child a release worker starts on a hard photo: measured
- * 2026-12-10 on 12 synthetic 1000x1000 photos that needed SAM 3.1 and the object model, each worker's process tree
- * peaked at 7.1 GiB footprint (node 0.4, SAM 3.1 child 6.7) at 4 jobs. Rounded up to a quarter GiB.
+ * The least memory one release Method worker is given, whatever its photo size: its own process at peak, without the
+ * SAM 3.1 child, which the run's workers now share (`SHARED_SAM_RESERVE_BYTES`, set aside once). Measured 2026-12-10
+ * with `top` footprint on 12 synthetic textured 1000x1000 photos that needed SAM 3.1 and the object model: each worker
+ * process peaked at 1.90 GiB (4 and 8 jobs). Rounded up to a quarter GiB, it equals Method's own 2 GiB floor.
  */
-export const RELEASE_METHOD_WORKER_MIN_BYTES = 7.25 * GIB;
+export const RELEASE_METHOD_WORKER_MIN_BYTES = 2 * GIB;
 function workerNumber(name: string, value: number | undefined, max: number): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error(`${name} must be an integer from 1 to ${max}.`);
@@ -70,18 +70,18 @@ export interface ReleaseWorkerSizing {
 }
 /**
  * Explicit numbers are returned as given. Otherwise one count for both stages: the cores, and the memory left after
- * 1 GiB of headroom at Method's per-worker estimate for the folder's largest original (never below the measured floor),
- * capped so a big machine stays responsive.
+ * 1 GiB of headroom and the run's one shared SAM 3.1 child, at Method's per-worker estimate for the folder's largest
+ * original (never below the measured worker floor), capped at the fastest measured count for one shared child.
  */
 export async function releaseWorkers(options: Pick<ReleaseOptions, 'concurrency' | 'jobs'>, sizing: ReleaseWorkerSizing = {}): Promise<{ concurrency: number; jobs: number }> {
   const concurrency = workerNumber('--concurrency', options.concurrency, 8);
   const jobs = workerNumber('--jobs', options.jobs, 32);
   if (concurrency !== undefined && jobs !== undefined) return { concurrency, jobs };
-  const { methodWorkerMemoryEstimate } = await import('./methodWorker');
+  const { methodWorkerMemoryEstimate, SHARED_SAM_MAX_WORKERS, SHARED_SAM_RESERVE_BYTES } = await import('./methodWorker');
   const perWorker = Math.max(RELEASE_METHOD_WORKER_MIN_BYTES, methodWorkerMemoryEstimate(await sizing.largestSourcePixels?.()));
   const available = sizing.available ?? process.availableMemory?.() ?? freemem();
   const cores = sizing.cores ?? availableParallelism();
-  const derived = Math.max(1, Math.min(MAX_RELEASE_WORKERS, cores, Math.floor((available - GIB) / perWorker)));
+  const derived = Math.max(1, Math.min(MAX_RELEASE_WORKERS, SHARED_SAM_MAX_WORKERS, cores, Math.floor((available - GIB - SHARED_SAM_RESERVE_BYTES) / perWorker)));
   return { concurrency: concurrency ?? derived, jobs: jobs ?? derived };
 }
 /** A folder's own sizing: its originals' headers, read only when a count is left to derive. */

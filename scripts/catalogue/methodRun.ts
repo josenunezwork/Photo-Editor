@@ -22,7 +22,7 @@ import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketpla
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
-import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, SHARED_SAM_RESERVE_BYTES, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
@@ -743,13 +743,26 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // An explicit job count is final and is refused before any path is read; the automatic count waits for the sources.
   const requestedJobs = options.jobs === undefined ? undefined : methodWorkerCount(options.jobs);
   const workers: MethodWorkerSlot[] = [];
+  // The run's subject support, kept open so its first workers ask its one SAM 3.1 child (started on the first request).
+  const shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> } = {};
+  // Up to SHARED_SAM_MAX_WORKERS workers share one child; a larger explicit count starts one more per group.
+  let segmenters = null as ReturnType<typeof shareMethodSegmenters> | undefined | null;
   try {
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
-      while (workers.length < count) workers.push(options.execute ? undefined : createMethodWorker());
+      if (segmenters === null) {
+        const port = shared.subject?.support.segmenter;
+        segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method })) : undefined;
+      }
+      while (workers.length < count) {
+        const segmenter = segmenters?.forWorker(workers.length);
+        workers.push(options.execute ? undefined : createMethodWorker(segmenter ? { segmenter } : {}));
+      }
       return workers;
-    });
+    }, shared);
   } finally {
     await Promise.all(workers.map(worker => worker?.close()));
+    await segmenters?.close();
+    await shared.subject?.close();
   }
 }
 
@@ -758,6 +771,7 @@ async function runMethodFilesWithWorkers(
   options: MethodRunOptions,
   requestedJobs: number | undefined,
   openWorkers: (count: number) => readonly MethodWorkerSlot[],
+  shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> },
 ) {
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
@@ -776,9 +790,9 @@ async function runMethodFilesWithWorkers(
     throw resumeMismatch('The smaller-frame setting changed');
   }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
-  const subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
+  // The caller closes it after the workers, so the run's workers share this support's one SAM 3.1 child.
+  const subject = shared.subject = options.execute ? undefined : await openCatalogueSubjectSupport(options);
   const subjectAdmission = methodSubjectAdmission(subject?.support);
-  await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
@@ -891,7 +905,9 @@ async function runMethodFilesWithWorkers(
   // the set; photo work is dispatched to no more of those workers than there are photos left to run. An explicit job
   // count caps both.
   const scanWorkers = openWorkers(Math.max(1, Math.min(witnesses.length,
-    requestedJobs ?? methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses)))));
+    requestedJobs ?? (subjectAdmission.sam31.enabled
+      ? Math.min(SHARED_SAM_MAX_WORKERS, methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses), SHARED_SAM_RESERVE_BYTES))
+      : methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses))))));
   const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {

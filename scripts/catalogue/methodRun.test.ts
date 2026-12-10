@@ -889,6 +889,12 @@ it('budgets workers from the largest source with 1 GiB of headroom and a floor o
     expect(methodWorkerCount(undefined, memory * gib, cores, largest === undefined ? undefined : largest * megapixels),
       JSON.stringify({ memory, cores, largest })).toBe(expected);
   }
+  // A run whose Look needs a subject with SAM 3.1 configured sets its one shared child aside first.
+  const reserve = methodWorker.SHARED_SAM_RESERVE_BYTES;
+  expect(methodWorkerCount(undefined, 32 * gib, 18, 1 * megapixels)).toBe(15);
+  expect(methodWorkerCount(undefined, 32 * gib, 18, 1 * megapixels, reserve)).toBe(Math.floor((31 * gib - reserve) / (2 * gib)));
+  expect(methodWorkerCount(undefined, 9 * gib, 18, 1 * megapixels, reserve)).toBe(1);
+  expect(methodWorkerCount(3, 9 * gib, 18, 1 * megapixels, reserve)).toBe(3);
 });
 it('runs exactly the requested jobs whatever the memory and cores, and validates the request', () => {
   const gib = 1024 ** 3;
@@ -1015,6 +1021,28 @@ it('sizes the set scans to the set and photo work to the photos left, with --job
     expect(capped.max).toBeLessThanOrEqual(2);
   } finally { restore(); }
 }, 180_000);
+
+it('sets the shared SAM 3.1 child aside once, caps the default count and hands every worker one queued port', async () => {
+  const { options, started, budget, restore } = await workerRun(6);
+  try {
+    await runMethodFiles(options);
+    // No SAM 3.1 settings: no reserve, no cap, and every worker starts as before.
+    expect(budget.mock.calls.at(-1)?.[4]).toBeUndefined();
+    expect(started).toHaveBeenCalledTimes(6);
+    expect(started.mock.calls.every(([workerOptions]) => workerOptions?.segmenter === undefined)).toBe(true);
+    await writeFile(join(options.root, 'engine.json'), JSON.stringify({ 'sam31-python': '/trusted/python',
+      'sam31-checkpoint': '/trusted/model.pt', 'sam31-code-root': '/trusted/code' }));
+    started.mockClear();
+    const run = await runMethodFiles({ ...options, out: join(options.root, 'with-sam') });
+    expect(run).toMatchObject({ count: 6, written: 6 });
+    expect(budget.mock.calls.at(-1)?.[4]).toBe(methodWorker.SHARED_SAM_RESERVE_BYTES);
+    // Memory allows 8 here; one shared child was measured fastest at 4 workers.
+    const ports = new Set(started.mock.calls.map(([workerOptions]) => workerOptions?.segmenter));
+    expect(started).toHaveBeenCalledTimes(methodWorker.SHARED_SAM_MAX_WORKERS);
+    expect(ports.size).toBe(1);
+    expect([...ports][0]).toBeDefined();
+  } finally { restore(); }
+});
 
 it('refuses to resume a finished run whose saved implementation digest differs, without starting a worker', async () => {
   const { options, started, restore } = await workerRun(3);

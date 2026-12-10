@@ -53,15 +53,18 @@ const MP48 = { 'a.png': pngHeader(8000, 6000), 'b.png': pngHeader(1000, 1000) };
 const onMain = (available: number, cores = 18) => Math.min(8, methodWorkerCount(undefined, available, cores));
 
 describe('catalogue release default worker count', () => {
-  it('sizes a folder from its headers at no less than the measured SAM 3.1 worker footprint', async () => {
+  it('sizes a folder from its headers, setting the one shared SAM 3.1 child aside once', async () => {
     const ports = { prepare: holdAll, method: vi.fn(writeAll), personCheck: vi.fn(async () => new Map()), machine: machine(32 * GIB) };
     await runCatalogueRelease(await folder(MP1), ports);
     expect(onMain(32 * GIB)).toBe(6);
-    // A 1 MP photo is budgeted 2 GiB by Method; a release worker that starts SAM 3.1 measured 7.1 GiB, so the floor sizes it.
+    // The shared child is set aside once and a 1 MP worker is budgeted Method's 2 GiB: memory allows 8, but one shared
+    // child was measured fastest at 4 workers (8 were slower), so the default stops there.
     expect(ports.method).toHaveBeenCalledWith(expect.objectContaining({ jobs: 4 }));
     expect(holdAll).toHaveBeenLastCalledWith(expect.objectContaining({ concurrency: 4 }));
     // The person check still receives Method's own job count and sizes its workers from it.
     expect(ports.personCheck).toHaveBeenCalledWith(expect.objectContaining({ jobs: 4 }));
+    // 16 GiB free gave 2 workers when each worker was floored at 7.25 GiB for its own child; now it gives 4.
+    expect(await releaseWorkers({}, { largestSourcePixels: async () => 1e6, available: 16 * GIB, cores: 18 })).toEqual({ concurrency: 4, jobs: 4 });
     expect(onMain(9 * GIB)).toBe(1);
     expect(await releaseWorkers({}, { largestSourcePixels: async () => 1e6, available: 9 * GIB, cores: 18 })).toEqual({ concurrency: 1, jobs: 1 });
     // Cores still cap the count.
