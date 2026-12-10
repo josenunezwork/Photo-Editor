@@ -566,9 +566,11 @@ export function AskExperience(props: AskExperienceProps) {
     emit({ type: 'submit', text: starter.text, context: unboundAdmission ? null : view.inputContext });
     inputRef.current?.focus({ preventScroll: true });
   };
+  // The tile caption reads from the same test, so it only says "Previewing" when hover really previews.
+  const starterPreviews = (starter: AskStarter) => Boolean(photo) && auditionStarterIds.has(starter.id)
+    && view.currentDraft === null && progressive === null && !areaStarters;
   const hoverStarter = (starter: AskStarter) => {
-    if (!photo || !auditionStarterIds.has(starter.id) || view.currentDraft !== null || progressive !== null
-      || areaStarters) return;
+    if (!starterPreviews(starter) || !photo) return;
     cancelStarterHover();
     if (activeStarter.current === starter.id) return;
     activeStarter.current = starter.id;
@@ -608,7 +610,8 @@ export function AskExperience(props: AskExperienceProps) {
       onFocus={() => hoverStarter(starter)}
       onBlur={leaveStarter}
       onClick={() => chooseStarter(starter)}>
-      <AskStarterTileFace label={starter.label} lookUrl={starterThumbnails?.looks[starter.text] ?? null} />
+      <AskStarterTileFace label={starter.label} lookUrl={starterThumbnails?.looks[starter.text] ?? null}
+        previews={starterPreviews(starter)} />
     </button>;
   };
   const backgroundStarterButton = (starter: AskStarter, { ariaDisabled, describedBy, onExplainChange }: AskBackgroundStarterRenderOptions) =>
