@@ -22,7 +22,7 @@ const flagged: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summ
 const program: LayerProgram = { programId: 'prog-fix', sourceSha256: 'a'.repeat(64), steerEpoch: 0, intent: [{ id: 'i-1', say: 'Remove the strap.', layerId: 'l-1' }], queries: [],
   pre: [{ id: 'l-1', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }], reframe: null, post: [], attempts: [] };
 const seam: Doubt = { layerId: 'l-1', primitive: 'seam', about: 'what', box: { left: 100, top: 100, right: 900, bottom: 900 }, from: 'review', gating: false, note: 'A seam shows near the strap.',
-  suggestedFix: { layerId: 'l-1', label: 'Refine this highlighted area', description: 'Refines the area.', action: 'repair-layer', rung: 'r1', box: null, onDevice: true } };
+  suggestedFix: { id: 'fix-1', layerId: 'l-1', label: 'Refine this highlighted area', description: 'Refines the area.', action: 'repair-layer', rung: 'r1', box: null, onDevice: true } };
 const halo: Doubt = { layerId: 'l-1', primitive: 'edit-effect', about: 'what', box: null, from: 'review', gating: false, note: 'A pale halo rings the buckle.' };
 const grounded: Doubt = { ...seam, groundedMarkTargetId: 'q-1', note: 'The marked strap is still there.' };
 
