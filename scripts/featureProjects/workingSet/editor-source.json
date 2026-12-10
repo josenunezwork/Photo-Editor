@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a883a4e241e0bd5c10d17f704f990a022558ca97",
-  "editorRevision": "a883a4e241e0bd5c10d17f704f990a022558ca97",
+  "qualifiedBase": "67df6365d956f713d5a2e7b9d390dfe264217ceb",
+  "editorRevision": "67df6365d956f713d5a2e7b9d390dfe264217ceb",
   "files": [
     {
       "path": "index.html",
@@ -17331,8 +17331,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
-      "sha256": "4b69c82e7113e0afa391584cc53959a149b141bdd60f5c34d9b03200bd675872",
-      "bytes": 19041
+      "sha256": "87ba1c468239405d06f346b09156a878aeaa9284d766e30e190c4d7e1ce946fd",
+      "bytes": 18312
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
@@ -17398,6 +17398,11 @@
       "path": "src/ui/projects/catalogue-flow/runJobFixture.ts",
       "sha256": "565a6ec9b89b78b30f7494f2847bc997b215f50c16a1b23f6820a1c67d1ddfb0",
       "bytes": 862
+    },
+    {
+      "path": "src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts",
+      "sha256": "5e51de903f68c489280b373d5f11640b3134a264e932d648d6844193a3db5265",
+      "bytes": 6158
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueCheckQueue.ts",
