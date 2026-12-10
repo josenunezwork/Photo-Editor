@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fd4663bddcfccd4e38fdd5fbc96e9feb957f5cd5",
-  "editorRevision": "fd4663bddcfccd4e38fdd5fbc96e9feb957f5cd5",
+  "qualifiedBase": "abc609fccd7769c7568d212e7fa39f4c0138e994",
+  "editorRevision": "abc609fccd7769c7568d212e7fa39f4c0138e994",
   "files": [
     {
       "path": "index.html",
@@ -9115,6 +9115,11 @@
       "bytes": 7602
     },
     {
+      "path": "src/lib/library/projectAskFixNote.ts",
+      "sha256": "464979969125776c98e84ddcf0c63ddd1f3bcc607a246e5e1604fe14f4978f74",
+      "bytes": 3088
+    },
+    {
       "path": "src/lib/library/projectDeliveryLedger.ts",
       "sha256": "68fbf25b639093bd8a4a09a85d6bb582d9b83bb88950238d2f57abd6ae3e9602",
       "bytes": 9146
@@ -11346,8 +11351,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx",
-      "sha256": "df9698e79d5804141300b6343d5049e225b0123aea15bfc9a1dc8122541403b2",
-      "bytes": 11675
+      "sha256": "5112e86abbbe872306ac37b875bdefb031b406a966f69793a4176949fd126520",
+      "bytes": 13984
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskStartingPoints.tsx",
@@ -11646,8 +11651,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askStartingPointsCopy.ts",
-      "sha256": "e38ea2c76baaee9bf8453c7a1930a86693c2d8942c07f28822181f4b3e79366a",
-      "bytes": 1042
+      "sha256": "08edf9f5ec11720c76285ba3154c8a866901eeb001d57cfb08f64bdf487417d2",
+      "bytes": 4388
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx",
@@ -17671,8 +17676,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodFixMenu.tsx",
-      "sha256": "72feb3561e25d4f39a6fe90866993122e8a1ad59b5c5756e6e9e240d8b7cf71d",
-      "bytes": 12396
+      "sha256": "05946caac00889ed7c8f5911b4ea54fc487a1505001fcc8b0383e4a3a5cb82cb",
+      "bytes": 12858
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodFormRows.tsx",
