@@ -23,10 +23,21 @@ export const EXPORT_FLOW_COPY = {
   stripLocation: 'Strip location',
   stripAll: 'Strip all',
   privacy: 'Source location, camera details and timestamps are never copied. Only the authorship fields below can be kept.',
-  color: 'Colour: sRGB for screens and the web. The original colour profile is not copied.',
   resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
+  outputSize: 'Output size',
+  moreSizes: 'Scale, width and height',
+  matteTransparent: 'Transparent',
+  matteWhite: 'White',
+  matteBlack: 'Black',
+  fill: 'Fill',
+  authorship: 'Author and copyright',
 };
+
+/** Said under Fill when the format cannot keep transparency. */
+export function exportFillNote(format: string): string {
+  return format.toUpperCase() + ' has no transparency; transparent areas are filled with this color.';
+}
 
 export function exportQuickPresetLabel(preset: QuickExportPreset): string {
   const original = QUICK_EXPORT_PRESETS.find((value) => value.id === preset.id);

@@ -2,6 +2,7 @@ import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { describeLayerProgramRejection, parseGeneralImageLayerProgramContext, parseLayerProgram, generalImageLayerProgramReplyAllowed } from './layerProgramContract';
 import {
+  GeneralImageLayerSourceTransportError as LayerSourceTransportError,
   parseGeneralImageLayerSourceRequest,
   parseGeneralImageLayerSourceResult,
 } from './layerSourceProtocol';
@@ -56,7 +57,7 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageImageEditDispatchListener, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 import { parseGeneralImageWorkerSpendCaps, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, type GeneralImageWorkerSpendCaps } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -66,7 +67,6 @@ const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
 const MAX_BUSY_RETRIES = 6;
 const REQUEST_ID_HEADER = 'X-Gimpshop-Request-Id';
-class LayerSourceTransportError extends Error {}
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
 
@@ -83,6 +83,16 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * A layer-source failure the client never resends, still the transport class so a competition sets aside only this
+ * candidate: the worker answered 5xx (it has answered), or the connection dropped on a worker without request
+ * receipts (it cannot deduplicate a resend).
+ */
+class LayerSourceUnretriedError extends LayerSourceTransportError {}
+
+/** How a request's connection failure is typed: not a layer-source call, a receipted one (resent once), or one without receipts (never resent). */
+type LocalFill = false | 'receipted' | 'unreceipted';
+
 function createTransport(pairingUri: string, onTransportFailure?: () => void) {
   let requestReceiptsSupported = false;
   const taskRequestIds = new Map<string, string>();
@@ -95,21 +105,19 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     taskRequestIds.set(body.taskId, id);
     return { [REQUEST_ID_HEADER]: id };
   }
-  async function connectedFetch(url: string, init: RequestInit, requestLocal = false): Promise<Response> {
-    try { return await fetch(url, init); }
-    catch (error) {
-      if (requestLocal && !init.signal?.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
-      if (!requestLocal && (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
-      throw error;
-    }
+  function connectionFailed(error: unknown, signal: AbortSignal | null | undefined, requestLocal: LocalFill): never {
+    if (requestLocal === 'receipted' && !signal?.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
+    if (requestLocal !== 'receipted' && (!signal?.aborted || signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
+    if (requestLocal === 'unreceipted' && !signal?.aborted) throw new LayerSourceUnretriedError('The local fill connection was interrupted.', { cause: error });
+    throw error;
   }
-  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal, requestLocal = false) {
+  async function connectedFetch(url: string, init: RequestInit, requestLocal: LocalFill = false): Promise<Response> {
+    try { return await fetch(url, init); }
+    catch (error) { return connectionFailed(error, init.signal, requestLocal); }
+  }
+  async function readPart(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal, requestLocal: LocalFill = false) {
     try { return await reader.read(); }
-    catch (error) {
-      if (requestLocal && !signal.aborted) throw new LayerSourceTransportError('The local fill connection was interrupted.', { cause: error });
-      if (!requestLocal && (!signal.aborted || signal.reason?.name === 'TimeoutError')) onTransportFailure?.();
-      throw error;
-    }
+    catch (error) { return connectionFailed(error, signal, requestLocal); }
   }
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   let binaryTransport = false;
@@ -121,7 +129,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     }
     return [...knownRasters.keys()];
   };
-  const rememberRasters = (response: Response, ids: readonly string[] = []) => {
+  const rememberRasters = (response: Response, ids: readonly string[] = [], streamAnnounced: readonly string[] = []) => {
     const now = Date.now();
     for (const [id, at] of knownRasters) {
       if (now - at > IMAGE_PACKET_CACHE_TTL_MS) knownRasters.delete(id);
@@ -133,7 +141,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         knownRasters.set(trimmed, now);
       }
     }
-    const announced = response.headers.get(IMAGE_PACKET_RASTERS_HEADER)?.split(',') ?? [];
+    const announced = [...(response.headers.get(IMAGE_PACKET_RASTERS_HEADER)?.split(',') ?? []), ...streamAnnounced];
     for (const id of announced) {
       const trimmed = id.trim();
       if (/^[a-f0-9]{64}$/.test(trimmed)) {
@@ -190,7 +198,10 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     if (status === 409 && path.startsWith('image-edit') && isExactDataRecord(value) && value.code === 'task-unavailable') {
       throw new GeneralImageImageServiceError('input', 'notSent');
     }
-    const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
+    const named = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? value.code : null;
+    const code = named ? ` (${status} ${named})` : ` (${status})`;
+    // A worker whose compute failed has answered: this candidate failed, not the request or the connection.
+    if (path === 'layer-source' && status >= 500) throw new LayerSourceUnretriedError(`The local fill worker failed${code}.`, { cause: { status, code: named } });
     throw new Error(`The local image worker refused the request${code}.`);
   }
   const fallbackResponseCache = new ImagePacketCache();
@@ -203,7 +214,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     maxBytes: number,
     requestSignal: AbortSignal,
-    requestLocal = false,
+    requestLocal: LocalFill = false,
   ): Promise<unknown> {
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -241,7 +252,8 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     return decodeImagePacket(packetBytes, fallbackResponseCache);
   }
   async function request(path: string, body: unknown, signal: AbortSignal, timeoutMs = isShortControlPath(path, body) ? SHORT_REQUEST_TIMEOUT_MS : LONG_REQUEST_TIMEOUT_MS, onEvent?: (value: unknown) => Promise<void>, acceptProfile?: string): Promise<unknown> {
-    const requestLocal = path === 'layer-source' && requestReceiptsSupported;
+    // Only a worker that deduplicates by request receipt may be resent a dropped layer-source call.
+    const requestLocal: LocalFill = path !== 'layer-source' ? false : requestReceiptsSupported ? 'receipted' : 'unreceipted';
     const packetInput = body !== null && binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = body === null ? null : packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -327,7 +339,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     maxBytes: number,
     requestSignal: AbortSignal,
-    requestLocal = false,
+    requestLocal: LocalFill = false,
   ): Promise<unknown> {
     try {
       return await readBinaryPacketBody(reader, maxBytes, requestSignal, requestLocal);
@@ -338,8 +350,10 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error('The image worker returned an invalid response.');
     }
   }
-  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<unknown> {
-    if (!onPartial) return request(path, body, signal);
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener): Promise<unknown> {
+    if (!onPartial && !onDispatch) return request(path, body, signal);
+    // The media parameter asks for the dispatch fact; an older worker matches the bare type and never sends one.
+    const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -349,7 +363,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       Authorization: `Bearer ${pairing!.token}`,
       ...correlationHeaders(body),
       'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json',
-      Accept: packet ? `${IMAGE_PACKET_TYPE}, application/x-ndjson, application/json` : 'application/x-ndjson, application/json',
+      Accept: packet ? `${IMAGE_PACKET_TYPE}, ${ndjsonType}, application/json` : `${ndjsonType}, application/json`,
     };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
@@ -404,23 +418,34 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         throwResponseError(path, response.status, value);
       }
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false;
+      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false; let dispatchSeen = false; let resultRasters: readonly string[] = [];
       const consumeLine = (rawLine: string) => {
         const line = rawLine.trim();
         if (!line) return;
         if (line.length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
-        const event = parseGeneralImageServiceStreamEvent(JSON.parse(line) as unknown, expected);
+        const raw = JSON.parse(line) as unknown;
+        const event = parseGeneralImageServiceStreamEvent(raw, expected);
+        // The dispatch fact is display-only and arrives after the upload began: a malformed, late or repeated one is
+        // dropped, never turned into a failure that would lose the paid result.
+        if (!event && isExactDataRecord(raw) && raw.kind === 'dispatched') return;
         if (!event) throw new Error('The image worker returned an invalid response.');
+        if (event.kind === 'dispatched') {
+          if (dispatchSeen || hasResult || nextPartialIndex > 0) return;
+          dispatchSeen = true;
+          if (!requestSignal.aborted) onDispatch?.(event.dispatch);
+          return;
+        }
         if (event.kind === 'partial') {
           if (hasResult || event.partial.index < nextPartialIndex || event.partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) throw new Error('The image worker returned an invalid response.');
           nextPartialIndex = event.partial.index + 1;
-          if (!requestSignal.aborted) onPartial(event.partial);
+          if (!requestSignal.aborted) onPartial?.(event.partial);
           return;
         }
         if (event.kind === 'error') throwResponseError(path, event.status, event.body);
         if (hasResult) throw new Error('The image worker returned an invalid response.');
         hasResult = true;
         finalResult = event.result;
+        resultRasters = event.rasters ?? [];
       };
       try {
         for (;;) {
@@ -442,7 +467,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (buffer.trim()) consumeLine(buffer);
       } finally { await reader.cancel().catch(() => undefined); }
       if (!hasResult) throw new Error('The image worker returned an invalid response.');
-      rememberRasters(response, packet?.ids);
+      rememberRasters(response, packet?.ids, resultRasters);
       return finalResult;
     }
   }
@@ -637,7 +662,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(GENERAL_IMAGE_LIMITS.taskTimeoutMs)]);
       const execute = () => request('layer-source', sent, deadline, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       const result = await execute().catch(error => {
-        if (!(error instanceof LayerSourceTransportError) || deadline.aborted) throw error;
+        if (!(error instanceof LayerSourceTransportError) || error instanceof LayerSourceUnretriedError || deadline.aborted) throw error;
         return execute();
       });
       return admitted(parseGeneralImageLayerSourceResult(result));
@@ -646,7 +671,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const sent = sendable(parseGeneralImageSceneSamRequest(input));
       return admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', sent, signal)));
     },
-    async imageEdit(input, signal, onPartial) {
+    async imageEdit(input, signal, onPartial, onDispatch) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
         && input.approvedReferenceDigests === undefined && input.samePhotoReference === undefined
@@ -657,7 +682,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),
         ...(localCriticAdvertised ? [GENERAL_IMAGE_LOCAL_CRITIC_FEATURE] : [])];
       const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(
-        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial,
+        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch,
       )));
       if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.');
       return result;

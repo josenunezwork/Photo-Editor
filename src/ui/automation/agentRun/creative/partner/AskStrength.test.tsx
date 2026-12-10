@@ -6,7 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { AskExperience } from './AskExperience';
-import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_COPY, ASK_THREAD_COPY } from './askCopy';
 import type { AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 
 let workspace: HTMLDivElement;
@@ -48,7 +48,7 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const seat = bar().querySelector('[data-ask-strength-seat="true"]')!;
     expect(within(seat as HTMLElement).getByRole('group', { name: ASK_COPY.strength })).not.toBeNull();
     expect(slider().getAttribute('aria-label')).toBe(ASK_COPY.strength);
-    expect(slider().getAttribute('aria-valuetext')).toBe('100 %');
+    expect(slider().getAttribute('aria-valuetext')).toBe('100%');
     // Before Hold to See Before, so Keep's place never moves.
     expect(seat.compareDocumentPosition(within(bar()).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(within(bar()).getByRole('button', { name: ASK_COPY.strengthUp }));
@@ -74,10 +74,11 @@ describe('MAGIC1 A2 item 1: strength on the bar', () => {
     const zero: CreativeAssignmentViewV1 = { ...view, actions: { ...view.actions, keep: { enabled: false, reason: 'invalid-input' } } };
     render(<AskExperience {...props(zero)} />);
     expect(within(bar()).getByTitle('Back to your photo')).not.toBeNull();
-    const keep = within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement;
-    expect(keep.disabled).toBe(true);
-    const status = within(bar()).getByText(ASK_COPY.samePhoto);
-    expect(keep.getAttribute('aria-describedby')).toBe(status.id);
+    // Nothing to keep: the bar shows no Keep (its seat stays, so the bar does not reflow) and says why in plain words.
+    expect(within(bar()).queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
+    expect((bar().querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(within(bar()).getByText(ASK_COPY.samePhoto)).not.toBeNull();
+    expect(ASK_COPY.samePhoto).toMatch(/back to how it was/u);
     // The panel's Keep gives the same reason, never the generic "Review your request" refusal.
     const panel = document.querySelector<HTMLButtonElement>('[data-ask-keep="panel"]')!;
     expect(document.getElementById(panel.getAttribute('aria-describedby')!)!.textContent).toBe(ASK_COPY.samePhoto);
@@ -144,7 +145,7 @@ describe('MAGIC1 A2 item 1: one dispatch per frame', () => {
 describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', () => {
   it('shows the reply line as a sentence in the conversation and without a trailing period on the bar', async () => {
     const rendered = render(<AskExperience {...props(await drafted())} />);
-    expect(within(bar()).getByTitle('Warmer, +48 %')).not.toBeNull();
+    expect(within(bar()).getByTitle('Warmer, +48%')).not.toBeNull();
     const reply = document.querySelector('[data-ask-reply="true"]')!;
     expect(reply.textContent).toBe('Warmer, +48 %.');
     expect(screen.queryByText('Here’s a draft.')).toBeNull();
@@ -162,25 +163,29 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
       reply: { kind: 'hint', reason: 'not-understood', text: 'I can’t make that change here yet.' } };
     rendered.rerender(<AskExperience {...props(hint)} />);
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe('I can’t make that change here yet.');
-    expect(within(bar()).getByTitle('Warmer, +48 %')).not.toBeNull();
+    expect(within(bar()).getByTitle('Warmer, +48%')).not.toBeNull();
     expect((within(bar()).getByRole('button', { name: ASK_COPY.keep }) as HTMLButtonElement).disabled).toBe(false);
     // The refusal keeps its own sentence (R27).
-    expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
+    expect(screen.getByRole('status').textContent).toBe(ASK_THREAD_COPY.cannot);
   });
 
-  it('chips after an unkept draft send their words through the box’s path; Undo That only with something to take back', async () => {
+  it('chips after an unkept draft send their words through the box’s path; no Undo That while the draft is open', async () => {
     const view = await drafted();
     const onInput = vi.fn(() => ({ code: 'accepted' as const }));
     const rendered = render(<AskExperience {...props(view, { onInput })} />);
+    // The strength slider is on the bar, so it alone says more or less, and Discard takes the draft back: no chips.
+    expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
     const chips = screen.getByRole('group', { name: ASK_COPY.followUps });
-    expect(within(chips).getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less', 'Undo that']);
-    fireEvent.click(within(chips).getByRole('button', { name: 'A bit less' }));
-    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
     // Chips follow Ask's line directly.
     const reply = document.querySelector('[data-ask-reply="true"]')!;
     expect(reply.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    rendered.rerender(<AskExperience {...props({ ...view, strength: null }, { onInput })} />);
-    expect(within(screen.getByRole('group', { name: ASK_COPY.followUps })).queryByRole('button', { name: 'Undo that' })).toBeNull();
+    const noSlider = within(chips);
+    expect(noSlider.queryByRole('button', { name: 'Undo that' })).toBeNull();
+    expect(noSlider.getAllByRole('button').map(button => button.textContent)).toEqual(['A bit more', 'A bit less']);
+    fireEvent.click(noSlider.getByRole('button', { name: 'A bit less' }));
+    expect(onInput).toHaveBeenLastCalledWith({ type: 'steer', text: 'A bit less', context: view.inputContext });
   });
 
   it('one primary Keep in view beside the canvas: the panel’s is a compact Keep on Ask’s reply row, the same action', async () => {
@@ -215,7 +220,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo } })} />);
     const line = document.querySelector('[data-ask-reply="true"]')!;
     expect(line.textContent).toBe(ASK_COPY.keptReceipt);
-    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48 %');
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
     expect(screen.queryByText('What Changed')).toBeNull();
     expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
@@ -224,6 +229,20 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     expect(screen.queryByRole('button', { name: ASK_COPY.undoKeep })).toBeNull();
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: false, onUndo, undone: true } })} />);
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(ASK_COPY.replyUndone);
+  });
+
+  it('names a second Keep in the session as its draft bar did, not by the bare graph summary', async () => {
+    const view = await drafted();
+    const earlierKept: readonly AskMessage[] = [
+      { id: 'm0', role: 'user', text: 'blur this', requestOrdinal: 1, reply: 'Blurred, 18 px.', replyDrafted: true, unkept: false },
+      { id: 'm1', role: 'user', text: 'Make it warmer', requestOrdinal: 2, reply: 'Warmer, +48 %', replyDrafted: true, unkept: true },
+    ];
+    const rendered = render(<AskExperience {...props(view, { messages: earlierKept })} />);
+    expect(bar().querySelector('[data-ask-draft-name]')!.getAttribute('title')).toBe('Warmer, +48%');
+    const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
+      strength: null, announcement: { id: 'kept-second', code: 'committed' } };
+    rendered.rerender(<AskExperience {...props(kept, { messages: earlierKept, keptUndo: { available: true, onUndo: vi.fn() } })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
   });
 
   it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {

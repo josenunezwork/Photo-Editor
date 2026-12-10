@@ -118,6 +118,8 @@ export interface AskPhotoPorts {
 }
 
 export interface AskSlots {
+  /** One quiet line about where this conversation is kept. It opens the conversation, directly above the first request, so it never stands alone at the top of the panel. */
+  readonly conversationNote?: ReactNode;
   readonly project?: ReactNode;
   readonly engineStatus?: ReactNode;
   readonly engineSetup?: ReactNode;
@@ -184,6 +186,13 @@ export interface AskExperienceProps {
   readonly sourceLabel?: string;
   /** A photo exists but has not been captured. Submit lets the host admit it explicitly. */
   readonly canAdmitCurrentPhoto?: boolean;
+  /** The open photo is being checked for a request already sent: it is a photo, not "no photo yet". */
+  readonly checkingPhoto?: boolean;
+  /**
+   * A first request the host has taken and not yet recorded in `messages`: its words (under the id the recorded
+   * message will take, so they do not remount) and the working line under them. Stop returns the words to the box.
+   */
+  readonly acknowledged?: Readonly<{ id: string; text: string; line: string; onStop: () => void }> | null;
   /** General Image owns the visible conversation body while its lazy task host is open. */
   readonly taskWorkspaceActive?: boolean;
   /** The live displayed progressive draft, if one is on screen right now. */
@@ -204,3 +213,29 @@ export interface AskExperienceProps {
   readonly onApplyToOtherPhotos?: () => void;
   readonly keptUndo?: Readonly<{ available: boolean; onUndo: () => void; /** That Undo ran; Ask says so once. */ undone?: boolean }> | null;
 }
+
+/** Everything a host passes to `AskExperience`: the base presentation props plus its engine, project and set ones. */
+export type AskExperienceHostProps = AskExperienceProps & Readonly<{
+  /**
+   * Given only while an engine is paired or offered and its panel is closed: opens the engine's review with the words of
+   * a removal the device declined. It never sends; the person still chooses Send there.
+   */
+  onReviewDeclinedRemoval?: (words: string) => void;
+  /** Ask's own automatic open after a send (no click); the host may hold it. Without it, `onOpenEngine` is used. */
+  onAutoOpenEngine?: (words: string) => void;
+  /**
+   * A hand-off the host held for the latest request because the engine keeps failing; its `onOpen` opens that request
+   * (and only it: `id`) in the engine. `available` once the pause has lifted: the request stays, under a line saying the
+   * engine is available again. `ownsReply`: the request never reached Ask's session, so the held line is its reply.
+   */
+  enginePaused?: Readonly<{ id?: number; goal: string; express: boolean; available?: boolean; ownsReply?: boolean; onOpen: () => void }> | null;
+  /**
+   * The engine keeps failing and the host holds Ask's automatic hand-offs. Read only for a request whose route hands
+   * off on its own (a declined removal), so its first settled reply (the one the transcript keeps) already leaves out
+   * the optional engine clause; every other request's copy is unchanged.
+   */
+  engineAutoOpenPaused?: boolean;
+  onReviewCompoundEngine?: (words: string) => void;
+  onOpenCompoundUpscale?: (words: string) => void;
+  engineNeedsReconnect?: boolean;
+  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;

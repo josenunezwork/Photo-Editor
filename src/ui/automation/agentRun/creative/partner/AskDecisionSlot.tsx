@@ -56,8 +56,13 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   // It clears the moment the next draft starts (publication leaves `committed`) or the
   // person changes the photo themselves (`sourceStatus` stops being `current`).
   const receipt = !recovery && !progressing && (!decision || decision.kind === 'partial') && view.publication === 'committed' && view.sourceStatus === 'current';
+  // After a Keep the model goes on holding the kept draft until another replaces it. A follow-up that drafts nothing
+  // (a question about which product, a refusal) then leaves a current draft with the plain photo showing and nothing
+  // running: there is nothing on the photo to keep, and a Keep offered there can only sit disabled.
+  const draftHeldOffPhoto = view.currentDraft !== null && view.publicationReview === null && !progressing
+    && view.presentation === 'live-document' && view.execution === 'idle';
   const keepOffered = !recovery && !receipt && (!decision || decision.kind === 'keep-review' || decision.kind === 'partial')
-    && (view.currentDraft !== null || view.publicationReview !== null || progressing);
+    && (view.currentDraft !== null && !draftHeldOffPhoto || view.publicationReview !== null || progressing);
   const hasContent = recovery || receipt || decision !== null || keepOffered || view.publication === 'committing';
   if (!hasContent) return null;
 

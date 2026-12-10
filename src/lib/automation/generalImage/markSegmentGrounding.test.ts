@@ -165,7 +165,7 @@ describe('mark segmentation grounding', () => {
 
   it('keeps an alternate mark off a protected face', async () => {
     const model = scene({ segmentText: async prompt => {
-      if (prompt === 'face') return [detection(target, 0.75)];
+      if (prompt === 'human face') return [detection(target, 0.75)];
       return prompt === 'words' ? [detection(lower, 0.97), detection(target, 0.93)] : [];
     } });
     expect((await model.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
@@ -174,7 +174,7 @@ describe('mark segmentation grounding', () => {
 
   it.each([null, [detection(target, 0.75)]] as const)('declines when protection has not established a clear target', async face => {
     const model = scene({ segmentText: async prompt => {
-      if (prompt === 'face') return face;
+      if (prompt === 'human face') return face;
       return prompt === 'words' ? [detection(lower, 0.97), detection(target, 0.93)] : [];
     } });
     const before = model.toCompactDescription();

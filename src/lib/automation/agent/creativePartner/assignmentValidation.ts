@@ -21,6 +21,8 @@ export const CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1 = Object.freeze({ maxDepth:
  * at the per-submission eight and erase dispositions a legitimate brief really has (R111).
  */
 export const CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1 = 16;
+export const CREATIVE_ASSIGNMENT_GRAPH_OPERATION_LIMIT_V1 = 8;
+export const CREATIVE_ASSIGNMENT_GRAPH_REGION_LIMIT_V1 = 3;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 type Data = Record<string, unknown>;
@@ -102,6 +104,10 @@ const OP_PARAMS: FieldRanges = Object.freeze({
     ['transparentPermille', 0, 1000],
   ],
   'mark-removal': [['retouchPermille', 0, 1000]],
+  // Last, so every older kind keeps its canonical rank; 96 is the native Pixelize block ceiling.
+  pixelate: [['blockPixels', 0, 96]],
+  // Last, like pixelate: 1 lifts the area onto its own layer, 0 duplicates it there.
+  'layer-from-area': [['cut', 0, 1]],
 });
 /** MAGIC1 L1/L2: the on-device field ranges, read by the local grammar to hold a stepped value inside them. */
 export const CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1 = OP_PARAMS;
@@ -119,11 +125,12 @@ function operation(value: unknown, scoped: boolean, ranges: FieldRanges = OP_PAR
   const optional = value.kind === 'invert' ? 'enabled' : ranges !== OP_PARAMS ? ''
     : value.kind === 'vignette' ? 'centerXPermille centerYPermille radiusXPermille radiusYPermille'
       : value.kind === 'frame-subject' ? 'squarePixels' : value.kind === 'floor-shadow' ? 'softnessPermille'
-        : value.kind === 'crop' ? 'outputSquarePixels' : value.kind === 'recolor' ? 'sourceFinishRgb24' : '';
+        : value.kind === 'crop' ? 'outputSquarePixels' : value.kind === 'recolor' ? 'sourceFinishRgb24 finishLayers' : '';
   return fields(value, ['kind', ...requiredParams, ...(scoped ? ['instanceId', 'scope'] : [])].join(' '), optional)
     && (!Object.hasOwn(value, 'squarePixels') || value.square === 1 && integer(value.squarePixels, 1, PRODUCT_FRAME_MAX_SIDE_V1))
     && (!Object.hasOwn(value, 'softnessPermille') || integer(value.softnessPermille, 500, 2200))
     && (!Object.hasOwn(value, 'sourceFinishRgb24') || integer(value.sourceFinishRgb24, 1, 0xffffff))
+    && (!Object.hasOwn(value, 'finishLayers') || value.finishLayers === 1 && Object.hasOwn(value, 'sourceFinishRgb24'))
     && (value.kind !== 'invert' || value.enabled === undefined || typeof value.enabled === 'boolean')
     && (value.kind !== 'vignette' || !Object.hasOwn(value, 'centerXPermille') && !Object.hasOwn(value, 'centerYPermille') && !Object.hasOwn(value, 'radiusXPermille') && !Object.hasOwn(value, 'radiusYPermille')
       || integer(value.centerXPermille, 0, 1000) && integer(value.centerYPermille, 0, 1000) && integer(value.radiusXPermille, 1, 2000) && integer(value.radiusYPermille, 1, 2000))
@@ -145,7 +152,8 @@ type CreativeAssignmentPlanInputV1 = Omit<CreativeAssignmentGraphV1, 'version' |
 function planFields(value: Data, sourceSha256: unknown): boolean {
   if (!digest(sourceSha256)
     || (value.operationOrder !== undefined && value.operationOrder !== 'request')
-    || !list(value.operations, 8, item => operation(item, true)) || !list(value.regions, 3, region)) return false;
+    || !list(value.operations, CREATIVE_ASSIGNMENT_GRAPH_OPERATION_LIMIT_V1, item => operation(item, true))
+    || !list(value.regions, CREATIVE_ASSIGNMENT_GRAPH_REGION_LIMIT_V1, region)) return false;
   const regions = value.regions as Data[];
   const operations = value.operations as Data[];
   if (new Set(regions.map(item => item.regionId)).size !== regions.length || new Set(regions.map(item => item.acceptanceId)).size !== regions.length

@@ -186,7 +186,7 @@ function layerEffectKeyParts(
 
 /** The identity of one enabled node inside a layer's effect stack: any change to it recomputes that node and all above it. */
 function effectNodeHash(effect: AdjustmentNode): string {
-  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${stableParamHash(effect.params)}`;
+  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${effect.selection ?? ''}:${stableParamHash(effect.params)}`;
 }
 
 // ── 2. Execution Result Contracts ───────────────────────────────────────────────
@@ -435,13 +435,7 @@ export class OpExecutor {
     let framebuffer: Framebuffer;
 
     try {
-      framebuffer = fillCacheFramebuffer(
-        cached?.framebuffer ?? recycled,
-        source.width,
-        source.height,
-        () => this.createFramebuffer(source.width, source.height),
-        (target) => this.copyInto(result.texture, target),
-      );
+      framebuffer = this.retainPassResult(result.texture, result.framebuffer, cached?.framebuffer ?? recycled, source.width, source.height);
     } catch (error) {
       // The stack ran but its result never reached the cache. A recycled victim
       // already left the map, and the resident entry may have been resized or
@@ -452,8 +446,6 @@ export class OpExecutor {
         cached.baseKey = '';
       }
       throw error;
-    } finally {
-      this.release(result);
     }
 
     this.layerCache.delete(layerId);
@@ -509,28 +501,18 @@ export class OpExecutor {
             selectionClip,
             samplingMask,
           );
-          try {
-            const nextFb = fillCacheFramebuffer(
-              null,
-              source.width,
-              source.height,
-              () => this.createFramebuffer(source.width, source.height),
-              (target) => this.copyInto(midResult.texture, target),
-            );
-            prefixEntry.framebuffer.destroy();
-            this.prefixCache.set(layerId, {
-              baseKey,
-              nodeHashes: nodeHashes.slice(0, targetPrefixLen),
-              framebuffer: nextFb,
-              bytes,
-            });
-            if (this.activeEffectInputContext) {
-              this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
-            }
-            return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
-          } finally {
-            this.release(midResult);
+          // The extended checkpoint was rendered from the old one, which is no longer read.
+          const nextFb = this.retainPassResult(midResult.texture, midResult.framebuffer, prefixEntry.framebuffer, source.width, source.height);
+          this.prefixCache.set(layerId, {
+            baseKey,
+            nodeHashes: nodeHashes.slice(0, targetPrefixLen),
+            framebuffer: nextFb,
+            bytes,
+          });
+          if (this.activeEffectInputContext) {
+            this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
           }
+          return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
         }
       }
       if (this.activeEffectInputContext) {
@@ -576,23 +558,13 @@ export class OpExecutor {
       selectionClip,
       samplingMask,
     );
-    try {
-      const prefixFb = fillCacheFramebuffer(
-        prefixEntry?.framebuffer,
-        source.width,
-        source.height,
-        () => this.createFramebuffer(source.width, source.height),
-        (target) => this.copyInto(prefixResult.texture, target),
-      );
-      this.prefixCache.set(layerId, {
-        baseKey,
-        nodeHashes: nodeHashes.slice(0, splitIdx),
-        framebuffer: prefixFb,
-        bytes,
-      });
-    } finally {
-      this.release(prefixResult);
-    }
+    const prefixFb = this.retainPassResult(prefixResult.texture, prefixResult.framebuffer, prefixEntry?.framebuffer, source.width, source.height);
+    this.prefixCache.set(layerId, {
+      baseKey,
+      nodeHashes: nodeHashes.slice(0, splitIdx),
+      framebuffer: prefixFb,
+      bytes,
+    });
 
     const savedPrefix = this.prefixCache.get(layerId)!;
     if (this.activeEffectInputContext) {
@@ -606,6 +578,49 @@ export class OpExecutor {
       selectionClip,
       samplingMask,
     );
+  }
+
+  /**
+   * Makes a finished pass result the retained framebuffer of a cache slot and
+   * consumes the lease. A pool lease of the right size is kept as it is, with
+   * no copy: the pool forgets it, and takes the slot's previous framebuffer
+   * (`existing`) in exchange, so neither side grows. Copying it instead cost
+   * one more full-layer RGBA16F pass per recompute (96 MB written at 4000x3000).
+   * A result that is not a lease (the untouched source) is still copied.
+   *
+   * The pool and `createFramebuffer` build identical storage (same formats,
+   * NEAREST, CLAMP_TO_EDGE); keep them identical or this exchange is wrong.
+   */
+  private retainPassResult(
+    texture: Texture,
+    lease: Framebuffer | null,
+    existing: Framebuffer | null | undefined,
+    width: number,
+    height: number,
+  ): Framebuffer {
+    if (lease && lease.texture === texture && texture.width === width && texture.height === height) {
+      this.pool.detach(lease);
+      if (existing) {
+        if (existing.texture.width === width && existing.texture.height === height) {
+          this.pool.adopt(existing);
+        } else {
+          existing.destroy();
+        }
+      }
+      return lease;
+    }
+
+    try {
+      return fillCacheFramebuffer(
+        existing,
+        width,
+        height,
+        () => this.createFramebuffer(width, height),
+        (target) => this.copyInto(texture, target),
+      );
+    } finally {
+      if (lease) this.pool.release(lease);
+    }
   }
 
   /**
@@ -739,7 +754,8 @@ export class OpExecutor {
           pending = faded;
         }
 
-        if (selectionClip) {
+        // A node kept for the whole layer is not clipped by a selection drawn later (AdjustmentNode.selection).
+        if (selectionClip && effect.selection !== 'ignore') {
           const clipped = this.applySelectionClip(current, pending.texture, width, height, selectionClip);
           this.pool.release(pending);
           pending = clipped;
@@ -1484,24 +1500,24 @@ export class OpExecutor {
     }
 
     const blurred = compute();
+    let cacheFb: Framebuffer;
     try {
-      const cacheFb = fillCacheFramebuffer(
-        existing?.framebuffer,
-        width,
-        height,
-        () => this.createFramebuffer(width, height),
-        (target) => this.copyInto(blurred.texture, target),
-      );
-      this.cachedIntermediateBlur = {
-        layerId: ctx.layerId,
-        baseKey: ctx.baseKey,
-        blurKey: fullBlurKey,
-        framebuffer: cacheFb,
-      };
-    } finally {
-      this.pool.release(blurred);
+      cacheFb = this.retainPassResult(blurred.texture, blurred, existing?.framebuffer, width, height);
+    } catch (error) {
+      // The resident framebuffer may be half written; it must miss rather than answer for its old key.
+      if (existing) {
+        existing.baseKey = '';
+        existing.blurKey = '';
+      }
+      throw error;
     }
-    return consume(this.cachedIntermediateBlur.framebuffer.texture);
+    this.cachedIntermediateBlur = {
+      layerId: ctx.layerId,
+      baseKey: ctx.baseKey,
+      blurKey: fullBlurKey,
+      framebuffer: cacheFb,
+    };
+    return consume(cacheFb.texture);
   }
 
   private applyUnsharp(source: Texture, width: number, height: number, stdDev: number, scale: number, threshold: number): Framebuffer {
@@ -2117,6 +2133,7 @@ export class OpExecutor {
       const sourceFinish = node.params.sourceFinish;
       const hasSourceFinish = typeof sourceFinish === 'string' && /^#[\da-f]{6}$/iu.test(sourceFinish) && sourceFinish !== '#000000';
       program.setUniform('uSourceFinish', hasSourceFinish ? colorParam(node, 'sourceFinish', '#808080') : [0, 0, 0]);
+      program.setUniform('uFinishLayers', hasSourceFinish && node.params.finishLayers === 1 ? 1 : 0);
       this.quad.drawFullscreen(program);
     });
   }

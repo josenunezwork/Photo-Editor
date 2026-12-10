@@ -10,11 +10,13 @@ import { parseArgs, promisify } from 'node:util';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { Layer, MatteGrid, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { groundLayerProgramQueries } from '@/lib/automation/generalImage/layerProgramGrounding';
+import type { Layer, LayerProgram, MatteGrid, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type PartGroundingResult, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { proposeLayerCandidates, runLayerCompetition, type LayerCompetitionResult, type RenderedLayerCandidate, type RunLayerCompetitionInput } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -70,6 +72,7 @@ while True:
     result = None
     gc.collect()
 `;
+import { isEntryModule } from '../lib/isEntryModule';
 
 interface OfflineObservation {
   readonly driver?: string;
@@ -207,14 +210,18 @@ function samplingGrid(mask: Raster, working: Raster): Raster {
     ? mask : resizeRgbaBilinear(mask, working.width, working.height);
 }
 
-function erodedInk(ink: Raster, working: Raster): Uint8Array {
+/** The binary ink (0/1) on the working grid. */
+export function rehearsalInkLabels(ink: Raster, working: Raster): Uint8Array {
   const sampled = samplingGrid(ink, working);
-  const alpha = Uint8Array.from({ length: working.width * working.height }, (_, i) => Number(sampled.data[i * 4]! > 128));
-  return erode(alpha, working.width, working.height, 2).map(value => value * 255);
+  return Uint8Array.from({ length: working.width * working.height }, (_, i) => Number(sampled.data[i * 4]! > 128));
 }
 
-function simulatedSam(ink: Raster, working: Raster): SceneModelTools {
-  const alpha = erodedInk(ink, working);
+function erodedInk(ink: Raster, working: Raster): Uint8Array {
+  return erode(rehearsalInkLabels(ink, working), working.width, working.height, 2).map(value => value * 255);
+}
+
+function simulatedSam(ink: Raster, working: Raster, mask?: SimulatedSamMask): SceneModelTools {
+  const alpha = mask ? mask(rehearsalInkLabels(ink, working), working.width, working.height) : erodedInk(ink, working);
   return {
     segmentText: async () => [{
       width: working.width, height: working.height, alpha, score: 0.95, scoreKind: 'detector-confidence',
@@ -297,10 +304,68 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
   return { width, height, data: downsampleWholePhotoRgba(native.data, native.width, native.height, width, height) };
 }
 
-export type RemovalGroundingMode =
+/** Builds the simulated SAM mask (0/255) from the binary working-grid ink; absent, the ink is eroded by 2 px. */
+export type SimulatedSamMask = (ink: Uint8Array, width: number, height: number) => Uint8Array;
+
+/**
+ * How the planted mark is grounded. `legacyNoRemovalContext` grounds it with no request context, as the harness did
+ * before 2026-12-09 (q4-groundctx); the default passes the context a live removal turn passes, so removal-only
+ * grounding paths run offline too.
+ */
+export type RemovalGroundingMode = (
   | { readonly kind: 'classical' }
-  | { readonly kind: 'simulation' }
-  | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true };
+  | { readonly kind: 'simulation'; readonly mask?: SimulatedSamMask }
+  | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true }
+) & { readonly legacyNoRemovalContext?: true };
+
+const REHEARSAL_INTENT = 'Remove the mark.';
+
+function rehearsalRemovalLayer(near: SceneNormalizedBox, detail: Extract<Layer, { kind: 'patch' }>['detail'],
+  inpaintQualified: boolean): Extract<Layer, { kind: 'patch' }> {
+  return {
+    id: 'remove-planted-mark', kind: 'patch', where: { part: 'planted-mark' },
+    source: { op: 'remove-mark', params: { ...near, inpaintQualified, ventGuard: false } }, detail,
+  };
+}
+
+/** A native read over the in-memory source, standing in for the editor's canvas read a live removal turn passes. */
+export function rehearsalNativeMarkRead(native: Raster, onRead?: () => void): NativeMarkRead {
+  return {
+    size: { width: native.width, height: native.height },
+    read: async roi => {
+      onRead?.();
+      return sliceDestinationRoi(native, roi);
+    },
+  };
+}
+
+/**
+ * Grounds the planted mark. By default the request context comes from the live builder (`groundLayerProgramQueries`
+ * over the one-layer removal program the rehearsal runs), and a native read is attached on a native-mark removal as
+ * `createSceneModelQueryResolver` does live.
+ */
+export async function groundRehearsalMark(scene: SceneModel, query: PartQuery, near: SceneNormalizedBox,
+  options: { readonly legacyNoRemovalContext?: true; readonly nativeMarkRead?: NativeMarkRead } = {},
+): Promise<PartGroundingResult> {
+  if (options.legacyNoRemovalContext) return scene.groundPartQuery('planted-mark', query);
+  const layer = rehearsalRemovalLayer(near, 'none', true);
+  const program: LayerProgram = {
+    programId: 'rehearsal', sourceSha256: '', steerEpoch: 0,
+    intent: [{ id: 'intent-remove-planted-mark', say: REHEARSAL_INTENT, layerId: layer.id }],
+    queries: [{ id: 'planted-mark', query }], pre: [layer], reframe: null, post: [], attempts: [],
+  };
+  let grounded = null as PartGroundingResult | null;
+  await groundLayerProgramQueries(program, async (entry, signal, context) => {
+    const { nativeMarkRead } = options;
+    grounded = await scene.groundPartQuery(entry.id, entry.query, signal,
+      context?.nativeMarkRemoval && nativeMarkRead ? { ...context, nativeMarkRead } : context);
+    return grounded.status === 'resolved'
+      ? { kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10_000, bottom: 10_000 } }
+      : { kind: 'missing', id: entry.id, query: entry.query, noun: entry.id, reason: grounded.reason };
+  }, new AbortController().signal, REHEARSAL_INTENT);
+  if (!grounded) throw new Error('The rehearsal grounding did not resolve the planted mark.');
+  return grounded;
+}
 
 type SegmentTools = SceneModelTools & {
   segmentInteractive?(prompt: {
@@ -327,6 +392,7 @@ export async function groundCase(item: RehearsalCase, path: string, mode: Remova
   const workerTools: SegmentTools | undefined = fixture
     && createWorkerSceneModelTools(pixels, rehearsalSourceSha(working.data), fixture.segmenter);
   const queries: { prompt: 'text' | 'box' | 'interactive'; masks: readonly SceneRawSegmentMask[] | null }[] = [];
+  let nativeReads = 0;
   let tools = workerTools;
   if (workerTools && mode.kind === 'fixture' && mode.measure) {
     tools = {
@@ -350,21 +416,22 @@ export async function groundCase(item: RehearsalCase, path: string, mode: Remova
       } : {}),
     };
   } else if (mode.kind === 'simulation' && item.grounding === 'find' && item.erodedSam) {
-    tools = simulatedSam(await readImageRgba(join(path, 'ink.png')), working);
+    tools = simulatedSam(await readImageRgba(join(path, 'ink.png')), working, mode.mask);
   }
   const scene = buildTier0SceneModel({ pixels, nativeSize: native, documentRevision: item.id, tools });
   if (!scene) throw new Error(`Could not build a scene for ${item.id}.`);
   const query: PartQuery = item.grounding === 'find'
     ? { kind: 'find', noun: item.noun ?? 'red overlay text', count: 'all', near }
     : { kind: 'mark-stroke', near };
-  const grounded = await scene.groundPartQuery('planted-mark', query);
+  const grounded = await groundRehearsalMark(scene, query, near, mode.legacyNoRemovalContext
+    ? { legacyNoRemovalContext: true } : { nativeMarkRead: rehearsalNativeMarkRead(native, () => nativeReads++) });
   const probe = queries.length === 0;
   if (mode.kind === 'fixture' && mode.measure && probe) {
     // Classical grounding does not call SAM. Probe the same near box without changing its edit route.
     await tools!.segmentBox!(near, undefined, AbortSignal.timeout(90_000));
   }
   await fixture?.finish();
-  return { native, working, pixels, scene, near, grounded, queries, probe };
+  return { native, working, pixels, scene, near, grounded, queries, probe, nativeReads };
 }
 
 async function captureMasks(item: RehearsalCase, path: string, mode: RemovalGroundingMode) {
@@ -445,6 +512,17 @@ export interface RehearsalObservation {
   readonly substitute?: (atlas: PartAtlas) => PartAtlas;
   readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
     scope: MatteWriteScope | undefined) => void;
+  /** Compete on the ranker-configured production route (previews shared, ranking deferred); see `rehearsalRankingOptions`. */
+  readonly finalistPath?: true;
+}
+
+/**
+ * The competition's ranking settings. The rehearsal default (`false`) shares no previews, so a contested removal keeps
+ * its physical leader. `true` is what production passes when a ranker is configured (layerProgramFlow `canDeferRanking`):
+ * the $0 signal rule may pick the challenger, and a signal tie comes back as pending `finalists` without calling a ranker.
+ */
+export function rehearsalRankingOptions(finalistPath: boolean): { sharePreviews: boolean; deferRanking?: true } {
+  return finalistPath ? { sharePreviews: true, deferRanking: true } : { sharePreviews: false };
 }
 
 export interface RehearsalCompetitionFrame {
@@ -466,11 +544,8 @@ export function landingUsesRemovalWorker(size: Pick<PixelRect, 'width' | 'height
 export function resolveRehearsalRemoval(atlas: PartAtlas, near: Awaited<ReturnType<typeof groundCase>>['near'],
   detail: Extract<Layer, { kind: 'patch' }>['detail'], inpaintQualified: boolean,
 ) {
-  const layer: Extract<Layer, { kind: 'patch' }> = {
-    id: 'remove-planted-mark', kind: 'patch', where: { part: 'planted-mark' },
-    source: { op: 'remove-mark', params: { ...near, inpaintQualified, ventGuard: false } }, detail,
-  };
-  const intent = 'Remove the mark.';
+  const layer = rehearsalRemovalLayer(near, detail, inpaintQualified);
+  const intent = REHEARSAL_INTENT;
   const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
   const legacyScope = scopeTools?.removalScope(resolved, layer, atlas, intent);
   const matte = scopeTools?.applyRemovalScope(resolved, 'working', legacyScope) ?? resolved;
@@ -557,7 +632,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     } } : {}),
     stage: { atlas, grid: 'working', frame: null },
     proposals: landing ? proposals.filter(proposal => proposal.id === `${layer.id}:baseline` || proposal.sourceKind === 'fill:match-ring') : proposals,
-    sharePreviews: false,
+    ...rehearsalRankingOptions(observation?.finalistPath === true),
   });
   if (!competition) return failed('The local removal sources returned no draft.');
   observation?.competition?.(competition, matte, scope);
@@ -724,7 +799,9 @@ async function main() {
     'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' }, 'physics-v2': { type: 'boolean' },
     'capture-masks': { type: 'boolean' }, 'measure-masks': { type: 'boolean' }, memory: { type: 'string' },
     'sam31-python': { type: 'string' }, 'sam31-checkpoint': { type: 'string' }, 'sam31-code-root': { type: 'string' },
+    'legacy-no-removal-context': { type: 'boolean' },
   } });
+  const legacy = values['legacy-no-removal-context'] ? { legacyNoRemovalContext: true } as const : {};
   if (!values.out) throw new Error('Supply --out.');
   const out = resolve(values.out);
   const physicsV2 = values['physics-v2'] === true;
@@ -762,12 +839,12 @@ async function main() {
         const path = join(out, item.id);
         if (physicsV2) {
           if (capture && item.grounding === 'mark-stroke') continue;
-          const mode = capture ? { kind: 'fixture' as const, directory, native } : rehearsalMaskMode(item, directory);
+          const mode = { ...capture ? { kind: 'fixture' as const, directory, native } : rehearsalMaskMode(item, directory), ...legacy };
           const measurement = await measurePhysicsGrounding(item, path, mode);
           measurements.push(measurement);
           process.stdout.write(`${item.id} ${measurement.status}\n`);
         } else {
-          const measurement = await captureMasks(item, path, { kind: 'fixture', directory, native, measure: true });
+          const measurement = await captureMasks(item, path, { kind: 'fixture', directory, native, measure: true, ...legacy });
           measurements.push(measurement);
           process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
         }
@@ -797,7 +874,7 @@ async function main() {
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of cases) {
-      const mode = values['simulate-sam'] ? { kind: 'simulation' } as const : rehearsalMaskMode(item, directory);
+      const mode = { ...values['simulate-sam'] ? { kind: 'simulation' } as const : rehearsalMaskMode(item, directory), ...legacy };
       const attempts = await rehearseCase(item, join(out, item.id), worker, mode);
       if (physicsV2) backend.assertHealthy();
       results[item.id] = attempts;
@@ -808,9 +885,10 @@ async function main() {
     await backend.close();
   }
   await writeFile(runPath, JSON.stringify({ imageId, tag, revision,
-    masks: values['simulate-sam'] ? 'simulation' : physicsV2 ? 'fixture-and-classical' : 'fixture' }) + '\n');
+    masks: values['simulate-sam'] ? 'simulation' : physicsV2 ? 'fixture-and-classical' : 'fixture',
+    ...values['legacy-no-removal-context'] ? { groundingContext: 'legacy-none' } : {} }) + '\n');
   if (!physicsV2) await saveAttempts();
   await scoreRehearsal(out, physicsV2);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isEntryModule(import.meta.url)) await main();

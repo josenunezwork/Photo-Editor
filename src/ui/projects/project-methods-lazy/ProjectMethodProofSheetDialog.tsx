@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { downloadBlob } from '@/lib/export/encode';
-import { exportFileNamePreview } from '@/lib/export/summary';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   defaultProofSheetScope,
   exportProofSheetBlob,
@@ -164,6 +162,8 @@ export function ProjectMethodProofSheetDialog({
         },
         signal: controller.signal,
       });
+      // The export dialog's chunk owns this naming rule; a static import would add it to the Look dialog's first download.
+      const { exportFileNamePreview } = await import('@/lib/export/summary');
       if (controller.signal.aborted) return;
       const stem = COPY.fileStem(dataset.projectName, dataset.lookName);
       const fileName = exportFileNamePreview(stem, format).downloadName;
@@ -224,7 +224,6 @@ export function ProjectMethodProofSheetDialog({
   );
 
   return (
-    <TooltipProvider>
       <Dialog
         description={COPY.description}
         dismissable={saving === null}
@@ -374,6 +373,5 @@ export function ProjectMethodProofSheetDialog({
           </div>
         </div>
       </Dialog>
-    </TooltipProvider>
   );
 }

@@ -70,11 +70,15 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   assignmentId?: string;
   /** What an earlier visit kept on this photo, so the instant reading matches the one the session makes. */
   earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
-  /** True while an area is marked with Ask's Brush or Point, so “remove this” is a repair the session prepares. */
+  /**
+   * True while an area is marked with Ask's Brush or Point. The session holds that area, so it alone reads the
+   * request: an instant whole-photo reading here would ask “which part?” about a part already marked, exactly as
+   * an editor selection is left to the session by `singleOpaqueRasterCandidate`.
+   */
   markedArea?: boolean;
 }>): InitialLocalSubmissionFastPathV1 {
   const words = input.text.trim();
-  if (!words || readMarkRemovalRequest(words, { markedArea: input.markedArea === true }) || !singleOpaqueRasterCandidate(input.document)) {
+  if (!words || input.markedArea === true || readMarkRemovalRequest(words) || !singleOpaqueRasterCandidate(input.document)) {
     return { kind: 'admit-first' };
   }
   const { document, photoStatistics } = input;

@@ -23,15 +23,15 @@ it('queries both raw nouns once per signal and leaves filtered protection state 
   const before = scene.listParts();
   expect(await scene.markClearsPeople([mask(32, 32)], signal)).toBe(true);
   expect(await scene.markClearsPeople([mask(40, 40)], signal)).toBe(true);
-  expect(segment.mock.calls.map(call => (call as unknown[])[0])).toEqual(['person', 'face']);
+  expect(segment.mock.calls.map(call => (call as unknown[])[0])).toEqual(['person', 'human face']);
   expect(scene.listParts()).toEqual(before);
   expect(scene.tierState.peopleChecked).toBe(false);
 });
-it.each(['person', 'face'])('refuses an uncertain raw %s beside a reliable distant person', async noun => {
+it.each(['person', 'human face'])('refuses an uncertain raw %s beside a reliable distant person', async noun => {
   const segment = vi.fn(async (query: string) => query === noun
     ? [detection(), detection(32, 32, { score: 0.5 })] : [detection()]);
   expect(await model(segment).markClearsPeople([mask(32, 32)], new AbortController().signal)).toBe(false);
-  expect(segment.mock.calls.map(call => call[0])).toEqual(['person', 'face']);
+  expect(segment.mock.calls.map(call => call[0])).toEqual(['person', 'human face']);
 });
 it.each([
   { unreliable: true as const }, { cleanupGuarded: true as const }, { score: 0.5 }, { score: Number.NaN },
@@ -41,7 +41,7 @@ it.each([
   expect(await model(segment).markClearsPeople([mask(32, 32)], new AbortController().signal)).toBe(false);
   expect(segment).toHaveBeenCalledTimes(2);
 });
-it.each(['person', 'face'])('refuses a missing %s response even after a reliable other response', async noun => {
+it.each(['person', 'human face'])('refuses a missing %s response even after a reliable other response', async noun => {
   const segment = vi.fn(async (query: string) => query === noun ? null : [detection()]);
   expect(await model(segment).markClearsPeople([mask(32, 32)], new AbortController().signal)).toBe(false);
   expect(segment).toHaveBeenCalledTimes(2);
@@ -73,7 +73,7 @@ it('refreshes raw checks when tools are replaced', async () => {
   expect(await scene.markClearsPeople([mask(32, 32)], signal)).toBe(false);
   expect(segment).toHaveBeenCalledTimes(2);
 });
-it.each(['before', 'person', 'face'])('propagates cancellation at %s without granting clearance', async stage => {
+it.each(['before', 'person', 'human face'])('propagates cancellation at %s without granting clearance', async stage => {
   const controller = new AbortController();
   if (stage === 'before') controller.abort();
   const segment = vi.fn(async (noun: string) => { if (noun === stage) controller.abort(); return []; });

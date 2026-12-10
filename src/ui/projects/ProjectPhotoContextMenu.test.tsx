@@ -11,10 +11,17 @@ it('offers Rename on a photo right-click and activates it from the keyboard', as
   const rename = vi.fn();
   render(<ProjectPhotoContextMenu disabled={false} onRename={rename}><button>Photo</button></ProjectPhotoContextMenu>);
   await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
-  expect(await screen.findByRole('menuitem', { name: COPY.rename })).toBeTruthy();
+  expect(await screen.findByRole('menuitem', { name: COPY.renameOne })).toBeTruthy();
   expect(rename).not.toHaveBeenCalled();
   await user.keyboard('{ArrowDown}{Enter}');
   expect(rename).toHaveBeenCalledOnce();
+});
+
+it('says Photos when the rename covers a selection', async () => {
+  const user = userEvent.setup();
+  render(<ProjectPhotoContextMenu disabled={false} many onRename={vi.fn()}><button>Photo</button></ProjectPhotoContextMenu>);
+  await user.pointer({ target: screen.getByRole('button'), keys: '[MouseRight]' });
+  expect(await screen.findByRole('menuitem', { name: COPY.rename })).toBeTruthy();
 });
 
 it('does not expose Rename while project work is running', async () => {

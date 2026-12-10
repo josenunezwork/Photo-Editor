@@ -1,0 +1,425 @@
+/*
+ * Energy (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md): light that is on screen only while Ask is working, drawn by
+ * `src/ui/primitives/energyEdge.tsx`. Everything that moves here is a transform or an opacity on its own
+ * element, so the compositor runs it and the main thread does not. Nothing in this file loops unless a
+ * `[data-energy-live]` element is mounted, and those are mounted only while a request or a Keep runs.
+ */
+/* Registered so a step change lengthens the light over `--energy-step` instead of jumping. Every lit edge and
+   every known-progress mark sets it inline, so the initial value is never what is drawn. */
+@property --energy-arc {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0.3;
+}
+
+@keyframes energy-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes energy-leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes energy-travel {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The draft's own pixels open from the middle of the place that changed; one pass, then still. */
+@keyframes energy-reveal {
+  from {
+    clip-path: circle(0% at var(--energy-origin, 50% 50%));
+  }
+  to {
+    clip-path: circle(var(--energy-reveal-radius, 75%) at var(--energy-origin, 50% 50%));
+  }
+}
+
+.energy-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  animation: energy-arrive var(--energy-settle) var(--ease-out) both;
+  transition: --energy-arc var(--energy-step) var(--ease-ai-settle);
+}
+
+/* Work ended: the edge stays mounted for `--energy-settle` (EnergyEdge holds it) and fades out in 160 ms. */
+.energy-edge[data-energy-leaving='true'] {
+  animation: energy-leave 160ms var(--ease-in) both;
+}
+
+/* Outside the frame only: an outer shadow never tints a pixel of the photo it surrounds. */
+.energy-edge-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 1px var(--energy-key),
+    0 0 var(--energy-reach) 0 color-mix(in srgb, var(--energy-a) 60%, transparent),
+    0 0 calc(var(--energy-reach) * 2.5) 0 color-mix(in srgb, var(--energy-b) 34%, transparent);
+  opacity: calc(0.35 + 0.65 * var(--energy-level, 1));
+  transition: opacity var(--energy-settle) var(--ease-out);
+}
+
+/* Whole photo: neutral and thin. A white hairline and a comet with a white head and an Ask-hue tail; the photo's
+   own tones are not used here (ADR 0235 as amended: no colour on the photo's edge), only on the composer. */
+.energy-edge[data-energy-on='photo'] .energy-edge-halo {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5);
+  opacity: 1;
+}
+
+/* Inside a photo a halo would haze the pixels beside the area, so there is none. The frame at rest is a
+   two-tone hairline (white inside, dark outside): quiet, and one of the two shows on any picture. */
+.energy-edge[data-energy-on='area'] .energy-edge-halo {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.6),
+    0 0 0 2px rgb(0 0 0 / 0.4);
+  opacity: 1;
+}
+
+/* A band along the frame; the mask leaves only the band, and the light turns underneath it. Two bands share
+   one light design: a thin bright core, and a wider, fainter bloom that makes the lit part read from a distance. */
+.energy-edge-ring {
+  position: absolute;
+  inset: calc(-1 * var(--energy-ring-out));
+  padding: var(--energy-ring-width);
+  overflow: hidden;
+  border-radius: inherit;
+  container-type: size;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/* Whole photo: both bands lie outside the photo, on the surround. */
+.energy-edge-ring[data-energy-ring='core'] {
+  --energy-ring-out: calc(1px + var(--energy-width));
+  --energy-ring-width: var(--energy-width);
+}
+
+.energy-edge-ring[data-energy-ring='bloom'] {
+  --energy-ring-out: calc(1px + var(--energy-bloom));
+  --energy-ring-width: var(--energy-bloom);
+  opacity: 0.45;
+}
+
+/* A full-size photo's comet is a little heavier than the shared line: on a light photo the 1px hairline is lost
+   against the photo's own bright edge, so the travelling head has to carry "Ask is working" on its own. */
+.energy-edge[data-energy-on='photo']:not([data-energy-size]) {
+  --energy-width: 3px;
+  --energy-bloom: 12px;
+}
+
+.energy-edge[data-energy-on='photo'] .energy-edge-ring[data-energy-ring='bloom'] {
+  opacity: 0.5;
+}
+
+/* Marked area: the core rides on the hairline. Its bloom is a dark casing instead of colour: it travels with
+   the light, so the light is the brightest thing on a white photo too, and nothing dark stays where it is not. */
+.energy-edge[data-energy-on='area'] .energy-edge-ring[data-energy-ring='core'] {
+  --energy-ring-out: var(--energy-width);
+}
+
+.energy-edge[data-energy-on='area'] .energy-edge-ring[data-energy-ring='bloom'] {
+  --energy-ring-out: calc(var(--energy-width) + 2px);
+  --energy-ring-width: calc(var(--energy-width) + 4px);
+  opacity: 1;
+}
+
+.energy-edge[data-energy-on='area'] .energy-edge-ring[data-energy-ring='bloom'] .energy-edge-light {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0turn,
+    var(--energy-veil) calc(var(--energy-arc, 0.3) * 0.7turn),
+    var(--energy-veil) calc(var(--energy-arc, 0.3) * 1turn + 0.003turn),
+    transparent calc(var(--energy-arc, 0.3) * 1turn + 0.006turn)
+  );
+}
+
+/* A round mark (a point being resolved): the same bands, cut as circles. */
+.energy-edge[data-energy-shape='round'] .energy-edge-ring {
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--energy-ring-width)), #000 calc(100% - var(--energy-ring-width) + 0.5px));
+  -webkit-mask-composite: source-over;
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--energy-ring-width)), #000 calc(100% - var(--energy-ring-width) + 0.5px));
+  padding: 0;
+}
+
+/* A marked shape: its own outline is the band. `--energy-outline` is a small image of that outline, drawn
+   once; it is the quiet track and, as a mask, the only place the light shows. No frame, no bloom. */
+.energy-edge[data-energy-shape='outline'] .energy-edge-halo {
+  background: var(--energy-outline) 0 0 / 100% 100% no-repeat;
+  box-shadow: none;
+  opacity: 0.6;
+}
+
+.energy-edge[data-energy-shape='outline'] .energy-edge-ring {
+  inset: 0;
+  padding: 0;
+  -webkit-mask: var(--energy-outline) 0 0 / 100% 100% no-repeat;
+  -webkit-mask-composite: source-over;
+  mask: var(--energy-outline) 0 0 / 100% 100% no-repeat;
+}
+
+.energy-edge[data-energy-shape='outline'] .energy-edge-ring[data-energy-ring='bloom'] {
+  display: none;
+}
+
+/* A photo tile in a grid: the same light, scaled to the gap between tiles so it never reaches a neighbour. */
+.energy-edge[data-energy-size='small'] {
+  --energy-width: 2px;
+  --energy-bloom: 5px;
+  --energy-reach: 6px;
+}
+
+/* Unknown progress: a soft-tailed light with a near-white head that keeps travelling. Its length is the
+   phase, not a clock. */
+.energy-edge-light {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 160cqmax;
+  height: 160cqmax;
+  margin: -80cqmax 0 0 -80cqmax;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0turn,
+    var(--energy-b) calc(var(--energy-arc, 0.3) * 0.45turn),
+    var(--energy-a) calc(var(--energy-arc, 0.3) * 0.85turn),
+    color-mix(in srgb, var(--energy-a) 35%, #fff) calc(var(--energy-arc, 0.3) * 1turn),
+    transparent calc(var(--energy-arc, 0.3) * 1turn + 0.004turn)
+  );
+  will-change: transform;
+  animation: energy-travel var(--energy-turn) linear infinite;
+}
+
+/* The whole-photo comet: about a fifth of a turn (0.18 while reading, 0.23 while proving), so the step still
+   shows but the light never reads as a frame. The tail is `--ask-action`, the Ask hue that stays light on the
+   light theme's dark canvas too. */
+.energy-edge[data-energy-on='photo'] .energy-edge-light {
+  --energy-comet: calc((0.14 + 0.2 * var(--energy-arc)) * 1turn);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0turn,
+    color-mix(in srgb, var(--ask-action) 70%, transparent) calc(var(--energy-comet) * 0.55),
+    color-mix(in srgb, var(--ask-action) 45%, #fff) calc(var(--energy-comet) * 0.9),
+    #fff var(--energy-comet),
+    transparent calc(var(--energy-comet) + 0.004turn)
+  );
+}
+
+/* Its bloom is the head's glow only: a coral tail at low opacity over a dark surround reads as brown. */
+.energy-edge[data-energy-on='photo'] .energy-edge-ring[data-energy-ring='bloom'] .energy-edge-light {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0turn,
+    transparent calc(var(--energy-comet) * 0.6),
+    rgb(255 255 255 / 0.55) calc(var(--energy-comet) * 0.94),
+    #fff var(--energy-comet),
+    transparent calc(var(--energy-comet) + 0.004turn)
+  );
+}
+
+/* Known progress: still, hard-ended, filling clockwise from the top over a faint track; no bloom. */
+.energy-edge[data-energy-progress='known'] .energy-edge-light {
+  background: conic-gradient(
+    from 0deg,
+    var(--energy-a) calc(var(--energy-arc, 0) * 1turn),
+    var(--energy-track) 0
+  );
+  will-change: auto;
+  animation: none;
+}
+
+.energy-edge[data-energy-on='photo'][data-energy-progress='known'] .energy-edge-light {
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--ask-action) 55%, #fff) calc(var(--energy-arc, 0) * 1turn),
+    var(--energy-track) 0
+  );
+}
+
+.energy-edge[data-energy-progress='known'] .energy-edge-ring[data-energy-ring='bloom'] {
+  display: none;
+}
+
+/* The small mark beside Ask's working line: the same travelling light, 14px. Paused or held is a still grey ring. */
+.energy-mark {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, transparent 0.1turn, var(--ask) 1turn);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  will-change: transform;
+  animation: energy-travel calc(var(--energy-turn) / 2) linear infinite;
+  transition: --energy-arc var(--energy-step) var(--ease-ai-settle);
+}
+
+/* Known progress beside words (a Look run, a model download): still, filling clockwise over the grey ring. */
+.energy-mark[data-energy-progress='known'] {
+  background: conic-gradient(from 0deg, var(--ask) calc(var(--energy-arc, 0) * 1turn), var(--border-control) 0);
+  will-change: auto;
+  animation: none;
+}
+
+.energy-mark[data-energy='drained'] {
+  background: var(--border-control);
+  will-change: auto;
+  animation: none;
+}
+
+.energy-reveal {
+  animation: energy-reveal var(--energy-reveal) var(--ease-out) both;
+}
+
+/* The top-bar Ask button and the composer are lit by explicit state (`askButtonEnergy`, `askComposerEnergy`),
+   never by what happens to be in the DOM. The button is still in both lit states. */
+[data-agent-run-topbar-shortcut]:is([data-ask-button-energy='working'], [data-ask-button-energy='waiting']) {
+  border-color: var(--ask);
+  box-shadow: 0 0 12px var(--ask-glow);
+}
+
+/* While a request runs, the box it was asked in glows, still, in the photo's tone: the link to where the answer
+   lands, and the one place the photo's tone is used. The line itself stays the Ask hue, which is measured against
+   both panels; a photo's tone is not. Nothing here pulses. */
+/* The doubled attribute outranks the surface's own focus utility, which is declared later. */
+[data-ask-composer-surface][data-ask-composer-surface][data-ask-composer-energy='working'] {
+  box-shadow:
+    0 0 0 1px var(--ask),
+    0 0 20px color-mix(in srgb, var(--energy-photo-a, var(--ask)) 24%, transparent);
+}
+
+/* A draft is waiting: Keep is the one lit thing, so the focused box steps back to a neutral line. */
+[data-ask-composer-surface][data-ask-composer-surface][data-ask-composer-energy='waiting']:has(textarea:focus) {
+  box-shadow: 0 0 0 1px var(--border-control);
+}
+
+/* After Keep: one light leaves the photo for the History button, which is lit once as it lands. Both are
+   fixed overlay elements made and removed by `playEnergyDrain`; `--energy-dx/dy` is the trip, set once. */
+@keyframes energy-drain-flight {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.6);
+  }
+  15% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.9;
+    transform: translate3d(var(--energy-dx), var(--energy-dy), 0) scale(0.6);
+  }
+}
+
+/* The History button takes the light with a small give: it swells a little and settles back. */
+@keyframes energy-drain-landing {
+  from {
+    opacity: 0;
+    transform: scale(1);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(var(--energy-landing-scale, 1.08));
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.energy-drain,
+.energy-landing {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.energy-drain {
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow:
+    0 0 8px 2px color-mix(in srgb, var(--ask-action) 80%, transparent),
+    0 0 22px 5px color-mix(in srgb, var(--ask-action) 30%, transparent);
+  will-change: transform, opacity;
+  /* Leaves quickly and slows into the button, so the eye arrives with it. */
+  animation: energy-drain-flight var(--energy-drain) var(--ease-ai-settle) both;
+}
+
+.energy-landing {
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1.5px var(--ask),
+    0 0 14px var(--ask-glow);
+  opacity: 0;
+  animation: energy-drain-landing calc(var(--energy-drain) * 2.4) var(--ease-ai) calc(var(--energy-drain) * 0.85) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .energy-edge,
+  .energy-edge-light,
+  .energy-mark,
+  .energy-reveal {
+    animation: none;
+    transition: none;
+  }
+
+  /* Still ring, no fade: leaving is gone at once. */
+  .energy-edge[data-energy-leaving='true'] {
+    opacity: 0;
+  }
+
+  /* Unknown progress on a whole photo cannot travel, so the comet becomes a still, even ring. */
+  .energy-edge[data-energy-on='photo'][data-energy-progress='unknown'] .energy-edge-light {
+    background: color-mix(in srgb, var(--ask-action) 45%, #fff);
+  }
+
+  .energy-edge[data-energy-on='photo'][data-energy-progress='unknown'] .energy-edge-ring[data-energy-ring='bloom'] {
+    display: none;
+  }
+
+  .energy-landing {
+    --energy-landing-scale: 1;
+  }
+
+  /* No flight; the History button is still lit once, without a delay. */
+  .energy-drain {
+    display: none;
+  }
+
+  .energy-landing {
+    animation-delay: 0ms;
+  }
+}
+
+@media (forced-colors: active) {
+  .energy-edge-halo {
+    box-shadow: none;
+    outline: 1px solid Highlight;
+  }
+
+  .energy-edge-ring,
+  .energy-mark,
+  .energy-drain {
+    display: none;
+  }
+}

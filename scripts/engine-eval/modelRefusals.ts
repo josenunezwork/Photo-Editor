@@ -6,7 +6,7 @@ export type EvalModelRefusal = 'quota' | 'transient' | 'refused';
 
 export function classifyEvalModelRefusal(error: unknown): EvalModelRefusal | null {
   if (error instanceof GeneralImageModelTurnError) {
-    if (error.refusalCause === 'provider-rate-limited') return 'quota';
+    if (error.refusalCause === 'provider-rate-limited' || error.refusalCause === 'provider-quota') return 'quota';
     if (error.reason !== 'provider-refused' && error.reason !== 'model-provider-unavailable') return null;
     if (error.refusalCause === 'provider-unavailable' || error.refusalCause === 'turn-deadline'
       || error.reason === 'model-provider-unavailable') return 'transient';

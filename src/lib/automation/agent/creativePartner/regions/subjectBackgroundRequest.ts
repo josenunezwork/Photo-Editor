@@ -2,6 +2,7 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1, CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
+import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import {
   readBackgroundReplacementRequestV1,
   readFloorShadowRequestV1,
@@ -53,7 +54,9 @@ export function readSubjectBackgroundRequest(
   options?: Readonly<{ studioLightBackground?: boolean; nearWhiteBackground?: boolean }>,
 ): readonly SubjectBackgroundRequest[] | null {
   if (origin !== 'local' || typeof wording !== 'string' || wording.length > 2000) return null;
-  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
+  // “The background behind it” is the background: the subject it sits behind is the subject or the marked area.
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text)
+    .replace(/\b(background|backdrop) (?:behind|around) (?:it|this|that|them)\b/u, '$1');
   const recolor = readSubjectRecolor(text);
   if (recolor) return Object.freeze([{ target: 'subject', operations: [], recolor }]);
   // Face words name the face target below; "the face" is not the whole subject.
@@ -318,5 +321,7 @@ export function interpretSubjectBackgroundRequestV1(
   });
   const graph = parseCreativeAssignmentGraphV1({ ...request.graph, regions: activeRegions, operations, ...(ordered ? { operationOrder: 'request' } : {}) });
   const brief = parseCreativeAssignmentBriefV1({ ...request.brief, clauses: consolidatedClauses });
-  return graph && brief ? { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted } : { code: 'refused', reason: 'capacity' };
+  if (graph && brief) return { code: 'interpreted', graph, brief, submittedClauseIds: boundedSubmitted };
+  const reason = creativeAssignmentParseRefusalV1({ operations, regions: activeRegions, clauses: consolidatedClauses });
+  return { code: 'refused', reason: recordCreativeAssignmentRefusalV1('subject-background-plan', reason) };
 }

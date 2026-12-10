@@ -19,7 +19,7 @@ vi.mock('@/lib/automation/generalImage/areaEdit', async (importOriginal) => {
 
 const { ensureFeatheredAreaMask } = await import('@/lib/automation/generalImage/areaEdit');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
-const { resetAskAreaState, resolveActiveAskArea, selectionWashMask, useActiveAskArea } = await import('./askAreaState');
+const { askAreaClearedBySize, hasMarkedAskAreaBefore, resetMarkedAskAreaMemory, rebindAskMarkedAreaAfterKeep, rebindAskMarkedAreaAfterUndo, resetAskAreaState, resolveActiveAskArea, selectionWashMask, setAskMarkedArea, useActiveAskArea } = await import('./askAreaState');
 
 // Larger than the overlay's display-size wash, so a photo-size feather is distinguishable from the wash's.
 const W = 2000;
@@ -104,5 +104,53 @@ describe('Ask area from an editor selection', () => {
     } finally {
       workspace.remove();
     }
+  });
+});
+
+describe('Ask mark after an Undo of a Keep', () => {
+  const marked = () => {
+    const mask = new Float32Array(16 * 8);
+    mask.fill(1, 0, 40);
+    return mask;
+  };
+  const photo = (revision: number) => ({ id: 'photo', revision, width: 16, height: 8, selection: null });
+
+  it('comes back on the restored photo only while it is the very mask the Keep used', () => {
+    const mask = marked();
+    setAskMarkedArea({ documentId: 'photo', revision: 4, width: 16, height: 8 }, mask);
+    rebindAskMarkedAreaAfterKeep(photo(4), photo(5));
+    expect(rebindAskMarkedAreaAfterUndo(mask, photo(4))).toBe(true);
+    expect(resolveActiveAskArea(photo(4)).featheredMask).toBe(mask);
+    // Redrawn since the Keep: the person moved on, so the restored photo keeps their new mark and no draft returns.
+    const redrawn = marked();
+    setAskMarkedArea({ documentId: 'photo', revision: 5, width: 16, height: 8 }, redrawn);
+    expect(rebindAskMarkedAreaAfterUndo(mask, photo(4))).toBe(false);
+    // Cleared since the Keep.
+    resetAskAreaState();
+    expect(rebindAskMarkedAreaAfterUndo(mask, photo(4))).toBe(false);
+  });
+});
+
+describe('Ask mark across edits', () => {
+  const photo = (revision: number, width = 16) => ({ id: 'photo', revision, width, height: 8, selection: null });
+  beforeEach(() => { resetAskAreaState(); resetMarkedAskAreaMemory(); });
+
+  it('survives a new revision of the same size and is reported cleared when the size changes', () => {
+    const mask = new Float32Array(16 * 8);
+    mask.fill(1, 0, 40);
+    setAskMarkedArea({ documentId: 'photo', revision: 1, width: 16, height: 8 }, mask);
+    expect(resolveActiveAskArea(photo(7)).featheredMask).toBe(mask);
+    expect(askAreaClearedBySize(photo(7))).toBe(false);
+    expect(resolveActiveAskArea(photo(8, 12)).hasArea).toBe(false);
+    expect(askAreaClearedBySize(photo(8, 12))).toBe(true);
+  });
+
+  it('remembers the first mark for the first-run hint', () => {
+    expect(hasMarkedAskAreaBefore()).toBe(false);
+    const mask = new Float32Array(16 * 8);
+    mask.fill(1, 0, 40);
+    setAskMarkedArea({ documentId: 'photo', revision: 1, width: 16, height: 8 }, mask);
+    expect(hasMarkedAskAreaBefore()).toBe(true);
+    expect(localStorage.getItem('gimpshop.askArea.markedOnce')).toBe('1');
   });
 });

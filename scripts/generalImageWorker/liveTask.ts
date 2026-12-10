@@ -7,38 +7,52 @@
  * seeing what a planner actually does with a change to the harness.
  *
  *   npm run automation:image-worker:live-task -- --allow-live --image <photo.png> --goal "..." --out <directory> \
- *     --planner-provider codex-cli [--mask mask.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
+ *     --planner-provider codex-cli [--mask mask.png] [--reference graphic.png] [--toolkit-image <tag>] [--sam31-python ... --sam31-checkpoint ... --sam31-code-root ...]
  *     [--image-provider gemini --image-cost-micros <per call> --max-image-cost-micros <per task>]
+ *     [--no-paid-graphic-print]   (with --reference and an image provider, a placed graphic is offered to the paid print: up to two calls)
  *
  * The receipt retains reservations and actual image charges with their reported provider usage
  * and when each step happened, in seconds since the task started. `timeline.json` beside it times every model call
  * (role, route, model, tokens), provider request, worker route, segmentation call and Docker command, and the idle
  * gaps between them, in milliseconds since the task started. `paid-responses/` keeps each paid return's raw bytes, the
- * planes its checks read and every check's measurement (`checks-*.json`).
+ * planes its checks read and every check's measurement (`checks-*.json`). `runs/live-task.json` with `runs/live-task/`
+ * is the replay capture (turn programs, mattes, atlas metadata, rank picks, source and result): the same layout a
+ * scored run leaves, so the frozen solver can replay the task later with no model call. Held-out paths get no capture.
  *
  * `--port <n>` serves this process's worker on another port, so a live task can run beside a running engine on 48732:
  * the editor's client only pairs with 48732, so the tool's own requests are redirected, and its containers carry their
  * own label so neither worker reconciles the other's away.
  */
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { boundGeneralImageReferencePixels, GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
+import { describePendingPaidAction } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { declaredExtraPaidSlots, turnMaySendGraphicPrint } from '@/lib/automation/generalImage/paidTurnCalls';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { isRecord } from '@/lib/guards';
+import {
+  assertCaptureDevelopmentPath, createFrozenReplayRecorder, engineRevisionStamp, layerProgramContractDigest,
+  LIVE_TASK_CAPTURE_RUN_KEY, writeLiveTaskReplayCapture, type FrozenReplayRecorder,
+} from '../engine-eval/frozenCapture';
+import { captureCliModelTurns, createAgyDiagnosticInbox, type LiveModelOutput } from './liveTaskModelOutputs';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImagePlannerUsesCli, type GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { TOOLKIT_INSPECT_FORMAT, parseToolkitInspect } from './toolkitInspect';
 import { createQualificationCanvasStub } from './qualification/harness';
 import { Sam31Runner } from './sam31Runner';
+import { LamaNativeRunner, lamaNativeConfiguration, type LamaNativeConfiguration } from './lamaNativeRunner';
 import { createGeneralImageWorkerService } from './service';
 
 const ORIGIN = 'http://127.0.0.1:5173';
@@ -48,6 +62,12 @@ const exec = promisify(execFile);
 
 export interface LiveTaskOptions {
   readonly image: string; readonly mask: string | null; readonly goal: string; readonly out: string;
+  /** A graphic the person attached and ticked for sending (a logo to place); null when the task has none. */
+  readonly reference: string | null;
+  /** The paid graphic print is on unless `--no-paid-graphic-print` is given; the older `--paid-graphic-print` is accepted and changes nothing. */
+  readonly paidGraphicPrint: boolean;
+  /** `--marked-area`: the mask is an area the person marked, as when the editor starts the task beside one. */
+  readonly markedArea: boolean;
   readonly dockerSocket: string; readonly toolkitImage: string | null; readonly maxModelCostMicros: number;
   /** The task's image-service allowance; 0 (the default) means the task never asks the image service. */
   readonly maxImageCostMicros: number;
@@ -55,6 +75,8 @@ export interface LiveTaskOptions {
   /** The port this process's worker listens on; 48732 unless a running engine already holds it. */
   readonly port: number;
   readonly prewarmPhoto: boolean;
+  /** Big LaMa on MPS for inpaint:lama tiles (`--lama-python`, `--lama-weights`); null runs every tile in the sandbox. */
+  readonly lamaNative: LamaNativeConfiguration | null;
 }
 
 /** Parses this tool's own flags; the launcher's planner and image flags are read from the same argument list separately. */
@@ -64,9 +86,9 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
     const next = args[at + 1]; if (!next || next.startsWith('--')) throw new Error(`Invalid ${name} value.`); return next;
   };
   if (!args.includes('--allow-live')) throw new Error('A live task calls a real model: pass --allow-live.');
-  const image = value('--image'), goal = value('--goal'), out = value('--out'), mask = value('--mask');
+  const image = value('--image'), goal = value('--goal'), out = value('--out'), mask = value('--mask'), reference = value('--reference');
   if (!image || !goal || !out) throw new Error('A live task needs --image <png>, --goal <text> and --out <directory>.');
-  for (const [name, path] of [['--image', image], ['--out', out], ['--mask', mask]] as const) if (path !== null && !isAbsolute(path)) throw new Error(`${name} must be an absolute path.`);
+  for (const [name, path] of [['--image', image], ['--out', out], ['--mask', mask], ['--reference', reference]] as const) if (path !== null && !isAbsolute(path)) throw new Error(`${name} must be an absolute path.`);
   if (goal.trim().length === 0 || goal.length > 4000) throw new Error('--goal must be 1 to 4000 characters.');
   const cost = value('--max-model-cost-micros'), maxModelCostMicros = cost === null ? 1_260_000 : Number(cost);
   if (!Number.isSafeInteger(maxModelCostMicros) || maxModelCostMicros < 1000 || maxModelCostMicros > 20_000_000) throw new Error('Invalid --max-model-cost-micros value.');
@@ -77,8 +99,34 @@ export function liveTaskOptions(args: readonly string[]): LiveTaskOptions {
   const portValue = value('--port'), port = portValue === null ? WORKER_PORT : Number(portValue);
   if (!Number.isSafeInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid --port value.');
   return Object.freeze({
-    image, mask, goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
+    image, mask, reference, paidGraphicPrint: !args.includes('--no-paid-graphic-print'), markedArea: args.includes('--marked-area'), goal, out, port, prewarmPhoto: args.includes('--prewarm-photo'), dockerSocket: value('--docker-socket') ?? DEFAULT_SOCKET, toolkitImage: value('--toolkit-image'), maxModelCostMicros, maxImageCostMicros,
     sam31: sam.every(Boolean) ? Object.freeze({ python: sam[0]!, checkpoint: sam[1]!, codeRoot: sam[2]! }) : null,
+    lamaNative: lamaNativeConfiguration(value),
+  });
+}
+
+/** The live task runs with the near-miss second call on (its own slot, within --max-image-cost); the product UI leaves it off. */
+export const LIVE_TASK_NEAR_MISS = 'auto' as const;
+
+/**
+ * What the paid control beside Start shows for this request, by the rule the panel uses, for the receipt: one image,
+ * its tries and the most they hold. Null without an image allowance, and for a marked-area run: there the panel
+ * shows the smaller regional hold of the worker's own service, which this tool does not read, so it records no line
+ * instead of one the panel would not have shown.
+ */
+export function liveTaskPaidShownBeforeStart(
+  options: Pick<LiveTaskOptions, 'maxImageCostMicros' | 'paidGraphicPrint' | 'markedArea'>,
+  planner: Pick<GeneralImageLauncherBackendConfiguration, 'imageCost'>,
+  startInput: Parameters<typeof turnMaySendGraphicPrint>[0],
+  view: GeneralImageTaskView | null,
+) {
+  if (planner.imageCost === null || options.maxImageCostMicros <= 0 || options.markedArea) return null;
+  return describePendingPaidAction({
+    entry: 'start', allowImageServices: true, perImageMicros: planner.imageCost, maxCallHoldMicros: planner.imageCost, view, remainingAllowanceMicros: options.maxImageCostMicros,
+    // The live task's controller declares the near-miss slot for its Start turn (LIVE_TASK_NEAR_MISS), so the line
+    // recorded as shown includes it, as the turn it plans does.
+    startExtraSlots: declaredExtraPaidSlots({ graphicPrintRetry: options.paidGraphicPrint && turnMaySendGraphicPrint(startInput),
+      nearMissRefine: LIVE_TASK_NEAR_MISS === 'auto' }),
   });
 }
 
@@ -90,6 +138,26 @@ export function liveTaskImageServiceCheck(options: Pick<LiveTaskOptions, 'maxIma
 
 /** The raw provider outputs of a live task live under its own receipt directory, never in the repository. */
 export function liveTaskPaidArchive(out: string): string { return join(out, 'paid-responses'); }
+
+/**
+ * The recorder for this task's replay capture, or null with the reason when the photo or the receipt directory is
+ * held-out data (by name or through a symlink): such a task runs as usual and leaves no capture.
+ */
+export async function liveTaskReplayRecorder(
+  options: Pick<LiveTaskOptions, 'image' | 'out'>, source: Readonly<{ width: number; height: number; rgba: Uint8Array }>,
+): Promise<Readonly<{ recorder: FrozenReplayRecorder; refused: null } | { recorder: null; refused: string }>> {
+  try {
+    await assertCaptureDevelopmentPath(options.image);
+    await assertCaptureDevelopmentPath(options.out);
+  } catch (error) { return { recorder: null, refused: error instanceof Error ? error.message : 'refused' }; }
+  return {
+    refused: null,
+    recorder: createFrozenReplayRecorder({
+      runKey: LIVE_TASK_CAPTURE_RUN_KEY, workingWidth: source.width, workingHeight: source.height,
+      workingSourceSha256: createHash('sha256').update(source.rgba).digest('hex'),
+    }),
+  };
+}
 
 /** Private ports reconcile only their own containers; the default port retains the normal worker namespace. */
 export function liveTaskWorkerNamespace(port: number): string | undefined { return port === WORKER_PORT ? undefined : `live-task-${String(port)}`; }
@@ -113,7 +181,7 @@ export function refusedRequest(body: unknown): unknown {
   } catch { return null; }
 }
 
-export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
+export interface LiveTimelineEvent { readonly kind: 'model-turn' | 'provider' | 'worker' | 'sam' | 'docker' | 'experiment' | 'lama-native'; readonly startMs: number; readonly endMs: number; readonly [detail: string]: unknown }
 
 export function rebaseLiveTimelineEvent(event: LiveTimelineEvent, offsetMs: number): LiveTimelineEvent {
   return { ...event, startMs: event.startMs - offsetMs, endMs: event.endMs - offsetMs, ...(typeof event.headersMs === 'number' ? { headersMs: event.headersMs - offsetMs } : {}) };
@@ -165,11 +233,28 @@ async function pngAsset(path: string, id: 'source' | 'mask'): Promise<GeneralIma
   return { id, name: id === 'source' ? 'Photo' : 'Mask', role: id, ...encoded };
 }
 
+/** The attached graphic as the app would hold it: bounded to the reference limits, alpha kept. */
+async function referenceAsset(path: string): Promise<GeneralImageAsset> {
+  const pixels = await decodePngPixels(new Uint8Array(await readFile(path)));
+  const bounded = boundGeneralImageReferencePixels(pixels.width, pixels.height, pixels.data);
+  if (!bounded) throw new Error(`${path} could not be read as a reference image.`);
+  return { id: 'reference-1', name: basename(path), role: 'reference', ...bounded };
+}
+
+const POINT_LIMIT = 8;
+const boundedPoints = (value: unknown): [number, number][] => Array.isArray(value)
+  ? value.slice(0, POINT_LIMIT).flatMap(point => Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number' ? [[point[0], point[1]] as [number, number]] : [])
+  : [];
+function boundedPointPrompt(prompt: Record<string, unknown>): { foreground: [number, number][]; background: [number, number][]; box: Record<string, number> | null } {
+  const box = isRecord(prompt.box) ? Object.fromEntries(['left', 'top', 'right', 'bottom'].flatMap(key => typeof prompt.box![key as never] === 'number' ? [[key, prompt.box![key as never] as number]] : [])) : null;
+  return { foreground: boundedPoints(prompt.foreground), background: boundedPoints(prompt.background), box };
+}
+
 /**
  * What grounding saw, kept beside the receipt: each scene text query with its masks (PNG per mask, box and score),
  * and each image the paid provider returned. A missed target otherwise leaves no trace of which step dropped it.
  */
-async function keepGroundingEvidence(
+export async function keepGroundingEvidence(
   out: string, route: string, body: unknown, text: string, diagnostics: { evidence: unknown[]; images: number },
 ): Promise<void> {
   try {
@@ -196,7 +281,9 @@ async function keepGroundingEvidence(
         await writeFile(join(out, file), encodeRgba8Png({ width, height, data: rgba }));
         masks.push({ file, score: mask.score, label: mask.label ?? null, unreliable: mask.unreliable === true, area, box: area ? { left, top, right, bottom } : null });
       }
-      diagnostics.evidence.push({ index, kind: asked.kind, text: asked.text ?? null, box: asked.box ?? null, masks });
+      // A points query is kept with its clicks and label (numbers and a short label only), so a miss can be read against what was aimed at.
+      const clicks = asked.kind === 'segment-points' && isRecord(asked.prompt) ? { prompt: boundedPointPrompt(asked.prompt), label: typeof asked.label === 'string' ? asked.label.slice(0, 160) : null } : {};
+      diagnostics.evidence.push({ index, kind: asked.kind, text: asked.text ?? null, box: asked.box ?? null, ...clicks, masks });
       return;
     }
     if (!route.startsWith('/v1beta/') || !text.includes('"data"')) return;
@@ -230,7 +317,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   if (!generalImagePlannerUsesCli(planner.plannerProvider) && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.GOOGLE_API_KEY) throw new Error('An API planner needs its key in the environment; a CLI planner needs none.');
   await mkdir(options.out, { recursive: true });
   // The timeline clock starts now; steps before the task (status, warmup) have negative times.
-  const timeline: LiveTimelineEvent[] = [], providerOutputs: { startMs: number; previews: string[]; text: string }[] = [];
+  const timeline: LiveTimelineEvent[] = [], providerOutputs: (LiveModelOutput | { startMs: number; previews: string[]; text: string })[] = [];
   const diagnostics = { evidence: [] as unknown[], images: 0 };
   let timelineZero = Date.now();
   const ms = (): number => Date.now() - timelineZero;
@@ -291,33 +378,58 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       return value;
     };
   }
+  const lamaNative = options.lamaNative ? new LamaNativeRunner(options.lamaNative) : undefined;
+  if (lamaNative) {
+    const inpaintTile = lamaNative.inpaintTile.bind(lamaNative);
+    lamaNative.inpaintTile = async (rgba, mask, width, height, signal) => {
+      const startMs = ms(), value = await inpaintTile(rgba, mask, width, height, signal);
+      timeline.push({ kind: 'lama-native', startMs, endMs: ms(), width, height, outcome: value.kind, ...(value.kind === 'pixels' ? { elapsedMs: Math.round(value.elapsedMs) } : { reason: value.reason }) });
+      return value;
+    };
+  }
   // Every paid return is kept beside the receipt with the planes and per-check measurements its composition read
   // (`paid-responses/call-*/`), so a refused patch can be replayed at $0. The archive refuses held-out paths.
-  const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task');
+  const agyInbox = createAgyDiagnosticInbox();
+  const backend = createGeneralImageLauncherBackend(planner, { ...process.env, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: liveTaskPaidArchive(options.out) }, 'live-task', undefined, { onAgyDiagnostic: agyInbox.push });
   const propose = backend.propose.bind(backend);
+  let plannerModel: string | null = null;
   backend.propose = async (request, signal, deadlineAt) => {
     const startMs = ms();
     try {
       const result = await propose(request, signal, deadlineAt);
+      if (request.role === 'planner') plannerModel ??= result.receipt.model;
       timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), model: result.receipt.model, reservedMicros: result.receipt.reservedMicros, usage: result.receipt.usage, decision: result.proposal.kind });
       return result;
     } catch (error) { timeline.push({ kind: 'model-turn', role: request.role, route: request.routing.route, startMs, endMs: ms(), error: error instanceof Error ? error.name : 'other' }); throw error; }
   };
+  // A CLI planner or critic makes no HTTP call to read, so its turns are captured at the backend boundary.
+  captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[], agyInbox);
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
-  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
+  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
   try {
     await service.listen();
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.
     if (sam31) { const from = Date.now(); while (sam31.snapshot().state !== 'ready' && Date.now() - from < 180_000) await new Promise(resolve => setTimeout(resolve, 500)); if (sam31.snapshot().state !== 'ready') throw new Error('Segmentation did not become ready.'); }
     // The client pairs only with 48732; the fetch above carries its requests to this worker's own port.
-    const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(`${workerOrigin}#${token}`), createQualificationCanvasStub().port, { createTaskId: () => 'live-task' });
+    // The capture only observes: model turns at the client port, mattes through the production resolver.
+    const sourceRgba = decodeGeneralImagePixels(source);
+    const capture = sourceRgba ? await liveTaskReplayRecorder(options, { width: source.width, height: source.height, rgba: sourceRgba }) : { recorder: null, refused: 'source pixels unreadable' };
+    const recorder = capture.recorder;
+    const client = createGeneralImageWorkerClient(`${workerOrigin}#${token}`);
+    const controller = createGeneralImageTaskController(recorder ? recorder.observeWorker(client) : client, createQualificationCanvasStub().port, {
+      createTaskId: () => 'live-task',
+      ...(options.paidGraphicPrint ? {} : { paidGraphicPrint: false }),
+      nearMissSecondPaid: LIVE_TASK_NEAR_MISS,
+      ...(recorder ? { onRetainedFrame: recorder.onRetainedFrame, layerProgramHooks: { resolveMatte: recorder.resolveMatte } } : {}),
+    });
     let firstCandidateSeconds: number | null = null;
     // Each distinct program the task held, with the candidate it showed: which layer source made which draft.
     const programs: unknown[] = []; let lastProgramKey = '';
     const watch = controller.subscribe(() => {
       const snapshot = controller.getSnapshot();
       if (firstCandidateSeconds === null && snapshot.candidates.length > 0) firstCandidateSeconds = at();
+      recorder?.observeView(snapshot);
       const program = snapshot.layerProgram;
       if (!program) return;
       const layers = [...program.pre, ...program.post].map(layer => layer.kind === 'patch'
@@ -332,7 +444,20 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const started = Date.now(); taskStartedAt = started;
     for (const event of timeline) Object.assign(event, rebaseLiveTimelineEvent(event, started - timelineZero));
     timelineZero = started;
-    await controller.start({ goal: options.goal, assets: mask ? [source, mask] : [source], binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros });
+    const reference = options.reference ? await referenceAsset(options.reference) : null;
+    const startInput: Parameters<typeof controller.start>[0] = { goal: options.goal, assets: [source, ...(mask ? [mask] : []), ...(reference ? [reference] : [])], ...(mask && options.markedArea ? { areaEdit: true, areaOrigin: 'person' as const } : {}),
+      ...(reference ? { approvedImageReferences: [{ assetId: reference.id, purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true as const }] } : {}), binding: { documentId: 'live-task', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: options.maxImageCostMicros, maxModelCostMicros: options.maxModelCostMicros };
+    const paidShownBeforeStart = liveTaskPaidShownBeforeStart(options, planner, startInput, controller.getSnapshot());
+    if (paidShownBeforeStart) console.log(`[live-task] shown before start: ${JSON.stringify(paidShownBeforeStart)}`);
+    await controller.start(startInput);
+    // A marked-area run whose edit must send the whole photo stops to ask under the larger hold. Here the hold the
+    // operator agreed to is --image-cost-micros on the command line, so the run records the stop and answers yes.
+    // It can only happen with --marked-area.
+    const paused = controller.getSnapshot();
+    if (paused.phase === 'needs-input' && paused.question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline) {
+      console.log(`[live-task] ${PIXEL_LOCK_COPY.wholePhotoHoldHeadline}: answering "${PIXEL_LOCK_COPY.wholePhotoHoldOption}" (held ${String(paused.imageHeldMicros)}, sent 0 so far)`);
+      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+    }
     watch();
     const view = controller.getSnapshot();
     const delivered = view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
@@ -343,9 +468,26 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     }
     const bytes = delivered ? decodeGeneralImagePixels(delivered.pixels) : null;
     if (delivered && bytes) await writeFile(join(options.out, 'result.png'), encodeRgba8Png({ width: delivered.pixels.width, height: delivered.pixels.height, data: bytes }));
+    // A capture fault never fails the task: the receipt says why there is none.
+    let replayCapture: string | null = null, replayCaptureSkipped: string | null = capture.refused;
+    if (recorder && sourceRgba) {
+      try {
+        replayCapture = await writeLiveTaskReplayCapture({
+          out: options.out, recorder, view, goal: options.goal, deliveredPixels: delivered?.pixels ?? null,
+          source: { width: source.width, height: source.height, data: sourceRgba },
+          result: delivered && bytes ? { width: delivered.pixels.width, height: delivered.pixels.height, data: bytes } : null,
+          plannerProvider: planner.plannerProvider, plannerModel, engineRevision: await engineRevisionStamp(),
+          contractDigest: layerProgramContractDigest(GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION), capturedAt: new Date().toISOString(),
+        });
+        if (!replayCapture) replayCaptureSkipped = 'the task held no LayerProgram';
+      } catch (error) { replayCaptureSkipped = error instanceof Error ? error.message : 'capture failed'; }
+    }
     const receipt = {
+      replayCapture, replayCaptureSkipped,
+      // Which runner made LaMa tiles: native (MPS child, with its tile counts and peak memory) or the sandbox.
+      lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
       plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
-      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
+      modelCalls: view.modelCalls, ...liveTaskSpend(view, options), paidShownBeforeStart, journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,
       diagnostics: { regionalRepairTrace: view.regionalRepairTrace ?? null, programAttempts: view.layerProgram?.attempts ?? null, workerSourceOutcomes: view.workerSourceOutcomes ?? null, fringeGrowth: view.fringeGrowth ?? null, failureCause: (view as { failureCause?: unknown }).failureCause ?? null, imageRouteAvailable: controller.imageRouteAvailable?.() ?? null },
@@ -360,7 +502,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     controller.dispose();
   } finally {
     globalThis.fetch = original;
-    await service.close(); await runner.drain(); await sam31?.close().catch(() => undefined);
+    await service.close(); await runner.drain(); await sam31?.close().catch(() => undefined); await lamaNative?.close().catch(() => undefined);
   }
 }
 

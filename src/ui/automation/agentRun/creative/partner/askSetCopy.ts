@@ -32,6 +32,23 @@ export const ASK_SET_COPY = {
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
 };
 
+/** Count first, then the project name; a blank name drops the separator instead of leaving a dangling dot. */
+function withProject(count: string, projectName: string): string {
+  const name = projectName.trim();
+  return name ? `${count} · ${name}` : count;
+}
+
+/**
+ * The Ask header's scope line for a set: count first, then the project, so the part that matters survives the
+ * truncation at 1280 px. `title` is the hover line, which names the whole set as "your photos".
+ */
+export const ASK_SET_HEADER_COPY = {
+  project: (projectName: string, count: number) => withProject(countNoun(count, 'photo'), projectName),
+  selection: (projectName: string, count: number) => withProject(countNoun(count, 'selected photo'), projectName),
+  openTabs: (count: number) => countNoun(count, 'open photo'),
+  title: (scope: string) => `${scope.replace(/[.!?…]+$/u, '')}. Ask for an edit across your photos.`,
+};
+
 function keepAllOutcome(count: number): string {
   return count ? `Keep All initially included ${countNoun(count, 'photo')}.` : 'No drafts were initially checked for Keep All.';
 }
@@ -85,6 +102,7 @@ export const ASK_SET_REVIEW_COPY = {
   scenePhotoBadge: 'Scene Photo',
   chosenProductBadge: 'Chosen Product',
   noteChooseProduct: 'Point to the product to prepare its cutout.',
+  noteChooseProductFace: 'This photo may show a person or pet. If it’s a product, point to it to prepare its cutout.',
   noteScenePhoto: 'No product was isolated. The original is shown. Skip this photo to leave it as-is.',
   keepChosenProduct: 'Keep Chosen Product',
   keepAfterEdgeCheck: 'Keep After Edge Check',
@@ -97,6 +115,8 @@ export const ASK_SET_REVIEW_COPY = {
   referenceBadge: 'Reference',
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name} in Keep All`,
   notePreparing: 'Measuring photo…',
+  noteStoppedDraft: 'Stopped before this draft was finished. Retry to finish it.',
+  noteStoppedNoRetry: 'Stopped before this photo was prepared.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
   noteMatteUncertain: 'Check the edges against the original before keeping.',
   noteMoreThanOneProduct: 'Needs a check: more than one product',
@@ -162,6 +182,14 @@ export const ASK_SET_REVIEW_COPY = {
   engineAnswerLabel: 'Answer for this photo',
   engineSendAnswer: 'Send Answer',
   engineAllowanceExhausted: 'The remaining allowance cannot cover the next photo.',
+  noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the engine didn’t start on it.',
+  noteEngineStartFailed: 'The engine couldn’t start on this photo.',
+  noteWaitingForEngine: 'Waiting for the image engine. Run it above to send this photo.',
+  retryOne: 'Retry',
+  retryLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name} with the image engine`,
+  retryPrepLabel: (ordinal: number, name: string) => `Retry #${ordinal} ${name}`,
+  sendToEngine: 'Send to Engine',
+  sendToEngineLabel: (ordinal: number, name: string) => `Send #${ordinal} ${name} to the image engine`,
   engineBatchUnavailable: 'The image engine is unavailable for this set. Check its connection and try again.',
   replyNeedsEngine: 'These photos need the image engine. Review the options in the set.',
   enginePreparingDrafts: 'Preparing drafts with the image engine…',
@@ -191,6 +219,10 @@ export const ASK_SET_REVIEW_COPY = {
   replyAreaOnOnePhoto: 'Open a photo and mark an area to edit just that part. Your set drafts are still ready.',
   replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
   replyKeepUnavailable: 'Choose the ready drafts to keep in the set review.',
+  replyNewSetPreparing: 'The new set is being prepared. Send that again once it shows.',
+  replyChangeInProgress: 'The change in progress has to finish first. Send that again once it’s done.',
+  replyNotUpdated: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} couldn’t be updated. Use Retry on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${ordinals.map(n => `#${n}`).join(', ')} (${words}).`,
   replyKeptUnchanged: (ordinals: readonly number[]) =>
@@ -199,6 +231,11 @@ export const ASK_SET_REVIEW_COPY = {
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
     `Included ${ordinals.map(n => `#${n}`).join(', ')} in Keep All.`,
+  replyNothingToUndo: 'There was nothing to undo.',
+  replyRequeuedTiles: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Run the image engine to send ${ordinals.length === 1 ? 'it' : 'them'}.`,
+  replySkippedForEngine: (ordinals: readonly number[]) =>
+    `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} skipped and waiting for the image engine, so the words weren’t applied. Include ${ordinals.length === 1 ? 'it' : 'them'} to put ${ordinals.length === 1 ? 'it' : 'them'} back in the engine queue.`,
   replyUndoneTiles: (ordinals: readonly number[]) =>
     `Reverted ${ordinals.map(n => `#${n}`).join(', ')} only.`,
   replyClarifyOnce: (phrase: string, candidates: readonly number[], total: number) => {
@@ -253,3 +290,31 @@ export const ASK_SET_START_COPY = {
   morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
   consistentMinimum: 'Select at least three photos to try a look on samples before applying it to the set.',
 };
+
+/**
+ * The words the set engine runs on: the set's engine step, or, for photos the person sent to the engine one
+ * by one, the whole request. Null when nothing is waiting for the engine and the request has no engine step.
+ */
+export function askSetEngineWords(
+  intent: { readonly engineStepWords: string | null; readonly originalText: string },
+  tiles: readonly { readonly status: string; readonly skipped: boolean; readonly engineTaskOpen?: boolean }[],
+): string | null {
+  if (intent.engineStepWords) return intent.engineStepWords;
+  // A photo whose task an earlier run left open is not waiting for a new run.
+  return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && !tile.engineTaskOpen) ? intent.originalText.trim() || null : null;
+}
+
+/**
+ * A photo pointing cannot fix (no product isolated on a busy background) that the person may send to the engine.
+ * A photo flagged as showing a person is never offered: the set left it out for that reason.
+ */
+export function isSendableToEngine(tile: {
+  readonly status: string;
+  readonly subjectReview?: string | null;
+  readonly pointRepairable?: boolean;
+  readonly isReferenceSource: boolean;
+  readonly hasFace: boolean;
+}): boolean {
+  return tile.status === 'ready' && tile.subjectReview === 'scene-photo' && !tile.pointRepairable
+    && !tile.isReferenceSource && !tile.hasFace;
+}

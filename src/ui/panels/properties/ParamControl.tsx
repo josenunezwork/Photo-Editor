@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
@@ -40,7 +40,22 @@ interface ParamControlProps {
   spec: ParamSpec;
 }
 
-export function ParamControl({ createGesture, histogram, node, setParam, spec, openColorReview, isComposing }: ParamControlProps) {
+/**
+ * A control reads only `node.id` and its own `node.params[spec.name]`, so a drag tick on a
+ * sibling parameter (a new node object with one changed value) does not re-render it. Every
+ * other prop is compared by identity; callers pass stable callbacks to get the skip.
+ */
+function sameParamControlProps(previous: ParamControlProps, next: ParamControlProps): boolean {
+  return previous.spec === next.spec && previous.histogram === next.histogram
+    && previous.createGesture === next.createGesture && previous.setParam === next.setParam
+    && previous.openColorReview === next.openColorReview && previous.isComposing === next.isComposing
+    && previous.node.id === next.node.id
+    && Object.is(previous.node.params[previous.spec.name], next.node.params[next.spec.name]);
+}
+
+export const ParamControl = memo(ParamControlView, sameParamControlProps);
+
+function ParamControlView({ createGesture, histogram, node, setParam, spec, openColorReview, isComposing }: ParamControlProps) {
   const value = node.params[spec.name];
 
   if (spec.kind === 'choice') {

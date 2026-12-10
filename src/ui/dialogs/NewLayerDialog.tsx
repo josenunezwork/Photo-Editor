@@ -1,12 +1,9 @@
 import { useRef } from 'react';
 
-import { DialogButtons, Dialog, Select } from '@/ui/primitives';
-import { newLayerSetupSummary } from '@/lib/layer/layerMeta';
+import { DialogButtons, Dialog, ToggleGroup } from '@/ui/primitives';
 import type { LayerFill } from '@/model/EditorValueTypes';
 
 export function NewLayerDialog({
-  documentHeight,
-  documentWidth,
   fill,
   name,
   onFillChange,
@@ -26,7 +23,6 @@ export function NewLayerDialog({
   open: boolean;
 }) {
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const setupSummary = newLayerSetupSummary(name, fill, documentWidth, documentHeight);
 
   return (
     <Dialog initialFocusRef={nameInputRef} open={open} onOpenChange={onOpenChange} title="New Layer">
@@ -49,29 +45,26 @@ export function NewLayerDialog({
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
           <span className="text-[11px] text-muted">Fill</span>
-          <Select
+          <ToggleGroup
+            coarse="floor"
+            items={[
+              { label: 'Transparent', value: 'transparent' },
+              { label: 'White', value: 'white' },
+              { label: 'Foreground', value: 'foreground' },
+              { label: 'Background', value: 'background' },
+            ]}
             label="Layer fill"
-            onChange={(value) => {
+            onValueChange={(value) => {
               if (value === 'white' || value === 'foreground' || value === 'background') {
                 onFillChange(value);
               } else {
                 onFillChange('transparent');
               }
             }}
-            options={[
-              { value: 'transparent', label: 'Transparent' },
-              { value: 'white', label: 'White' },
-              { value: 'foreground', label: 'Foreground' },
-              { value: 'background', label: 'Background' },
-            ]}
             value={fill}
           />
         </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">New layer</div>
-          <div className="numeric text-primary">{setupSummary}</div>
-        </div>
-        <DialogButtons actionLabel="Create" onCancel={() => onOpenChange(false)} />
+        <DialogButtons actionLabel="Create Layer" onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>
   );

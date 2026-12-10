@@ -42,7 +42,7 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
-import { hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
+import { decodeForeignImageOffThread, hasForeignImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -52,8 +52,12 @@ import {
   isUntouchedImportSnapshot,
   normalizeExactFileName,
   proveDuplicateStoredCopy,
+  reconcileHandleLayerCount,
+  reconcileSidewaysRecord,
   SOURCE_BYTE_HASH_PATTERN,
   type ExistingPhotoCandidateIndex,
+  type HandleLayerCountFix,
+  type SidewaysRecordFix,
 } from './bulkIngestDuplicates';
 import {
   classifyFileName,
@@ -70,6 +74,7 @@ import {
   discardFreshProjectDocumentSnapshotV1,
   saveProjectDocumentSnapshotAtIdV1,
   type AuthoritativeSavedProjectDocumentSnapshot,
+  type ProjectSnapshotHashScope,
 } from './projectDocuments';
 import { isValidImportedSourceFilename } from './projectPhotoHead';
 import { pixelsToLibraryThumbnail } from './thumbnailSizing';
@@ -115,6 +120,10 @@ export interface IngestDeps {
   createDecodeSession?: () => { decode: ImageWorkerDecoder; dispose: () => void };
   /** How many photos are read at once; defaults to {@link ingestReadConcurrency}. */
   readConcurrency?: number;
+  /** Sets upright a record proven a duplicate but stored sideways; defaults to {@link reconcileSidewaysRecord}. */
+  reconcileSidewaysRecord?: (projectId: string, fix: SidewaysRecordFix, thumbnail: string | null) => Promise<void>;
+  /** Records the real layer count on a linked layered-TIFF row proven a duplicate; defaults to {@link reconcileHandleLayerCount}. */
+  reconcileHandleLayerCount?: (projectId: string, fix: HandleLayerCountFix) => Promise<void>;
 }
 
 /**
@@ -137,8 +146,11 @@ export function ingestReadConcurrency(): number {
 export const INGEST_WRITE_BATCH = 25;
 
 export interface IngestOptions {
-  /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
-  onProgress?: (done: number, total: number) => void;
+  /**
+   * Fired after each file (added or skipped) so the caller can drive a progress bar. `added` is false
+   * when that file (the `done`-th, in input order) was skipped or was already in the project.
+   */
+  onProgress?: (done: number, total: number, added: boolean) => void;
   /** Aborts the batch at the next file boundary, so nothing is left half-written. */
   signal?: AbortSignal;
   /**
@@ -215,7 +227,26 @@ export async function ingestFilesToProject(
   const skipped: { name: string; reason: string }[] = [];
   const pending: PendingRef[] = [];
   const existingIndex = buildExistingPhotoCandidateIndex(opts.existingDocuments);
+  // Stored pixel hashes are listed once for the whole batch, not once per photo.
+  const hashScope: ProjectSnapshotHashScope = {};
   const readCurrentDocuments = () => (deps.readProjectDocuments ?? readCurrentProjectDocuments)(projectId);
+  // A failed correction never changes the outcome: the file is still already in the project.
+  const setUpright = async (fix: SidewaysRecordFix): Promise<void> => {
+    try {
+      const thumbnail = pixelsToLibraryThumbnail(fix.meta.thumbnailSource);
+      await (deps.reconcileSidewaysRecord ?? reconcileSidewaysRecord)(projectId, fix, thumbnail);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  // Likewise: a failed count update leaves the row as it was, and the file is still already in the project.
+  const setLayerCount = async (fix: HandleLayerCountFix): Promise<void> => {
+    try {
+      await (deps.reconcileHandleLayerCount ?? reconcileHandleLayerCount)(projectId, fix);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
   let added = 0;
   let alreadyInProject = 0;
   let stopped = false;
@@ -297,7 +328,7 @@ export async function ingestFilesToProject(
   const pool = createOrderedReadPool<IngestOutcome>(
     total,
     poolSize,
-    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode),
+    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope, setUpright, setLayerCount),
     () => opts.signal?.aborted === true,
   );
   let consumed = 0;
@@ -317,6 +348,7 @@ export async function ingestFilesToProject(
         break;
       }
 
+      let kept = false;
       if ('error' in settled) {
         const full = await storageFullSentence(settled.error, deps, source.file.size);
         if (full) {
@@ -333,21 +365,23 @@ export async function ingestFilesToProject(
           alreadyInProject += 1;
         } else {
           // A later file can finish reading before an earlier one. Rows are stored in input order, so
-          // a date stamped by this batch never precedes the row before it; a date the source carries
-          // (a project archive's) is kept as it is.
+          // a date stamped by this batch always follows the row before it, even within one millisecond,
+          // and "newest first" is exactly the reverse of input order; a date the source carries (a
+          // project archive's) is kept as it is.
           let ref = outcome.ref;
           if (source.addedAt === undefined) {
-            if (ref.addedAt < lastStampedAt) ref = { ...ref, addedAt: lastStampedAt };
+            if (ref.addedAt <= lastStampedAt) ref = { ...ref, addedAt: lastStampedAt + 1 };
             lastStampedAt = ref.addedAt;
           }
           pending.push({ name: source.file.name, ref, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) });
+          kept = true;
         }
       }
 
       if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
       pool.release(consumed);
       const done = consumed;
-      notifyCaller(() => opts.onProgress?.(done, total));
+      notifyCaller(() => opts.onProgress?.(done, total, kept));
       if (storageFull) break;
     }
   } finally {
@@ -396,6 +430,9 @@ async function ingestOne(
   existingIndex: ExistingPhotoCandidateIndex | null,
   readCurrentDocuments: () => Promise<readonly LibraryDocumentRef[] | null>,
   decodeWorker: ImageWorkerDecoder,
+  hashScope: ProjectSnapshotHashScope,
+  setUpright: (fix: SidewaysRecordFix) => Promise<void>,
+  setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -410,6 +447,8 @@ async function ingestOne(
     if (candidates && candidates.length > 0) {
       const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments, decodeWorker);
       if (verdict.duplicate) {
+        if (verdict.sidewaysRecord) await setUpright(verdict.sidewaysRecord);
+        if (verdict.layerCountFix) await setLayerCount(verdict.layerCountFix);
         return { alreadyInProject: true };
       }
       predecodedMeta = verdict.decodedMeta;
@@ -418,7 +457,7 @@ async function ingestOne(
 
   return source.handle
     ? ingestAsHandle(source, source.handle, kind, decodeWorker, sourceByteHash, predecodedMeta)
-    : ingestAsSnapshot(source, kind, sourceByteHash, decodeWorker);
+    : ingestAsSnapshot(source, kind, hashScope, sourceByteHash, decodeWorker);
 }
 
 /**
@@ -435,7 +474,7 @@ async function ingestAsHandle(
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker);
+  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     id: createId('library-doc-ref'),
@@ -464,11 +503,12 @@ async function ingestAsHandle(
 async function ingestAsSnapshot(
   source: IngestSource,
   kind: IngestKind,
+  hashScope: ProjectSnapshotHashScope,
   sourceByteHash?: string,
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind, decodeWorker);
+  const snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
 
   if (!snap.composite) {
     return 'no composite preview';
@@ -487,7 +527,7 @@ async function ingestAsSnapshot(
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
     readMaskPixels: snap.readMaskPixels,
-  }, createId('library-doc'));
+  }, createId('library-doc'), hashScope);
 
   const importedSnapshot: LibraryImportedSnapshotProvenance | undefined =
     sourceByteHash !== undefined
@@ -544,12 +584,15 @@ export interface SavedIngestFileSnapshot {
   readonly sourceByteHash?: string;
 }
 
-/** Captures a linked project file into a fresh snapshot when upgrading or archiving its head. */
-export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFileSnapshot> {
+/**
+ * Captures a linked project file into a fresh snapshot when upgrading or archiving its head. A caller
+ * saving many files passes one `hashScope` for all of them.
+ */
+export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnapshotHashScope): Promise<SavedIngestFileSnapshot> {
   const kind = classifyFileName(file.name);
   if (!kind) throw new Error('unsupported file type');
   const sourceByteHash = await computeSourceByteHash(file);
-  const snap = await readSnapshot(file, kind);
+  const snap = await readSnapshot(file, kind, undefined, sourceByteHash);
   if (!snap.composite) throw new Error('no composite preview');
   const thumbnail = pixelsToLibraryThumbnail(snap.composite);
   const receipt = await saveProjectDocumentSnapshotAtIdV1({
@@ -557,7 +600,7 @@ export async function saveIngestFileSnapshot(file: File): Promise<SavedIngestFil
     composite: snap.composite,
     readLayerPixels: snap.readLayerPixels,
     readMaskPixels: snap.readMaskPixels,
-  }, createId('library-doc'));
+  }, createId('library-doc'), hashScope);
   return {
     receipt,
     width: snap.document.width,
@@ -595,7 +638,7 @@ export async function readLinkedLayeredFileComposite(file: File): Promise<PixelB
     && sniffForeignImageFormat(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'heic') {
     // Converted to sRGB from the file's colour profile, as the editor open path does.
     const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
-    return decodeForeignImageToSrgbPixels(file);
+    return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
   }
   if (!kind || kind === 'raster') return undefined;
   return (await readHandleMeta(file, kind)).thumbnailSource;

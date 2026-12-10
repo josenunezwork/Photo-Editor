@@ -25,11 +25,13 @@ vi.stubGlobal(
 // `tabIndex={-1}` mirrors the real section at CanvasView.tsx:9752-9753; without
 // it `.focus()` on the workspace is a no-op in jsdom and the focus-handoff cases
 // below would pass for the wrong reason.
+const canvasActionsMock = vi.hoisted(() => ({ value: null as { showToast: (...args: unknown[]) => void } | null }));
+
 vi.mock('@/ui/canvas/CanvasView', () => ({
   CanvasView: () => <div id="canvas-workspace" tabIndex={-1} />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
-  useOptionalCanvasActions: () => null,
+  useOptionalCanvasActions: () => canvasActionsMock.value,
   CanvasActionsProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
@@ -1405,31 +1407,49 @@ describe('AppShell service-worker update notice', () => {
     });
   });
 
-  it('floats the update over the canvas gutter, takes no grid row, and can be put away for the session', async () => {
-    const user = userEvent.setup();
+  it('raises the update as a condition-ending toast with a Reload action, takes no grid row, and raises it once', () => {
+    const showToast = vi.fn();
+    canvasActionsMock.value = { showToast };
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
     render(<AppShell />);
-    const seat = document.querySelector('[data-editor-notice-seat]');
-    expect(seat?.nextElementSibling?.tagName).toBe('MAIN');
     expect((document.querySelector('.app-chrome') as HTMLElement).style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
+    const reload = vi.fn();
+
+    act(() => {
+      markServiceWorkerUpdateReady(reload);
+    });
+
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const [message, tone, action, , policy] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }, unknown, { ending: unknown }];
+    expect(message).toBe('A new version of GIMPshop Web is available.');
+    expect(tone).toBe('info');
+    expect(policy.ending).toEqual({ kind: 'condition', key: 'service-worker-update' });
+    expect(action.label).toBe('Reload');
+    action.run();
+    expect(reload).toHaveBeenCalledTimes(1);
 
     act(() => {
       markServiceWorkerUpdateReady(vi.fn());
     });
+    expect(showToast).toHaveBeenCalledTimes(1);
+    canvasActionsMock.value = null;
+  });
+});
 
-    const notice = await screen.findByText('A new version of GIMPshop Web is available.');
-    expect(notice.closest('[role="status"]')?.parentElement).toBe(seat);
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+describe('AppShell zen entry announcement', () => {
+  afterEach(() => {
+    useEditorStore.setState({ hubOpen: false, zenMode: false });
+  });
 
-    await user.click(screen.getByRole('button', { name: 'Later: dismiss update notice' }));
-    expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
-    expect(document.querySelector('[data-editor-notice-seat]')).toBe(seat);
-
-    act(() => {
-      markServiceWorkerUpdateReady(vi.fn());
-    });
-    expect(screen.queryByText('A new version of GIMPshop Web is available.')).toBeNull();
+  it('announces zen mode to screen readers only; the Exit control carries the shortcut', () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: false, zenMode: true });
+    render(<AppShell />);
+    const status = screen.getByText('Zen mode. Press F or Escape to exit.');
+    expect(status.className).toContain('sr-only');
+    expect(status.getAttribute('role')).toBe('status');
+    expect(screen.getByRole('button', { name: 'Exit zen mode' })).toBeTruthy();
   });
 });
 

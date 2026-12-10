@@ -98,7 +98,7 @@ function BlendIfBandTrack({
         <span className="text-[11px] text-secondary">{BLEND_IF_BAND_LABEL[band]}</span>
       </div>
       <SliderPrimitive.Root
-        className="relative flex h-5 w-full touch-none select-none items-center [@media(pointer:coarse)]:h-[88px]"
+        className="relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center [@media(pointer:coarse)]:h-[88px]"
         data-blend-if-track={band}
         max={255}
         min={0}

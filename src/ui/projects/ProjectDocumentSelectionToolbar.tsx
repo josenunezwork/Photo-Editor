@@ -24,7 +24,7 @@ const MENU_SEPARATOR = 'my-1 h-px bg-border';
 export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, triggerRef, onToggle }: {
   enabled: boolean; busy: boolean; photosOnly: boolean; triggerRef: RefObject<HTMLButtonElement>; onToggle: () => void;
 }) {
-  return <button aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
+  return <button title={COPY.selectTooltip} aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
     type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
 }
 
@@ -125,7 +125,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
                 {COPY.cull}
               </DropdownMenu.Item>
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable} onSelect={() => runOverlayAction(() => onRename())}>
-                {PROJECT_GRID_COPY.renameMenu}
+                {total === 1 ? PROJECT_GRID_COPY.renameMenuOne : PROJECT_GRID_COPY.renameMenu}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className={MENU_SEPARATOR} />
               <DropdownMenu.Sub>

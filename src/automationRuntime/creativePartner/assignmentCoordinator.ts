@@ -1,5 +1,6 @@
 import type { SubjectBackgroundCapabilityV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { useEditorStore } from '@/state/editorStore';
 import type { Selection } from '@/model/Selection';
 import {
@@ -132,6 +133,9 @@ const stepProgram = (graph: CreativeAssignmentGraphV1) => {
   return program;
 };
 
+/** The photo already carries kept edits (a Keep in this session, or the kept look it opened on). */
+const hasKeptEdits = (graph: CreativeAssignmentGraphV1 | null) => graph !== null && (graph.operations.length > 0 || graph.regions.length > 0);
+
 function mapDraftStep<From, To>(
   step: CreativeAssignmentRestorableStepV1<From>, convert: (snapshot: From) => To,
 ): CreativeAssignmentRestorableStepV1<To> {
@@ -210,6 +214,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   let publicationContextChange: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' | 'context-invalidated' }> | null = null;
   let baselineGraph = graph;
   let keptBrief: Readonly<{ graph: CreativeAssignmentGraphV1; brief: CreativeAssignmentBriefV1 | null }> | null = null;
+  /**
+   * The photo Ask is drafting on already holds a Keep from this source session. Read apart from the baseline
+   * graph, because a Keep that changes pixels (a crop, say) rebases the baseline to an empty graph. Cleared
+   * only where the photo is admitted afresh (reconcile, an undone Keep); a Discard leaves the Keep in place.
+   */
+  let keptInSession = false;
+  const keptBeneath = () => keptInSession || hasKeptEdits(baselineGraph);
   let sourceAdmissionFresh = source !== null;
   let pendingDemonstration: CreativeAssignmentDemonstrationV1 | null = null;
   let lastDirectGraph: CreativeAssignmentGraphV1 | null = null;
@@ -705,7 +716,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       const ownClauses = brief.clauses.filter((clause) => ownIds.has(clause.clauseId));
       const ownExecutable = ownClauses.filter((clause) => clause.support === 'executable');
       const hint = talk && ownExecutable.length === 0 ? describeCreativeAssignmentHintV1({ conversation: talk, requestText: input.text,
-        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support, operation: clause.operation })) }) : null;
+        unserved: ownClauses.map((clause) => ({ wording: clause.wording, support: clause.support, operation: clause.operation, scope: clause.scope })) }) : null;
       // A strength draft's clause values are published with the draft they describe, never before:
       // a strength superseded mid-render must not leave the brief describing a graph that never landed.
       update({ ...mode.kind === 'strength' ? {} : { brief }, execution: 'proposing', ...talk ? { reply: hint } : {} });
@@ -762,7 +773,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (incumbent) await refuseReplacement(proposed.reason); else stageRefused(proposed.reason);
         return;
       }
-      if (proposed.drafts.length < 1 || proposed.drafts.length > 2) { stageRefused('capacity'); return; }
+      // A stage owes one draft, or two with a revision; any other count is a broken plan, not a full draft.
+      if (proposed.drafts.length < 1 || proposed.drafts.length > 2) { stageRefused(recordCreativeAssignmentRefusalV1('draft-proposal', 'invalid-plan')); return; }
       const candidates: RetainedCandidate[] = [];
       const attemptedDigests: string[] = [];
       let selected: RetainedCandidate | null = null;
@@ -788,7 +800,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const evicted = [...retained.values()].find((item) => item.draft.branchId !== selected?.draft.branchId
             && item.draft.branchId !== state.view.currentDraft?.branchId
             && !candidates.some((candidate) => candidate.draft.branchId === item.draft.branchId));
-          if (!evicted) { stageRefused('capacity'); return; }
+          if (!evicted) { stageRefused(recordCreativeAssignmentRefusalV1('retained-drafts', 'capacity')); return; }
           retained.delete(evicted.draft.branchId); release(evicted.attempt);
         }
         const branchRequest = { ...request, attempt: branchAttempt, currentDraft: selected?.draft ?? request.currentDraft };
@@ -1013,7 +1025,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: writeCreativeAssignmentGraphV1(first.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else if (followKind === 'reset') {
           steps.splice(keptDepth);
-          reply = describeCreativeAssignmentBackToPhotoReplyV1();
+          reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
         } else if (attempt.origin === 'local' && isCreativeAssignmentExplorationRequestV1(input.text)) {
           const dir = ownExecutable[0]?.wording ?? input.text;
           if (!triedDirections.includes(dir)) triedDirections.push(dir);
@@ -1062,7 +1074,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
       else if (mode.kind === 'restore') reply = describeCreativeAssignmentKeptUndoneReplyV1();
       // MAGIC1 L2 item 3: a draft that makes the kept photo again says so; the actions map refuses Keep.
-      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1();
+      if (mode.kind !== 'demonstration' && baselineGraph && creativeAssignmentGraphsLookAlikeV1(settledGraph, baselineGraph) && !scopedUndo) reply = describeCreativeAssignmentBackToPhotoReplyV1({ kept: keptBeneath() });
       const advised = finalEvaluation.disposition === 'ask' ? finalEvaluation.decision : null;
       const decision = advised && !canDelegateAssignmentDecisionV1(advised, state.view.involvement.effective) ? advised
         : selection.status === 'needs-choice' && state.view.involvement.effective !== 'finish-draft'
@@ -1615,7 +1627,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const nextGraph = parseCreativeAssignmentGraphV1({ version: 'creative-assignment-graph-v1', sourceDigest: input.source.sourceDigest,
           operations: [], regions: [], protection: null });
         if (!nextGraph) return refused('invalid-input');
-        baselineGraph = nextGraph; forgetSteps();
+        baselineGraph = nextGraph; keptInSession = false; forgetSteps();
         update({ sourceStatus: 'current', currentDraft: null, retainedDrafts: [], displayedFrame: null, reply: null, strength: null,
           publication: 'none', publicationReview: null, successor: null, decision: null, scope: Object.freeze({ kind: 'whole-photo' }),
           brief: state.view.brief ? Object.freeze({ ...state.view.brief, clauses: Object.freeze([]) }) : null,
@@ -1799,7 +1811,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const markRemovalKept = keptNow.operations.some(op => op.kind === 'mark-removal');
           const destructiveKept = markRemovalKept || keptNow.operations.some(op =>
             op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise'
-            || op.kind === 'frame-subject' || op.kind === 'floor-shadow');
+            || op.kind === 'frame-subject' || op.kind === 'floor-shadow' || op.kind === 'layer-from-area');
           const rebasedGraph = destructiveKept ? parseCreativeAssignmentGraphV1({
             version: 'creative-assignment-graph-v1', sourceDigest: anchor.sourceDigest, operations: [], regions: [], protection: null,
           }) : null;
@@ -1822,8 +1834,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const firstKeep = baselineGraph !== null
             && baselineGraph.operations.length === 0 && baselineGraph.regions.length === 0;
           const latestText = steps[steps.length - 1]?.text ?? state.view.brief?.originalText ?? '';
-          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session.
-          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.regions.length === 0 && keptNow.protection === null && latestText.trim().length > 0
+          // A kept repair owns a raster layer. The unkept patch belonged to the previous source session. A marked area's
+          // binding is offered too; restoreUndoneKeep refuses it unless the host has re-bound it to the restored photo.
+          undoableKeep = !markRemovalKept && state.view.source && firstKeep && keptNow.protection === null && latestText.trim().length > 0
             ? Object.freeze({
                 width: state.view.source.width,
                 height: state.view.source.height,
@@ -1851,7 +1864,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             // The interpreter never steps back past a kept change; Ask's host undoes the Keep itself.
             keptDepth = steps.length; pendingStrength = null; pendingCropReposition = null;
           }
-          keptIsNewest = true;
+          keptIsNewest = true; keptInSession = true;
           update({ source: anchor, sourceStatus: 'current', publication: 'committed', publicationReview: null, strength: null,
             ...(state.view.refusal === 'needs-clarification' ? { refusal: null } : {}),
             ...(rebasedGraph ? { currentDraft: null, retainedDrafts: [], brief: rebasedBrief } : {}),
@@ -1928,7 +1941,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       // Called once Ask's host has undone the Keep and admitted the restored photo afresh, which left an
       // empty graph and no steps. The kept edit returns as an unkept draft (no History) with the steps
       // that made it, so "warmer" builds on it and "undo that" walks back through it.
-      undoableKeep = null;
+      undoableKeep = null; keptInSession = false;
       if (!held || state.disposed || interruption.hasPending() || state.publicationAttempt || !state.contextCurrent
         || !state.view.source || state.view.sourceStatus !== 'current'
         || state.view.source.width !== held.width || state.view.source.height !== held.height
@@ -1943,7 +1956,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         if (!before || !reference || !after || !basisBefore || !basisAfter) return false;
         restored.push(mapDraftStep({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }, stepProgram));
       }
-      if (!graph) return false;
+      const restoredSource = state.view.source;
+      if (!graph || graph.regions.some(region => !assignmentSourcesMatchV1(region.source, restoredSource))) return false;
       const restoredBrief = parseCreativeAssignmentBriefV1({
         version: 'creative-assignment-v1',
         assignmentId: state.view.assignmentId,

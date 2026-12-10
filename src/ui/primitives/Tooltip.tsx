@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react';
 
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
@@ -11,13 +11,25 @@ interface TooltipProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-export const TooltipProvider = TooltipPrimitive.Provider;
+const ProviderPresent = createContext(false);
+
+/**
+ * The app mounts one of these at its root (src/App.tsx). A Tooltip rendered with no provider above it (a test, a
+ * lazily mounted surface) wraps itself in a local one rather than throwing, so no caller has to carry its own.
+ */
+export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Provider>) {
+  return <ProviderPresent.Provider value><TooltipPrimitive.Provider {...props} /></ProviderPresent.Provider>;
+}
 
 function hasExpandedMenu(trigger: HTMLElement | null): boolean {
   return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
 }
 
-export function Tooltip({ children, content, onOpenChange, open, side = 'right' }: TooltipProps) {
+export function Tooltip(props: TooltipProps) {
+  return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
+}
+
+function TooltipRoot({ children, content, onOpenChange, open, side = 'right' }: TooltipProps) {
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
@@ -51,7 +63,7 @@ export function Tooltip({ children, content, onOpenChange, open, side = 'right' 
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in"
+          className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           side={side}
           sideOffset={8}
           // Radix gives content an inline pointer-events value inside a modal menu.

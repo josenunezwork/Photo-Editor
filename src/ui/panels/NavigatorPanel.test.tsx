@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -274,7 +274,7 @@ describe('NavigatorPanel', () => {
     expect(canvasContext.drawImage).toHaveBeenCalled();
   });
 
-  it('routes zoom buttons, the logarithmic slider, fit, and actual-size controls into viewport state', async () => {
+  it('routes the logarithmic slider, fit, and actual-size controls into viewport state', async () => {
     installDocument({
       canvasHeight: 500,
       canvasWidth: 500,
@@ -286,11 +286,6 @@ describe('NavigatorPanel', () => {
     });
     const user = userEvent.setup();
     render(<NavigatorPanel />);
-
-    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(useEditorStore.getState().viewport.zoom).toBe(1.2);
-    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
-    expect(useEditorStore.getState().viewport.zoom).toBe(1);
 
     fireEvent.change(screen.getByRole('slider', { name: 'Canvas zoom' }), { target: { value: '1' } });
     expect(useEditorStore.getState().viewport.zoom).toBe(64);
@@ -454,33 +449,16 @@ describe('NavigatorPanel', () => {
     );
   });
 
-  it('copies the exact current view summary and reports clipboard outcomes', async () => {
+  it('has no copy-summary or step-zoom buttons, keeping the slider, Fit and 100%', () => {
     installDocument();
-    const user = userEvent.setup();
     render(<NavigatorPanel />);
-    const copy = screen.getByRole('button', { name: 'Copy Navigator view summary' });
 
-    await user.click(copy);
-    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
-      'Navigator view summary',
-      'Document: Campaign poster',
-      'Document size: 1600 × 1000 px',
-      'Canvas viewport: 800 × 500 px',
-      'Zoom: 200%',
-      'Visible document: 400 × 250 px',
-      'Visible coverage: 6.3% visible',
-      'Visible range: x 100-500, y 50-300',
-      'Visible origin: x 100, y 50',
-      'Viewport pan: x -200, y -100',
-    ].join('\n')));
-    expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied Navigator view summary.', 'success');
-
-    mocks.copyText.mockRejectedValueOnce({});
-    await user.click(copy);
-    await waitFor(() => expect(mocks.actions.current?.showToast).toHaveBeenCalledWith(
-      'Could not copy Navigator view summary.',
-      'error',
-    ));
+    expect(screen.queryByRole('button', { name: 'Copy Navigator view summary' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Zoom out' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'Canvas zoom' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fit on screen' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Actual size, 100%' })).toBeTruthy();
   });
 
   it('holds the existing thumbnail across transient negative preview revisions and refreshes on commit', () => {

@@ -187,7 +187,7 @@ changes which commands are admitted.
 The **History** panel shows a **Memory** stat with a bar. Its tooltip reads *"History memory uses
 {used} of {limit} ({percent})."* The bar turns amber at 70% and red at 90%. The figure includes
 the history thumbnail cache. The panel's **Copy** button — and
-**Edit ▸ Handoff & Status ▸ Copy History Summary** — exports a `Retained memory:` line with the
+**Edit ▸ Share Details ▸ Copy History Summary** — exports a `Retained memory:` line with the
 same numbers.
 
 ### Byte admission — refused before anything is allocated

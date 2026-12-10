@@ -17,6 +17,7 @@ import {
   Children,
   cloneElement,
   isValidElement,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -26,6 +27,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ComponentProps,
   type Ref,
   type ReactNode,
 } from 'react';
@@ -68,15 +70,28 @@ import {
   type PanelDockBadgeMeta,
   type PanelDockPanelId,
 } from '@/lib/shell/panelDock';
-import { ColorPanel } from '@/ui/panels/ColorPanel';
-import { HistoryPanel } from '@/ui/panels/HistoryPanel';
-import { LayersPanel } from '@/ui/panels/LayersPanel';
-import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
-import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
+import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
+import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
+import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
+import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
 import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
-import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
-import { ScopesPanel } from '@/ui/panels/ScopesPanel';
-import { Panel, Tooltip } from '@/ui/primitives';
+import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
+import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
+import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
+import { DockPanelBoundary } from './DockPanelBoundary';
+
+// The dock re-renders for its own badges and labels (layer, history and colour
+// counts, the active panel), and every mounted panel used to re-render with it:
+// ~2,000 renders for a colour pick. Each panel reads its own store slices, so
+// it is memoised here and re-renders only for what it shows.
+const ColorPanel = memo(ColorPanelBody);
+const HistoryPanel = memo(HistoryPanelBody);
+const LayersPanel = memo(LayersPanelBody);
+const NavigatorPanel = memo(NavigatorPanelBody);
+const PropertiesPanel = memo(PropertiesPanelBody);
+const ChannelsPanel = memo(ChannelsPanelBody);
+const ScopesPanel = memo(ScopesPanelBody);
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -138,6 +153,22 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
   );
 }
 
+/** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */
+function Panel({ children, ...props }: ComponentProps<typeof PanelFrame>) {
+  return <PanelFrame {...props}><DockPanelBoundary name={props.title}>{children}</DockPanelBoundary></PanelFrame>;
+}
+
+// The selector runs on every store change; this walks the History stacks only when
+// History or the thumbnail cache (identity or version) changed.
+const historyMemoryLabels = new WeakMap<object, { cache: object; version: number; label: string }>();
+function historyMemoryPercentLabelOf(state: ReturnType<typeof useEditorStore.getState>): string {
+  const memo = historyMemoryLabels.get(state.history);
+  if (memo && memo.cache === state.historyThumbnailCache && memo.version === state.historyThumbnailVersion) return memo.label;
+  const label = historyMemoryUsageMeta(state.history, state.historyThumbnailCache.memoryBytes).percentLabel;
+  historyMemoryLabels.set(state.history, { cache: state.historyThumbnailCache, version: state.historyThumbnailVersion, label });
+  return label;
+}
+
 export function PanelDock({
   consumeAutomationShow,
   automationShowSurface,
@@ -185,13 +216,7 @@ export function PanelDock({
   const historyRedoCount = useEditorStore(
     (state) => state.history.redoStack.length,
   );
-  const historyMemoryPercentLabel = useEditorStore(
-    (state) =>
-      historyMemoryUsageMeta(
-        state.history,
-        state.historyThumbnailCache.memoryBytes,
-      ).percentLabel,
-  );
+  const historyMemoryPercentLabel = useEditorStore(historyMemoryPercentLabelOf);
   // The thumbnail cache is mutated in place, so its own identity never changes; the
   // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);
@@ -1028,7 +1053,13 @@ function EssentialPanelTab({
   );
 }
 
-function EssentialPanelContent({
+const ESSENTIAL_PANEL_NAMES: Record<EssentialPanelDockPanelId, string> = { layers: 'Layers', properties: 'Inspector', history: 'History', color: 'Color' };
+
+function EssentialPanelContent(props: { active: boolean; panel: EssentialPanelDockPanelId }) {
+  return <DockPanelBoundary name={ESSENTIAL_PANEL_NAMES[props.panel]}><EssentialPanelBody {...props} /></DockPanelBoundary>;
+}
+
+function EssentialPanelBody({
   active,
   panel,
 }: {

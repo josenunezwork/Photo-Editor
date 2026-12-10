@@ -97,7 +97,7 @@ describe('removal fringe growth in the scene model', () => {
     const strap = maskOf(isStrap);
     const segmentText = vi.fn(async (noun: string) => {
       if (noun === 'watch') return [raw(strap)];
-      if (noun === 'person' || noun === 'face') return [];
+      if (noun === 'person' || noun === 'human face') return [];
       return [raw(tight(90, 45))];
     });
     const model = scene({ segmentText }, sceneSource({ strap: true }));
@@ -161,5 +161,39 @@ describe('attached cast shadow in the scene model', () => {
     await kept.groundPartQuery('box', { kind: 'find', noun: 'white box', count: 'one' }, undefined,
       { goal: 'Make the white box brighter.', primaryTarget: true } as never);
     expect(kept.getAttachedShadow?.('box') ?? null).toBeNull();
+  });
+
+  it('records the mirrored reflection of a removal target on a glossy table with its attached region', async () => {
+    // A red and white striped can standing on grey glass; its attenuated mirror image runs 20 rows under it.
+    const can = maskOf((x, y) => x >= 45 && x < 75 && y >= 20 && y < 50);
+    const stripe = (y: number) => ((y - 20) % 8 < 4 ? [210, 30, 40] : [244, 242, 236]);
+    const data = new Uint8Array(W * H * 4);
+    const underCan = (x: number, y: number) => x >= 45 && x < 75 && y >= 50 && y < 70;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const floor = [104 + 0.5 * y, 108 + 0.5 * y, 116 + 0.5 * y];
+      let colour = floor;
+      if (can[y * W + x]) colour = stripe(y);
+      else if (underCan(x, y)) {
+        const gain = 0.4 * (1 - (y - 50) / 20);
+        colour = floor.map((s, c) => s + gain * (stripe(49 - (y - 50))[c]! - s));
+      }
+      data.set([...colour.map(Math.round), 255], (y * W + x) * 4);
+    }
+    const model = scene({ segmentText: vi.fn(async () => [raw(can)]) }, data);
+    await model.groundPartQuery('can', { kind: 'find', noun: 'striped can', count: 'one' }, undefined,
+      { goal: 'Remove the striped can.', primaryTarget: true, removalTarget: true } as never);
+    const attached = model.getAttachedShadow?.('can');
+    expect(attached).not.toBeNull();
+    const part = model.getPart('can')!.mask.resolveWorkingMask();
+    let reflected = 0, visible = 0;
+    for (let y = 50; y < 66; y++) for (let x = 45; x < 75; x++) {
+      const i = y * W + x;
+      if (part[i]! >= 128) continue;
+      visible++;
+      if (attached![i]) reflected++;
+    }
+    expect(visible).toBeGreaterThan(200);
+    expect(reflected / visible).toBeGreaterThanOrEqual(0.85);
+    for (let i = 0; i < attached!.length; i++) if (attached![i]) expect(Math.floor(i / W)).toBeGreaterThanOrEqual(50);
   });
 });

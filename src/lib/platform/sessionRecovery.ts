@@ -1730,7 +1730,9 @@ function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
           ...layer.sourceProvenance,
           original: {
             ...layer.sourceProvenance.original,
-            fingerprint: { ...layer.sourceProvenance.original.fingerprint },
+            fingerprint: layer.sourceProvenance.original.fingerprint
+              ? { ...layer.sourceProvenance.original.fingerprint }
+              : null,
           },
           capabilities: { ...layer.sourceProvenance.capabilities },
         },

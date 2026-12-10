@@ -96,7 +96,9 @@ class TwoComponentContactShadowTest(unittest.TestCase):
         )
         out = res["pixels"]
         self.assertGreater(res["measurements"]["shadowPixels"], 0)
-        self.assertLessEqual(res["measurements"]["maxChannelDelta"], 12)
+        # The headroom ramp trims the tails but keeps half the unclipped peak: a visible, still soft crease.
+        self.assertLessEqual(res["measurements"]["maxChannelDelta"], 24)
+        self.assertEqual(res["measurements"]["headroomClipped"], 1)
         self.assertLess(res["measurements"]["ringSharpness"], 8.0)
 
         np.testing.assert_array_equal(out[subject], img[subject])

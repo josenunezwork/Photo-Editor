@@ -8,7 +8,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   draftPreviewFailed: 'This draft couldn’t be shown on your photo.',
   resultAlt: 'The result, shown over your photo',
   before: 'Before',
-  holdBefore: 'Hold for Before',
+  holdBefore: 'Hold to See Before',
   after: 'After',
   compare: 'Compare',
   keep: 'Keep',
@@ -32,14 +32,15 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   onlyMarkedAreaChanged: 'Only the marked area changed',
   lowerResolutionChangedAreas: 'New areas are lower resolution than your photo.',
   slider: 'Drag to compare before and after',
-  tryAgain: 'Try Again',
+  /** The correction menu's button, on the photo and in the panel; Try Again stays the rerun after a failure. */
+  fixSomething: 'Fix something…',
   discard: 'Discard',
   reasons: 'What should change',
   reasonsMeaning: 'Choose what should change, or write a correction.',
   correction: 'Your correction',
   sendCorrection: 'Try This Correction',
   draftChecking: (number: number) => `Showing draft ${String(number)}. Its check is still running; keep it once the check is done.`,
-  draftStillWorking: (number: number) => `Showing draft ${String(number)}. The engine is still working on a better one.`,
+  draftStillWorking: (number: number) => `Showing draft ${String(number)}. The engine is still improving it.`,
   checkedDraftAvailable: (number: number) => `Draft ${String(number)} passed its check.`,
   showCheckedDraft: (number: number) => `Show Draft ${String(number)}`,
   notFoundInPhoto: (noun: string) => `I couldn’t find “${noun}” in this photo. Mark it with a selection and ask again.`,
@@ -48,35 +49,48 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   groundingPicks: 'Choose the area you meant',
   groundingPick: (pick: number, label: string) => `Area ${String(pick)} · ${label}`,
   progressRegion: 'Work in progress on your photo',
-  step: Object.freeze({ planning: 'Planning the edit', editing: 'Making the edit', checking: 'Checking the draft…', working: 'Working' }),
+  // One stage vocabulary on the photo and in the panel: Reading, Planning, Drafting, Checking, Refining.
+  step: Object.freeze({ planning: 'Planning', editing: 'Drafting', checking: 'Checking', working: 'Drafting' }),
   photoStep: Object.freeze({
-    reading: 'Reading your photo',
+    reading: 'Reading',
     planning: 'Planning',
-    painting: 'Painting',
+    painting: 'Drafting',
     checking: 'Checking',
   }),
-  expectedFirstRun: 'No timing history yet',
+  /** Drafting again after a first draft is on the photo. */
+  photoStepRefining: 'Refining',
+  /** Without a timing history there is no estimate to name: the pill shows the clock alone. */
+  expectedFirstRun: '',
   expectedSeconds: (seconds: number) => `usually about ${String(seconds)}s`,
   expectedMinutes: (minutes: number) => minutes === 1 ? 'usually about a minute' : `usually about ${String(minutes)} minutes`,
   expectedMinutesSeconds: (minutes: number, seconds: number) => `usually about ${String(minutes)}m ${String(seconds)}s`,
   pillTiming: (elapsedMs: number, expectedLabel: string) => {
     const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
     const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-    return `${clock} · ${expectedLabel}`;
+    return expectedLabel ? `${clock} · ${expectedLabel}` : clock;
   },
   partialAlt: 'Unfinished preview emerging on your photo',
   awayTitlePrefix: GENERAL_IMAGE_AWAY_TITLE_PREFIX,
   notificationTitle: 'Your photo edit is ready',
   notificationBody: 'Return to GIMPshop Web to review or keep it.',
   elapsed: (ms: number) => { const seconds = Math.floor(ms / 1000); return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')} so far`; },
-  attemptLabel: (number: number) => `Draft ${String(number)} · still working`,
+  attemptLabel: (number: number) => `Draft ${String(number)} · still improving`,
+  /** Keep on a draft the engine is still improving: available, but not the accent. */
+  keepDraftNow: (number: number) => `Keep draft ${String(number)} now`,
+  keepThisDraftNow: 'Keep this draft now',
   attemptAlt: (number: number) => `Draft ${String(number)}, shown over your photo`,
   stop: 'Stop',
   draftVersionGroup: 'Draft version',
   localDraftToggle: 'Local ($0)',
-  enhancedDraftToggle: (amount: string) => `Enhanced (${amount})`,
+  /** The Enhanced toggle carries its own cost: the settled charge, or the usual charge while it settles. */
+  enhancedDraftToggle: (amount: string) => `Enhanced · ${amount}`,
+  enhancedDraftToggleAbout: (amount: string) => `Enhanced · about ${amount}`,
   enhancedDraftReady: 'Enhanced',
   settledSpendOfCap: (spent: string, cap: string) => `${spent} of ${cap}`,
+  /** The spend pill names what was paid for and how many paid tries it took; the panel hides it at $0. */
+  settledImageSpend: (spent: string, tries: number) => tries > 0
+    ? `${spent} image generation · ${tries === 1 ? '1 try used' : `${String(tries)} tries used`}`
+    : `${spent} image generation`,
   zeroOutsideBadge: '0 pixels changed outside',
   loupeOpen: 'Inspect at 1:1',
   loupeShort: '1:1',
@@ -155,4 +169,17 @@ export function generalImagePhotoWorkStep(
   if (phase === 'experimenting') return 'painting';
   if (phase === 'planning') return hasRequirements ? 'planning' : 'reading';
   return 'painting';
+}
+
+/** The spend pill under a paid draft: what was paid for and the tries used ("$0.13 image generation · 1 try used"); none at $0. */
+export function generalImageSettledSpendPill(settledMicros: number, triesUsed: number): string | null {
+  if (!Number.isSafeInteger(settledMicros) || settledMicros <= 0) return null;
+  return GENERAL_IMAGE_CANVAS_RESULT_COPY.settledImageSpend(generalImageMoney(settledMicros), Math.max(0, Math.floor(triesUsed)));
+}
+
+/** The Enhanced toggle with its own cost: the settled charge, else the usual charge while the charge settles. */
+export function generalImageEnhancedToggleLabel(settledMicros: number, typicalMicros: number | null): string {
+  if (Number.isSafeInteger(settledMicros) && settledMicros > 0) return GENERAL_IMAGE_CANVAS_RESULT_COPY.enhancedDraftToggle(generalImageMoney(settledMicros));
+  if (typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0) return GENERAL_IMAGE_CANVAS_RESULT_COPY.enhancedDraftToggleAbout(generalImageMoney(typicalMicros));
+  return GENERAL_IMAGE_CANVAS_RESULT_COPY.enhancedDraftReady;
 }

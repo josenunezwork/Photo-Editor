@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, Upload, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Brush as AskBrushIcon, ChevronDown, Copy, GripVertical, Image, Italic, MousePointerClick, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
@@ -25,10 +25,9 @@ import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
+import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
-import { stepViewportZoomAtCenter, zoomViewportAtCenter, type ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
-import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import {
   bucketConnectivityToggleItems,
@@ -37,10 +36,8 @@ import {
   bucketScopeToggleItems,
   BRUSH_SIZE_MAX,
   BRUSH_SIZE_MIN,
-  bucketToolGuideText,
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
-  cloneToolGuideText,
   healToolGuideText,
   compactToolNumberMeta,
   directSelectToolGuideText,
@@ -55,7 +52,6 @@ import {
   marqueeShapeToggleItems,
   marqueeStyleToggleItems,
   paintToolFixedBehavior,
-  paintToolGuideText,
   pickerIntentMeta,
   pickerLayerSampleWarningMeta,
   pickerSampleSizeToggleItems,
@@ -64,7 +60,6 @@ import {
   pickerTargetToggleItems,
   selectionModeToggleItems,
   magneticSampleSourceToggleItems,
-  selectionToolGuideText,
   shapeKindToggleItems,
   shapeKindUsesSides,
   textAlignToggleItems,
@@ -78,11 +73,11 @@ import {
   wandEdgeToggleItems,
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
-  wandToolGuideText,
 } from '@/lib/shell/toolStatus';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
@@ -91,6 +86,7 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
+import { toolIcons } from './Toolbar';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
@@ -102,7 +98,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 //   2. Tool Options Orchestrator       — Active-tool derivation, handlers, and primary JSX share one store-backed closure.
 //   3. Gradient Editor                 — Stops, presets, ordering, and color controls remain one editable ramp transaction.
 //   4. Text Styling Controls           — Typography, presets, alignment, and style buttons share the text tool state.
-//   5. Viewport and Layer Geometry     — Zoom, position, rotation, and aspect controls use one numeric interaction vocabulary.
+//   5. Layer Geometry                  — Position, rotation, and aspect controls use one numeric interaction vocabulary.
 //   6. Brush Tip Library               — Tip previews, imports, selection, and deletion remain coupled to brush state.
 //   7. Status and Intent Guidance      — Fixed behavior, picker state, sampling warnings, and tool guides explain live options.
 //   8. Vector Color and Numeric Primitives — Vector swatches and compact slider/number fields support the sections above.
@@ -150,14 +146,12 @@ export function ToolOptionsBar() {
   // Open for one tool: switching tools closes it without an effect.
   const [moreOpenFor, setMoreOpenFor] = useState<string | null>(null);
   const actions = useCanvasActions();
-  const document = useEditorStore((state) => state.document);
+  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
+  const document = useDocumentExceptEffectPreview();
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
-  // Narrowed to `.zoom`: the pan path replaces the viewport object on every
-  // pointermove, and this bar only ever reads the zoom factor.
-  const zoom = useEditorStore((state) => state.viewport.zoom);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
   const foregroundColor = useEditorStore(paintForegroundColor);
@@ -167,8 +161,6 @@ export function ToolOptionsBar() {
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const fitToWindow = useEditorStore((state) => state.fitToWindow);
-  const actualSize = useEditorStore((state) => state.actualSize);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const activeLayer = activeLayerOf(document);
@@ -185,16 +177,18 @@ export function ToolOptionsBar() {
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
-  const paintGuideText = paintToolGuideText(activeTool, options);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
-  const selectionGuideText = selectionToolGuideText(activeTool, options);
+  const ActiveToolIcon = toolIcons[activeTool];
+  const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
+    ...askAreaHint,
     transformMode: options.transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed) }),
   });
 
   // A tool switch starts its row at the left edge: a person's own scroll (touch
@@ -223,7 +217,7 @@ export function ToolOptionsBar() {
           className="flex min-w-0 shrink items-center gap-2 opacity-60"
           role="status"
         >
-          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+          <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
           <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
         </div>
         <Separator orientation="vertical" />
@@ -235,9 +229,38 @@ export function ToolOptionsBar() {
     );
   }
 
-  const updateZoomPercent = (percent: number) => {
-    return zoomViewportAtCenter(useEditorStore.getState, percent / 100);
-  };
+  // An armed Ask Point or Brush takes the canvas's clicks from the tool, so the
+  // bar shows that one mode instead of the tool's controls, which would do
+  // nothing until Ask lets go. The canvas's Esc and this button end it the same way.
+  if (askAreaHint.askAreaToolMode !== 'idle') {
+    const askMode = askAreaHint.askAreaToolMode;
+    const AskModeIcon = askMode === 'point' ? MousePointerClick : AskBrushIcon;
+    return (
+      <section
+        aria-label={toolOptionsBarCopy.askModeRegion(askMode)}
+        className="graphite-top flex h-optionsbar min-w-0 items-center gap-3 overflow-hidden border-b border-strong bg-panel-raised px-3"
+        data-ask-area-mode={askMode}
+        data-document-state="ready"
+      >
+        <div
+          aria-atomic="true"
+          aria-label={toolOptionsBarCopy.askModeLabel(askMode) + ': ' + activeToolMeta.hint}
+          aria-live="polite"
+          className="flex min-w-0 shrink-0 items-center gap-2"
+          role="status"
+        >
+          <AskModeIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+          <span className="truncate text-[12px] font-medium text-accent">{toolOptionsBarCopy.askModeLabel(askMode)}</span>
+        </div>
+        <Separator orientation="vertical" />
+        <span className="min-w-0 truncate text-[12px] text-secondary">{activeToolMeta.hint}</span>
+        <button className={GHOST_OPTION_BUTTON_CLASS + ' ml-auto'} onClick={finishAskAreaMarking} type="button">
+          {toolOptionsBarCopy.askModeEnd(askMode)}
+        </button>
+      </section>
+    );
+  }
+
   const copyLastPickedColor = async () => {
     if (!lastPickedColor) {
       return;
@@ -344,7 +367,7 @@ export function ToolOptionsBar() {
           className="flex min-w-0 shrink-0 items-center gap-2"
           role="status"
         >
-          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+          <ActiveToolIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           <span className="truncate text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
         </div>
       </Tooltip>
@@ -452,14 +475,6 @@ export function ToolOptionsBar() {
               value={options.featherRadius}
             />,
           ) : null}
-          {selectionGuideText ? group('selection-guide',
-            <ToolGuidePill
-              content={activeTool === 'magneticLasso'
-                ? 'Click to drop an anchor, Backspace removes the last one, Enter or a click on the first anchor closes the boundary, Esc cancels.'
-                : 'Current combine mode, selection shape, ratio, and feather edge.'}
-              text={selectionGuideText}
-            />,
-          ) : null}
           {activeTool === 'wand' ? (
             <>
               <div data-wand-preview-control="threshold">
@@ -530,10 +545,6 @@ export function ToolOptionsBar() {
                 label="Magic wand tolerance preview"
                 onValueChange={(value) => updateToolOptions({ wandPreview: value === 'on' })}
                 value={options.wandPreview ? 'on' : 'off'}
-              />)}
-              {group('wand-guide', <ToolGuidePill
-                content="Threshold compares the clicked pixel with candidate pixels; Merged samples the visible composite."
-                text={wandToolGuideText(options)}
               />)}
             </>
           ) : null}
@@ -757,22 +768,10 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           />) : null}
-          {activeTool === 'clone' && !quickMaskPausesTool ? group('paint-source-guide',
-            <ToolGuidePill
-              content={toolOptionsBarCopy.cloneRecipeTooltip}
-              text={cloneToolGuideText(options)}
-            />,
-          ) : null}
           {activeTool === 'heal' && !quickMaskPausesTool ? group('paint-source-guide',
             <ToolGuidePill
               content={toolOptionsBarCopy.healRecipeTooltip}
               text={healToolGuideText(options)}
-            />,
-          ) : null}
-          {paintGuideText && !quickMaskReroutesTool && !quickMaskPausesTool ? group('paint-guide',
-            <ToolGuidePill
-              content="Paint recipe: active behavior, blend or erase mode, brush size, edge, opacity, flow, and spacing."
-              text={paintGuideText}
             />,
           ) : null}
         </>
@@ -864,12 +863,6 @@ export function ToolOptionsBar() {
             onValueChange={(value) => updateToolOptions({ bucketAntialias: value === 'on' })}
             value={options.bucketAntialias ? 'on' : 'off'}
           />)}
-          {!quickMaskPausesTool ? group('bucket-guide',
-            <ToolGuidePill
-              content="Threshold controls which pixels receive the foreground fill from the clicked color."
-              text={bucketToolGuideText(options)}
-            />,
-          ) : null}
         </>
       ) : null}
 
@@ -997,16 +990,6 @@ export function ToolOptionsBar() {
           selectedStylePresetId: activeTextToolStyleId,
           stylePresets: textToolStylePresets,
         }) : null}
-
-      {activeTool === 'zoom' || activeTool === 'hand' ? (
-        <ViewportZoomControls
-          disabled={!hasDocument}
-          onActualSize={actualSize}
-          onFit={fitToWindow}
-          onZoomChange={updateZoomPercent}
-          zoom={zoom}
-        />
-      ) : null}
 
       {activeTool === 'picker' ? (
         <>
@@ -1178,7 +1161,7 @@ export function ToolOptionsBar() {
         the first unit test this file has ever had (IMP58) — the list is hand-maintained and drifts
         silently every time a tool is added, which is exactly what `renders no fallback` now pins.
       */}
-      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
+      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'directSelect' && activeTool !== 'liquify' ? (
         <div className="text-[11px] text-secondary">Ready</div>
       ) : null}
     </>
@@ -1286,9 +1269,10 @@ function OptionsGroupSlot({ children, id }: { children: ReactNode; id: ToolOptio
 }
 
 /**
- * Measures the row after every commit that can change its fit and moves one
- * group at a time between the bar and More (see `nextOverflow`). Frozen while
- * More is open, so a control a person is using never jumps away.
+ * Measures the row after every commit that can change its fit and moves groups
+ * between the bar and More in `nextOverflow`'s order, as many as the measured
+ * widths call for in one commit. Frozen while More is open, so a control a
+ * person is using never jumps away.
  */
 function OptionsOverflowMeter({
   contentRef,
@@ -1313,6 +1297,8 @@ function OptionsOverflowMeter({
 }) {
   const onOverflowRef = useRef(onOverflow);
   const portalGroupRef = useRef<ToolOptionsGroupId | null>(null);
+  /** The More button's width and margin, last time it was shown (0 before). */
+  const moreWidthRef = useRef(0);
 
   useLayoutEffect(() => {
     onOverflowRef.current = onOverflow;
@@ -1351,35 +1337,65 @@ function OptionsOverflowMeter({
     const movable = movableKey === '' ? [] : movableKey.split(' ') as ToolOptionsGroupId[];
     const overflowed = overflowKey === '' ? [] : overflowKey.split(' ') as ToolOptionsGroupId[];
     const pinned = new Set(pinnedKey === '' ? [] : pinnedKey.split(' ') as ToolOptionsGroupId[]);
+    // The sizes the last evaluation read; a ResizeObserver callback that reports
+    // the same sizes (its first callback always does) changes nothing.
+    let measured = { content: -1, viewport: -1 };
     const evaluate = () => {
       for (const element of content.querySelectorAll<HTMLElement>('[data-options-group]')) {
         widths.set(element.dataset.optionsGroup as ToolOptionsGroupId, element.getBoundingClientRect().width);
       }
 
       const more = moreButtonRef.current;
-      const next = nextOverflow(movable, overflowed, {
-        available: viewport.clientWidth,
-        gap: Number.parseFloat(getComputedStyle(content).columnGap) || 0,
-        isPinned: (id) => {
-          if (pinned.has(id) || portalGroupRef.current === id) return true;
-          const groupElement = content.querySelector(`[data-options-group="${id}"]`);
-          return Boolean(
-            groupElement?.contains(globalThis.document.activeElement)
-              || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
-          );
-        },
-        moreWidth: more ? more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0) : 0,
-        needed: content.getBoundingClientRect().width,
-        widthOf: (id) => widths.get(id),
-      });
+      if (more) moreWidthRef.current = more.getBoundingClientRect().width + (Number.parseFloat(getComputedStyle(more).marginLeft) || 0);
+      const gap = Number.parseFloat(getComputedStyle(content).columnGap) || 0;
+      const isPinned = (id: ToolOptionsGroupId) => {
+        if (pinned.has(id) || portalGroupRef.current === id) return true;
+        const groupElement = content.querySelector(`[data-options-group="${id}"]`);
+        return Boolean(
+          groupElement?.contains(globalThis.document.activeElement)
+            || groupElement?.querySelector('[aria-expanded="true"], [data-state="open"]'),
+        );
+      };
+      const widthOf = (id: ToolOptionsGroupId) => widths.get(id);
+      let needed = content.getBoundingClientRect().width;
+      let available = viewport.clientWidth;
+      measured = { content: needed, viewport: available };
+      let moreShown = more !== null;
+      // Steps `nextOverflow` forward on the measured widths, so a tool switch
+      // that needs several groups moved commits once instead of once per group.
+      // The steps estimate (a group's own width plus one gap; the More button's
+      // last measured width); the next measurement corrects any miss.
+      let current: readonly ToolOptionsGroupId[] = overflowed;
+      let direction = 0;
+      for (let step = 0; step <= movable.length; step += 1) {
+        const next = nextOverflow(movable, current, {
+          available, gap, isPinned, moreWidth: moreShown ? moreWidthRef.current : 0, needed, widthOf,
+        });
+        const stepDirection = Math.sign(next.length - current.length);
+        if (stepDirection === 0 || (direction !== 0 && stepDirection !== direction)) break;
+        direction = stepDirection;
+        if (stepDirection > 0) {
+          needed -= (widths.get(next[next.length - 1]) ?? 0) + gap;
+          if (!moreShown) { available -= moreWidthRef.current; moreShown = true; }
+        } else {
+          needed += (widths.get(current[current.length - 1]) ?? 0) + gap;
+          if (next.length === 0 && moreShown) { available += moreWidthRef.current; moreShown = false; }
+        }
+        current = next;
+      }
 
-      if (next.join(' ') !== overflowKey) {
-        onOverflowRef.current(next);
+      if (current.join(' ') !== overflowKey) {
+        onOverflowRef.current(current);
       }
     };
 
     evaluate();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(evaluate);
+    // Layout is already current when a ResizeObserver calls back, so these
+    // reads are cheap; the full evaluation (every group, styles) is not.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (viewport.clientWidth === measured.viewport && content.getBoundingClientRect().width === measured.content) return;
+      evaluate();
+    });
     observer?.observe(viewport);
     observer?.observe(content);
 
@@ -1768,155 +1784,7 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
-// ── 5. Viewport and Layer Geometry ────────────────────────────────────────────
-
-function ViewportZoomControls({
-  disabled,
-  onActualSize,
-  onFit,
-  onZoomChange,
-  zoom,
-}: {
-  disabled: boolean;
-  onActualSize: () => void;
-  onFit: () => void;
-  onZoomChange: (percent: number) => ViewportZoomNavigationResult;
-  zoom: number;
-}) {
-  const hasDocument = !disabled;
-  const zoomOutMeta = {
-    label: viewportZoomActionLabel('zoom-out', hasDocument),
-    tooltip: viewportZoomActionTooltip('zoom-out', hasDocument),
-  };
-  const zoomInMeta = {
-    label: viewportZoomActionLabel('zoom-in', hasDocument),
-    tooltip: viewportZoomActionTooltip('zoom-in', hasDocument),
-  };
-  const fitMeta = {
-    label: viewportZoomActionLabel('fit', hasDocument),
-    tooltip: viewportZoomActionTooltip('fit', hasDocument),
-  };
-  const actualSizeMeta = {
-    // Speech input needs the "100%" the button prints (UX7 floating-chrome-3).
-    label: viewportActualSizeButtonLabel(hasDocument),
-    tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
-  };
-  const zoomInputMeta = viewportZoomInputMeta(hasDocument);
-  const zoomDraft = useViewportZoomDraft({
-    disabled,
-    currentValue: Math.round(zoom * 100).toString(),
-    parser: 'finite-percent',
-    applyPercent: onZoomChange,
-  });
-
-  return (
-    <div className="flex items-center gap-2">
-      <ViewportIconButton disabled={disabled} label={zoomOutMeta.label} onClick={() => { stepViewportZoomAtCenter(useEditorStore.getState, 'out'); }} tooltip={zoomOutMeta.tooltip}>
-        <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
-      </ViewportIconButton>
-      <div className="w-[86px]">
-        <NumberInput
-          aria-label={zoomInputMeta.ariaLabel}
-          aria-describedby={zoomDraft.notice ? zoomDraft.noticeId : undefined}
-          disabled={disabled}
-          inputRef={zoomDraft.inputRef}
-          label="Zoom"
-          min={2}
-          onBlur={zoomDraft.onBlur}
-          onChange={zoomDraft.onChange}
-          onCompositionEnd={zoomDraft.onCompositionEnd}
-          onCompositionStart={zoomDraft.onCompositionStart}
-          onFocus={zoomDraft.onFocus}
-          onKeyDown={zoomDraft.onKeyDown}
-          step={1}
-          tooltip={zoomInputMeta.tooltip}
-          value={zoomDraft.value}
-        />
-      </div>
-      <ViewportIconButton disabled={disabled} label={zoomInMeta.label} onClick={() => { stepViewportZoomAtCenter(useEditorStore.getState, 'in'); }} tooltip={zoomInMeta.tooltip}>
-        <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
-      </ViewportIconButton>
-      <ViewportIconButton disabled={disabled} label={fitMeta.label} onClick={onFit} tooltip={fitMeta.tooltip}>
-        <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
-      </ViewportIconButton>
-      <ViewportTextButton disabled={disabled} label={actualSizeMeta.label} onClick={onActualSize} tooltip={actualSizeMeta.tooltip}>
-        100%
-      </ViewportTextButton>
-      {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
-    </div>
-  );
-}
-
-function ViewportIconButton({
-  children,
-  disabled,
-  label,
-  onClick,
-  tooltip,
-}: {
-  children: ReactNode;
-  disabled: boolean;
-  label: string;
-  onClick: () => void;
-  tooltip: string;
-}) {
-  return (
-    <TooltipIconButton
-      className="border-border bg-input hover:bg-hover"
-      disabled={disabled}
-      label={label}
-      onClick={onClick}
-      side="bottom"
-      size="sm"
-      tooltip={tooltip}
-    >
-      {children}
-    </TooltipIconButton>
-  );
-}
-
-function ViewportTextButton({
-  children,
-  disabled,
-  label,
-  onClick,
-  tooltip,
-}: {
-  children: ReactNode;
-  disabled: boolean;
-  label: string;
-  onClick: () => void;
-  tooltip: string;
-}) {
-  if (disabled) {
-    return (
-      <Tooltip content={tooltip} side="bottom">
-        <span
-          aria-disabled="true"
-          aria-label={label}
-          className="focus-ring inline-flex h-7 cursor-not-allowed items-center rounded border border-border bg-input px-2 text-[11px] text-secondary opacity-40"
-          role="button"
-          tabIndex={0}
-        >
-          {children}
-        </span>
-      </Tooltip>
-    );
-  }
-
-  return (
-    <Tooltip content={tooltip} side="bottom">
-      <button
-        aria-label={label}
-        className={GHOST_OPTION_BUTTON_CLASS}
-        onClick={onClick}
-        type="button"
-      >
-        {children}
-      </button>
-    </Tooltip>
-  );
-}
+// ── 5. Layer Geometry ────────────────────────────────────────────────────────
 
 function AspectRatioSelect<T extends CropAspectRatioPreset>({
   label,
@@ -2326,7 +2194,8 @@ function CloneSourceArmToggle({
 }
 
 function CloneSourceStatus({ armed, editingMask, id, sampleMerged }: { armed: boolean; editingMask: boolean; id: string; sampleMerged: boolean }) {
-  const document = useEditorStore((state) => state.document);
+  // Never shows effect values: holds the pre-drag document through a Properties slider drag.
+  const document = useDocumentExceptEffectPreview();
   const source = useEditorStore((state) => state.cloneSource);
   const point = cloneSourcePoint(source, document?.id);
   const layer = activeLayerOf(document);

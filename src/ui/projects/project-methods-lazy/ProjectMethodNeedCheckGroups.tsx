@@ -41,6 +41,7 @@ import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -62,6 +63,8 @@ import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
 import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
+import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
+import { PROJECT_METHOD_KEEP_MY_EDIT_COPY as EDITED_COPY } from './projectMethodKeepMyEditCopy';
 
 interface DecisionContext {
   readonly project: LibraryProject;
@@ -119,7 +122,7 @@ type MaskPreviewEntry =
 const defaultReadSource: ProjectMethodSourceReader = (project, id) =>
   readProjectMethodSource(project, id, { ensureReadPermission: queryOnlyReadPermission });
 
-function OriginalThumbnail({ photo, title, label }: {
+export function OriginalThumbnail({ photo, title, label }: {
   readonly photo: LibraryDocumentRef | undefined;
   readonly title: string;
   /** The frame's own label, on the photo: Original alone, Before in a pair. Omitted where a view switch names it. */
@@ -287,6 +290,16 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
   readonly enabledCapabilityIds?: ReadonlySet<string>;
   readonly turningOffCapabilityId?: string | null;
+  /** What this project's stopped runs hold and could free; the storage-full group offers it first. */
+  readonly storageRelease?: ProjectMethodStorageReleaseOffer;
+}
+
+/** A sized Free… offer. Freeing deletes stored results, so it is only ever a person's click on this exact size. */
+export interface ProjectMethodStorageReleaseOffer {
+  readonly bytes: number;
+  readonly runs: number;
+  readonly pending: boolean;
+  readonly onFree: () => void;
 }
 
 function isRowKeepSizeEligible(
@@ -317,16 +330,6 @@ function isRowKeepSizeEligible(
   const minFill = lookDefinition.artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL;
   return Math.max(source.width / bandW, source.height / bandH) >= minFill;
 }
-
-const EDITED_COPY = {
-  keepMyEdit: 'Keep my edit',
-  keepMyEditHelp: 'Counts your own edit of this photo as the fix. Nothing is saved or changed.',
-  keepFailed: 'Your edit could not be kept on this device. Nothing changed.',
-  fixedSection: (count: number) => `Fixed by you (${count})`,
-  fixedNote: 'You edited these after the run and kept your edit.',
-  fixedPill: 'Fixed by you',
-  takeBack: 'Take back',
-} as const;
 
 export function focusProjectMethodResultCard(card: HTMLElement): void {
   const details = card.closest<HTMLDetailsElement>('details');
@@ -365,6 +368,7 @@ export function ProjectMethodNeedCheckGroups({
   onTurnOffStep,
   enabledCapabilityIds,
   turningOffCapabilityId = null,
+  storageRelease,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
   const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
@@ -1157,7 +1161,15 @@ export function ProjectMethodNeedCheckGroups({
         const turnOffEffectId = `project-method-step-effect-${group.groupKey}`;
         const canTeachStep = canOfferTeachStep && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         // Every named group action in its usual order. The first two show as buttons; the rest wait in More.
+        const offersStorageRelease = group.kind === 'storage-full' && !!storageRelease && storageRelease.bytes > 0 && storageRelease.runs > 0;
         const actions: GroupAction[] = [
+          // Freeing room is the fix for this group, so it comes before Leave Out and Use the Originals.
+          ...(offersStorageRelease ? [{
+            key: 'free-stopped-runs', action: 'free-stopped-runs', title: RELEASE_COPY.freeHelp,
+            label: storageRelease.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.bytes, storageRelease.runs),
+            disabled: busy || storageRelease.pending,
+            run: () => { if (!storageRelease.pending) storageRelease.onFree(); },
+          }] : []),
           ...(delivery?.scope && offersDelivery ? needCheckDeliveryChoices(group.kind).map((kind): GroupAction => ({
             key: `delivery-${kind}`,
             label: SELECT_COPY.delivery(kind, tickedRows.length, deliveryRows.length),
@@ -1230,6 +1242,7 @@ export function ProjectMethodNeedCheckGroups({
             </summary>
             <div className="grid gap-2 pt-1">
               <p className="pl-5 text-[13px] text-secondary">{group.fix}</p>
+              {group.kind === 'storage-full' ? <ProjectMethodStorageReportDetails /> : null}
               {isMarginTextGroup ? (
                 <div className="grid gap-2" data-project-method-margin-marks-review="true">
                   {currentMarginScan?.loading || !scannedMarginMarks ? (

@@ -1,0 +1,74 @@
+import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
+import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+
+const KEEP_OR_OUT = `${PROJECT_METHOD_FIX_COPY.original} or ${PROJECT_METHOD_FIX_COPY.leftOut}`;
+const WITH_ASK = (what: string) => `${what}, ${PROJECT_METHOD_FIX_COPY.original}, or ${PROJECT_METHOD_FIX_COPY.leftOut}.`;
+
+/**
+ * One line per check reason, naming only what the strip itself offers (its decisions, Fix with Ask, Open Full
+ * Review, and the Looks button on the page). Review's own lines say "open in the editor", which has no button here.
+ */
+export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askOffered: boolean): string {
+  // Without Ask the line still says what each choice means for this reason, so two reasons never read the same.
+  const ask = (what: string, plain: string) => askOffered ? WITH_ASK(what) : plain;
+  const O = PROJECT_METHOD_FIX_COPY.original;
+  const L = PROJECT_METHOD_FIX_COPY.leftOut;
+  switch (kind) {
+    case 'busy-background': return ask('Fix with Ask', `${O} keeps its own background, or ${L}.`);
+    case 'low-contrast': return `The product is too close in tone to its background to cut out. ${KEEP_OR_OUT}.`;
+    case 'multiple-products': return ask('Fix with Ask', `${O} keeps every product in it, or ${L}.`);
+    case 'outline-uncertain': return ask('Fix with Ask', `${O} skips the cutout, or ${L}.`);
+    case 'no-product-found': return ask('Fix with Ask', `${O} if it belongs in the catalogue, or ${L}.`);
+    case 'overlay-text': case 'possible-overlay-text': case 'edge-text-or-marks': case 'adjacent-text-or-marks':
+      return ask('Clean it up with Ask', `${O} keeps the text and marks as they are, or ${L}.`);
+    case 'person-or-animal':
+      return `${KEEP_OR_OUT}, or leave out lifestyle photos like this one.`;
+    case 'margin-text':
+      return `${KEEP_OR_OUT}. To choose which text to leave out, open the full review.`;
+    case 'would-enlarge': case 'cropped-at-edge': case 'framing-check': case 'background-check': case 'tone-check':
+    case 'output-size-check': case 'logo-overlap': case 'logo-check':
+      return `${KEEP_OR_OUT}, or change the look’s settings under Looks… and try again.`;
+    case 'source-changed': case 'uncertain': case 'source-unreadable':
+      return `${KEEP_OR_OUT}. Open the full review to see what changed.`;
+    case 'not-processed': case 'peer-busy': case 'storage-full':
+      return 'Open the full review to try again or settle it.';
+    case 'capability-held':
+      return `A step held this photo so the look wouldn’t change it. ${KEEP_OR_OUT}.`;
+    case 'other-check':
+      return ask('Fix with Ask', `${KEEP_OR_OUT}.`);
+  }
+}
+
+/** The check strip under the project's status band: one flagged photo at a time, one key per decision. */
+export const CATALOGUE_CHECK_STRIP_COPY = {
+  region: (position: number, total: number, reason: string) => `Check ${position} of ${total}: ${reason}`,
+  progress: (position: number, total: number) => `Check ${position} of ${total}`,
+  loading: 'Reading the photos that need a check…',
+  unavailable: 'These photos could not be read here. Open the full review instead.',
+  // The same names Review's Fix This Photo menu uses, so one decision has one name.
+  original: PROJECT_METHOD_FIX_COPY.original,
+  leftOut: PROJECT_METHOD_FIX_COPY.leftOut,
+  ask: 'Fix with Ask',
+  askNote: PROJECT_METHOD_FIX_COPY.askNote,
+  askNotConnected: 'Connect Ask on this device to fix a photo with it.',
+  cannotDecide: 'This photo changed since the run. Open the full review to settle it.',
+  move: 'Move',
+  undo: 'Undo',
+  undoLast: 'Undo Last',
+  allChecked: 'All checked',
+  close: 'Close',
+  closeLabel: 'Close checks',
+  previous: 'Previous photo',
+  next: 'Next photo',
+  fullReview: 'Open Full Review',
+  originalLabel: 'Original',
+  beforeLabel: 'Before',
+  draftLabel: 'Result so far',
+  size: (width: number, height: number) => `${width} × ${height} px`,
+  decided: (title: string, kind: 'original' | 'left-out') => `${title}: ${PROJECT_METHOD_FIX_COPY.recorded[kind].toLowerCase()}. Press U to undo.`,
+  undone: (title: string) => `${title} needs a check again.`,
+  askOpened: (title: string) => `${title} is open in Ask. It leaves this list once its fix is saved.`,
+  notSaved: PROJECT_METHOD_FIX_COPY.notSaved,
+  undoChanged: 'That decision changed since. Open the full review to see it.',
+  legend: 'Keys',
+} as const;

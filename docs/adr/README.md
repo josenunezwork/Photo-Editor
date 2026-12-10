@@ -231,3 +231,32 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0222 | [Draft: prune the agent instructions to what no check can hold](0222-draft-prune-the-agent-instructions-to-what-no-check-can-hold.md) |
 | 0223 | [Draft: npm run engine prefers the newest installed LaMa toolkit image](0223-draft-npm-run-engine-prefers-the-newest-installed-lama.md) |
 | 0224 | [Draft ADR: a folder export removes the empty file it created when its write does not finish](0224-draft-adr-a-folder-export-removes-the-empty-file-it-created.md) |
+| 0225 | [Draft: one next step per engine state (lane enginepanel)](0225-draft-one-next-step-per-engine-state-lane-enginepanel.md) |
+| 0226 | [Draft ADR (perf-edit): a whole-layer filter transfers its readback; rollback is proven on the GPU](0226-draft-adr-perf-edit-a-whole-layer-filter-transfers-its.md) |
+| 0227 | [A broken dialog fails inside its own frame, not as the whole editor](0227-a-broken-dialog-fails-inside-its-own-frame-not-as-the-whole.md) |
+| 0228 | [Draft ADR (w3-flow2): a paid removal zone may cross a box hint, never a containment fence](0228-draft-adr-w3-flow2-a-paid-removal-zone-may-cross-a-box-hint.md) |
+| 0229 | [Draft ADR (w6-edgeblend): a ground-composite product locks its eroded core and unmixes its 2 px rim](0229-draft-adr-w6-edgeblend-a-ground-composite-product-locks-its.md) |
+| 0230 | [ADR draft (areaops): Ask may pixelate a marked area on the device](0230-adr-draft-areaops-ask-may-pixelate-a-marked-area-on-the.md) |
+| 0231 | [ADR draft (arealayer): Ask may put a marked area on its own layer](0231-adr-draft-arealayer-ask-may-put-a-marked-area-on-its-own.md) |
+| 0232 | [Draft ADR (markseg-core): on-device promptable object selection for Ask marks](0232-draft-adr-markseg-core-on-device-promptable-object-selection.md) |
+| 0233 | [Draft: catalogue release holds detached islands and reports what it did not read](0233-draft-catalogue-release-holds-detached-islands-and-reports.md) |
+| 0234 | [Draft: Method sets corner marks aside before counting products; Prepare's logo check resumes from its answers](0234-draft-method-sets-corner-marks-aside-before-counting.md) |
+| 0235 | [Draft ADR — Energy: light only where Ask is working, in the photo's own colours](0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md) |
+| 0236 | [Draft ADR — Energy, second pass: explicit state, a quieter frame, and where Keep goes](0236-draft-adr-energy-second-pass-explicit-state-a-quieter-frame.md) |
+| 0237 | [ADR — Draft: A placed graphic may be sent with its crop for one paid print, shown only when it passes](0237-adr-draft-a-placed-graphic-may-be-sent-with-its-crop-for-one.md) |
+| 0238 | [Draft ADR: energy outside Ask (Look runs, Keep, samples being tried)](0238-draft-adr-energy-outside-ask-look-runs-keep-samples-being.md) |
+| 0239 | [ADR — Draft: A turn may make more than one paid image call; the paid control shows the turn's maximum](0239-adr-draft-a-turn-may-make-more-than-one-paid-image-call-the.md) |
+| 0240 | [ADR — Draft: Paid call slots: each extra call in a turn has its own hold, and the paid control shows the sum](0240-adr-draft-paid-call-slots-each-extra-call-in-a-turn-has-its.md) |
+| 0241 | [catalogue release: a last on-device outline, and an opt-in paid outline](0241-catalogue-release-a-last-on-device-outline-and-an-opt-in.md) |
+| 0242 | [ADR — Draft: A paid turn is shown as one image and its tries; its first call is held to the amount shown](0242-adr-draft-a-paid-turn-is-shown-as-one-image-and-its-tries.md) |
+| 0243 | [Draft ADR: TIFF colour profiles and float samples in the decoder, and straight APNG readback](0243-draft-adr-tiff-colour-profiles-and-float-samples-in-the.md) |
+| 0244 | [Draft ADR: the source mark clean runs in each parallel Prepare slot's child](0244-draft-adr-the-source-mark-clean-runs-in-each-parallel.md) |
+| 0245 | [Draft: the automatic Gemini route gets the Gemini ceiling](0245-draft-the-automatic-gemini-route-gets-the-gemini-ceiling.md) |
+| 0246 | [Draft ADR: the context-loss checkpoint keeps RGBA16F colour as half bits](0246-draft-adr-the-context-loss-checkpoint-keeps-rgba16f-colour.md) |
+| 0247 | [ADR — Draft: The paid graphic print is on by default; only a turn that can send a graphic declares its retry](0247-adr-draft-the-paid-graphic-print-is-on-by-default-only-a.md) |
+| 0248 | [Draft ADR: a kept Ask look is not clipped by a marquee drawn later](0248-draft-adr-a-kept-ask-look-is-not-clipped-by-a-marquee-drawn.md) |
+| 0249 | [ADR draft (w7-nearmiss): a near-miss paid removal may get one focused second regional call](0249-adr-draft-w7-nearmiss-a-near-miss-paid-removal-may-get-one.md) |
+| 0250 | [ADR — Draft: The paid graphic print asks for the graphic at its own size, asks differently the second time, and is judged against what a real print does](0250-adr-draft-the-paid-graphic-print-asks-for-the-graphic-at-its.md) |
+| 0251 | [Draft ADR g-nearmissui: the near-miss second call is on in the product screens](0251-draft-adr-g-nearmissui-the-near-miss-second-call-is-on-in.md) |
+| 0252 | [Draft ADR catnb3: the catalogue clean plate is a Nano Banana 3 hard-mask crop](0252-draft-adr-catnb3-the-catalogue-clean-plate-is-a-nano-banana-3-hard-mask-crop.md) |
+| 0253 | [Draft ADR bannerprint: seller banners are removed only as a targeted step that keeps the product's print](0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md) |

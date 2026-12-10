@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
-import { GENERATIVE_DETAIL_RESTORATION_VERSION, classifyDetailRestorationIntent, generativePreservationMode, isContourColourSeamIntent, isNoSourceRestoreIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
+import { GENERATIVE_DETAIL_RESTORATION_VERSION, applyGenerativeRingGrain, classifyDetailRestorationIntent, generativePreservationMode, isContourColourSeamIntent, isNoSourceRestoreIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
 
 const size = 256;
 const at = (x: number, y: number) => (y * size + x) * 4;
@@ -521,4 +521,34 @@ it('restores spectral grain on small (<1024 px) masked repair patches with Photo
     }
   }
   console.info(`smallPatchGrain reached=${patchPixels.length} triggered=${result.grain?.changedPixels ?? 0} adversarialRejected=${outsideChecked}`);
+});
+
+describe('applyGenerativeRingGrain', () => {
+  // A flat written fill on a dark surface whose exterior ring is either camera noise (about sigmaFlat) or surface
+  // texture several times stronger (live check w6: a widened removal zone left only textured wood in the ring, and
+  // the "grain" synthesized from it speckled the dark dresser).
+  const side = 128, inside = (x: number, y: number) => x >= 32 && x < 96 && y >= 32 && y < 96;
+  const gauss = (seed: number) => { let s = seed; return () => { s = (s * 1103515245 + 12345) % 2147483648; const u = s / 2147483648; s = (s * 1103515245 + 12345) % 2147483648; const v = s / 2147483648; return Math.sqrt(-2 * Math.log(u + 1e-12)) * Math.cos(2 * Math.PI * v); }; };
+  function scene(ringSigmaLevels: number) {
+    const random = gauss(7), source = new Uint8Array(side * side * 4), mask = new Uint8Array(side * side * 4);
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+      const i = (y * side + x) * 4, v = Math.round(50 + ringSigmaLevels * random());
+      source.set([v, v, v, 255], i);
+      if (inside(x, y)) { source.set([200, 200, 200, 255], i); mask[i + 3] = 255; }
+    }
+    const output = new Uint8Array(source);
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) if (inside(x, y)) output.set([50, 50, 50, 255], (y * side + x) * 4);
+    return { source, output, mask };
+  }
+  it('adds camera-like grain when the ring holds noise about the photo\'s flat sigma', () => {
+    const { source, output, mask } = scene(1.2);
+    expect(applyGenerativeRingGrain(source, output, mask, side, side, { physics: { sigmaFlat: 1 }, exposureShift: true }).addedSigma).toBeGreaterThan(0);
+  });
+  it('adds no grain when the ring is texture far above the photo\'s flat sigma', () => {
+    const { source, output, mask } = scene(6);
+    const before = output.slice();
+    const grain = applyGenerativeRingGrain(source, output, mask, side, side, { physics: { sigmaFlat: 1 }, exposureShift: true });
+    expect(grain.addedSigma).toBe(0);
+    expect(output).toEqual(before);
+  });
 });

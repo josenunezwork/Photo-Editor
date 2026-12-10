@@ -435,7 +435,7 @@ unchanged; refused or unconfirmed results ask you to inspect the current state b
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and colour fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
 | Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (0..30 px, default 6); Mode (Radial / Linear); Angle (−180..180°, default 0) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (3..24, default 6); Angle (−180..180°, default 0) |
@@ -803,7 +803,7 @@ composite instead.
 
 ### Pixel Provenance Inspector
 
-**View > Inspect Pixel Provenance…** arms a one-shot tool: a toast says *"Click the image to inspect
+**View > Inspect Pixel Provenance** arms a one-shot tool: a toast says *"Click the image to inspect
 its pixel provenance."*, and your click opens a report titled **Pixel Provenance Inspector** for that
 single pixel. It walks the pipeline that produced the final colour, one checkpoint per stage —
 `source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's colour, the
@@ -982,7 +982,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
 | Save the current portable, non-LUT nodes as a look | Inspector → Looks → **+ Save look** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
-| Explain one pixel | **View > Inspect Pixel Provenance…** |
+| Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |
 | Command palette | **Cmd+K** (**Ctrl+K** on Windows/Linux) |
 

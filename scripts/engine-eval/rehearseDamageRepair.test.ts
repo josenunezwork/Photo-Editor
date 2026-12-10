@@ -1,4 +1,4 @@
-import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import * as jpeg from 'jpeg-js';
 import { existsSync, readFileSync } from 'node:fs';
@@ -35,7 +35,10 @@ import {
   type DevelopmentContextFrame,
 } from './rehearseDamageRepair';
 
-const MODEL = 'gemini-nano-banana-2.1';
+// Development photos are git-ignored: resolve them from this checkout (or GIMPSHOP_PHOTO_ROOT for a lane worktree).
+const PHOTO_ROOT = process.env.GIMPSHOP_PHOTO_ROOT ?? fileURLToPath(new URL('../../tests/fixtures/photos', import.meta.url));
+
+const MODEL = 'gemini-nano-banana-3';
 const SECRET_KEY = 'AIzaSyFakeTestSecretNeverLogged999';
 
 function makeRailCase(nativeScale = false) {
@@ -170,7 +173,7 @@ function makeCarrierReply(
       maskRgba.fill(a, p * 4, p * 4 + 4);
     }
   }
-  const plan = selectGeminiFullFramePlan(256, 256, maskRgba, request.prompt, 'auto', 'auto', false, item.source.data, false)!;
+  const plan = selectGeminiFullFramePlan(256, 256, maskRgba, request.prompt, 'auto', 'auto', MODEL, item.source.data, false)!;
   expect(plan.focus).not.toBeNull();
   const carrierRgba = prepareGeminiFullFrame(cropGeminiFocusWindow(targetPixels, plan.focus!), plan.mapping);
   const jpegData = jpeg.encode({ width: plan.canvas.width, height: plan.canvas.height, data: carrierRgba }, 100).data;
@@ -329,7 +332,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   });
 
   it('dispatches surgical cropOnly on full-size photos via runLayerProgramFlow while 256x256 ROIs reject cropOnly', async () => {
-    const devPhotoPath = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/stores/eatfishwife.com/fishwife-fish-knife-1.jpg`;
+    const devPhotoPath = `${PHOTO_ROOT}/stores/eatfishwife.com/fishwife-fish-knife-1.jpg`;
     let working: Raster;
     if (existsSync(devPhotoPath)) {
       const raw = jpeg.decode(readFileSync(devPhotoPath), { useTArray: true });
@@ -357,7 +360,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
       const p = (smallReq.rgbCrop.roi.y + ry) * 256 + (smallReq.rgbCrop.roi.x + rx);
       smallMask.fill(a, p * 4, p * 4 + 4);
     }
-    expect(selectGeminiFullFramePlan(256, 256, smallMask, smallReq.prompt, '1K', 'auto', false, smallItem.source.data, true)).toBeNull();
+    expect(selectGeminiFullFramePlan(256, 256, smallMask, smallReq.prompt, '1K', 'auto', MODEL, smallItem.source.data, true)).toBeNull();
 
     // Now plant a small occluded broken rail on the full-size working photo and run the product path.
     const cx = Math.floor(working.width / 2);
@@ -437,7 +440,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
             }
             const maskRgba = new Uint8Array(stageAlpha.length * 4);
             for (let i = 0; i < stageAlpha.length; i++) maskRgba.fill(stageAlpha[i]!, i * 4, i * 4 + 4);
-            seen.plan = selectGeminiFullFramePlan(size.width, size.height, maskRgba, req.prompt, '1K', 'auto', false, sourceRaster.data, true);
+            seen.plan = selectGeminiFullFramePlan(size.width, size.height, maskRgba, req.prompt, '1K', 'auto', MODEL, sourceRaster.data, true);
             await service.imageEdit({
               version: GENERAL_IMAGE_PROTOCOL,
               taskId: 'product-path-full-photo',
@@ -499,8 +502,8 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   it('aborts subsequent calls when a single call settles above $0.50', async () => {
     const item = makeRailCase();
     const request = makeGenerativeRequest(item);
-    // 100,000 input tokens exceed the admitted Nano Banana 2.1 input limit (65,536), so the reply cannot be priced from usage
-    // and settles at the reserved upper bound (598,848 micros at 1K, > $0.50).
+    // On Nano Banana 3 (input limit 131,072) this usage settles at its real cost: 100,000 input at $1.50, 4,000 image output
+    // at $30 and 32,000 thought tokens at $7.50 per million = 510,000 micros (> $0.50).
     const heavyUsage = {
       total_input_tokens: 100_000,
       total_output_tokens: 4_000,
@@ -530,7 +533,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
 
     await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
     expect(postCount).toBe(1);
-    expect(ledger.settledMicros).toBe(598_848);
+    expect(ledger.settledMicros).toBe(510_000);
     expect(ledger.aborted).toBe(true);
     expect(ledger.abortReason).toBe('single-call-overage');
 
@@ -717,8 +720,8 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
   it('registers shifted and scaled cropOnly surgical replies on real locker context while rejecting rotated replies', async () => {
     const item = makeRailCase();
     const request = makeGenerativeRequest(item);
-    // Use the real development locker photo when present; fall back to a deterministic studio-white frame otherwise.
-    const devLockerPath = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/06-66016TN-A_f.jpg`;
+    // Use the real development locker photo when present; fall back to a deterministic textured frame otherwise.
+    const devLockerPath = `${PHOTO_ROOT}/smb/lockers-1000/06-66016TN-A_f.jpg`;
     let ctxData: Uint8Array;
     let ctxW = 1000;
     let ctxH = 1000;
@@ -730,10 +733,20 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
       ctxH = decoded.height;
       ctxData = new Uint8Array(decoded.data);
     } else {
-      ctxData = new Uint8Array(ctxW * ctxH * 4).fill(255);
+      // Registration needs aperiodic texture in both axes around the ROI, as the real photo has; a flat or periodic
+      // frame lets shift trade against scale. Deterministic value noise (hashed 9 px lattice, bilinear) stands in.
+      ctxData = new Uint8Array(ctxW * ctxH * 4);
+      const lattice = (gx: number, gy: number) => {
+        let h = Math.imul(gx, 374761393) + Math.imul(gy, 668265263) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+      };
       for (let y = 0; y < ctxH; y++) for (let x = 0; x < ctxW; x++) {
-        if (x < 312) ctxData.set([188, 174, 152, 255], (y * ctxW + x) * 4);
-        else if (y < 240 && y >= 220) ctxData.set([110, 110, 110, 255], (y * ctxW + x) * 4);
+        const gx = Math.floor(x / 9), gy = Math.floor(y / 9), fx = x / 9 - gx, fy = y / 9 - gy;
+        const n = lattice(gx, gy) * (1 - fx) * (1 - fy) + lattice(gx + 1, gy) * fx * (1 - fy)
+          + lattice(gx, gy + 1) * (1 - fx) * fy + lattice(gx + 1, gy + 1) * fx * fy;
+        const v = Math.round(60 + 140 * n);
+        ctxData.set([v, Math.round(v * 0.93), Math.round(v * 0.81), 255], (y * ctxW + x) * 4);
       }
     }
     const contextFrame: DevelopmentContextFrame = { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: offX, roiOffsetY: offY };
@@ -748,7 +761,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
       const p = (offY + request.rgbCrop.roi.y + ry) * ctxW + (offX + request.rgbCrop.roi.x + rx);
       maskRgba.fill(a, p * 4, p * 4 + 4);
     }
-    const plan = selectGeminiFullFramePlan(ctxW, ctxH, maskRgba, request.prompt, '1K', 'auto', false, frameData, true)!;
+    const plan = selectGeminiFullFramePlan(ctxW, ctxH, maskRgba, request.prompt, '1K', 'auto', MODEL, frameData, true)!;
     expect(plan.focus).not.toBeNull();
     const carrierBase = prepareGeminiFullFrame(cropGeminiFocusWindow(frameData, plan.focus!), plan.mapping);
     const warpCarrier = (dxTarget: number, dyTarget: number, scale: number, angleDeg = 0): Buffer => {

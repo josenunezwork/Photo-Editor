@@ -1,167 +1,214 @@
 import type { IsolatePointedObjectOptions } from '@/ui/projects/marketplace-batch-lazy/pointObjectCutout';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
+import type { AskAreaPoint } from './askAreaBrushRaster';
+import { defaultFeatherRadius, rasterizeRoughBrushStroke } from './askAreaBrushRaster';
+import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAreaSelectorDownload';
+import { noteAskAreaModelObject } from './askAreaBrushObject';
 
-export interface AskAreaPoint {
-  readonly x: number;
-  readonly y: number;
+export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
+
+/** A pick reads the photo's merged pixels at most this size on the long edge. */
+export const ASK_AREA_PICK_SAMPLE_EDGE = 1024;
+
+/** Names one revision's pick pixels. Any edit changes the revision, so the worker never reuses stale pixels. */
+export function askAreaPickSampleKey(binding: Readonly<{ documentId: string; revision: number }>): string {
+  return `${binding.documentId}:${binding.revision}:${ASK_AREA_PICK_SAMPLE_EDGE}`;
 }
 
 export interface PickObjectAtPointOptions {
-  readonly sample: PixelBuffer;
+  /**
+   * The photo's merged pixels, or a reader that is called only when they are needed: a pick in the worker skips it
+   * when the worker already holds the pixels named by `sampleKey`. The pixels' buffer moves to the worker.
+   */
+  readonly sample: PixelBuffer | (() => PixelBuffer | null);
+  /** The same photo at most `maxEdge` long; the on-device selector reads it only for a zoom window (askObjectSelector.ts). */
+  readonly sampleAt?: (maxEdge: number) => PixelBuffer | null;
+  /** Names the pixels (document, revision, sample size) so later picks on the same photo send none. */
+  readonly sampleKey?: string;
   readonly docWidth: number;
   readonly docHeight: number;
   readonly docX: number;
   readonly docY: number;
   readonly documentId: string;
   readonly signal: AbortSignal;
+  /** A cutout supplied by the caller runs the pick on this thread, since a function cannot cross to the worker. */
   readonly computeCutout?: IsolatePointedObjectOptions['computeCutout'];
   /**
    * When set, a click that found no object is refused (null) instead of falling back to a rough disc,
    * and this is called so the caller can say so.
    */
   readonly onFallbackRefused?: () => void;
+  /** Called (and the pick returns null) when the reader could not read the photo's pixels. */
+  readonly onNoSample?: () => void;
   readonly excludePeople?: boolean;
+  /**
+   * Try the on-device object selector first (Point click or Brush stroke, points in document pixels). Any answer that
+   * is not a mask (no GPU, offline, cancelled, a background click) falls through to the quick pick below, silently.
+   * Subject confirmations and a supplied cutout never set this, so their person and portrait rules stay as they are.
+   */
+  readonly selector?: { readonly mode: 'click' | 'stroke'; readonly points: readonly AskAreaPoint[] };
+  /**
+   * With a selector and a pixel reader, the quick pick runs beside the selector and its mask is handed here as soon
+   * as it is ready, while the selector is still working (a download or an encode). The answer this pick returns is
+   * the same as without it: the selector's mask when there is one, else the quick pick's.
+   */
+  readonly onQuickPick?: (mask: Float32Array) => void;
 }
 
-function defaultFeatherRadius(width: number, height: number): number {
-  const shortEdge = Math.min(width, height);
-  return Math.max(2, Math.min(24, Math.round(shortEdge * 0.006)));
+let anonymousSampleKeys = 0;
+
+function canPickInWorker(options: PickObjectAtPointOptions): boolean {
+  return !options.computeCutout && typeof window !== 'undefined' && typeof Worker !== 'undefined';
 }
 
 /**
- * Rasterizes one rough brush gesture into a full-document feathered mask (`0..1`).
- * Only the stroke's padded bounding box is blurred so brushing stays immediate on 48 MP photos.
+ * The pick in the subject-cutout worker, so the page never stops for it. Undefined when the worker failed: the
+ * caller then runs the same pick on this thread.
  */
-export function rasterizeRoughBrushStroke(
-  points: readonly AskAreaPoint[],
-  radiusPx: number,
-  width: number,
-  height: number,
-  baseMask?: Float32Array | null,
-): Float32Array {
-  const total = width * height;
-  const output = baseMask && baseMask.length === total ? new Float32Array(baseMask) : new Float32Array(total);
-  if (points.length === 0 || width <= 0 || height <= 0) return output;
-
-  const r = Math.max(2, radiusPx);
-  const strokeFeather = Math.max(
-    defaultFeatherRadius(width, height),
-    Math.min(72, Math.round(r * 0.55)),
-  );
-  const feather = Math.max(2, Math.min(strokeFeather, Math.max(2, Math.floor(r * 0.75))));
-  const pad = Math.ceil(r + feather * 2 + 4);
-
-  let minX = width - 1;
-  let minY = height - 1;
-  let maxX = 0;
-  let maxY = 0;
-  for (const pt of points) {
-    if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
-    minX = Math.min(minX, Math.floor(pt.x - pad));
-    minY = Math.min(minY, Math.floor(pt.y - pad));
-    maxX = Math.max(maxX, Math.ceil(pt.x + pad));
-    maxY = Math.max(maxY, Math.ceil(pt.y + pad));
+async function pickInWorker(options: PickObjectAtPointOptions): Promise<{ mask: Float32Array | null; fellBack: boolean } | null | undefined> {
+  const { sample, signal } = options;
+  let read = false;
+  try {
+    const { runPointObjectWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
+    if (signal.aborted) return null;
+    const pick = await runPointObjectWorker({
+      sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
+      docWidth: options.docWidth,
+      docHeight: options.docHeight,
+      docX: options.docX,
+      docY: options.docY,
+      documentId: options.documentId,
+      preferWholeSubject: Boolean(options.onFallbackRefused),
+      excludePeople: options.excludePeople === true,
+    }, () => {
+      read = true;
+      const pixels = typeof sample === 'function' ? sample() : sample;
+      return pixels && pixels.width > 0 && pixels.height > 0 ? pixels : null;
+    }, signal);
+    if (!pick && read && !signal.aborted) options.onNoSample?.();
+    return pick;
+  } catch {
+    if (signal.aborted) return null;
+    // A worker that failed (it could not start, it crashed) hands the pick back to this thread. A reader reads the
+    // pixels again; pixels handed over as an array have moved to the worker and cannot be.
+    return read && typeof sample !== 'function' ? null : undefined;
   }
-  minX = Math.max(0, minX);
-  minY = Math.max(0, minY);
-  maxX = Math.min(width - 1, maxX);
-  maxY = Math.min(height - 1, maxY);
-  if (maxX < minX || maxY < minY) return output;
+}
 
-  const boxW = maxX - minX + 1;
-  const boxH = maxY - minY + 1;
-  const localRaw = new Float32Array(boxW * boxH);
-  const rSq = r * r;
+/** This browser can run the on-device selector at all (WebGPU and workers); without it the chunk is never loaded. */
+export function askAreaSelectorEnvironment(): boolean {
+  return typeof navigator !== 'undefined' && 'gpu' in navigator && typeof Worker !== 'undefined';
+}
 
-  const stampSegment = (ax: number, ay: number, bx: number, by: number) => {
-    const segMinX = Math.max(minX, Math.floor(Math.min(ax, bx) - r - 1));
-    const segMaxX = Math.min(maxX, Math.ceil(Math.max(ax, bx) + r + 1));
-    const segMinY = Math.max(minY, Math.floor(Math.min(ay, by) - r - 1));
-    const segMaxY = Math.min(maxY, Math.ceil(Math.max(ay, by) + r + 1));
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lenSq = dx * dx + dy * dy;
+function selectorAvailable(options: PickObjectAtPointOptions): boolean {
+  return Boolean(options.selector) && !options.computeCutout && options.excludePeople !== true && askAreaSelectorEnvironment();
+}
 
-    for (let y = segMinY; y <= segMaxY; y += 1) {
-      const py = y + 0.5;
-      const rowOffset = (y - minY) * boxW;
-      for (let x = segMinX; x <= segMaxX; x += 1) {
-        const px = x + 0.5;
-        let t = 0;
-        if (lenSq > 1e-6) {
-          t = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-        }
-        const cx = ax + t * dx;
-        const cy = ay + t * dy;
-        const distSq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
-        if (distSq <= rSq) {
-          localRaw[rowOffset + (x - minX)] = 1;
-        }
-      }
+/**
+ * Aborted once the person cancels the selector's download (from a prefetch or a mark). Every selector call listens to
+ * it, so a mark waiting behind a cancelled download falls back to the quick pick instead of starting the download
+ * again.
+ */
+let declined = new AbortController();
+
+function withDeclined(signal: AbortSignal): { signal: AbortSignal; release: () => void } {
+  if (signal.aborted || declined.signal.aborted) return { signal: AbortSignal.abort(), release: () => undefined };
+  const both = new AbortController();
+  const stop = () => both.abort();
+  signal.addEventListener('abort', stop, { once: true });
+  declined.signal.addEventListener('abort', stop, { once: true });
+  return { signal: both.signal, release: () => { signal.removeEventListener('abort', stop); declined.signal.removeEventListener('abort', stop); } };
+}
+
+let prefetching: Promise<boolean> | null = null;
+
+/** Set once the selector has returned a mask this session; from then on a click skips the quick pick beside it. */
+let selectorAnswered = false;
+
+/**
+ * Starts the selector's chunk and model on their way before the first mark (Point or Brush hovered, focused or armed),
+ * so a click usually finds the selector warm; never while the browser asks to save data. Once per session; a failed
+ * attempt (offline, say) may be tried again later, a cancelled one never is. Download progress shows through
+ * askAreaSelectorDownload.ts like a mark's. Resolves true when the model is ready on this device. Never throws.
+ */
+export function prefetchAskAreaSelector(): Promise<boolean> {
+  if (!askAreaSelectorEnvironment() || declined.signal.aborted) return Promise.resolve(false);
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true) return Promise.resolve(false);
+  return prefetching ??= (async () => {
+    const token = {};
+    try {
+      const { askObjectSelectorDeclined, declineAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
+      if (askObjectSelectorDeclined()) { declined.abort(); return false; }
+      const { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');
+      const local = new AbortController();
+      const cancel = () => { declineAskObjectSelector(); declined.abort(); local.abort(); };
+      const prepared = await promptSegmentationClient().prepare({
+        signal: local.signal,
+        onProgress: progress => noteAskAreaSelectorProgress(token, progress, cancel),
+      });
+      // A machine that cannot run the selector keeps that answer for the session; anything else may be tried again.
+      if (!prepared.ok && prepared.reason !== 'cpu-only') prefetching = null;
+      return prepared.ok;
+    } catch {
+      prefetching = null;
+      return false;
+    } finally {
+      endAskAreaSelectorDownload(token);
     }
-  };
+  })();
+}
 
-  if (points.length === 1) {
-    stampSegment(points[0]!.x, points[0]!.y, points[0]!.x, points[0]!.y);
-  } else {
-    for (let i = 1; i < points.length; i += 1) {
-      stampSegment(points[i - 1]!.x, points[i - 1]!.y, points[i]!.x, points[i]!.y);
-    }
-    const firstPt = points[0]!;
-    const lastPt = points[points.length - 1]!;
-    if (points.length >= 6 && Math.hypot(lastPt.x - firstPt.x, lastPt.y - firstPt.y) <= r * 2.2) {
-      stampSegment(lastPt.x, lastPt.y, firstPt.x, firstPt.y);
-      const intersections: number[] = [];
-      for (let y = minY; y <= maxY; y += 1) {
-        const py = y + 0.5;
-        intersections.length = 0;
-        for (let i = 0; i < points.length; i += 1) {
-          const a = points[i]!;
-          const b = points[(i + 1) % points.length]!;
-          if ((a.y <= py && b.y > py) || (b.y <= py && a.y > py)) {
-            intersections.push(a.x + ((py - a.y) * (b.x - a.x)) / (b.y - a.y));
-          }
-        }
-        intersections.sort((a, b) => a - b);
-        const rowOffset = (y - minY) * boxW;
-        for (let k = 0; k + 1 < intersections.length; k += 2) {
-          const xStart = Math.max(minX, Math.floor(intersections[k]!));
-          const xEnd = Math.min(maxX, Math.ceil(intersections[k + 1]!));
-          for (let x = xStart; x <= xEnd; x += 1) {
-            localRaw[rowOffset + (x - minX)] = 1;
-          }
-        }
-      }
-    }
+let quickPickWarm: Promise<void> | null = null;
+
+/**
+ * Loads the quick pick's worker and its subject model ahead of the first Point click, so the dashed quick outline is
+ * on the photo at once rather than after the worker's cold start. Once per session; never throws.
+ */
+export function warmAskAreaQuickPick(): void {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
+  quickPickWarm ??= import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')
+    .then(({ runSubjectCutoutWorker }) => runSubjectCutoutWorker(null, new AbortController().signal))
+    .then(() => undefined, () => undefined);
+}
+
+/** Test seam: forgets a prefetch and a Cancel, so the next mark or prefetch starts again. */
+export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; declined = new AbortController(); selectorAnswered = false; }
+
+/** The on-device selector's mask, or null for "use the quick pick". Never throws. */
+async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>): Promise<Float32Array | null> {
+  const token = {};
+  const { signal, release } = withDeclined(options.signal);
+  try {
+    const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
+    const result = await selectAskObject({
+      sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
+      read: options.sample, docWidth: options.docWidth, docHeight: options.docHeight,
+      ...(options.sampleAt ? { readAt: options.sampleAt } : {}),
+      points: selector.points, mode: selector.mode, signal,
+      // The selector's own Cancel declines it for the session; aborting `declined` also releases marks queued behind it.
+      onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, () => { cancel(); declined.abort(); }),
+    });
+    return result.ok ? noteAskAreaModelObject(result.mask) : null;
+  } catch {
+    return null;
+  } finally {
+    release();
+    endAskAreaSelectorDownload(token);
   }
-
-  const localFeathered = ensureFeatheredAreaMask(localRaw, boxW, boxH, { featherRadiusPx: feather });
-  for (let ly = 0; ly < boxH; ly += 1) {
-    const dstRow = (minY + ly) * width + minX;
-    const srcRow = ly * boxW;
-    for (let lx = 0; lx < boxW; lx += 1) {
-      const v = localFeathered[srcRow + lx]!;
-      if (v > output[dstRow + lx]!) {
-        output[dstRow + lx] = v;
-      }
-    }
-  }
-  return output;
 }
 
 /**
  * Picks the object or background under `(docX, docY)` using the on-device Subject/Background
- * segmenter combined with adaptive colour-connected component isolation.
+ * segmenter combined with adaptive colour-connected component isolation. The work runs in the subject-cutout
+ * worker; this thread only reads the pixels (once per photo revision) and receives the mask.
  */
 export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Promise<Float32Array | null> {
-  const { sample, docWidth, docHeight, docX, docY, signal } = options;
+  const { docWidth, docHeight, docX, docY, signal } = options;
   if (
     signal.aborted
     || docWidth <= 0
     || docHeight <= 0
-    || sample.width <= 0
-    || sample.height <= 0
     || docX < 0
     || docY < 0
     || docX >= docWidth
@@ -169,11 +216,46 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   ) {
     return null;
   }
+  let quick: Promise<{ mask: Float32Array | null; fellBack: boolean } | null | undefined> | null = null;
+  if (options.selector && selectorAvailable(options)) {
+    // The quick pick runs beside the selector only for a caller that shows it, only from a reader (pixels handed over as
+    // an array move to the worker and could not be read again), and only until the selector has answered once: a warm
+    // selector beats it, and a pick nobody uses would hold the worker Brush shares. Cancelling it instead would drop
+    // the worker and leave the next quick pick cold.
+    if (!selectorAnswered && options.onQuickPick && typeof options.sample === 'function' && canPickInWorker(options)) {
+      const onQuickPick = options.onQuickPick;
+      quick = pickInWorker(options);
+      void quick.then((picked) => { if (picked?.mask && !picked.fellBack && !signal.aborted) onQuickPick(picked.mask); });
+    }
+    const selected = await selectWithModel(options, options.selector);
+    if (signal.aborted) return null;
+    if (selected) {
+      selectorAnswered = true;
+      return selected;
+    }
+  }
+  if (canPickInWorker(options)) {
+    const picked = await (quick ?? pickInWorker(options));
+    if (picked !== undefined) {
+      if (!picked || signal.aborted) return null;
+      if (picked.fellBack && options.onFallbackRefused) {
+        options.onFallbackRefused();
+        return null;
+      }
+      return picked.mask;
+    }
+  }
+  const sample = typeof options.sample === 'function' ? options.sample() : options.sample;
+  if (!sample || sample.width <= 0 || sample.height <= 0) {
+    if (!signal.aborted) options.onNoSample?.();
+    return null;
+  }
   const { isolatePointedObjectMask } = await import('@/ui/projects/marketplace-batch-lazy/pointObjectCutout');
   if (signal.aborted) return null;
   let fellBack = false;
   const mask = await isolatePointedObjectMask({
     ...options,
+    sample,
     preferWholeSubject: Boolean(options.onFallbackRefused),
     defaultFeatherRadiusPx: defaultFeatherRadius(docWidth, docHeight),
     featherMask: (mask, width, height, featherRadiusPx) =>

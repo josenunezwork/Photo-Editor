@@ -11,28 +11,43 @@ permissions:
   contents: read
 
 # Keep manual qualification separate from the automatic push deployment gate.
-# A superseding push cancels older per-push work for the same ref.
+# A superseding pull-request push cancels older work for the same ref. Pushes to
+# main are never cancelled: main moves every few minutes and a run takes about ten,
+# so cancelling left no run on main finishing. Without cancel-in-progress GitHub
+# keeps the running run and only the newest pending one, so queued pushes coalesce
+# and every finished run reports on a real main commit.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
+      # Full history, blobs on demand: docs:check resolves retired source pins
+      # at their recorded commit with `git show <sha>:<path>`.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.20.0
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.20.0
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+      # Every installed package is audited, dev tooling included: the deploy
+      # job builds the shipped bundle with it while holding production
+      # credentials. Any high or critical advisory fails, except packages
+      # named with a reason in scripts/ci-audit-gate.mjs (EXCUSED, which can
+      # only shrink).
       - name: Audit dependencies
-        run: npm audit --audit-level=high
+        run: node scripts/ci-audit-gate.mjs
 
       - name: Validate documentation assets and published feature counts
         run: npm run docs:check
@@ -42,6 +57,12 @@ jobs:
 
       - name: Validate comment conventions
         run: npm run comments:check
+
+      # macOS resolves import paths case-insensitively and this runner does not, so a wrong-case
+      # import passes every Mac check and fails here deep inside the type-check or a unit shard.
+      # This names the import in a few seconds, before the slow steps.
+      - name: Validate import path case
+        run: npm run import-case:check
 
       - name: Validate agent-command parity
         run: npm run agent:parity:check
@@ -118,21 +139,49 @@ jobs:
   # check them.
   unit:
     runs-on: ubuntu-latest
+    # A hung shard held its runner until a manual cancel (run 48358445437: 96 min
+    # after its report), and the concurrency group queues later main pushes behind
+    # it. Every job carries a ceiling about twice its slowest recent green run
+    # (run 48353062340: unit shards 15–26 min, static 7.5, hosted-database 2).
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
+      # Full history, blobs on demand: tests resolve recorded commits with
+      # `git rev-parse --verify <sha>^{commit}` and read retired files with
+      # `git show <sha>:<path>`, which a depth-1 clone cannot answer.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.20.0
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.20.0
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      # The Python engine guards and catalogue CPU stages need one isolated
+      # Python 3 with NumPy and SciPy (`scripts/gate/pythonRuntime.mjs` probes
+      # `-I -c "import numpy, scipy"`); worker scripts also import PIL and cv2.
+      # Versions match the interpreter the Mac gates resolve; ENGINE_GUARD_PYTHON
+      # points every resolver at it. No torch: native-model paths need local
+      # weights and stay off here, as they do on a Mac without them.
+      - name: Use Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the engine guard Python packages
+        run: |
+          python -m pip install --disable-pip-version-check \
+            numpy==1.26.4 scipy==1.13.1 pillow==11.0.0 opencv-python-headless==4.10.0.84
+          echo "ENGINE_GUARD_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
 
       # Module-browser Vitest files (`*.browser.test.*`) need bundled Chromium; channel: 'chromium'
       # needs the full build that `playwright install chromium` provides alongside the headless shell.
@@ -167,6 +216,7 @@ jobs:
 
   hosted-database:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -175,10 +225,10 @@ jobs:
         with:
           version: 2.109.1
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.20.0
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.20.0
           cache: npm
 
       - name: Install locked dependencies
@@ -212,6 +262,7 @@ jobs:
     needs: [static, unit, hosted-database]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every per-push job green
         uses: actions/github-script@v8

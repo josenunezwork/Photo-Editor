@@ -26,6 +26,8 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   paused: PROJECT_RUN_STATUS_COPY.paused,
   resume: 'Resume',
   checkingSources: 'Checking remaining photos…',
+  /** After the live progress line once one photo has been in a worker for a while. */
+  stillWorking: (photo: string) => `Still working on ${photo}…`,
   resuming: 'Resuming…',
   cancelRun: 'Cancel Run',
   cancelling: 'Cancelling…',
@@ -34,6 +36,8 @@ export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   invalidTransition: 'This run can’t accept that request right now.',
   lockUnavailable: 'The editor couldn’t reserve access to resume this run. Try again in a moment.',
   attemptLimit: 'This run has reached its resume limit.',
+  /** After the progress line when a run paused itself because prepared results filled their room. */
+  storageHold: 'Stopped because prepared results filled the room on this device. Free space, then Resume.',
   stoppedResumable: (done: number, total: number, remaining: number) =>
     `Stopped when the tab closed after ${done} of ${total}. Resume to prepare the remaining ${remaining}.`,
   unavailableSource: 'A remaining photo changed, left this project or isn’t on this device. Apply the look again to continue.',

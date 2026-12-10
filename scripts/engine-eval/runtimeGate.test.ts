@@ -10,7 +10,9 @@ import {
   evaluateInsertionReceipts,
   findBlockedVerdictInJson,
   INSERTION_SUBSET_IDS,
+  evaluateLiveGuardRatchet,
   PERSPECTIVE_SUBSET_IDS,
+  runPaidCarrierCassetteReplayCheck,
   runRuntimeGate,
   type DamageRepairReceipt,
   type InsertionReceipt,
@@ -196,7 +198,9 @@ describe('runtime gate live offline checks', () => {
     const blocked = await runRuntimeGate({
       repo,
       only: ['guard-ratchet'],
-      checkCommit: '1d1add7e2',
+      // The cx/cf-b13c merge as it exists on main. The older id 1d1add7e2 was rewritten out of main's history and
+      // survives only in old local clones, so a fresh checkout (CI) could not resolve it and the check read no receipts.
+      checkCommit: '00ae3838c64f',
       budgetSeconds: 60,
     });
     expect(blocked.verdict).toBe('blocked');
@@ -212,4 +216,63 @@ describe('runtime gate live offline checks', () => {
     expect(overBudget.passed).toBe(false);
     expect(overBudget.failures.some(f => f.startsWith('runtime-budget:'))).toBe(true);
   }, 45_000);
+});
+
+describe('live guard ratchet counts', () => {
+  const baseline = { neighbourFailing: 0, failures: { neighbours: [] as string[] } };
+  const floors = { removalCompetition: 2, workerRetry: 1 };
+  const row = (id: string, grid: string, route: string, protectedPixels = 0) => ({ id, grid, route, counts: { protected: protectedPixels, excluded: 0, exterior: 0, alpha: 0, edited: 1 } });
+  const healthy = [
+    row('competition/a', 'preview', 'ok'), row('competition/a', 'keep-2x', 'ok'),
+    row('worker-retry/b', 'preview', 'host:retry-source:donor'),
+  ];
+
+  it('reports the measured cell counts instead of counts copied from the baseline', () => {
+    const result = evaluateLiveGuardRatchet(healthy, baseline, floors);
+    expect(result.counts).toEqual({ neighbourCells: 3, neighbourFailing: 0, removalCompetition: 2, workerRetry: 1 });
+    expect(result.issues).toEqual([]);
+  });
+
+  it('fails on a real failing cell, a new failing cell id, and a guard that stopped executing', () => {
+    expect(evaluateLiveGuardRatchet([...healthy, row('competition/c', 'preview', 'ok', 4)], baseline, floors).issues.join(' ')).toMatch(/neighbourFailing rose from 0 to 1.*neighbours added 1 failing/s);
+    expect(evaluateLiveGuardRatchet(healthy.slice(0, 2), baseline, floors).issues.join(' ')).toMatch(/workerRetry did not execute/);
+    expect(evaluateLiveGuardRatchet(healthy.slice(0, 1), baseline, floors).issues.join(' ')).toMatch(/removalCompetition executions fell from 2 to 1/);
+  });
+});
+
+describe('paid carrier cassette replay check', () => {
+  it('passes on the committed synthetic bank with every verdict pinned, offline', async () => {
+    const check = await runPaidCarrierCassetteReplayCheck();
+    expect(check.reason).toBeNull();
+    expect(check.executed).toMatchObject({ acceptedCassettes: 8, refusedCassettes: 4 });
+    expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
+  }, 90_000);
+
+  it('fails, naming the cassette and the re-record command, when a composition change flips a recorded verdict', async () => {
+    const { composePaidCarrierResult } = await import('../generalImageWorker/composePaidCarrierResult');
+    const stricter = await runPaidCarrierCassetteReplayCheck({ compose: input => {
+      input.checkTrace!.rejectedCheck = 'drift';
+      throw new Error('stricter drift');
+    } });
+    expect(stricter.passed).toBe(false);
+    expect(stricter.reason).toMatch(/verdict changed on 12 cassette\(s\).*accepted-removal: recorded accepted\(-\) now replays refused\(drift\).*PAID_CARRIER_BANK_RECORD=1/s);
+    const looser = await runPaidCarrierCassetteReplayCheck({ compose: input => composePaidCarrierResult({ ...input, checkTrace: undefined }) });
+    expect(looser.reason).toMatch(/alignment-outside-mask-refusal: recorded refused\(alignment-outside-mask\) now replays refused\(-\)/);
+  }, 120_000);
+
+  it('fails, naming the cassette, when the generator produces one the manifest does not pin, and still fails on one no longer generated', async () => {
+    const { generateBank } = await import('./generatePaidCarrierCassetteBank');
+    const extra = await runPaidCarrierCassetteReplayCheck({ generate: async dir => [...await generateBank(dir), { name: 'unpinned-extra', verdict: 'accepted' } as Awaited<ReturnType<typeof generateBank>>[number]] });
+    expect(extra.passed).toBe(false);
+    expect(extra.reason).toMatch(/unpinned-extra: generated but not pinned in the manifest/);
+    const missing = await runPaidCarrierCassetteReplayCheck({ generate: async dir => (await generateBank(dir)).slice(1) });
+    expect(missing.reason).toMatch(/in the manifest but no longer generated/);
+  }, 180_000);
+
+  it('commits verdicts only: the manifest is synthetic and no image sits beside it', async () => {
+    const { readdir } = await import('node:fs/promises');
+    const { PAID_CARRIER_BANK_DIR } = await import('./generatePaidCarrierCassetteBank');
+    expect(await readdir(PAID_CARRIER_BANK_DIR)).toEqual(['manifest.json']);
+    expect(JSON.parse(await readFile(join(PAID_CARRIER_BANK_DIR, 'manifest.json'), 'utf8')).synthetic).toBe(true);
+  });
 });

@@ -12,16 +12,16 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
+import { Compass, FolderKanban, History, Search, X } from 'lucide-react';
 
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
-import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -43,6 +43,10 @@ import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
+import { HubDropOverlay } from './HubDropOverlay';
+import { HubOpeningPhoto } from './HubOpeningPhoto';
+import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
+import { noteLibraryHydrated } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
@@ -50,7 +54,6 @@ import {
   type HubSection,
   initialHubSection,
   nextHubSection,
-  showHubQuickActions,
   showHubSearch,
 } from './hubModel';
 import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
@@ -59,7 +62,7 @@ import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
-  Sparkles,
+  Compass,
 ];
 
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
@@ -105,7 +108,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject'>,
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject'>,
     Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
@@ -225,6 +228,7 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const actions = useOptionalCanvasActions();
+  const openingPhoto = useHubOpeningPhoto();
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -232,6 +236,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
   const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
+  // Arms the one first-run hint on a device that starts with no projects at all.
+  useEffect(() => { if (hydrated && hydrationStatus !== 'error') noteLibraryHydrated(allProjects.length); }, [allProjects.length, hydrated, hydrationStatus]);
   const hubSection = useLibraryStore((state) => state.hubSection);
   useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -623,6 +629,19 @@ export function ProjectHub(props: ProjectHubProps) {
     guardExportDeparture(() => setHubSection(section));
   };
 
+  // Choosing Projects again from a project page goes up to all projects, as Back and Escape do;
+  // setHubSection alone keeps hubProjectId, so the click would otherwise do nothing.
+  const chooseRailSection = (section: HubSection) => {
+    if (section === 'projects' && hubSection === 'projects' && hubProjectId !== null) {
+      guardExportDeparture(() => {
+        useAgentWorkspaceStore.getState().retireHubProjectAsk();
+        selectHubProject(null);
+      });
+      return;
+    }
+    navigate(section);
+  };
+
   const importFolderAsProject = () => {
     if (!actions) return;
     void pickFolderAsProject({
@@ -672,7 +691,7 @@ export function ProjectHub(props: ProjectHubProps) {
           data-hub-nav={compact ? undefined : meta.section}
           data-hub-section-focus={meta.section}
           key={meta.section}
-          onClick={() => navigate(meta.section)}
+          onClick={() => chooseRailSection(meta.section)}
           ref={(node) => {
             refs.current.set(meta.section, node);
           }}
@@ -706,7 +725,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
-  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-border hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const askProjectId = hubSection === 'projects' ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
@@ -731,14 +750,16 @@ export function ProjectHub(props: ProjectHubProps) {
   return (
     <section
       aria-label="Project Hub"
-      aria-busy={props.documentTabsBusy ?? false}
+      aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
-      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
+      {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
@@ -746,6 +767,8 @@ export function ProjectHub(props: ProjectHubProps) {
             expanded phone search field, preventing horizontal overflow at 320px. */}
         {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
             heading is kept for assistive tech only: one visible "Projects", not two. */}
+        {/* One seat for the Ask pill on every page: the visible title is only absent on Projects, so a spacer keeps its width. */}
+        {hubSection === 'projects' ? <span aria-hidden="true" className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0', mobileSearchOpen && 'max-sm:hidden')} /> : null}
         <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
@@ -761,7 +784,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
               disabled title={ASK_ENTRY_COPY.legacyBusy}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
             <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
           </>
         ) : (
@@ -779,7 +802,7 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
 
@@ -975,51 +998,6 @@ export function ProjectHub(props: ProjectHubProps) {
             onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
         </div>
 
-        {/* Header quick actions — hidden on Start (whose tiles carry them) and on
-            Projects (All projects has HubPhotoEntry, and ProjectDetail has Add Photos…
-            and Options). */}
-        {showHubQuickActions(hubSection) && hubSection !== 'projects' ? (
-        <div className={clsx('flex shrink-0 items-center gap-1.5', mobileSearchOpen && 'max-sm:hidden')}>
-          <Tooltip content="Open New Document setup" side="bottom">
-            <button
-              aria-label="Open New Document setup to choose canvas size, DPI, and fill"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onOpenNewDocumentSetup}
-              onFocus={warmEditorEntry}
-              onPointerDown={warmEditorEntry}
-              onPointerEnter={warmEditorEntry}
-              type="button"
-            >
-              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">{props.newMeta.label}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={props.openMeta.tooltip} side="bottom">
-            <button
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onOpenFilePicker}
-              onFocus={warmEditorEntry}
-              onPointerDown={warmEditorEntry}
-              onPointerEnter={warmEditorEntry}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">{props.openMeta.label}</span>
-            </button>
-          </Tooltip>
-          <Tooltip content={importFolderTooltip()} side="bottom">
-            <button
-              aria-label="Import folder"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
-              onClick={onImportFolder}
-              type="button"
-            >
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-              <span className="max-[479px]:sr-only">Import</span>
-            </button>
-          </Tooltip>
-        </div>
-        ) : null}
       </header>
 
       <div className={clsx('shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2',
@@ -1077,6 +1055,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
                 onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
+                onSampleProject={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
                 openMeta={props.openMeta}

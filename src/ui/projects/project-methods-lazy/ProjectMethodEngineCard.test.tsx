@@ -19,6 +19,7 @@ import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PRIMARY } from './projectMethodsStyles';
 
 const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn(), trySamples: vi.fn() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
@@ -178,7 +179,8 @@ it.each([0, 499_999])('blocks a send that cannot cover one reservation with a ta
   sessionCap = maxModelCostMicros;
   await openRequest();
   expect(await screen.findAllByText(COPY.engineNoBudget)).toHaveLength(1);
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  // The description stays: Try on Samples reads it on this device.
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
   expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
@@ -212,7 +214,7 @@ it('leads with on-device settings and lets the person try without a name when th
   connection = { ...connection, phase: 'absent' };
   await openRequest();
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('placeholder', COPY.requestDefault);
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   // Try on Samples is portaled to the dialog footer, after the engine status.
@@ -242,7 +244,7 @@ it('keeps the description through a lost connection and sends it only after prev
     connection = { ...connection, phase: 'interrupted' };
     connectionListeners.forEach(listener => listener());
   });
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   expect(screen.queryByText(COPY.engineCap(defaultCap))).toBeNull();
   const localTry = screen.getByRole('button', { name: COPY.tryOnSamples });
   expect(localTry).toHaveProperty('disabled', false);
@@ -301,6 +303,9 @@ it('keeps the paid receipt and gives a matching method its own message without r
 });
 
 async function reviewAndConfirm() {
+  // The description is a placeholder until the person types one; the engine is sent only typed words.
+  const description = screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
+  if (!description.value.trim()) fireEvent.change(description, { target: { value: request } });
   // In the dialog the previews are prepared on this device as the terms show; sharing is the one confirmation.
   await screen.findAllByRole('img');
   fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
@@ -405,7 +410,8 @@ it('keeps the standalone request step on this device', async () => {
   // The form stays a form: the engine sentence appears only if the person reaches for the feature, which this build lacks.
   expect(screen.queryByText(COPY.engineAbsent)).toBeNull();
   expect(document.querySelector('[data-engine-connection], [data-project-method-engine-choice]')).toBeNull();
-  expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
+  // The description is read on this device, so it stays without the engine.
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', '');
   expect(screen.getByRole('slider', { name: COPY.margin })).toBeTruthy();
   expect(mocks.discover).not.toHaveBeenCalled();
   expect(mocks.author).not.toHaveBeenCalled();
@@ -619,6 +625,36 @@ it('keeps edited controls after authoring until the person chooses to use the au
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
 });
 
+it('writes the person’s too-small and enlargement choices over the authored Look before the samples are tried', async () => {
+  // The engine states its own default enlargement and no too-small choice; the person's explicit choices must win.
+  const authored = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Engine suggestion', request });
+  if (authored.definition.schema !== 'general-image-method-v6') throw Error('Unexpected method fixture');
+  expect(authored.definition.artifact.whenTooSmall).toBeUndefined();
+  mocks.author.mockResolvedValueOnce({ status: 'authored', method: authored.definition, model: 'test-model',
+    spend: { calls: 1, actualMicros: 1234, unsettledMicros: 0 } });
+  mocks.trySamples.mockResolvedValueOnce([]);
+  await openRequest();
+  await screen.findByRole('textbox', { name: COPY.requestLabel });
+  screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
+  // A 1200 square is larger than these photos, so the too-small choice shows. The size Select needs pointer capture.
+  const polyfilled = ['hasPointerCapture', 'releasePointerCapture', 'setPointerCapture', 'scrollIntoView'] as const;
+  for (const key of polyfilled) Object.defineProperty(Element.prototype, key, { configurable: true, value: () => false });
+  try {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: COPY.resultSizeLabel }));
+    await user.click(await screen.findByRole('option', { name: COPY.squareSize(1200) }));
+  } finally { for (const key of polyfilled) Reflect.deleteProperty(Element.prototype, key); }
+  fireEvent.click(await screen.findByRole('radio', { name: COPY.whenTooSmallKeepSize }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.enlargementAdjust }));
+  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.enlargementSliderLabel) }), { target: { value: '1.5' } });
+  await reviewAndConfirm();
+  await waitFor(() => expect(mocks.trySamples).toHaveBeenCalledOnce());
+  const tried = mocks.trySamples.mock.calls[0]![1] as GeneralImageMethodVersion;
+  if (tried.definition.schema !== 'general-image-method-v6') throw Error('Unexpected tried version');
+  expect(tried.provenance.model).toBe('test-model');
+  expect(tried.definition.artifact).toMatchObject({ whenTooSmall: 'keep-size', maxEnlargement: 1.5, keepSizeMinFill: 0.5 });
+});
+
 it('restores a finished uncertain charge on reopen and dismisses only the tab’s receipt', async () => {
   const runId = crypto.randomUUID();
   const spend = { calls: 1, actualMicros: 0, unsettledMicros: 500_000 };
@@ -633,7 +669,10 @@ it('restores a finished uncertain charge on reopen and dismisses only the tab’
   first.unmount();
   await openRequest();
   expect(screen.getByText(COPY.engineChargeUnconfirmed)).toBeTruthy();
-  expect(await screen.findByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', false);
+  // The suggested description is only a placeholder: nothing is shared until the person types one.
+  expect(await screen.findByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: request } });
+  expect(screen.getByRole('button', { name: COPY.engineConfirm })).toHaveProperty('disabled', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineDismissReceipt }));
   expect(screen.queryByText(COPY.engineChargeUnconfirmed)).toBeNull();
   expect(readLastProjectMethodRun(project.id)).toBeNull();
@@ -710,3 +749,41 @@ it('keeps every OpenAI sentence unchanged', () => {
   expect(copy.refusal).toBe(COPY.engineRefusal);
 });
 
+
+it('has one main button on the request step: the footer runs the engine, and Try on Samples is a plain button', async () => {
+  await openRequest();
+  const description = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
+  expect(description.value).toBe('');
+  expect(description.placeholder).toBe(COPY.requestDefault);
+  const footer = () => document.querySelector('[data-project-method-request-footer]')!;
+  await screen.findAllByRole('img');
+  const confirm = screen.getByRole('button', { name: COPY.engineConfirm });
+  expect(footer().contains(confirm)).toBe(true);
+  // Nothing is sent for the placeholder.
+  expect(confirm).toHaveProperty('disabled', true);
+  const primaries = () => [...document.querySelectorAll('button')].filter(button => button.className.startsWith(PRIMARY));
+  expect(primaries()).toEqual([confirm]);
+  const tryButton = screen.getByRole('button', { name: COPY.tryOnSamples });
+  expect(footer().contains(tryButton)).toBe(false);
+  expect(tryButton.closest('details')).not.toBeNull();
+  fireEvent.change(description, { target: { value: request } });
+  expect(confirm).toHaveProperty('disabled', false);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mocks.author).toHaveBeenCalledOnce());
+  expect(mocks.author.mock.calls[0]?.[0]).toMatchObject({ request, confirmed: true, samples: previews.map(preview => preview.copy) });
+});
+
+it('keeps the single primary in the footer when the engine cannot write, and reads the typed words back before trying', async () => {
+  connection = { ...connection, phase: 'absent' };
+  await openRequest();
+  const footer = document.querySelector('[data-project-method-request-footer]')!;
+  const tryButton = screen.getByRole('button', { name: COPY.tryOnSamples });
+  expect(footer.contains(tryButton)).toBe(true);
+  expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
+  fireEvent.click(tryButton);
+  expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.addShadow }).getAttribute('aria-checked')).toBe('true');
+  expect(mocks.author).not.toHaveBeenCalled();
+});

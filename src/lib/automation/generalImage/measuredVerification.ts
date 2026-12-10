@@ -1,5 +1,7 @@
 import { isStructuralRemovalFill } from './structuralRemovalFill';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type {
+  AdjustmentNodeValue,
   Check,
   Doubt,
   GroundedMarkTarget,
@@ -37,6 +39,8 @@ import { latestBackgroundReviewEdit, measureBackgroundReview, type BackgroundRev
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { computePhotoPhysicsProfile, encodedLuma, photoGradientTolerance } from './photoPhysicsProfile';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
+import { isDeterministicOnlyProgram, NORM_RECT_GRID, normRectToPixelRect, REFRAME_LAYER_ID } from './measuredVerificationGeometry';
+export { isDeterministicOnlyProgram, NORM_RECT_GRID, normRectToPixelRect, REFRAME_LAYER_ID };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Check derivation and geometry — Translate layer operations into measurable checks and grid coordinates.
@@ -46,12 +50,6 @@ export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 // Search for "── N." to jump.
 
 // ── 1. Check derivation and geometry ──────────────────────────────────
-/** Canonical `0..10000` normalized grid extent shared by SceneModel, mark removal, and Doubt boxes. */
-export const NORM_RECT_GRID = 10_000;
-
-/** Canonical synthetic layer id for `LayerProgram.reframe` checks and doubts. */
-export const REFRAME_LAYER_ID = '__reframe__';
-
 const STRAIGHTEN_SAMPLE_EDGE = 512;
 const STRAIGHTEN_RESIDUAL_FAIL_DEGREES = 1.25;
 const STRAIGHTEN_MIN_VERTICAL_SAMPLES = 50;
@@ -59,6 +57,18 @@ const SOLID_BORDER_CHANNEL_TOLERANCE = 12;
 const BORDER_DEFECT_FAIL_FRACTION = 0.1;
 const EFFECT_PIXEL_DELTA_MIN = 3;
 const EFFECT_MIN_CHANGED_FRACTION = 0.005;
+export const COMPRESSION_CLEAN_NOTE = 'No JPEG compression artefacts were measured on the full-size photo, so the clean-up left it unchanged.';
+export const GLARE_CLEAN_NOTE = 'No glare or reflection was measured there, so the glare repair left it unchanged.';
+const SPATIAL_ADJUST_NOUNS: Readonly<Partial<Record<AdjustmentNodeValue['type'], string>>> = {
+  'gaussian-blur': 'blur',
+  'unsharp-mask': 'sharpening',
+  sharpen: 'sharpening',
+  clarity: 'clarity change',
+};
+/** Said of a spatial adjust that changes the photo at full size but is too fine to show on the smaller draft. */
+export function fineSpatialAdjustNote(type: AdjustmentNodeValue['type']): string {
+  return `This ${SPATIAL_ADJUST_NOUNS[type] ?? 'adjustment'} is finer than the draft can show; it applies at full size.`;
+}
 const MARGIN_FRACTION_TOLERANCE = 0.035;
 const MARGIN_PIXEL_TOLERANCE_MIN = 4;
 const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = {
@@ -66,16 +76,6 @@ const BACKGROUND_REVIEW_NOTES: Readonly<Record<BackgroundReviewKind, string>> = 
   'background-flat-fill': COPY.backgroundFlatFill,
   'background-residue': COPY.backgroundResidue,
 };
-
-/** Converts a `0..10000` `NormRect` to a clamped integer `PixelRect` within `(width, height)`. */
-export function normRectToPixelRect(rect: NormRect, width: number, height: number): PixelRect {
-  if (width < 1 || height < 1) return Object.freeze({ x: 0, y: 0, width: 0, height: 0 });
-  const x0 = Math.max(0, Math.min(width - 1, Math.floor((rect.left / NORM_RECT_GRID) * width)));
-  const y0 = Math.max(0, Math.min(height - 1, Math.floor((rect.top / NORM_RECT_GRID) * height)));
-  const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil((rect.right / NORM_RECT_GRID) * width)));
-  const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil((rect.bottom / NORM_RECT_GRID) * height)));
-  return Object.freeze({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
-}
 
 function sourceNeedsSurfaceCheck(source: Source): boolean {
   if ('inpaint' in source || 'generative' in source) return true;
@@ -284,17 +284,6 @@ export function deriveProgramChecks(program: LayerProgram): readonly Check[] {
   if (program.reframe) append(deriveReframeChecks(program.reframe));
   for (const layer of program.post) append(deriveChecks(layer));
   return Object.freeze(checks);
-}
-
-/**
- * True when a program consists solely of deterministic non-destructive adjustments (and no patches or upscaling),
- * allowing single-turn visual model review to be skipped once deterministic checks pass.
- */
-export function isDeterministicOnlyProgram(program: LayerProgram): boolean {
-  const allLayers = [...program.pre, ...program.post];
-  if (allLayers.some(layer => layer.kind !== 'adjust')) return false;
-  if (program.reframe && program.reframe.kind === 'upscale') return false;
-  return allLayers.length > 0 || program.reframe !== null;
 }
 
 /**
@@ -896,6 +885,40 @@ function expectedUpscaleSize(
 }
 
 /**
+ * The scale the runner draws a section's spatial adjusts at on a draft: the draft grid over the size Keep renders that
+ * section at, clamped to (0, 1). `pre` passes the working draft and the native photo (layerProgramRunner `workingRatio`);
+ * `post` passes the reframed raster and `requestedOutputSize ?? nativeSourceSize`, the runner's
+ * `postRatio = min(current / keepSize)`, `postScale = 0 < postRatio < 1 ? postRatio : 1` (layerProgramRunner.ts, the post section's `postRatio`).
+ */
+export function draftSpatialScale(draft: Pick<Raster, 'width' | 'height'>, keep: ProgramMeasuredVerificationInput['nativeSourceSize'] | null): number {
+  if (!keep || keep.width < 1 || keep.height < 1) return 1;
+  const ratio = Math.min(draft.width / keep.width, draft.height / keep.height);
+  return ratio > 0 && ratio < 1 ? ratio : 1;
+}
+
+/**
+ * The node type when a spatial adjust left the draft unchanged only because the draft is smaller than the photo:
+ * the same node at full-size radii changes the same draft pixels under the same matte, so the edit is real at Keep.
+ */
+function actsOnlyAtFullSize(
+  layer: Layer, draft: Raster, matte: ResolvedMatte, scale: number, minChangedFraction: number,
+): AdjustmentNodeValue['type'] | null {
+  if (scale >= 1 || layer.kind !== 'adjust' || !SPATIAL_ADJUST_NOUNS[layer.node.type]) return null;
+  // Resolved mattes carry alpha either for their ROI or for the whole grid.
+  const roi = matte.alpha.length === draft.width * draft.height
+    ? { x: 0, y: 0, width: draft.width, height: draft.height } : matte.roi;
+  try {
+    const full = measureLayerEffectPresent(draft, applyAdjustmentNodeToRaster(draft, roi, matte.alpha, layer.node), matte);
+    // Zero draft change needs any full-size change; a small draft change needs a full-size change that is not small.
+    const acts = minChangedFraction > 0 ? full.changedFraction >= minChangedFraction : full.changedPixels > 0;
+    return acts ? layer.node.type : null;
+  } catch {
+    // A matte the adjust cannot draw keeps the plain no-op verdict.
+    return null;
+  }
+}
+
+/**
  * Evaluates all deterministic host checks derived from a `LayerProgram` at $0 before any visual model review.
  * Keyed strictly by `deriveProgramChecks(program)` — never by goal text regexes.
  */
@@ -1036,6 +1059,7 @@ export function evaluateProgramMeasuredChecks(
     stageAfter: Raster,
     layers: readonly Layer[],
     lookup: ReadonlyMap<string, ProgramMeasuredLayerInput>,
+    draftScale: number,
     fromPreReframe = false,
   ) => {
     const transform = fromPreReframe ? input.reframeTransform : null;
@@ -1073,11 +1097,38 @@ export function evaluateProgramMeasuredChecks(
           }
           if (visibleMiss) continue;
         }
+        // Compression and glare repair write only where they measured their defect, so a small change is the whole
+        // effect and no change means the photo measured clean: say so instead of failing the draft as a skipped target.
+        const measuredOnly = layer.kind === 'patch' && 'op' in layer.source
+          && (layer.source.op === 'repair-compression' || layer.source.op === 'repair-glare') ? layer.source.op : null;
+        if (measuredOnly && effect.mattePixels > 0) {
+          if (effect.changedPixels > 0) {
+            markPass(checkId);
+          } else {
+            markFail(checkId, {
+              layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null, from: 'measured', gating: false,
+              actionable: false, note: measuredOnly === 'repair-glare' ? GLARE_CLEAN_NOTE : COMPRESSION_CLEAN_NOTE,
+            });
+          }
+          continue;
+        }
         // A coarse matte cannot tell whether a small edit missed its target. A skipped layer
         // can still accompany a useful change elsewhere in the draft.
         const skipped = entry.matte.reliable
           ? (effect.changedPixels === 0 || effect.changedFraction < EFFECT_MIN_CHANGED_FRACTION)
           : effect.changedPixels === 0;
+        // A skipped-looking spatial adjust on a smaller draft is not a skipped edit when full-size radii would act:
+        // zero change needs any full-size change, a small change on a reliable matte a full-size change above the bar.
+        const fineAdjust = effect.mattePixels > 0 && skipped
+          ? actsOnlyAtFullSize(layer, stageBefore, entry.matte, draftScale,
+            effect.changedPixels === 0 ? 0 : EFFECT_MIN_CHANGED_FRACTION) : null;
+        if (fineAdjust) {
+          markFail(checkId, {
+            layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null, from: 'measured', gating: false,
+            actionable: false, note: fineSpatialAdjustNote(fineAdjust),
+          });
+          continue;
+        }
         if (effect.mattePixels > 0 && skipped) {
           markFail(checkId, {
             layerId: layer.id,
@@ -1116,10 +1167,14 @@ export function evaluateProgramMeasuredChecks(
     }
   };
   if (preSameGrid && preLayers.length > 0) {
-    checkLayerEffects(before, preAfter!, preLayers, matteByLayer, program.reframe !== null);
+    // The runner draws spatial adjusts at this scale on a draft smaller than the photo (layerProgramRunner `workingRatio`).
+    checkLayerEffects(before, preAfter!, preLayers, matteByLayer, draftSpatialScale(before, input.nativeSourceSize),
+      program.reframe !== null);
   }
   if (program.reframe !== null && postSameGrid && program.post.length > 0) {
-    checkLayerEffects(postBefore!, after, program.post, postMatteByLayer);
+    // Post layers run on the reframed raster, scaled by its grid over the size Keep renders it at.
+    checkLayerEffects(postBefore!, after, program.post, postMatteByLayer,
+      draftSpatialScale(postBefore!, input.requestedOutputSize ?? input.nativeSourceSize));
   }
 
   // 4. Reframe deterministic checks: exact output size, margins/padding, and residual vertical tilt.

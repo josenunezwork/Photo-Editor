@@ -198,6 +198,47 @@ json.dump({'kind': 'candidate', 'pixels': {'width': pixels.shape[1], 'height': p
   });
 });
 
+it('keeps a visible ground-composite contact on a blown-out white floor and reports the headroom ramp', async () => {
+  const side = 96;
+  const sample = fixture(side, side, (x, y) => x >= 30 && x < 66 && y >= 12 && y < 70);
+  const floor = Uint8Array.from(sample.alpha, (a, i) => !a && Math.floor(i / side) >= 50 ? 255 : 0);
+  const python: GeneralImageComputeRunner['experiment'] = async request => {
+    const packed = prepareGeneralImageProgram(request.program);
+    const stdout = execFileSync(resolveIsolatedPython(), ['-I', '-c', `
+import base64, json, sys
+import numpy as np
+request = json.load(sys.stdin)
+images = {a['id']: np.frombuffer(base64.b64decode(a['rgbaBase64']), np.uint8).reshape(a['height'], a['width'], 4) for a in request['assets']}
+env = {}
+exec(request['program'], env)
+result = env['edit'](images, {'sourceAssetId': 'source'})
+p = result['pixels']
+json.dump({'kind': 'candidate', 'pixels': {'width': p.shape[1], 'height': p.shape[0], 'rgbaBase64': base64.b64encode(p.tobytes()).decode('ascii')},
+           'report': {'summary': result['summary'], 'measurements': result['measurements']}}, sys.stdout)
+`], { input: JSON.stringify({ assets: request.assets, program: packed!.program }), encoding: 'utf8', timeout: 10_000 });
+    return JSON.parse(stdout) as GeneralImageExperimentOutcome;
+  };
+  const run = async (ground: number) => {
+    const pixels = Uint8Array.from(sample.pixels, (v, i) => i % 4 === 3 ? 255 : sample.alpha[Math.floor(i / 4)] ? 90 : ground);
+    const result = await executeWorkerLayerSource({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'white-sweep-composite', kind: 'ground-composite',
+      crop: encodeGeneralImagePixels(side, side, pixels)!,
+      subjectAlpha8Base64: Buffer.from(sample.alpha).toString('base64'), floorAlpha8Base64: Buffer.from(floor).toString('base64'),
+      harmonize: 0, contact: 0.5,
+    }, { ...sample.runner, experiment: python }, AbortSignal.timeout(20_000));
+    if (result.kind !== 'pixels') throw new Error(result.reason);
+    return result.measurements;
+  };
+  const white = await run(255);
+  expect(white.shadowPixels).toBeGreaterThan(0);
+  expect(white.maxDarkening).toBeGreaterThan(0.1);
+  expect(white.headroomClipped).toBe(1);
+  const grey = await run(200);
+  expect(grey.shadowPixels).toBeGreaterThan(0);
+  expect(grey.headroomClipped).toBe(0);
+  console.info('white sweep composite', { white, grey });
+}, 30_000);
+
 it('admits a 16 MP masked source through bounded helper calls and blends the overlap in linear light', async () => {
   const { runner } = fixture(16, 16, () => false);
   const width = 4000, height = 4000;

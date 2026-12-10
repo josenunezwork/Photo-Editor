@@ -1,11 +1,11 @@
 import { useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ArrowRight, ChevronRight, Download, FilePlus, FolderPlus, History, ImagePlus, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Palette, Pencil, Play, Repeat, Trash2, type LucideIcon } from 'lucide-react';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
-import { Tooltip, TooltipProvider } from '@/ui/primitives';
+import { Tooltip } from '@/ui/primitives';
 
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
 import { PROJECT_HEADER_GHOST_ICON } from './projectToolbarStyles';
@@ -38,10 +38,11 @@ const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center ga
 const DANGER_ITEM = ITEM.replace('text-primary', 'text-danger');
 const ICON = 'h-4 w-4 shrink-0';
 
-/** The 16 px icon column: each known action has a glyph, any other keeps the column empty so labels align. */
+/** The 16 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
 const ACTION_ICONS: Record<string, LucideIcon> = {
   'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
-  'add-folder': FolderPlus, export: Download, 'saved-context': History,
+  'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
+  'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'recipe-history': Repeat,
 };
 
 function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {
@@ -110,7 +111,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
               </DropdownMenu.Item>
             );
             // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
-            return action.detail ? <TooltipProvider key={action.key}><Tooltip content={action.detail} side="left">{item}</Tooltip></TooltipProvider> : item;
+            return action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
           })}
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>

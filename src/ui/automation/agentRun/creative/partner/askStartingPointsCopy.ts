@@ -7,4 +7,8 @@ export const ASK_STARTING_POINTS_COPY = Object.freeze({
   blankLine: 'Starting points appear once the canvas has a photo on it.',
   moreStartingPoints: 'More starting points',
   fewerStartingPoints: 'Fewer starting points',
+  // Read with every look tile: hovering or focusing one shows its draft on the photo; Keep is still the only write.
+  tileDescription: 'Shows a draft on your photo. Nothing changes until Keep.',
+  // Over a look tile under a fine pointer, only while the full canvas really previews that look.
+  tilePreviewCaption: 'Previewing',
 });

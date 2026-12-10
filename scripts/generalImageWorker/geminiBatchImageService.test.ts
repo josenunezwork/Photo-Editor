@@ -199,6 +199,56 @@ it('holds the full reservation and halts when the job outcome is unknown, and ne
   }
 });
 
+it('submits one job per model, each its own round and files, and sends nothing of a later model once a job has not succeeded', async () => {
+  const dir = await folder();
+  try {
+    const three = (tag: string): SingleCallPayload => ({ ...payload(tag), model: 'gemini-nano-banana-3' });
+    const [a, b, c] = ids(3) as [string, string, string];
+    const seen: string[] = [];
+    const runner: BatchJobRunner = { run: vi.fn(async (spec, hooks) => {
+      seen.push(spec.model);
+      const name = 'batches/' + String(seen.length);
+      await hooks?.onJob(name);
+      return { state: 'succeeded' as const, jobName: name, latencyMs: 5, results: okResults(await readFile(spec.jsonlPath, 'utf8')) };
+    }) };
+    const batch = new PaidBatch({ capMicros: 1_000_000, directory: dir, runner });
+    expect([batch.enqueue(a, three(a), 115_000), batch.enqueue(b, payload(b), 132_000), batch.enqueue(c, three(c), 115_000)]).toEqual([true, true, true]);
+    const outcomes = await batch.dispatch();
+    expect(seen).toEqual(['gemini-nano-banana-3', 'gemini-nano-banana-2.1']);
+    expect([...outcomes].map(([id, outcome]) => [id, outcome.jobName])).toEqual([[a, 'batches/1'], [c, 'batches/1'], [b, 'batches/2']]);
+    expect((await readFile(join(dir, 'batch-requests.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(2);
+    expect((await readFile(join(dir, 'batch-requests-2.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(1);
+    const rows = await ledgerOf(dir);
+    expect(rows.filter(row => row.event === 'reserved').map(row => [row.id, row.round])).toEqual([[a, 1], [c, 1], [b, 2]]);
+    expect(batch.snapshot()).toMatchObject({ openReservedMicros: 0, attempted: 3, stopped: false });
+    // The run record names every job, not only the last.
+    expect(batch.job).toMatchObject({ jobName: 'batches/2', jobs: [{ jobName: 'batches/1', model: 'gemini-nano-banana-3', round: 1, state: 'succeeded' },
+      { jobName: 'batches/2', model: 'gemini-nano-banana-2.1', round: 2, state: 'succeeded' }] });
+
+    const failing: BatchJobRunner = { run: vi.fn(async (_spec, hooks) => {
+      await hooks?.onJob('batches/late');
+      return { state: 'timeout' as const, jobName: 'batches/late', latencyMs: 9 };
+    }) };
+    const other = await folder();
+    try {
+      const held = new PaidBatch({ capMicros: 1_000_000, directory: other, runner: failing });
+      held.enqueue(a, three(a), 115_000);
+      held.enqueue(b, payload(b), 132_000);
+      const result = await held.dispatch();
+      expect(failing.run).toHaveBeenCalledOnce();
+      expect(result.get(a)).toMatchObject({ micros: 115_000, status: 'upper-bound', fallback: 'clean-plate-batch-pending' });
+      expect(result.get(b)).toEqual({ micros: 0, status: 'not-submitted', fallback: 'clean-plate-batch-not-submitted' });
+      expect(held.snapshot()).toMatchObject({ settledMicros: 115_000, openReservedMicros: 0, stopped: true });
+      expect((await ledgerOf(other)).some(row => row.id === b)).toBe(false);
+      expect(await pendingBatchJobs(other)).toEqual([{ jobName: 'batches/late', round: 1, items: [{ id: a, quote: 115_000 }] }]);
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 it('makes no batch call and writes no file when nothing was queued', async () => {
   const dir = await folder();
   try {

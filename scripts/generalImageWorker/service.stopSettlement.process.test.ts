@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN, createGeneralImageWorkerClient } from '@/l
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { parseGeneralImageWorkerSpendLedgerResponse, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { deriveSpendLedgerLockPort, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
@@ -1085,10 +1086,11 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     });
 
     const client = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
-    const ctrl1 = createGeneralImageTaskController(client, canvas, {
+    // The area Start plans a whole-photo call, so it answers the whole-photo hold re-ask (ADR draft-paidturns3).
+    const ctrl1 = withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(client, canvas, {
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
       spendLedgerPollMs: 25,
-    });
+    }));
     const ctrl2 = createGeneralImageTaskController(client, canvas, {
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
       spendLedgerPollMs: 25,

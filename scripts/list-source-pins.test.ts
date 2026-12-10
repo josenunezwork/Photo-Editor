@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import {
   buildSourcePinInventory,
   danglingSourcePinEntries,
   retiredHistoricalSourcePinExists,
+  RETIRED_SOURCE_REVISION,
   filterSourcePinInventory,
   formatSourcePinInventory,
   isDirectSourcePinEntry,
@@ -612,5 +614,12 @@ describe('retired evaluator source pins', () => {
     expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:current'] }, repositoryRoot)).toBe(false);
     expect(retiredHistoricalSourcePinExists({ ...entry, dependents: ['sha-pin:historical', 'source-reader:src/active.test.ts'] }, repositoryRoot)).toBe(false);
     expect(retiredHistoricalSourcePinExists(entry, tmpdir())).toBe(false);
+  });
+});
+
+describe('retired source revision', () => {
+  it('is in the history of HEAD, so a full-history clone reads it without fetching unreachable objects', () => {
+    expect(() => execFileSync('git', ['merge-base', '--is-ancestor', RETIRED_SOURCE_REVISION, 'HEAD'],
+      { cwd: repositoryRoot, stdio: 'ignore' })).not.toThrow();
   });
 });

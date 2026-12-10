@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Document } from '@/model/Document';
 import { regionGridIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionMaskAlgebra';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -36,17 +36,94 @@ export function askSubjectStartersEligible(document: Document | null): boolean {
   return rest.every(layer => layer.type === 'adjustment');
 }
 
+/**
+ * The starting points in the order the photo ranks them (or one of each kind, then catalogue order), and the further
+ * moods that wait behind "More starting points". A look that cannot preview on this photo is left out.
+ */
+export function askRankedStarters({ area, measuredEnhance = null, ranked, looks }: Readonly<{ area: boolean;
+  measuredEnhance?: CreativeAssignmentGraphV1 | null; ranked?: readonly string[]; looks?: Readonly<Record<string, string | null>> }>):
+  { leadingTiles: AskStarter[]; moreMoods: AskStarter[] } {
+  const usable = (starter: AskStarter) => (!area || askStarterAvailableInArea(starter, measuredEnhance)) && looks?.[starter.text] !== null;
+  if (ranked) {
+    const allTileStarters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
+    return {
+      leadingTiles: ranked.flatMap(text => {
+        const starter = allTileStarters.find(item => item.text === text);
+        return starter && usable(starter) ? [starter] : [];
+      }),
+      moreMoods: ASK_MORE_MOODS.filter(starter => !ranked.includes(starter.text) && usable(starter)),
+    };
+  }
+  const ordered = ASK_STARTERS.filter(usable);
+  const leading = (['fixes', 'moods', 'finishing'] as const).flatMap(group => {
+    const match = ordered.find(starter => starter.group === group);
+    return match ? [match] : [];
+  });
+  return { leadingTiles: [...leading, ...ordered.filter(starter => !leading.includes(starter))], moreMoods: ASK_MORE_MOODS.filter(usable) };
+}
+
+/** ASKTOUR2: after "Ask can't make this change", the photo's best few starting points, as chips under that line. */
+export const ASK_REFUSAL_STARTER_COUNT = 3;
+
 /** Photo tiles shown before "More starting points": two rows of three at every desktop size. */
 export const ASK_STARTER_TILES_VISIBLE = 6;
 
-/** A starter photo tile: a square as wide as its column, filled edge to edge by the look, a same-size skeleton until it is ready. */
+/**
+ * The plain photo thumbnail travels on the looks record itself, as a hidden (non-enumerable) symbol property set by the
+ * starter-thumbnail hook, so the grid can show the person's own photo in every tile before any look has rendered.
+ */
+const ASK_STARTER_PLAIN = Symbol('askStarterPlain');
+export function withAskStarterPlainUrl<T extends Readonly<Record<string, string | null>>>(looks: T, plainUrl: string | null): T {
+  if (plainUrl) Object.defineProperty(looks, ASK_STARTER_PLAIN, { value: plainUrl, enumerable: false });
+  return looks;
+}
+export function askStarterPlainUrl(looks: Readonly<Record<string, string | null>> | undefined): string | null {
+  const value = looks ? (looks as Readonly<Record<symbol, unknown>>)[ASK_STARTER_PLAIN] : undefined;
+  return typeof value === 'string' ? value : null;
+}
+
+/** How long the grid holds unlabelled photo tiles for the photo's ranking before it labels them in catalogue order. */
+export const ASK_STARTER_RANKING_WAIT_MS = 3000;
+/** A look wipes in over the plain photo, left to right, one tile after another. */
+export const ASK_STARTER_DEVELOP_MS = 250;
+export const ASK_STARTER_DEVELOP_STAGGER_MS = 60;
+
+interface AskStarterTileSlot { readonly plainUrl: string | null; readonly index: number; readonly develop: boolean }
+const AskStarterTileSlotContext = createContext<AskStarterTileSlot>({ plainUrl: null, index: 0, develop: false });
+
+function prefersReducedMotion(): boolean {
+  try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
+}
+
+/**
+ * A starter photo tile: a square as wide as its column, the plain photo at once, its look wiped in over it when ready.
+ * `previews` is true only when hovering or focusing the tile really previews its look on the canvas, so the caption
+ * never promises a preview that does not happen.
+ */
 export const ASK_STARTER_TILE_CLASS = 'focus-ring group grid w-full min-w-0 content-start gap-1 rounded p-0 text-left';
-export function AskStarterTileFace({ label, lookUrl }: Readonly<{ label: string; lookUrl: string | null }>) {
+export function AskStarterTileFace({ label, lookUrl, placeholder = false, previews = false }: Readonly<{ label: string; lookUrl: string | null; placeholder?: boolean; previews?: boolean }>) {
+  const { plainUrl, index, develop } = useContext(AskStarterTileSlotContext);
+  const lookRef = useRef<HTMLImageElement | null>(null);
+  const shownLook = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const previous = shownLook.current;
+    shownLook.current = lookUrl;
+    const image = lookRef.current;
+    if (!image || !lookUrl || previous === lookUrl || !develop || !plainUrl || typeof image.animate !== 'function' || prefersReducedMotion()) return;
+    image.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }],
+      { duration: ASK_STARTER_DEVELOP_MS, delay: index * ASK_STARTER_DEVELOP_STAGGER_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'backwards' });
+  }, [lookUrl, develop, plainUrl, index]);
+  const state = placeholder ? 'placeholder' : lookUrl ? 'ready' : 'empty';
   return <>
-    <span aria-hidden="true" data-ask-starter-thumb={lookUrl ? 'ready' : 'empty'}
-      className={`relative block aspect-square w-full overflow-hidden rounded ${lookUrl ? 'bg-canvas' : 'bg-panel-raised animate-pulse motion-reduce:animate-none'}`}>
-      {lookUrl ? <img src={lookUrl} alt="" decoding="async"
-        className="size-full object-cover transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
+    <span aria-hidden="true" data-ask-starter-thumb={state}
+      className={`relative block aspect-square w-full overflow-hidden rounded ${lookUrl || plainUrl ? 'bg-canvas' : 'bg-panel-raised'}`}>
+      {/* The look comes first and stacks above the plain photo it wipes over. */}
+      {lookUrl ? <img ref={lookRef} src={lookUrl} alt="" decoding="async"
+        className="absolute inset-0 z-[1] size-full object-cover transition-[filter] duration-150 ease-pro group-hover:brightness-110 group-focus-visible:brightness-110" /> : null}
+      {plainUrl ? <img src={plainUrl} alt="" decoding="async" data-ask-starter-plain="true" className="absolute inset-0 size-full object-cover" /> : null}
+      {/* Drawn from the attribute, so the tile's text stays its label alone. */}
+      {lookUrl && previews ? <span data-ask-starter-caption={ASK_STARTING_POINTS_COPY.tilePreviewCaption}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-black/55 px-1 py-0.5 text-center text-[10px] leading-3 truncate text-white opacity-0 transition-opacity duration-150 after:content-[attr(data-ask-starter-caption)] group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:hidden" /> : null}
     </span>
     <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{label}</span>
   </>;
@@ -89,37 +166,58 @@ export function AskStartingPoints({
 }>) {
   const [explainNoSubject, setExplainNoSubject] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [rankingTimedOut, setRankingTimedOut] = useState(false);
   const noSubjectReasonId = useId();
   const gridId = useId();
+  const tileDescriptionId = useId();
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const noSubject = subjectStatus === 'no-subject';
   const available = (starter: AskStarter) => !area || askStarterAvailableInArea(starter, measuredEnhance);
-  // A look that cannot preview on this photo is left out rather than shown as a blank tile.
-  const usable = (starter: AskStarter) => available(starter) && looks?.[starter.text] !== null;
   const wholePhoto = ASK_STARTERS.filter(available);
   // Nothing on the canvas for a look to change: every whole-photo look came back unavailable.
   const blank = looks !== undefined && wholePhoto.length > 0 && wholePhoto.every(starter => looks[starter.text] === null);
-  const allTileStarters = [...ASK_STARTERS, ...ASK_MORE_MOODS];
-  // The grid opens on the photo's ranking (or one of each kind, then catalogue order); further moods, whose
-  // looks render only once asked for, always wait behind "More starting points".
-  let leadingTiles: AskStarter[];
-  let moreMoods: AskStarter[];
-  if (ranked) {
-    leadingTiles = ranked.flatMap(text => {
-      const starter = allTileStarters.find(item => item.text === text);
-      return starter && usable(starter) ? [starter] : [];
-    });
-    moreMoods = ASK_MORE_MOODS.filter(starter => !ranked.includes(starter.text) && usable(starter));
-  } else {
-    const ordered = ASK_STARTERS.filter(usable);
-    const leading = (['fixes', 'moods', 'finishing'] as const).flatMap(group => {
-      const match = ordered.find(starter => starter.group === group);
-      return match ? [match] : [];
-    });
-    leadingTiles = [...leading, ...ordered.filter(starter => !leading.includes(starter))];
-    moreMoods = ASK_MORE_MOODS.filter(usable);
+  const plainUrl = askStarterPlainUrl(looks);
+  // One order: while the looks render and the photo's ranking is unknown, the tiles show the photo with no label, so a
+  // label never appears in one place and then moves to another.
+  const waiting = looks !== undefined && ranked === undefined && !rankingTimedOut && !blank
+    && wholePhoto.some(starter => !(starter.text in looks));
+  useEffect(() => {
+    if (ranked !== undefined) { setRankingTimedOut(false); return undefined; }
+    if (!waiting) return undefined;
+    const timer = window.setTimeout(() => setRankingTimedOut(true), ASK_STARTER_RANKING_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [ranked, waiting]);
+  // Labels keep the order they first appeared in: a later ranking (More starting points, a slow photo) only adds tiles
+  // after them and drops looks that can no longer preview.
+  // Only while looks render for this photo: with no renderer the catalogue order is already fixed, and a change between
+  // the whole photo and an area is a different set of tiles.
+  const frozenOrder = useRef<Readonly<{ area: boolean; order: readonly string[] }> | null>(null);
+  const developing = useRef(false);
+  if (waiting || looks === undefined || frozenOrder.current?.area !== area) frozenOrder.current = null;
+  if (waiting) developing.current = true;
+  const ranking = askRankedStarters({ area, measuredEnhance, ranked, looks });
+  let leadingTiles = ranking.leadingTiles;
+  if (!waiting && looks !== undefined) {
+    const current = leadingTiles.map(starter => starter.text);
+    const kept = (frozenOrder.current?.order ?? []).filter(text => current.includes(text));
+    const order = [...kept, ...current.filter(text => !kept.includes(text))];
+    frozenOrder.current = { area, order };
+    leadingTiles = order.flatMap(text => ranking.leadingTiles.filter(starter => starter.text === text));
   }
+  const moreMoods = ranking.moreMoods;
   const shown = leadingTiles.slice(0, ASK_STARTER_TILES_VISIBLE);
   const extra = [...leadingTiles.slice(ASK_STARTER_TILES_VISIBLE), ...moreMoods];
+  const placeholderCount = Math.min(ASK_STARTER_TILES_VISIBLE, wholePhoto.filter(starter => looks?.[starter.text] !== null).length);
+  // The tiles come from the host's renderer; each one gets the shared description of what choosing it does.
+  useLayoutEffect(() => {
+    for (const tile of gridRef.current?.querySelectorAll('button[data-ask-starter-tile]') ?? []) {
+      if (!tile.hasAttribute('aria-describedby')) tile.setAttribute('aria-describedby', tileDescriptionId);
+    }
+  });
+  const tile = (starter: AskStarter, index: number) => <AskStarterTileSlotContext.Provider key={starter.id}
+    value={{ plainUrl, index, develop: developing.current }}>
+    {renderTileStarter(starter, 'featured')}
+  </AskStarterTileSlotContext.Provider>;
   const toggleMore = () => {
     const next = !expanded;
     setExpanded(next);
@@ -164,12 +262,19 @@ export function AskStartingPoints({
   return <div role="group" aria-label={ASK_COPY.starters} data-ask-starters="true" className="grid gap-3">
     {introduced ? <p data-ask-intro="true" className="text-[13px] leading-5 text-primary">{intro}</p> : null}
     {/* Three equal columns across the panel: a tile's size comes from its column, never from its look. */}
-    <div id={gridId} className="grid grid-cols-3 content-start gap-2" data-ask-starter-tiles="recommended">
-      {shown.map(starter => renderTileStarter(starter, 'featured'))}
-      {expanded && extra.length > 0 ? <div className="contents" data-ask-starter-tiles="more-moods">
-        {extra.map(starter => renderTileStarter(starter, 'featured'))}
+    <div id={gridId} ref={gridRef} className="grid grid-cols-3 content-start gap-2" data-ask-starter-tiles="recommended"
+      aria-busy={waiting || undefined}>
+      {waiting ? Array.from({ length: placeholderCount }, (_, index) => <div key={`placeholder-${index}`} aria-hidden="true"
+        data-ask-starter-placeholder="true" className="grid w-full min-w-0 content-start gap-1">
+        <AskStarterTileSlotContext.Provider value={{ plainUrl, index, develop: false }}>
+          <AskStarterTileFace label="" lookUrl={null} placeholder />
+        </AskStarterTileSlotContext.Provider>
+      </div>) : shown.map((starter, index) => tile(starter, index))}
+      {!waiting && expanded && extra.length > 0 ? <div className="contents" data-ask-starter-tiles="more-moods">
+        {extra.map((starter, index) => tile(starter, index))}
       </div> : null}
     </div>
+    <p id={tileDescriptionId} className="sr-only">{ASK_STARTING_POINTS_COPY.tileDescription}</p>
     {backgroundGroup}
     {engineGroup}
     {extra.length > 0 ? <button type="button" data-ask-starters-more="true" aria-expanded={expanded} aria-controls={gridId}

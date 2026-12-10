@@ -29,9 +29,17 @@ import {
   decodeRecoveryPixelResource,
   encodeRecoveryPixelResource,
   expandMask8ToRgba8,
+  type DecodedRecoveryPixelResource,
+  type DecodeRecoveryPixelResourceInput,
+  type EncodedRecoveryPixelResource,
+  type EncodeRecoveryPixelResourceInput,
   type RecoveryPixelEncodeInputKind,
   type RecoveryPixelResourceFormat,
 } from '@/lib/platform/recoveryResourceCodec';
+import {
+  decodeRecoveryPixelResourceAsync,
+  encodeRecoveryPixelResourceAsync,
+} from '@/lib/platform/recoveryResourceClient';
 import {
   DEFAULT_TILE_SIZE,
   IndexedDbTileStore,
@@ -60,6 +68,7 @@ import {
   type TileIntegrityReconcileReport,
 } from './libraryDb';
 import { collectDocumentTileIds } from './tileIntegrity';
+import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Storage Constants and Snapshot Types   — The durable tile database, size ceilings, resource ids and snapshot shapes.
@@ -110,7 +119,7 @@ export async function withProjectSnapshotDeletionQueue<T>(
     throw new Error('IndexedDB is unavailable; cannot delete project document snapshots.');
   }
   return enqueueSnapshotMutation(() => work(
-    (tileDocumentId) => snapshotStore.deleteDocument(tileDocumentId),
+    (tileDocumentId) => deleteSnapshotAndGridDerivative(tileDocumentId),
   ));
 }
 
@@ -643,18 +652,53 @@ export async function saveProjectDocumentSnapshotDetailed(input: ProjectDocument
 
 /** Final Keep staging only: the journal's preallocated identity is never replaced or overwritten. */
 export async function saveProjectDocumentSnapshotAtIdV1(input: ProjectDocumentSnapshotInput,
-  expectedNewTileDocumentId: string): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  expectedNewTileDocumentId: string, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (typeof expectedNewTileDocumentId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(expectedNewTileDocumentId)) throw new Error('The requested snapshot identity is invalid.');
-  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true);
+  return saveProjectDocumentSnapshotWithIdentity(input, expectedNewTileDocumentId, true, hashScope);
+}
+
+/**
+ * One batch's list of the stored pixel-resource hashes, shared by every save in the batch. Without it
+ * each save lists every stored hash again, which makes a large import quadratic in the photos stored.
+ * Start each batch with an empty object; the saves fill it. The list is only a hint: a save whose
+ * listed hash has since been deleted (a discarded photo, a peer tab) lists again and prepares anew.
+ */
+export interface ProjectSnapshotHashScope {
+  stored?: Promise<Set<string>>;
+}
+
+function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Promise<Set<string>> {
+  if (relist || !scope.stored) {
+    const listing = listProjectSnapshotCasHashes();
+    scope.stored = listing;
+    // A failed listing is not kept, so the next save in the batch lists again.
+    listing.catch(() => { if (scope.stored === listing) scope.stored = undefined; });
+  }
+  return scope.stored;
 }
 
 async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSnapshotInput,
-  tileDocumentId: string, createOnly: boolean): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  tileDocumentId: string, createOnly: boolean, hashScope?: ProjectSnapshotHashScope): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
-  const knownHashes = await listProjectSnapshotCasHashes();
-  return persistPreparedProjectDocumentSnapshot(prepareProjectDocumentSnapshot(input, knownHashes), tileDocumentId, createOnly);
+  if (!hashScope) {
+    const knownHashes = await listProjectSnapshotCasHashes();
+    return persistPreparedProjectDocumentSnapshot(await prepareProjectDocumentSnapshotOffThread(input, knownHashes), tileDocumentId, createOnly);
+  }
+  let prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope));
+  const written = new Set(prepared.casWrites.map(entry => entry.contentHash));
+  const reused = [...new Set(Object.values(prepared.resourceRefs).map(ref => ref.contentHash))].filter(hash => !written.has(hash));
+  if (reused.length > 0) {
+    const present = await snapshotStore.casResourceByteLengths(reused);
+    if (reused.some(hash => !present.has(hash))) {
+      prepared = await prepareProjectDocumentSnapshotOffThread(input, await scopedStoredHashes(hashScope, true));
+    }
+  }
+  const saved = await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly);
+  const stored = await hashScope.stored?.catch(() => undefined);
+  if (stored) for (const ref of Object.values(prepared.resourceRefs)) stored.add(ref.contentHash);
+  return saved;
 }
 
 export interface PreparedProjectDocumentSnapshot {
@@ -669,9 +713,47 @@ export function listProjectSnapshotCasHashes(): Promise<Set<string>> {
   return snapshotStore.listCasResourceHashes();
 }
 
+/**
+ * Hashes and deflates one resource off the main thread. The worker runs the same codec, so the stored
+ * bytes are identical; if the worker is lost the codec runs here so a save never fails for that reason.
+ */
+async function encodeSnapshotResourceOffThread(request: EncodeRecoveryPixelResourceInput): Promise<EncodedRecoveryPixelResource> {
+  try {
+    return await encodeRecoveryPixelResourceAsync(request);
+  } catch {
+    return encodeRecoveryPixelResource(request);
+  }
+}
+
+/**
+ * Inflates and verifies one stored resource off the main thread. The async client reports a lost worker
+ * and a corrupt row alike as null, so a null is checked again here: an intact old row always reads.
+ */
+async function decodeSnapshotResourceOffThread(stored: DecodeRecoveryPixelResourceInput): Promise<DecodedRecoveryPixelResource | null> {
+  return await decodeRecoveryPixelResourceAsync(stored) ?? decodeRecoveryPixelResource(stored);
+}
+
 /** Builds the same detached CAS payload on either thread. It grants no authority to write a snapshot. */
 export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput,
   storedHashes: ReadonlySet<string>): PreparedProjectDocumentSnapshot {
+  const steps = prepareProjectDocumentSnapshotSteps(input, storedHashes);
+  let step = steps.next();
+  while (!step.done) step = steps.next(encodeRecoveryPixelResource(step.value));
+  return step.value;
+}
+
+/** {@link prepareProjectDocumentSnapshot} with each resource encoded off the main thread, one at a time, in the same order. */
+async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSnapshotInput,
+  storedHashes: ReadonlySet<string>): Promise<PreparedProjectDocumentSnapshot> {
+  const steps = prepareProjectDocumentSnapshotSteps(input, storedHashes);
+  let step = steps.next();
+  while (!step.done) step = steps.next(await encodeSnapshotResourceOffThread(step.value));
+  return step.value;
+}
+
+/** Yields each resource to encode and takes back its encoding, so one body serves the sync and async callers. */
+function* prepareProjectDocumentSnapshotSteps(input: ProjectDocumentSnapshotInput, storedHashes: ReadonlySet<string>):
+  Generator<EncodeRecoveryPixelResourceInput, PreparedProjectDocumentSnapshot, EncodedRecoveryPixelResource> {
   const { document, composite, readLayerPixels, readMaskPixels } = input;
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
@@ -682,19 +764,20 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
   const orderedResourceIds: string[] = [];
   let logicalPixelBytes = 0;
 
-  const encodeAndRegister = (
+  function* encodeAndRegister(
     resourceId: string,
     kind: RecoveryPixelEncodeInputKind,
     pixels: PixelBuffer,
-  ): ProjectDocumentSnapshotResourceRef => {
+  ): Generator<EncodeRecoveryPixelResourceInput, ProjectDocumentSnapshotResourceRef, EncodedRecoveryPixelResource> {
     logicalPixelBytes += pixels.width * pixels.height * 4;
-    const encoded = encodeRecoveryPixelResource({
+    // Both drivers finish this encoding before resuming, so the shared set cannot change under it.
+    const encoded = yield {
       kind,
       width: pixels.width,
       height: pixels.height,
       pixels: pixels.data,
       knownHashes,
-    });
+    };
     if (!encoded.alreadyStored && encoded.compressed) {
       knownHashes.add(encoded.contentHash);
       casWrites.set(encoded.contentHash, {
@@ -719,17 +802,27 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
     resourceRefs[resourceId] = ref;
     orderedResourceIds.push(resourceId);
     return ref;
-  };
+  }
 
-  const compositeRef = encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
-
+  // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
+  // live layers, and a save must capture all of them at the same moment, not between worker round trips.
+  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
   if (input.fidelity !== 'flattened') {
     for (const layer of document.layers) {
       const sourceSize = layerSourceSize(layer);
       const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
+      if (sourcePixels) assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+      const maskPixels = layer.hasMask && readMaskPixels ? readMaskPixels(layer) : null;
+      if (maskPixels) assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
+      captured.push({ layer, sourcePixels, maskPixels });
+    }
+  }
 
+  const compositeRef = yield* encodeAndRegister(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, 'rgba8', composite);
+
+  if (input.fidelity !== 'flattened') {
+    for (const { layer, sourcePixels, maskPixels } of captured) {
       if (sourcePixels) {
-        assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
         const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
         if (
           sourcePixels === composite
@@ -741,17 +834,12 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
           resourceRefs[sourceResourceId] = compositeRef;
           orderedResourceIds.push(sourceResourceId);
         } else {
-          encodeAndRegister(sourceResourceId, 'rgba8', sourcePixels);
+          yield* encodeAndRegister(sourceResourceId, 'rgba8', sourcePixels);
         }
       }
 
-      if (layer.hasMask && readMaskPixels) {
-        const maskPixels = readMaskPixels(layer);
-
-        if (maskPixels) {
-          assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-          encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
-        }
+      if (maskPixels) {
+        yield* encodeAndRegister(projectSnapshotLayerMaskResourceId(layer.id), 'mask-rgba8', maskPixels);
       }
     }
   }
@@ -846,12 +934,18 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
     if (!createOnly) await reserveTileProvisioning(tileDocumentId, savedAt);
 
     return await enqueueSnapshotMutation(async () => {
-      const originEstimate = await estimateBrowserStorage();
+      let originEstimate = await estimateBrowserStorage();
 
       const hasOriginQuota = Boolean(originEstimate && originEstimate.quotaBytes > 0);
       if (hasOriginQuota && originEstimate) {
-        const usableQuota = Math.max(0, originEstimate.quotaBytes - originHeadroomBytes(originEstimate.quotaBytes));
-        const availableBytes = Math.max(0, usableQuota - originEstimate.usageBytes);
+        const available = (estimate: NonNullable<typeof originEstimate>) => Math.max(0,
+          Math.max(0, estimate.quotaBytes - originHeadroomBytes(estimate.quotaBytes)) - estimate.usageBytes);
+        let availableBytes = available(originEstimate);
+        // Kept grid previews are a cache: their space goes back to photos before a save is refused.
+        if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
+          originEstimate = await estimateBrowserStorage() ?? originEstimate;
+          availableBytes = available(originEstimate);
+        }
         if (incrementalWriteBytes > availableBytes) {
           const reclaimable = await inspectReclaimableLibraryBytes();
           throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
@@ -887,18 +981,25 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         version: 1,
       };
 
+      const save = () => snapshotStore.saveCasDocument(
+        record,
+        [...casWrites.values()],
+        uniqueHashes,
+        createOnly
+          ? {
+              mode: 'create-only',
+              ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
+            }
+          : undefined,
+      );
       try {
-        await snapshotStore.saveCasDocument(
-          record,
-          [...casWrites.values()],
-          uniqueHashes,
-          createOnly
-            ? {
-                mode: 'create-only',
-                ...(hasOriginQuota ? {} : { maxAggregateBytes: MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES }),
-              }
-            : undefined,
-        );
+        try {
+          await save();
+        } catch (error) {
+          // The browser refused for space: free the kept grid previews and try once more.
+          if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error;
+          await save();
+        }
       } catch (error) {
         // Another tab can fill the budget between the check above and this commit.
         if (error instanceof Error && error.name === TILE_AGGREGATE_BUDGET_ERROR) {
@@ -1029,7 +1130,7 @@ async function loadResourceBuffer(
     if (!loaded || loaded.format !== ref.format || loaded.width !== ref.width || loaded.height !== ref.height) {
       return null;
     }
-    const decoded = decodeRecoveryPixelResource(loaded);
+    const decoded = await decodeSnapshotResourceOffThread(loaded);
     if (!decoded) {
       return null;
     }
@@ -1513,7 +1614,13 @@ export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot delete a project document snapshot.');
   }
-  await enqueueSnapshotMutation(() => snapshotStore.deleteDocument(tileDocumentId));
+  await enqueueSnapshotMutation(() => deleteSnapshotAndGridDerivative(tileDocumentId));
+}
+
+/** A deleted snapshot's kept grid preview goes with it. */
+async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<void> {
+  await snapshotStore.deleteDocument(tileDocumentId);
+  await deleteGridDerivative(tileDocumentId);
 }
 
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */

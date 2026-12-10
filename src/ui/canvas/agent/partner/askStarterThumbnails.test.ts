@@ -13,6 +13,7 @@ import { createCreativePartnerSelectionNeutralCompilerV1 } from '@/ui/canvas/age
 
 import {
   measureAskStarterDifference,
+  measureAskStarterNeed,
   rankAskStarterLooks,
   chooseAskStarterCrop,
   askStarterModelKey,
@@ -390,6 +391,29 @@ describe('photo-specific starter ranking', () => {
     expect(rankAskStarterLooks(candidates).map(item => item.text).slice(0, 3)).toEqual(['Make it brighter', 'golden hour', 'sepia']);
   });
 
+  it('leads with light on a dark photo and steps tints back on a product shot, and is unchanged with no measured need', () => {
+    const candidates = [look('Make it brighter', 'fixes', [12, 12, 12]), look('Make it warmer', 'fixes', [20, 4, 0]),
+      look('golden hour', 'moods', [30, 10, 0]), look('pastel', 'moods', [0, 36, 30]), look('vignette', 'finishing', [0, 0, 8])];
+    const plain = rankAskStarterLooks(candidates).map(item => item.text);
+    expect(plain[0]).toBe('Make it warmer');
+    expect(rankAskStarterLooks(candidates, null).map(item => item.text)).toEqual(plain);
+    expect(rankAskStarterLooks(candidates, { meanLuma: 0.5, productLike: false }).map(item => item.text)).toEqual(plain);
+    expect(rankAskStarterLooks(candidates, { meanLuma: 0.1, productLike: false }).map(item => item.text)[0]).toBe('Make it brighter');
+    const product = rankAskStarterLooks(candidates, { meanLuma: 0.8, productLike: true }).map(item => item.text);
+    expect(plain.indexOf('pastel')).toBeLessThan(plain.indexOf('golden hour'));
+    expect(product.indexOf('pastel')).toBeGreaterThan(product.indexOf('golden hour'));
+  });
+
+  it('measures mean luma over covered pixels only', () => {
+    const dark = pixels(4, 4, 51);
+    expect(measureAskStarterNeed(dark, false)!.meanLuma).toBeCloseTo(0.2, 3);
+    for (let i = 0; i < 8 * 4; i += 4) { dark.data[i] = 255; dark.data[i + 1] = 255; dark.data[i + 2] = 255; dark.data[i + 3] = 0; }
+    expect(measureAskStarterNeed(dark, true)).toEqual({ meanLuma: expect.closeTo(0.2, 3), productLike: true });
+    const clear = pixels(2, 2, 0);
+    for (let i = 3; i < clear.data.length; i += 4) clear.data[i] = 0;
+    expect(measureAskStarterNeed(clear, false)).toBeNull();
+  });
+
   it('breaks score ties deterministically and fills a missing family with another distinct result', () => {
     const candidates = [look('z', 'moods', [0, 30, 0]), look('a', 'moods', [30, 0, 0]), look('b', 'moods', [0, 0, 30])];
     expect(rankAskStarterLooks(candidates).map(item => item.text)).toEqual(['a', 'b', 'z']);
@@ -667,8 +691,9 @@ it('compiles every local look as one masked native stack with identical operatio
     const masked = compileAskLightBackgroundGraphDocumentV1(document, graph);
     expect(masked, starter.text).not.toBeNull();
     const effects = masked!.document.layers.find(layer => layer.id === masked!.maskLayerId)!.effects;
-    expect(effects.map(({ id: _id, ...effect }) => effect), starter.text)
-      .toEqual(global.layers.flatMap(layer => layer.effects).map(({ id: _id, ...effect }) => effect));
+    // The global compile marks its kept nodes whole-photo (selection: 'ignore'); the masked stack has its own mask.
+    expect(effects.map(({ id: _id, selection: _selection, ...effect }) => effect), starter.text)
+      .toEqual(global.layers.flatMap(layer => layer.effects).map(({ id: _id, selection: _selection, ...effect }) => effect));
     expect(masked!.document.layers[0]!.effects).toEqual(document.layers[0]!.effects);
   }
 });

@@ -6,7 +6,6 @@ import {
   Bookmark,
   BookmarkPlus,
   CheckCircle2,
-  Copy,
   Eraser,
   FileText,
   Layers,
@@ -77,6 +76,7 @@ import {
   HISTORY_KIND_FILTERS,
   historyEntryActionLabel,
   historyEntryPhase,
+  historyCommandTitle,
   historyIconForCommand,
   historyKindFilterCount,
   historyPanelActionMeta,
@@ -311,7 +311,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   const historyFindRegionId = useId();
   const historyFindFocusPendingRef = useRef(false);
   const historyMoreTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const recipeSelectionPendingRef = useRef(false);
+  const recipeSelectionPendingRef = useRef<'recipe' | 'clear' | null>(null);
   const [focusedHistoryTarget, setFocusedHistoryTarget] = useState<{
     documentId: string;
     thumbnailKey: string;
@@ -325,7 +325,6 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   } | null>(null);
   const historyTimelineFocusKeyRef = useRef<string | null>(null);
   const historyTimelineBlurPendingRef = useRef(false);
-  const clearHistoryActionRef = useRef<HTMLButtonElement | null>(null);
   const historySearchInputRef = useRef<HTMLInputElement | null>(null);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
     documentId: null,
@@ -388,6 +387,8 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
   const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
   const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
+  const copySummaryDisabled = !hasDocument;
+  const clearDisabled = !hasDocument || !hasHistoryCommands;
   const historySearchDisabled = !hasDocument || (entries.length <= 1 && resolvedBookmarks.length === 0);
   const historySearchMeta = historySearchDisabled
     ? historyPanelSearchMeta(hasDocument, entries.length)
@@ -408,7 +409,7 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
       event.detail === 0 && origin.isConnected && ownerDocument.hasFocus() &&
       ownerDocument.activeElement === origin
     ) {
-      const target = historySearchDisabled ? clearHistoryActionRef.current : historySearchInputRef.current;
+      const target = historySearchDisabled ? historyMoreTriggerRef.current : historySearchInputRef.current;
       if (
         target?.isConnected && target.ownerDocument === ownerDocument &&
         !target.disabled && !target.closest('[hidden], [inert]')
@@ -985,21 +986,6 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
           meta={redoMeta}
           onClick={() => redo('press')}
         />
-        <HistoryActionButton
-          disabled={!hasDocument || !hasHistoryCommands}
-          icon={Trash2}
-          meta={clearMeta}
-          buttonRef={clearHistoryActionRef}
-          onClick={() => clearHistoryWorkflow.begin(clearHistoryActionRef.current)}
-        />
-        <HistoryActionButton
-          disabled={!hasDocument}
-          icon={Copy}
-          meta={copyMeta}
-          onClick={() => {
-            void copyHistorySummary();
-          }}
-        />
         <DropdownMenu.Root>
           <Tooltip content={HISTORY_MORE_ACTIONS_LABEL} side="bottom">
             <DropdownMenu.Trigger asChild>
@@ -1020,8 +1006,9 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
               collisionPadding={8}
               data-gimpshop-focus-layer="true"
               onCloseAutoFocus={(event) => {
-                if (!recipeSelectionPendingRef.current) return;
-                recipeSelectionPendingRef.current = false;
+                const pending = recipeSelectionPendingRef.current;
+                if (!pending) return;
+                recipeSelectionPendingRef.current = null;
                 const trigger = historyMoreTriggerRef.current;
                 if (!trigger?.isConnected) return;
                 // The recorder admits itself only from a visible, focused opener, and the open menu
@@ -1029,7 +1016,8 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                 // released the page, from the trigger the recorder will return focus to.
                 event.preventDefault();
                 trigger.focus({ preventScroll: true });
-                openRecipeReview(trigger);
+                if (pending === 'clear') clearHistoryWorkflow.begin(trigger);
+                else openRecipeReview(trigger);
               }}
               sideOffset={4}
             >
@@ -1046,11 +1034,39 @@ export function HistoryPanel({ active = true }: { active?: boolean }) {
                     event.preventDefault();
                     return;
                   }
-                  recipeSelectionPendingRef.current = true;
+                  recipeSelectionPendingRef.current = 'recipe';
                 }}
               >
                 <span className={clsx(recipeRecorderDisabled && 'opacity-55')}>{RECIPE_RECORDER_LABEL}</span>
                 <span className="text-[10px] leading-4 text-secondary">{recipeRecorderTooltip}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                aria-disabled={copySummaryDisabled || undefined}
+                aria-label={copyMeta.ariaLabel}
+                className={clsx(HISTORY_MENU_ITEM_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
+                onSelect={(event) => {
+                  if (copySummaryDisabled) {
+                    event.preventDefault();
+                    return;
+                  }
+                  void copyHistorySummary();
+                }}
+              >
+                <span className={clsx(copySummaryDisabled && 'opacity-55')}>Copy summary</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                aria-disabled={clearDisabled || undefined}
+                aria-label={clearMeta.ariaLabel}
+                className={clsx(HISTORY_MENU_ITEM_CLASS, clearDisabled && 'cursor-not-allowed')}
+                onSelect={(event) => {
+                  if (clearDisabled) {
+                    event.preventDefault();
+                    return;
+                  }
+                  recipeSelectionPendingRef.current = 'clear';
+                }}
+              >
+                <span className={clsx(clearDisabled && 'opacity-55')}>Clear history</span>
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
@@ -1874,7 +1890,7 @@ function HistoryRowBase({
   };
 
   return (
-    <Tooltip content={historyTimelineRowTooltip(index, label, actionLabel)} side="left">
+    <Tooltip content={historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)} side="left">
       <button
         aria-current={current ? 'step' : undefined}
         aria-label={actionLabel + ': ' + label + (annotation ? '. ' + annotation.accessibleSuffix : '')}

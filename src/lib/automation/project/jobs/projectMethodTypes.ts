@@ -25,6 +25,39 @@ export function projectMethodRunIsLive(job: Pick<AutomationJobRecord, 'status' |
   return job.status === 'running' || job.status === 'queued' || !!job.lease;
 }
 
+/** What the run in this tab is doing right now; see `publishProjectMethodInFlight`. */
+export interface ProjectMethodInFlight {
+  /** The first photo not yet committed, as soon as the commit lands (the stored record can lag behind it). */
+  readonly nextOrdinal: number;
+  /** Photos being made right now, ascending. A photo stays here until it commits, in order. */
+  readonly ordinals: readonly number[];
+}
+
+/**
+ * Photos the run in this tab is making right now, by job id. The parallel path starts several photos at once and
+ * commits them in order, and its ledger never records a photo as started, so this lives in memory beside the run:
+ * nothing is persisted, and a tab that dies takes its entries with it. Absent means this tab is not running the job
+ * (another tab is, or it has ended); readers then fall back to the stored progress.
+ */
+const inFlightByJob = new Map<string, ProjectMethodInFlight>();
+const inFlightListeners = new Set<() => void>();
+
+/** `null` removes the job's entry; the run publishes on every change and removes it however it ends. */
+export function publishProjectMethodInFlight(jobId: string, progress: { nextOrdinal: number; ordinals: Iterable<number> } | null): void {
+  if (progress === null) { if (!inFlightByJob.delete(jobId)) return; }
+  else inFlightByJob.set(jobId, { nextOrdinal: progress.nextOrdinal, ordinals: [...progress.ordinals].sort((left, right) => left - right) });
+  for (const listener of inFlightListeners) listener();
+}
+
+export function projectMethodInFlight(jobId: string): ProjectMethodInFlight | undefined {
+  return inFlightByJob.get(jobId);
+}
+
+export function subscribeProjectMethodInFlight(listener: () => void): () => void {
+  inFlightListeners.add(listener);
+  return () => { inFlightListeners.delete(listener); };
+}
+
 export const PROJECT_METHOD_APPLY_CHUNK_SIZE = 256;
 // Interactive Apply can cover the Library's full project capacity. Only witnesses and heads live in the plan.
 export const MAX_PROJECT_METHOD_RUN_TARGETS = 5_000;
@@ -35,7 +68,7 @@ export function projectMethodChunkEnd(ordinal: number, total: number): number {
 }
 
 const POINT_CUTOUT_FAILURES = new Set([
-  'more-than-one-product', 'not-separated', 'matte-confidence-unavailable', 'matte-confidence-too-low',
+  'more-than-one-product', 'not-separated', 'low-contrast', 'matte-confidence-unavailable', 'matte-confidence-too-low',
   'edge-disagreement', 'model-unsure', 'split-subject', 'contradicts-classical-mask',
   'implausible-subject-size', 'admitted-matte-required', 'subject-evidence-unavailable', 'subject-prompt-not-found',
 ]);

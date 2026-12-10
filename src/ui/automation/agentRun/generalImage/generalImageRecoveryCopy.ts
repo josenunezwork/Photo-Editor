@@ -8,8 +8,8 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   noWorkingResult: 'No current working result has passed review for this request.',
   unmet: 'Still unmet',
   /** The status region's accessible name; it has no visible heading. */
-  taskStatus: 'Request Status',
-  reviewStatus: 'Selected Result Status',
+  taskStatus: 'Request status',
+  reviewStatus: 'Selected result status',
   revisionNeeded: 'The selected result needs revision. Its critique does not approve this result; inspect the review findings before deciding what to change.',
   reviewRejected: 'The reviewer rejected the selected result. Inspect the review findings before deciding what to change.',
   reviewConcern: 'The model checked this result without confirming it. Its advice does not prevent you from keeping it.',
@@ -17,9 +17,30 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   reviewNotCurrent: 'The selected result has no review for the current direction. Earlier feedback does not approve the revised request.',
   hardChecksFailed: 'The selected result failed its hard checks. It is not a verified result.',
   methodRequirementsUnmet: 'Method requirements remain unmet. An image result or visual critique does not establish that a reusable method was tested or reused successfully.',
-  /** An action the panel itself refused while the request is not failed; the words of that refusal are never shown here. */
-  safeError: 'The last action did not go through.',
-  retrySharing: (recipient: string | null) => `Try Again sends the same request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. It uses the same photo sharing choices.`,
+  /**
+   * An action the panel itself refused while the request is not failed; the words of that refusal are never shown here.
+   * It says what happened and the way forward; it cannot promise the photo is unchanged, because steps kept earlier in
+   * the same request stay on it.
+   */
+  safeError: 'That step didn’t go through. Try it again, or start a new request.',
+  /**
+   * The reassurance line under a stopped request's sentence, said only where the runtime state guarantees it
+   * (generalImageFailureReassurance): nothing was kept, or a draft is still showing and nothing is applied until Keep.
+   */
+  reassurance: Object.freeze({
+    unchanged: 'Your photo is unchanged.',
+    draft: 'Your draft is still here; nothing is applied until you keep it.',
+  }),
+  /**
+   * Try Again's consent, in two sentences beside the button and under its hold line (ADR 0092: what Start disclosed,
+   * said again). The first names the recipient and what is sent, previews included; the second the model limit and,
+   * when image services are allowed, that an image costs what the service reports and an empty reply may retry once.
+   * The per-image hold is the line above, so it is not repeated here.
+   */
+  retrySharing: (recipient: string | null, previews = false) => `Try Again sends the same request and the photo’s name and size${previews ? ', with previews of your photo,' : ''} to ${recipient ?? 'the engine’s model'}${previews ? '' : '; previews stay off'}.`,
+  retryCharges: (modelLimit: string, imageServices: boolean) => imageServices
+    ? `Model charges stay within your ${modelLimit} limit; an image costs what the service reports, and an empty reply may retry once.`
+    : `Model charges stay within your ${modelLimit} limit; no image service is used.`,
   /** The one fact the old generic advice carried that nothing else shows; it sits in Details. */
   retryNotGuaranteed: 'Whether trying again will succeed is not known in advance.',
   guidance: {
@@ -38,7 +59,6 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     retirementFailed: 'Pair the engine again before starting another request; the previous one could not be closed.',
     freshTask: 'This request cannot take more directions. Choose New Request to review the photo, sharing and spending limit, then choose Start; opening it starts nothing.',
     continuationRefused: 'The follow-up did not start: the current photo or selection could not be carried forward safely. Review them, then choose New Request.',
-    modelLimit: 'The spending limit is fully set aside or the call limit is reached. Look over any result it kept, or carry on with the editor’s own tools.',
     modelCallLimit: 'This request has used all of its model calls, and changing what is shared does not restore them. Look over any result it kept, or carry on with the editor’s own tools.',
     modelAllowanceLimit: 'The spending limit is fully set aside (an upper estimate, not an invoice). Look over any result it kept, or carry on with the editor’s own tools.',
     needsInput: 'Answer the question with the missing detail. If your request already answers it, choose “Use My Original Request”, then Answer.',
@@ -51,6 +71,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
       'provider-rejected': 'Change the request before trying again. You can download a diagnostic to share when asking for help.',
       'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Request.',
       'provider-rate-limited': 'Wait a few minutes, then choose Try Again.',
+      'provider-quota': 'Restart the engine with a different model to carry on now, or wait until the quota resets and choose New Request.',
       'provider-unavailable': 'Choose Try Again in a moment; if it keeps happening, check that the engine is still running.',
       'turn-deadline': 'Choose Try Again in a moment. If it keeps happening, start a new request with fewer changes.',
     },
@@ -67,8 +88,8 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     failedFresh: 'Choose New Request to start it again.',
   },
   taskSummary: 'Latest summary',
-  candidateCritique: 'Selected Result Review',
-  rejectedCritiques: 'Rejected Result Reviews',
+  candidateCritique: 'Selected result review',
+  rejectedCritiques: 'Rejected result reviews',
   useOriginal: 'Use My Original Request',
   referenceAnswer: 'Use the attached reference photo.',
   referenceSharing: 'Answer sends the attached reference to the engine using this request’s sharing choices and spending limits.',
@@ -82,14 +103,14 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
  */
 export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralImageTaskTerminalReason, string>>> = Object.freeze({
   'invalid-proposal': 'The model returned an edit plan the editor could not use.',
-  'provider-unavailable': 'The engine or its model service did not return a usable answer.',
+  'provider-unavailable': 'No usable answer came back from the engine.',
   'model-allowance': 'The spending limit could not cover the next model request.',
   'model-call-limit': 'This request used all of its model calls.',
   'repair-limit': 'This request used all of its repair calls.',
   'invalid-receipt': 'A charge record from the model or image service failed its check.',
   'quality-evidence-unavailable': 'The previews needed to check the result could not be prepared.',
   'criteria-unavailable': 'The revised request could not be prepared for the engine.',
-  'diagnostic-failed': 'A measurement the engine ran failed or returned an invalid result.',
+  'diagnostic-failed': 'A measurement the engine ran didn’t give a usable result.',
   'inspection-limit': 'The close-up limit could not serve the views the model asked for.',
   'method-limit': 'A method trial reached its limit.',
   'variants-partial': 'None of the image variants gave a usable result.',
@@ -100,6 +121,8 @@ export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralIm
   'people-unchecked': 'People could not be checked automatically — review faces and skin before keeping.',
   expired: 'The time limit was reached before a result was ready.',
   'source-changed': 'The photo changed after this request started; choose New Request, capture the current photo, then start again.',
-  internal: 'An internal check, an unreadable model answer or the local work limit ended the request.',
+  // `internal` covers several closed ends; it says one plain thing. A refused model turn or an unreadable spending record
+  // can outlive the end that set it on the view, so neither is ever named here as the cause.
+  internal: 'The editor hit an unexpected problem and stopped this request.',
 });
-export const GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN = 'The request stopped before it could finish.';
+export const GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN = 'This request stopped before it finished.';

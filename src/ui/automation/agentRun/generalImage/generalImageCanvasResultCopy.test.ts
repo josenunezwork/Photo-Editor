@@ -59,3 +59,16 @@ it('keeps a visual limitation following a review clause', () => {
 it('foregrounds local fallback provenance even when the model calls it a photographic success', () => {
   expect(generalImageResultHeadline('Added a convincing photographic lemon.', 'Added a ripe lemon.', true)).toBe(COPY.localFallback);
 });
+
+describe('spend labels', () => {
+  it('names the spend and the tries used, and shows nothing at $0', async () => {
+    const { generalImageSettledSpendPill, generalImageEnhancedToggleLabel } = await import('./generalImageCanvasResultCopy');
+    expect(generalImageSettledSpendPill(130_000, 1)).toBe('$0.13 image generation · 1 try used');
+    expect(generalImageSettledSpendPill(130_000, 2)).toBe('$0.13 image generation · 2 tries used');
+    expect(generalImageSettledSpendPill(130_000, 0)).toBe('$0.13 image generation');
+    expect(generalImageSettledSpendPill(0, 1)).toBeNull();
+    expect(generalImageEnhancedToggleLabel(40_000, 130_000)).toBe('Enhanced · $0.04');
+    expect(generalImageEnhancedToggleLabel(0, 130_000)).toBe('Enhanced · about $0.13');
+    expect(generalImageEnhancedToggleLabel(0, null)).toBe(COPY.enhancedDraftReady);
+  });
+});

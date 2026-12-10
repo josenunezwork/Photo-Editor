@@ -24,10 +24,13 @@ import {
 } from '@/lib/automation/generalImage/sceneSamProtocol';
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
-import { createWorkerSceneModelTools } from './sceneModelWorkerAdapter';
+import type { NativeLamaInpainter } from './lamaNativeRunner';
+import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
+import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, type SceneSamQuestion } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
+import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_PROVIDER_STATE_HEADER } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -49,6 +52,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
+import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
@@ -90,7 +94,7 @@ import { extractChromaStrokeMask, growTextOverlayMask, inferRequestedTextBadgeCo
 export { extractChromaStrokeMask, inferRequestedTextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 export type { TextBadgeColour } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
-import { appendOverlayPlateSummary, isOverlayPlateRestoreIntent, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
+import { appendOverlayPlateSummary, isOverlayPlateRestoreIntent, localRemovalProvesOpaque, recordLocalRemovalEvidence, type LocalRemovalEvidence, isOverlayTextRemovalTask, mergeOverlayPlateMeasurements, runPostEditOverlayPlateRestore, type OverlayPlateRestoreReview } from './overlayPlateRestore';
 import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA } from '@/lib/automation/generalImage/repairInputTypes';
 import { GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA, GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { GENERAL_IMAGE_GENERATIVE_REVIEW_SCHEMA, GENERAL_IMAGE_GENERATIVE_REVIEW_REVISION, type GeneralImageGenerativeReviewCapability } from '@/lib/automation/generalImage/featureCapabilities';
@@ -147,7 +151,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageEditDispatch, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, receiptMatchesRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -177,6 +181,8 @@ export interface GeneralImageComputeRunner {
   drain?(): Promise<void>;
 }
 export interface Sam31WorkerRunner { segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+/** Big LaMa on MPS for inpaint:lama tiles (lamaNativeRunner.ts); warmed and closed with the other native children. */
+export interface LamaNativeWorkerRunner extends NativeLamaInpainter { warmup(signal: AbortSignal): Promise<void>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
   readonly experimentalLocalSkills?: boolean;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
@@ -184,7 +190,7 @@ export interface GeneralImageWorkerServiceOptions {
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -206,7 +212,7 @@ class PersonCheckFailedError extends Error {
 interface TaskGrant {
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
-  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null
+  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null; localRemovalEvidence?: LocalRemovalEvidence
 }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
@@ -225,6 +231,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_LAYER_SOURCES_HEADER,
     GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
+    GENERAL_IMAGE_PROVIDER_STATE_HEADER,
     REQUEST_ID_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
@@ -672,6 +679,35 @@ function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageReg
 
 // ── 2. Service state and lifecycle ──────────────────────────────────────────
 
+/**
+ * Runs `work` with an experiment that opens the sandbox session on its first call and holds it until `work` ends, so a
+ * request whose every step runs natively never takes the Docker slot. An error opening or closing the session reaches
+ * the caller as it does when the session wraps the whole request; `work`'s own error wins over a close error.
+ */
+async function runWithLazySession<T>(
+  open: <S>(work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<S>) => Promise<S>,
+  work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<T>,
+): Promise<T> {
+  let session = null as Promise<void> | null;
+  let sessionExperiment = null as Promise<GeneralImageComputeRunner['experiment']> | null;
+  let finish!: () => void;
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  const experiment: GeneralImageComputeRunner['experiment'] = async (input, signal) => {
+    sessionExperiment ??= new Promise((resolve, reject) => {
+      const opened = open(async run => { resolve(run); await finished; });
+      opened.catch(reject);
+      session = opened;
+    });
+    return await (await sessionExperiment)(input, signal);
+  };
+  let result: T;
+  try { result = await work(experiment); }
+  catch (error) { finish(); await (session as Promise<void> | null)?.catch(() => undefined); throw error; }
+  finish();
+  await (session as Promise<void> | null);
+  return result;
+}
+
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const maxActiveTasks = rawOptions.maxActiveTasks ?? MAX_TASKS;
@@ -810,6 +846,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const capacity=new GeneralImageChildCapacity();
   const collection=options.collectionJournal ? new GeneralImageCollectionBroker(options.collectionJournal,capacity) : null;
   const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
+  if(options.lamaNative){const lama=options.lamaNative;nativeRunners.push({warmup:signal=>lama.warmup(signal),close:()=>lama.close()});}
   const nativeReadiness=new NativeReadiness({runners:nativeRunners,withNativePermit:async(operation,signal)=>{const release=await scheduler.acquireNative(signal);try{return await operation();}finally{release();}}});
   const finiteChild=(taskId:string)=>finiteChildContext(taskId,collection);
   const idleRetirements=new Set<string>();
@@ -850,6 +887,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const collectionExecutionCapability=(runtimeReady:boolean):GeneralImageCollectionExecutionCapability=>({version:GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION,ready:runtimeReady&&!!collection&&collection.ready&&typeof collection.deriveExperiment==='function',supportedSchemas:collection?.compactExecutionSchemas??['general-image-method-v1']});
   const imageCache = new ImagePacketCache();
+  // Repeated identical scene SAM questions on the same photo reuse the completed answer (bounded LRU).
+  const sceneSamMemo = options.sceneSamMemo ?? new SceneSamMemo();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -1521,9 +1560,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
-    if (!digest) return;
+    if (!digest) return null;
     imageCache.set(digest, pixels.rgbaBase64);
     if (!response.headersSent) response.setHeader(IMAGE_PACKET_RASTERS_HEADER, digest);
+    return digest;
   };
 
   const server = createServer((request, response) => {
@@ -1674,7 +1714,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
+          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,providerState:backendProviderState,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
@@ -1684,6 +1724,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             response.setHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_GLASS_RELIGHT_FEATURE);
           }
           response.setHeader(GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE);
+          // Advisory provider state (quota, sign-in, halt) rides in a header for the same reason.
+          if (backendProviderState) {
+            try { response.setHeader(GENERAL_IMAGE_PROVIDER_STATE_HEADER, formatGeneralImageProviderStateHeader(backendProviderState)); } catch { /* A malformed advisory state is dropped, never the status. */ }
+          }
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);
@@ -1746,13 +1790,53 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!sam) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
         const actualSha = sourceDigest(parsed.source);
         if (!actualSha || actualSha !== parsed.sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const maskResult = (rawMasks: readonly SceneRawSegmentMask[] | null): GeneralImageSceneSamResult => Object.freeze({
+          kind: 'masks' as const,
+          ...(rawMasks === null ? { unavailable: true as const } : {}),
+          ...(rawMasks?.length === 0 ? { confirmedEmpty: true as const } : {}),
+          masks: Object.freeze(
+            (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
+              ...metadata,
+              alpha8Base64: bytesToBase64(alpha),
+            })),
+          ),
+        });
+        // A question already answered for this photo needs no SAM, so it does not queue behind the native slot.
+        const question: SceneSamQuestion | null = parsed.kind === 'segment-text' ? { mode: 'text', text: parsed.text }
+          : parsed.kind === 'segment-box' ? { mode: 'box', box: parsed.box }
+            : parsed.kind === 'segment-points' ? { mode: 'points', prompt: parsed.prompt } : null;
+        const known = question && !controller.signal.aborted
+          ? rememberedSceneSamAnswer(sceneSamMemo, parsed.source, parsed.sourceSha256, question) : undefined;
+        if (known) {
+          if (beforeDeadline()) send(response, 200, maskResult(known), origin);
+          return;
+        }
+        // A text question whose detection the SAM text cache still holds (the memo may have dropped it, or another
+        // route asked it) needs no SAM either. The same tools parse and clean the cached detection, as the slot path
+        // does after `segmentTextBatch` reads the cache, so the reply bytes are the same; a cache miss changes nothing.
+        if (question?.mode === 'text' && !controller.signal.aborted) {
+          let cached = false;
+          const cacheOnly = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, {
+            segment: async query => {
+              const response = query.mode === 'text' ? sceneTextCache.get(query) : undefined;
+              if (!response) throw new Error('scene-text-cache-miss');
+              cached = true;
+              return response;
+            },
+          }, sceneSamMemo);
+          const fromCache = await cacheOnly.segmentText?.(question.text, controller.signal) ?? null;
+          if (cached && fromCache) {
+            if (beforeDeadline()) send(response, 200, maskResult(fromCache), origin);
+            return;
+          }
+        }
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
         const tools = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, {
           segment: async (query, signal) => query.mode === 'text'
             ? (await segmentTextBatch([query], signal))[0]!
             : sam.segment(query, signal),
-        });
+        }, sceneSamMemo);
         let result: GeneralImageSceneSamResult;
         if (parsed.kind === 'count-glass-panes') {
           const detected = await tools.countGlassPanes?.(controller.signal) ?? null;
@@ -1773,18 +1857,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         } else {
           const rawMasks = parsed.kind === 'segment-text'
             ? await tools.segmentText?.(parsed.text, controller.signal) ?? null
-            : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
-          result = Object.freeze({
-            kind: 'masks' as const,
-            ...(rawMasks === null ? { unavailable: true as const } : {}),
-            ...(rawMasks?.length === 0 ? { confirmedEmpty: true as const } : {}),
-            masks: Object.freeze(
-              (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
-                ...metadata,
-                alpha8Base64: bytesToBase64(alpha),
-              })),
-            ),
-          });
+            : parsed.kind === 'segment-points'
+              ? await tools.segmentPoints?.(parsed.prompt, parsed.label, controller.signal) ?? null
+              : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
+          result = maskResult(rawMasks);
         }
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
@@ -1812,13 +1888,18 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               if (outcome.kind === 'refused' && outcome.diagnostic.exceptionClass === 'MemoryError') throw new Error(IMAGE_SANDBOX_MEMORY_MESSAGE);
               return outcome;
             },
-          }, controller.signal);
-        const result = rawRunner.withLayerSourceSession
-          ? await runSandbox(controller.signal, () => pool.run('docker', controller.signal,
-            () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, runSource))))
-          : await runSource(options.runner.experiment);
+          }, controller.signal, options.lamaNative ? { nativeLama: options.lamaNative } : {});
+        const openSession = rawRunner.withLayerSourceSession && (<T,>(work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<T>) =>
+          runSandbox(controller.signal, () => pool.run('docker', controller.signal,
+            () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, work)))));
+        // Native LaMa tiles run outside the Docker slot. LamaNativeRunner keeps one child and one tile at a time, so
+        // native work in flight stays at one tile whatever the request count; a tile that falls back opens the session.
+        const result = !openSession ? await runSource(options.runner.experiment)
+          : parsed.kind === 'lama' && options.lamaNative ? await runWithLazySession(openSession, runSource)
+            : await openSession(runSource);
         try {
           if (beforeDeadline()) {
+            if (grant && parsed.kind === 'remove-mark' && result.kind === 'pixels') grant.localRemovalEvidence = recordLocalRemovalEvidence(grant.localRemovalEvidence, result.measurements);
             if (result.kind === 'pixels') cacheOutput(result.pixels, response);
             await sendPacketOrJson(request, response, 200, result, origin);
           }
@@ -2908,12 +2989,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         response.write(JSON.stringify(line) + '\n');
       };
       let spendReceipt: GeneralImageImageReceipt | null = null;
-      const sendImageOutcome = (statusCode: number, body: unknown): void => {
+      const sendImageOutcome = (statusCode: number, body: unknown, rasters?: readonly string[]): void => {
         if (statusCode !== 200 && spendReceipt) body = { kind: 'invalid', dispatch: 'sent', ...(isRecord(body) ? body : {}), code: 'image-service-failed', receipt: spendReceipt };
 
         if (!ndjsonStarted) { send(response, statusCode, body, origin); return; }
         if (response.destroyed || response.writableEnded) return;
-        writeNdjson(statusCode === 200 ? { kind: 'result', result: body } : { kind: 'error', status: statusCode, body });
+        writeNdjson(statusCode === 200 ? { kind: 'result', result: body, ...(rasters?.length ? { rasters } : {}) } : { kind: 'error', status: statusCode, body });
         response.end();
       };
       const emitPartial: GeneralImagePartialPreviewListener | undefined = acceptsNdjson ? (rawPartial) => {
@@ -2925,6 +3006,30 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         nextPartialIndex = partial.index + 1;
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: blendRepair(masked.pixels) });
       } : undefined;
+      // One display-only 'dispatched' line per call, for a page that asked for it: written when the adapter starts its
+      // upload (after its disclosure record and every not-sent check), under the same grant fence as a partial.
+      // Nothing sent changes. A non-identity frame (rotate, scale, expanded canvas) sends a warped raster in frame
+      // coordinates, not a rectangle of the photo, so it gets no line rather than an untrue rectangle or a false
+      // 'whole-photo'. An identity frame (every marked-area edit) is on the photo grid and keeps its line.
+      // Cost accepted on purpose: the line starts the stream, so a non-streaming provider's result now arrives as a
+      // base64 'result' line instead of a binary packet. It carries the raster cache id the packet header would have.
+      const acceptsDispatch = acceptsNdjson && (!parsed.framedInput || isIdentityGeneralImageFrameTransform(parsed.framedInput.transform)) && /application\/x-ndjson;\s*events=dispatched/.test(String(request.headers.accept));
+      let sentSize: ImageDispatchSize | null = null;
+      let recordedCrop: Readonly<{ x: number; y: number; width: number; height: number }> | null = null;
+      let dispatchWritten = false;
+      const emitDispatched = (): void => {
+        const crop = recordedCrop;
+        if (!acceptsDispatch || dispatchWritten || ndjsonStarted || !sentSize || !crop) return;
+        if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
+        const whole = crop.x === 0 && crop.y === 0 && crop.width === outbound.source.width && crop.height === outbound.source.height;
+        const fact = parseGeneralImageImageEditDispatch({
+          rect: { x: crop.x, y: crop.y, width: crop.width, height: crop.height },
+          sentWidth: sentSize.width, sentHeight: sentSize.height, provider: imageService.provider, scope: whole ? 'whole-photo' : 'area',
+        }, outbound.source);
+        if (!fact) return;
+        dispatchWritten = true;
+        writeNdjson({ kind: 'dispatched', ...fact });
+      };
       const releaseOnEditAbort = () => {
         releaseSlot?.(); releaseSlot = null;
         releaseTask?.(); releaseTask = null;
@@ -2947,20 +3052,24 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withImageEscalationAudit(imageService, async (body, signal) => current() && await reservationLedger.recordImageEscalation({
-              ...body,
-              reservationId,
-              consent: {
-                intentEpoch: parsed.intentEpoch,
-                editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
-                originalReference: referenceCall !== null,
-                approvedReferences: approvedReferencesOf(outbound).length,
-              },
-            }, signal) && current(), () => timeImageWorkerPhase('image-service', () => referenceCall
+            return withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+              const recorded = current() && await reservationLedger.recordImageEscalation({
+                ...body,
+                reservationId,
+                consent: {
+                  intentEpoch: parsed.intentEpoch,
+                  editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
+                  originalReference: referenceCall !== null,
+                  approvedReferences: approvedReferencesOf(outbound).length,
+                },
+              }, signal) && current();
+              if (recorded) recordedCrop = body.crop;
+              return recorded;
+            }, () => timeImageWorkerPhase('image-service', () => referenceCall
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal)));
+                : options.backend.imageEdit(outbound, dispatchSignal))));
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },
@@ -3106,6 +3215,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             mask: writeMask,
             runner: options.runner,
             signal: controller.signal,
+            skipSubstrateProbe: localRemovalProvesOpaque(grant.localRemovalEvidence),
             restoreOutside: enforceOverlayMask,
           });
           if (plateRestore && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant && grant.intentEpoch === parsed.intentEpoch) {
@@ -3153,11 +3263,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
         }
         if (!child) grant.successfulImageCalls += 1;
-        cacheOutput(finalResult.pixels, response);
+        const outputDigest = cacheOutput(finalResult.pixels, response);
         if (!ndjsonStarted) {
           await sendPacketOrJson(request, response, 200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
         } else {
-          sendImageOutcome(200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+          // Headers are already sent, so a page that asked for the dispatch fact learns the cached raster id in-band.
+          sendImageOutcome(200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, acceptsDispatch && outputDigest ? [outputDigest] : undefined);
         }
       } catch (error) {
         if (child) child.finish();

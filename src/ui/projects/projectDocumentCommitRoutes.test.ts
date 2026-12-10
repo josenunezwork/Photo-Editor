@@ -6,7 +6,8 @@ it.each([
   ['photo details', 'ui/projects/ProjectEditDialogs.tsx', /await saveProjectEdit\(/],
   ['conflict Save as New Version', 'ui/projects/ProjectPhotoConflictNotice.tsx', /await saveProjectEdit\(.*expectedHead: head/],
   ['Ask Save to Project', 'ui/automation/agentRun/creative/partner/host/AskProjectSave.tsx', /await saveProjectEdit\(/],
-  ['Ask set Keep', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /await saveProjectEdit\([^\n]*\{ assertMaySave: current \}\)/],
+  // Ask set Keep saves inside the open-photo write lock; withProjectPhotoWrite returns run(), so the outer await awaits the save.
+  ['Ask set Keep', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /await withProjectPhotoWrite\([^\n]*\n\s*\(\) => saveProjectEdit\([^\n]*\{ assertMaySave: current \}\)\)/],
   ['Ask set Undo', 'ui/automation/agentRun/creative/partner/useAskSetController.ts', /recordProjectDocumentCommit\(restoredDocument, result\.project, ref, 'restore'\)/],
   ['Ask set sheet', 'ui/automation/agentRun/creative/partner/AskSetSheet.tsx', /await saveProjectEdit\(/],
   ['batch result retention', 'ui/projects/retainProjectBatchResult.ts', /await saveProjectEdit\(/],

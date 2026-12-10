@@ -6,7 +6,7 @@ import { NATIVE_ROI_MAX_PIXELS, padPixelRect, previewNativeRoi, retainNativeRoi 
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { isRemovalRequest } from './removalRequest';
 import { classifyCompetitionKind } from './sources/compete';
-import { SourceUnavailableError } from './sources/types';
+import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { buildCandidateContactSheet } from './reviewContract';
 import {
   boundedRepairDelta, PAID_SURGICAL_TRACE_PREFIX, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair,
@@ -86,7 +86,21 @@ export interface NextRepairContext {
   readonly removalCoverage?: (layerId: string, box: NormRect) => number | null;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+  /**
+   * Block-median high-pass std of the photo around a layer's written matte (see `surroundTextureStd` in the flow);
+   * null when the host cannot measure it. A flat `match-ring` competition alternative is skipped over a surround at
+   * or above FLAT_ALTERNATIVE_MAX_SURROUND_STD; unmeasured keeps the alternative (the rung as it was before the gate).
+   */
+  readonly surroundTexture?: (layerId: string) => number | null;
 }
+
+/**
+ * Surround texture (block-median high-pass std, 0..255 luma) at which a flat `match-ring` fill stamps a visibly flat
+ * square. Plain studio sweeps and painted walls measure about 0.5-1.5 (sensor and JPEG noise); wood grain, fabric and
+ * cardboard measure about 4 and up (the flow's flat-vs-textured removal test: 0.9 vs 4.4). 3 is twice the flow's
+ * texture floor (1.5), so the gate leaves plain backdrops, where a flat fill is the right answer, untouched.
+ */
+export const FLAT_ALTERNATIVE_MAX_SURROUND_STD = 3;
 
 export type RepairRungCategory =
   | 'touch-up'
@@ -239,6 +253,32 @@ function hasAppliedTouchUp(program: LayerProgram, layerId: string): boolean {
   );
 }
 
+/** Share of a removal layer's written alpha at which a reviewed finding counts as the whole target, not a corner. */
+export const WHOLE_TARGET_REMOVAL_FRACTION = 0.4;
+const LOCAL_REMOVAL_INPAINT_KINDS = ['inpaint:donor', 'inpaint:lama'] as const;
+
+/**
+ * True when the layer's first-pass competition already rendered every local inpaint Source over the whole layer and
+ * the reviewed finding covers at least 40% of it (measured; unknown coverage fails closed). An `over` touch-up with
+ * donor or LaMa would then repeat a draft the competition already scored, so the competition counts as the
+ * finding's free rung. Each inpaint kind must be the layer's own Source, a passing runner-up, or tried or refused.
+ */
+function localRemovalSourcesSpent(
+  layer: Layer,
+  doubt: Doubt,
+  tried: ReadonlySet<string>,
+  alternatives: readonly CompetitionAlternative[] | undefined,
+  context: NextRepairContext | undefined,
+): boolean {
+  if (layer.kind !== 'patch' || !alternatives?.length || !doubt.box || !context?.removalCoverage) return false;
+  const own = describeSourceKind(layer.source);
+  const competed = LOCAL_REMOVAL_INPAINT_KINDS.every(kind => kind === own || tried.has(`source:${kind}`)
+    || alternatives.some(alternative => alternative.sourceKind === kind));
+  if (!competed) return false;
+  const coverage = context.removalCoverage(layer.id, doubt.box);
+  return coverage !== null && coverage >= WHOLE_TARGET_REMOVAL_FRACTION;
+}
+
 /**
  * Chooses the localized `over` touch-up Source for a near-miss defect box based on the base layer's Source
  * and which sources have already been tried or refused.
@@ -382,14 +422,26 @@ function nextCompetitionAlternativeStep(
   layer: Extract<Layer, { kind: 'patch' }>,
   tried: ReadonlySet<string>,
   alternatives: readonly CompetitionAlternative[] | undefined,
+  surroundTexture?: NextRepairContext['surroundTexture'],
 ): HostStep | null {
   if (!alternatives || alternatives.length === 0) return null;
+  // A flat match-ring runner-up over a textured surround stamps a flat square (live w14-mug: solid brown squares on
+  // wood). Measured once per call, and only when such a runner-up is next in line.
+  let textured: boolean | undefined;
+  const flatOverTexture = (alt: CompetitionAlternative) => {
+    if (!('fill' in alt.source) || alt.source.fill !== 'match-ring' || !surroundTexture) return false;
+    if (textured === undefined) {
+      const std = surroundTexture(layer.id);
+      textured = std !== null && std >= FLAT_ALTERNATIVE_MAX_SURROUND_STD;
+    }
+    return textured;
+  };
   // Allow at most one applied competition alternative swap before escalating to targeted model repair,
   // while skipping any refused/unavailable source kinds monotonically.
   for (const alt of alternatives) {
     const rung = `${COMPETITION_ALT_RUNG_PREFIX}${alt.candidateId}`;
     const canonicalKind = alt.sourceKind.startsWith('source:') ? alt.sourceKind : `source:${alt.sourceKind}`;
-    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind)) continue;
+    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind) || flatOverTexture(alt)) continue;
     return Object.freeze({
       kind: 'host-step' as const,
       layerId: layer.id,
@@ -472,7 +524,7 @@ export function nextRepairWithContext(
     if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
       && tried.has('source:inpaint:donor') && tried.has('source:inpaint:lama')
-      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives)) return null;
+      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture)) return null;
     const { maxMatteTerms, maxRingPx } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
     const protect = layer.protect;
     // An inner protection ring must widen inward to retain the pixels it already excludes.
@@ -520,11 +572,11 @@ export function nextRepairWithContext(
   // (touch-up, competition alternative, source retry or a model repair turn) has left the same finding reported.
   // A perimeter seam labeled `about: 'where'` on a removal layer also qualifies once a free matte or model rung was tried.
   const triedForFinding = [...(context?.triedForFinding ?? [])];
-  const freeRungTried = triedForFinding
-    .some(rung => rung !== 'model:generative-source' && rung !== 'source:generative');
   const freeMatteOrModelTried = triedForFinding
     .some(rung => rung.startsWith('host:adjust-matte:') || rung === 'model:repair-layer');
   const isRemovalLayer = layer.kind === 'patch' && classifyCompetitionKind(layer.source) === 'removal';
+  const freeRungTried = triedForFinding.some(rung => rung !== 'model:generative-source' && rung !== 'source:generative')
+    || (isRemovalLayer && localRemovalSourcesSpent(layer, doubt, tried, layerAlternatives, context));
   const admitsPaidForDoubt = doubt.about === 'where'
     ? (doubt.primitive === 'seam' && isRemovalLayer && freeMatteOrModelTried)
     : (layer.kind === 'patch' && ('inpaint' in layer.source
@@ -570,7 +622,7 @@ export function nextRepairWithContext(
 
   const tryCompetitionAltStep = (): HostStep | null => {
     if (layer.kind !== 'patch' || hasAppliedCompetitionAlternative(program, layer.id)) return null;
-    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives);
+    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives, context?.surroundTexture);
   };
 
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
@@ -1128,11 +1180,13 @@ export function describeConcreteFixForDoubt(
   options: Readonly<{
     imageServicesAllowed?: boolean;
     competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+    surroundTexture?: NextRepairContext['surroundTexture'];
   }> = {},
 ): DoubtSuggestedFix {
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
     imageServicesAllowed: options.imageServicesAllowed,
+    surroundTexture: options.surroundTexture,
   });
   const id = `fix:${doubt.layerId}:${doubt.primitive}:${step.kind === 'cannot-meet' ? 'steer' : step.rung}`;
 
@@ -1282,6 +1336,7 @@ export function resolveRepairActionForDoubt(
   options: Readonly<{
     imageServicesAllowed?: boolean;
     competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+    surroundTexture?: NextRepairContext['surroundTexture'];
   }> = {},
 ): Readonly<{
   category: RepairRungCategory;
@@ -1291,6 +1346,7 @@ export function resolveRepairActionForDoubt(
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
     imageServicesAllowed: options.imageServicesAllowed,
+    surroundTexture: options.surroundTexture,
   });
   const suggestedFix = describeConcreteFixForDoubt(program, doubt, options);
   return Object.freeze({
@@ -1356,9 +1412,13 @@ function prepareRemovalWitnessContext(
   permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
   readPersonMask?: () => Uint8Array | null | undefined,
   target?: Layer,
+  allowReframe = false,
 ) {
-  if (program.reframe || execution.aborted) return null;
+  if (execution.aborted) return null;
   const layer = target;
+  // A pre-reframe layer is repaired on the pre-reframe grid; the caller re-applies the frame (local repairs only).
+  const reframed = program.reframe !== null;
+  if (reframed && (!allowReframe || !reframeReplayable(program, execution) || !program.pre.some(item => item === layer))) return null;
   if (layer?.kind !== 'patch' || layer.over || isFrameExtensionMatte(layer.where)
     || classifyCompetitionKind(layer.source) !== 'removal') return null;
   const explicitMarkRemoval = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
@@ -1367,8 +1427,9 @@ function prepareRemovalWitnessContext(
   const patch = execution.retainedPatches.find(item => item.layerId === layer.id);
   const workingSource = patch?.workingSource;
   if (!patch || !workingSource || !patch.nativeWriteLimit) return null;
-  const { raster } = execution;
+  const raster = reframed ? execution.preReframeRaster! : execution.raster;
   const native = raster.width !== atlas.nativeSize.width || raster.height !== atlas.nativeSize.height;
+  if (reframed && native) return null;
   const retained = native ? patch.nativeRoi : undefined;
   if (native && !retained) return null;
   const roi = retained?.roi ?? patch.roi;
@@ -1415,7 +1476,34 @@ function prepareRemovalWitnessContext(
   const witnessCore = halo ? markCore.map((value, p) => value || halo.halo[p] ? 255 : 0) : markCore;
   const sourceExclusion = buildDamageSourceExclusion(source, crop, witnessCore, allowed, sigmaFlat);
   return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore: witnessCore,
-    inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion };
+    inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion, reframed };
+}
+
+/** The frame can be re-applied to a repaired pre-reframe grid: no later layers, and a retained frame recipe. */
+function reframeReplayable(program: LayerProgram, execution: LayerProgramExecutionResult): boolean {
+  return program.post.length === 0 && execution.reframeFrame !== null && Boolean(execution.preReframeRaster)
+    && Boolean(execution.postReframeRaster);
+}
+
+/**
+ * Re-apply the retained frame to a pre-reframe grid. Returns null unless the frame reproduces the shown draft from
+ * the current pre-reframe grid byte for byte, so a repair never ships a frame the draft was not rendered with.
+ */
+async function reapplyReframe(execution: LayerProgramExecutionResult, pre: Raster): Promise<Raster | null> {
+  const frame = execution.reframeFrame;
+  const before = execution.preReframeRaster;
+  if (!frame || !before) return null;
+  const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+  const output = { width: execution.raster.width, height: execution.raster.height };
+  try {
+    const replay = renderRetainedOperationFrame(before, output, frame);
+    if (replay.data.length !== execution.raster.data.length
+      || !replay.data.every((byte, i) => byte === execution.raster.data[i])) return null;
+    const next = renderRetainedOperationFrame(pre, output, frame);
+    return { width: next.width, height: next.height, data: Uint8Array.from(next.data) };
+  } catch {
+    return null;
+  }
 }
 
 const rectsIntersect = (a: PixelRect, b: PixelRect): boolean =>
@@ -1460,7 +1548,7 @@ async function repairOneRemovalLayer(
   target: Layer,
   heldRoi: PixelRect | null,
 ): Promise<{ result: SurgicalLayerResult; roi: PixelRect } | null> {
-  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, target);
+  const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, target, true);
   if (ctx && heldRoi && rectsIntersect(ctx.patch.roi, heldRoi)) return null;
   const result = ctx ? await repairRemovalWitnessContext(ctx, execution) : null;
   return result && ctx ? { result, roi: ctx.patch.roi } : null;
@@ -1483,7 +1571,8 @@ async function repairRemovalWitnessContext(
     repairedMask: surgical.repairedMask.map((value, p) => value || residue.written[p] ? 255 : 0),
   } : surgical;
   if (!repaired.triggered) return null;
-  const paid = repaired.paidRepair ? {
+  // The paid surgical repair stays refused for reframed programs.
+  const paid = repaired.paidRepair && !ctx.reframed ? {
     roi, sourceSize: size, workingRoi: patch.roi, workingSource,
     checkpoint: repaired.raster, evidence: repaired.paidRepair,
   } : undefined;
@@ -1493,6 +1582,9 @@ async function repairRemovalWitnessContext(
     : !native && residue?.remaining ? residue.remaining.map((value, p) => value && allowed[p] === 255 ? 255 : 0) : null;
   const bounds = remainingMask && damageBounds(remainingMask, roi);
   const remaining = remainingMask && bounds ? { roi, alpha: remainingMask, box: pixelRectToNormRect(bounds, raster.width, raster.height) } : null;
+  // A reframed draft keeps a local repair only when it resolves every finding: a remaining scope would sit on the
+  // pre-reframe grid while the flow's scoped follow-ups read the reframed draft.
+  if (ctx.reframed && (finding || residue?.remaining?.some(Boolean))) return null;
   const result = {
     layerId: layer.id, remaining,
     ...(paid ? { paid } : {}),
@@ -1510,6 +1602,7 @@ async function repairRemovalWitnessContext(
       native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`);
   }
   if (next !== execution) return { ...result, execution: next };
+  if (ctx.reframed) return null;
   // An unresolved native finding has no working scope. Without a retained local write or paid
   // evidence, a surgery result would suppress the removal fallback without providing a repair.
   if (native && finding && !paid) return null;
@@ -1539,9 +1632,10 @@ export async function repairRemovalFallbackDraft(input: Readonly<{
   const ctx = prepareRemovalWitnessContext(program, execution, atlas, permission, readPersonMask, wanted);
   if (!ctx) return { outcome: 'not-applicable' };
   const { layer, patch, raster, native, roi, size, shape, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
-  if (!doubt.box) {
-    return { outcome: 'rejected', reason: 'The finding has no localized defect region to repair safely.' };
-  }
+  // An unboxed finding has no region to scope to, so the scoped fallback does not apply: the flow then runs the plain
+  // host step, which re-executes the whole layer and keeps it only if the measured checks and the review prefer it.
+  // Answering 'rejected' here would record a failed source and close the planner's repair turn for the layer.
+  if (!doubt.box) return { outcome: 'not-applicable' };
   const box = normRectToPixelRect(doubt.box, size.width, size.height);
   const bx0 = Math.max(0, box.x - roi.x);
   const by0 = Math.max(0, box.y - roi.y);
@@ -1636,18 +1730,23 @@ async function appendSurgicalPatch(
   execution: LayerProgramExecutionResult, section: 'pre' | 'post', previewRoi: PixelRect, preview: Raster,
   alpha: Uint8Array, nativeRoi: ReturnType<typeof retainNativeRoi>, layerId: string,
 ): Promise<LayerProgramExecutionResult> {
-  const { raster } = execution;
+  // A pre-reframe patch is written on the pre-reframe grid and the frame is re-applied to show it.
+  const reframed = section === 'pre' && execution.preReframeRaster ? execution.preReframeRaster : null;
+  const raster = reframed ?? execution.raster;
   const data = raster.data.slice();
   for (let y = 0; y < previewRoi.height; y++) {
     const rowStart = y * preview.width * 4;
     data.set(preview.data.subarray(rowStart, rowStart + preview.width * 4), ((previewRoi.y + y) * raster.width + previewRoi.x) * 4);
   }
-  const next = { ...raster, data };
+  const patched = { ...raster, data };
+  const next = reframed ? await reapplyReframe(execution, patched) : patched;
+  if (!next) return execution;
   const outputDigest = await computeRasterDigest(next);
   if (outputDigest === execution.outputDigest) return execution;
   // Synthetic trace IDs never go on the wire or replace the planned layer.
   return {
     ...execution, raster: next, outputDigest,
+    ...(reframed ? { preReframeRaster: Object.freeze(patched), postReframeRaster: Object.freeze({ ...next, data: next.data.slice() }) } : {}),
     traces: [...execution.traces, {
       layerId, section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
       layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
@@ -1735,7 +1834,6 @@ export function surgicalScopeAt(scope: Pick<SurgicalLayerScope, 'roi' | 'alpha'>
 export async function surgicalCandidateWins(
   before: Raster, incumbent: Raster, candidate: Raster, scope: Uint8Array,
   layerId: string, intent: string, rank: CandidateRankerFn, signal: AbortSignal,
-  includeDifference = false,
 ): Promise<{ accepted: boolean; calls: number }> {
   const delta = boundedRepairDelta(incumbent, candidate, scope);
   if (!delta || delta.peak < 4 || signal.aborted || before.width !== incumbent.width || before.height !== incumbent.height) {
@@ -1755,20 +1853,12 @@ export async function surgicalCandidateWins(
     const sheet = buildCandidateContactSheet({
       before, matte: { roi, alpha: scope, band: new Uint8Array(0), reliable: true }, candidates, disagreementAt,
     });
-    let amplifiedDifference: Raster | undefined;
-    if (includeDifference) {
-      const left = sliceDestinationRoi(incumbent, sheet.cropRoi);
-      const right = sliceDestinationRoi(candidate, sheet.cropRoi);
-      amplifiedDifference = { ...sheet.cropRoi,
-        data: left.map((value, i) => i % 4 === 3 ? 255 : Math.min(255, 4 * Math.abs(value - right[i]!))) };
-    }
     const expected = first === candidate ? 'A' : 'B';
     const other = expected === 'A' ? 'B' : 'A';
     calls++;
     try {
       const decision = await rank({
         layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect, pairwise: true,
-        ...(amplifiedDifference ? { amplifiedDifference } : {}),
         candidates: candidates.map(({ id, label }) => ({
           candidateId: id, label, sourceKind: 'patch', measuredScore: 0, summary: 'Compare the localized repair.',
         })),

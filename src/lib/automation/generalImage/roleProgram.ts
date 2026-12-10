@@ -1244,6 +1244,12 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
           : { role: ref.role, ...(ref.selection !== undefined ? { selection: ref.selection } : {}) })
       : { part: ref.part };
 
+  // A reference to one of this program's own queries resolves only to what that query lifted to. It never falls
+  // through to a scene part or a role word with the same id: `{ part: 'logo' }` naming clicks is not the logo role.
+  // Ids are collected up front because a diff or repair can list a query before the query it is scoped by.
+  const declaredQueryIds = new Set<PartId>(program.queries.map(entry => entry.id));
+  const autoPeopleQueryIds = new Set<PartId>();
+
   const mapPartRef = (ref: PartRef, liftedQueryIds: ReadonlySet<PartId>): RoleRef | null => {
     if ('pick' in ref) {
       const mapped = pickToRole.get(ref.pick);
@@ -1255,6 +1261,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       return cloneRoleRef(mapped);
     }
     if (singleProductPartIds.has(ref.part)) return null;
+    if (declaredQueryIds.has(ref.part) && !liftedQueryIds.has(ref.part) && !autoPeopleQueryIds.has(ref.part)) return null;
     const known = partToRole.get(ref.part);
     if (known) return cloneRoleRef(known);
     if (liftedQueryIds.has(ref.part)) return { part: ref.part };
@@ -1264,52 +1271,67 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
     return single ? { role: inferred, selection: 'one' } : { role: inferred };
   };
 
-  // Lift generalizable queries (never storing single-photo `near` boxes, `mark-stroke`, or `person-selection`).
+  // Lift generalizable queries. Every PartQuery kind has a case, so a new kind fails typecheck instead of falling
+  // through to `partToSymbolicRole` and being remembered as whatever role its id spells (`logo`, `caption`).
   const liftedQueries: NamedRoleQuery[] = [];
   const liftedQueryIds = new Set<PartId>();
   const ungeneralizableQueryIds = new Set<PartId>();
 
   for (const entry of program.queries) {
     const q: PartQuery = entry.query;
-    if (q.kind === 'mark-stroke' || q.kind === 'person-selection') {
-      ungeneralizableQueryIds.add(entry.id);
-      continue;
-    }
-    if (q.kind === 'auto-people') {
-      partToRole.set(entry.id, { role: 'person' });
-      continue;
-    }
-    if (q.kind === 'auto-hardware' || q.kind === 'interior-holes') {
-      const inside = mapPartRef(q.inside, liftedQueryIds);
-      if (!inside) {
+    switch (q.kind) {
+      // Strokes and a person selection belong to this photo. Clicks (`sam-points`) and a sampled seed colour
+      // (`color-region`) are coordinates on this photo, not a role on the next one. RoleQuery has no form for
+      // `scattered-defects` or `attached-shadow`, so replay could not re-ground them: a speck search is fenced by
+      // its `near` box or seeded by this photo's review, and a shadow `of` one grounded part is not the scene's
+      // `cast-shadow` role. Storing any of these as a role would replay a different region.
+      case 'mark-stroke':
+      case 'person-selection':
+      case 'sam-points':
+      case 'color-region':
+      case 'scattered-defects':
+      case 'attached-shadow':
         ungeneralizableQueryIds.add(entry.id);
         continue;
-      }
-      liftedQueries.push({ id: entry.id, query: { kind: q.kind, inside } });
-      liftedQueryIds.add(entry.id);
-      continue;
-    }
-    if (q.kind === 'capability-mask') {
-      liftedQueries.push({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
-      liftedQueryIds.add(entry.id);
-      continue;
-    }
-    if (q.kind === 'find') {
-      // The containing part can still hold multiple instances; it cannot replace a photo-specific point.
-      if (q.near !== undefined) {
-        ungeneralizableQueryIds.add(entry.id);
+      case 'auto-people':
+        partToRole.set(entry.id, { role: 'person' });
+        autoPeopleQueryIds.add(entry.id);
+        continue;
+      case 'auto-hardware':
+      case 'interior-holes': {
+        const inside = mapPartRef(q.inside, liftedQueryIds);
+        if (!inside) {
+          ungeneralizableQueryIds.add(entry.id);
+          continue;
+        }
+        liftedQueries.push({ id: entry.id, query: { kind: q.kind, inside } });
+        liftedQueryIds.add(entry.id);
         continue;
       }
-      const within = q.within ? mapPartRef(q.within, liftedQueryIds) : undefined;
-      if (q.within && !within) {
-        ungeneralizableQueryIds.add(entry.id);
+      case 'capability-mask':
+        liftedQueries.push({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
+        liftedQueryIds.add(entry.id);
+        continue;
+      case 'find': {
+        // The containing part can still hold multiple instances; it cannot replace a photo-specific point.
+        if (q.near !== undefined) {
+          ungeneralizableQueryIds.add(entry.id);
+          continue;
+        }
+        const within = q.within ? mapPartRef(q.within, liftedQueryIds) : undefined;
+        if (q.within && !within) {
+          ungeneralizableQueryIds.add(entry.id);
+          continue;
+        }
+        liftedQueries.push({
+          id: entry.id,
+          query: { kind: 'find', noun: q.noun.trim(), count: q.count, ...(within ? { within } : {}) },
+        });
+        liftedQueryIds.add(entry.id);
         continue;
       }
-      liftedQueries.push({
-        id: entry.id,
-        query: { kind: 'find', noun: q.noun.trim(), count: q.count, ...(within ? { within } : {}) },
-      });
-      liftedQueryIds.add(entry.id);
+      default:
+        return unreachableQueryKind(q);
     }
   }
 
@@ -1510,6 +1532,12 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
   return parseRoleProgram(candidate, { bindRememberedGeometry: true });
 }
 
+/** Type-level exhaustiveness for the generalize loop: a PartQuery kind without a case fails typecheck here. */
+function unreachableQueryKind(query: never): null {
+  void query;
+  return null;
+}
+
 function sourceKindTag(source: Source): string {
   if ('fill' in source) return `fill:${Array.isArray(source.fill) ? 'rgb' : source.fill}`;
   if ('inpaint' in source) return `inpaint:${source.inpaint}`;
@@ -1554,6 +1582,12 @@ export interface RoleProgramCompileContext {
   readonly parameters?: RoleProgramParameters;
 }
 
+/** A compile result that also names the optional layers skipped because their roles are absent (strict mode only). */
+export interface StrictRoleProgramCompileResult extends RoleProgramCompileResult {
+  /** Subset of `skippedOptionalLayerIds`: no ambiguous or incompatible role was met, the roles are simply absent. */
+  readonly absentOptionalLayerIds?: readonly string[];
+}
+
 /**
  * Compiles a reusable `RoleProgram` into a concrete per-photo `LayerProgram` at 0 LLM tokens.
  * Resolves symbolic roles against `atlas` (preserving single-instance vs all selection semantics),
@@ -1563,7 +1597,7 @@ export interface RoleProgramCompileContext {
 export function compileRoleProgramToLayerProgram(
   template: RoleProgram,
   context: RoleProgramCompileContext,
-): RoleProgramCompileResult {
+): StrictRoleProgramCompileResult {
   const availableParts = new Set(context.atlas.listParts());
   const boundRoles: Record<string, PartId> = {};
   const queries: NamedPartQuery[] = [];
@@ -1572,6 +1606,10 @@ export function compileRoleProgramToLayerProgram(
   const ambiguousRoles = new Set<RoleName>();
   const incompatibleParameters: string[] = [];
   const skippedOptionalLayerIds: string[] = [];
+  const absentOptionalLayerIds: string[] = [];
+  // Counts every ambiguous-role hit, including repeats of a role already in `ambiguousRoles`, so each layer can tell
+  // whether its own `where` met an ambiguous role.
+  let ambiguousHits = 0;
   const degradations: RoleProgramDegradation[] = [];
 
   const ensureQuery = (query: NamedPartQuery) => {
@@ -1691,9 +1729,16 @@ export function compileRoleProgramToLayerProgram(
     }
   }
 
+  // `absentIsClean` is set for the `where` of an optional layer, for every subtrahend of a `minus` and for a layer's
+  // `protect`: a role with no candidate part on this photo is then a clean absence rather than an incompatible
+  // parameter, even in strict project mode. `subtractive` marks the last two: the region is removed from (or kept
+  // out of) the edit, so an absence there only means nothing to subtract or protect. Under a `not` that reading
+  // inverts (the complement of an absent region is the whole frame), so a subtractive absence there stays a hold.
   const compileExpr = (
     expr: RoleMatteExpr,
     optional: boolean,
+    absentIsClean = false,
+    subtractive = false,
   ): { readonly matte: MatteExpr | null; readonly missing: RoleName[] } => {
     if ('part' in expr) {
       if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
@@ -1712,6 +1757,7 @@ export function compileRoleProgramToLayerProgram(
         if (effectiveCorners.length > 1) {
           if (selection === 'one') {
             ambiguousRoles.add('corner-marks');
+            ambiguousHits++;
             return { matte: null, missing: optional ? [] : ['corner-marks'] };
           }
           boundRoles['corner-marks'] = effectiveCorners[0]!;
@@ -1727,6 +1773,7 @@ export function compileRoleProgramToLayerProgram(
           // Never widen a single picked margin caption into a union of all captions unless explicitly marked `selection: 'all'`.
           if (selection !== 'all') {
             ambiguousRoles.add('margin-text');
+            ambiguousHits++;
             return { matte: null, missing: optional ? [] : ['margin-text'] };
           }
           boundRoles['margin-text'] = effectiveMargins[0]!;
@@ -1735,13 +1782,13 @@ export function compileRoleProgramToLayerProgram(
       }
       const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);
       if (!bound) {
-        if (context.strictRoleBinding) incompatibleParameters.push(expr.role);
+        if (context.strictRoleBinding && !absentIsClean) incompatibleParameters.push(expr.role);
         return { matte: null, missing: optional ? [] : [expr.role] };
       }
       return { matte: { part: bound }, missing: [] };
     }
     if ('union' in expr) {
-      const compiled = expr.union.map(item => compileExpr(item, optional));
+      const compiled = expr.union.map(item => compileExpr(item, optional, absentIsClean, subtractive));
       const present = compiled.map(c => c.matte).filter((m): m is MatteExpr => m !== null);
       if (present.length === 0) {
         return { matte: null, missing: compiled.flatMap(c => c.missing) };
@@ -1752,28 +1799,30 @@ export function compileRoleProgramToLayerProgram(
       };
     }
     if ('intersect' in expr) {
-      const compiled = expr.intersect.map(item => compileExpr(item, optional));
+      const compiled = expr.intersect.map(item => compileExpr(item, optional, absentIsClean, subtractive));
       const missing = compiled.flatMap(c => c.missing);
       if (compiled.some(c => c.matte === null)) return { matte: null, missing };
       const list = compiled.map(c => c.matte!);
       return { matte: list.length === 1 ? list[0]! : { intersect: list }, missing: [] };
     }
     if ('minus' in expr) {
-      const left = compileExpr(expr.minus[0], optional);
+      const left = compileExpr(expr.minus[0], optional, absentIsClean, subtractive);
       if (!left.matte) return left;
-      const right = compileExpr(expr.minus[1], true);
+      // Subtracting an absent region is a no-op (the minuend's matte is returned unchanged), so an absent role
+      // anywhere in subtrahend position is a clean absence for every layer, not only optional ones.
+      const right = compileExpr(expr.minus[1], true, true, true);
       if (!right.matte) return { matte: left.matte, missing: [] };
       return { matte: { minus: [left.matte, right.matte] }, missing: [] };
     }
     if ('ring' in expr) {
-      const inner = compileExpr(expr.ring, optional);
+      const inner = compileExpr(expr.ring, optional, absentIsClean, subtractive);
       return inner.matte ? { matte: { ring: inner.matte, px: expr.px }, missing: [] } : inner;
     }
     if ('holesOf' in expr) {
-      const inner = compileExpr(expr.holesOf, optional);
+      const inner = compileExpr(expr.holesOf, optional, absentIsClean, subtractive);
       return inner.matte ? { matte: { holesOf: inner.matte }, missing: [] } : inner;
     }
-    const inner = compileExpr(expr.not, optional);
+    const inner = subtractive ? compileExpr(expr.not, optional) : compileExpr(expr.not, optional, absentIsClean);
     return inner.matte ? { matte: { not: inner.matte }, missing: [] } : inner;
   };
 
@@ -1782,16 +1831,25 @@ export function compileRoleProgramToLayerProgram(
     const intents: LayerIntent[] = [];
     for (const roleLayer of roleLayers) {
       const optional = roleLayer.optional === true;
-      const whereCompiled = compileExpr(roleLayer.where, optional);
+      const strictOptional = optional && context.strictRoleBinding === true;
+      const incompatibleBefore = incompatibleParameters.length;
+      const ambiguousBefore = ambiguousHits;
+      const whereCompiled = compileExpr(roleLayer.where, optional, strictOptional);
       if (!whereCompiled.matte) {
         if (optional) {
           skippedOptionalLayerIds.push(roleLayer.id);
+          // Nothing ambiguous or incompatible was met: every role the layer names is simply absent on this photo.
+          if (strictOptional && incompatibleParameters.length === incompatibleBefore && ambiguousHits === ambiguousBefore) {
+            absentOptionalLayerIds.push(roleLayer.id);
+          }
         } else {
           for (const missing of whereCompiled.missing) missingRequiredRoles.add(missing);
         }
         continue;
       }
-      const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true) : { matte: null, missing: [] };
+      // `protect` is kept out of the edit exactly like a subtrahend: an absent role in it has nothing to protect on this
+      // photo, and a null matte leaves only the fail-closed person term (`missing` is always empty here).
+      const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true, true, true) : { matte: null, missing: [] };
       const protect = withFailClosedPersonProtection(protectCompiled.matte ?? undefined);
 
       if (roleLayer.kind === 'adjust') {
@@ -1982,6 +2040,7 @@ export function compileRoleProgramToLayerProgram(
     program,
     boundRoles,
     skippedOptionalLayerIds,
+    ...(absentOptionalLayerIds.length > 0 ? { absentOptionalLayerIds } : {}),
     missingRequiredRoles: [...missingRequiredRoles],
     ...(ambiguousRoles.size > 0 ? { ambiguousRoles: [...ambiguousRoles] } : {}),
     ...(incompatibleParameters.length > 0 ? { incompatibleParameters } : {}),

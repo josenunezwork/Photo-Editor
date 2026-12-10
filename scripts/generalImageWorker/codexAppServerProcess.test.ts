@@ -7,7 +7,8 @@ import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalC
 
 const runners: CodexAppServerRunner[] = [], roots: string[] = [];
 type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang'
-  | 'rpc-error-once' | 'upstream-retry' | 'upstream-retry-exhausted' | 'usage-limit' | 'billing' | 'unauthorized-rpc' | 'unauthorized-stream' | 'schema-rejected';
+  | 'rpc-error-once' | 'upstream-retry' | 'upstream-retry-exhausted' | 'usage-limit' | 'billing' | 'unauthorized-rpc' | 'unauthorized-stream' | 'schema-rejected'
+  | 'rate-limit' | 'http-429';
 async function fixture(fault?: Fault) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-test-'));
   roots.push(root);
@@ -64,6 +65,8 @@ async function fixture(fault?: Fault) {
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
       if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
       if (fault === 'schema-rejected') return notify('error', { willRetry: false, error: { codexErrorInfo: 'other', message: "HTTP 400 invalid_json_schema: Missing 'within'" } });
+      if (fault === 'rate-limit') return notify('error', { willRetry: false, error: { codexErrorInfo: 'rateLimitExceeded' } });
+      if (fault === 'http-429') return notify('error', { willRetry: false, error: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } } });
       if (fault === 'billing') return notify('error', { willRetry: true, error: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 402 } } } });
       if (fault === 'upstream-retry-exhausted') {
         const error = { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 403 } } };
@@ -195,6 +198,8 @@ describe('Codex app-server lifecycle', () => {
     const { run, events } = await fixture('usage-limit');
     const result = await run();
     expect(result.usageLimited).toBe(true);
+    expect(result.quotaExhausted).toBe(true);
+    expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.receipt).toMatchObject({ failure: 'protocol-error', protocolFailure: { category: 'error', serverError: 'usageLimitExceeded', serverWillRetry: true } });
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
@@ -204,9 +209,18 @@ describe('Codex app-server lifecycle', () => {
     const { run, events } = await fixture('billing');
     const result = await run();
     expect(result.receipt.protocolFailure).toMatchObject({ httpStatus: 402, serverWillRetry: true });
-    expect(codexAppServerRefusalCause(result)).toBe('provider-rate-limited');
+    expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
+  });
+
+  it.each(['rate-limit', 'http-429'] as const)('keeps a transient %s apart from a used-up quota so Try Again stays offered', async fault => {
+    const { run } = await fixture(fault);
+    const result = await run();
+    expect(result.usageLimited).toBe(true);
+    expect(result.quotaExhausted).toBeUndefined();
+    expect(codexAppServerRefusalCause(result)).toBe('provider-rate-limited');
+    expect(result.restartAfter).toBeUndefined();
   });
 
   it('keeps exhausted stream reconnects distinct from terminal authorization', async () => {

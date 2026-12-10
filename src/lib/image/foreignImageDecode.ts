@@ -1,6 +1,7 @@
 /**
- * Lazy HEIC/HEIF decoder, a format Chromium cannot open itself. Loaded only through
- * `toBrowserDecodableImageFile`, so it never reaches the entry bundle.
+ * Lazy HEIC/HEIF decoder, a format Chromium cannot open itself. Imported only on demand, so it never
+ * reaches the entry bundle. On the page the decode runs in the decode worker, which loads this file
+ * (`decodeForeignImageForOpen`); the other functions decode in place where there is no worker.
  *
  * libheif (LGPL-3.0, via `libheif-js`, WebAssembly) applies the file's rotation and mirror
  * transforms, so the result is upright. The file's primary image is the one decoded.
@@ -18,6 +19,8 @@
  */
 import { embedPngIccProfile } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeImageSurface } from './decodeImageSurface';
+import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import type { ForeignImageFormat } from './foreignImageFormat';
 import { iccProfileForNclx } from './nclxColorProfile';
 
@@ -47,14 +50,50 @@ const MAX_RETAINED_HEAP_BYTES = 192 * 1024 * 1024;
 
 const CANNOT_DECODE = 'This HEIC image could not be decoded.';
 
-async function pngFileOf(image: DecodedHeic, file: File): Promise<File> {
-  let png: Uint8Array = encodeRgba8Png({ width: image.width, height: image.height, data: image.data }, { level: 1 });
-  if (image.iccProfile) png = await embedPngIccProfile(png, image.iccProfile, 'Source ICC');
-  return new File([png as Uint8Array<ArrayBuffer>], file.name, { type: 'image/png', lastModified: file.lastModified });
+type StandInSource = Pick<DecodedHeic, 'width' | 'height' | 'data' | 'iccProfile'>;
+
+async function standInPngBytes(image: StandInSource): Promise<Uint8Array> {
+  const png = encodeRgba8Png({ width: image.width, height: image.height, data: image.data }, { level: 1 });
+  return image.iccProfile ? embedPngIccProfile(png, image.iccProfile, 'Source ICC') : png;
+}
+
+/** The lossless PNG that stands in for `file`: same name and date, the colour profile carried as `iCCP`. */
+async function heicPngFile(image: DecodedHeic, file: File): Promise<File> {
+  return new File([await standInPngBytes(image) as Uint8Array<ArrayBuffer>], file.name, { type: 'image/png', lastModified: file.lastModified });
+}
+
+/**
+ * A one-pixel stand-in PNG. The open path reads the colour profile and density from PNG chunks
+ * alone, so this says what the full-size PNG would, without the page ever holding that PNG.
+ */
+export function standInPngHeader(iccProfile: Uint8Array | null): Promise<Uint8Array> {
+  return standInPngBytes({ width: 1, height: 1, data: new Uint8Array(4), iccProfile });
 }
 
 export async function decodeForeignImageToPngFile(file: File, _format: ForeignImageFormat): Promise<File> {
-  return pngFileOf(await decodeHeic(new Uint8Array(await file.arrayBuffer())), file);
+  return heicPngFile(await decodeHeic(new Uint8Array(await file.arrayBuffer())), file);
+}
+
+/**
+ * The decode worker's HEIC job (`decodeForeignImageInWorker`). It answers with what the page used
+ * to work out from the stand-in PNG, by the same steps, so an opened photo is unchanged: only where
+ * the work runs differs. A photo with a colour profile still passes through the tagged PNG, here in
+ * the worker, because the browser's PNG decoder is what converts the profile to sRGB. A photo
+ * without one needs no conversion: its decoded pixels are what reading the PNG back gave.
+ */
+export async function decodeForeignImageForOpen(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply> {
+  const { file, maxTextureSize } = request;
+  const image = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
+  const { width, height, iccProfile } = image;
+  const overLimit = Boolean(maxTextureSize) && (width > maxTextureSize! || height > maxTextureSize!);
+  if (request.foreign === 'png' || overLimit || (request.foreign === 'pixels' && iccProfile)) {
+    return { png: await heicPngFile(image, file), width, height };
+  }
+  const foreign = { width, height, iccProfile };
+  if (!iccProfile) return { pixels: { width, height, data: image.data }, foreign };
+  const png = await heicPngFile(image, file);
+  const payload = await decodeImageSurface({ file: png, width, height, resized: false, preview: false }, new Uint8Array(await png.arrayBuffer()));
+  return { ...payload, foreign };
 }
 
 /**
@@ -63,22 +102,40 @@ export async function decodeForeignImageToPngFile(file: File, _format: ForeignIm
  * tagged PNG as the open path and the browser converts it; a file without one needs no conversion.
  * Where the browser cannot do that (no bitmap decoder or no WebGL2, as in a worker), the pixels are
  * returned unconverted rather than refusing a photo.
+ *
+ * A caller on the page passes `decodeForeignImageOffThread` so the decode runs in a worker. It is a
+ * parameter because the decode worker loads this file and must not load the page's worker client with it.
  */
-export async function decodeForeignImageToSrgbPixels(file: File): Promise<{ width: number; height: number; data: Uint8Array }> {
+export async function decodeForeignImageToSrgbPixels(
+  file: File,
+  offThread?: (request: ForeignImageDecodeRequest) => Promise<ForeignImageDecodeReply | null>,
+): Promise<{ width: number; height: number; data: Uint8Array }> {
+  // A file with a profile comes back from the worker as its tagged PNG, for the browser to convert here.
+  const reply = await offThread?.({ foreign: 'pixels', file });
+  if (reply && 'pixels' in reply) return reply.pixels;
+  if (reply && 'png' in reply) {
+    const converted = await srgbPixelsOfTaggedPng(reply.png, reply).catch(() => null);
+    if (converted) return converted;
+  }
   const image = await decodeHeic(new Uint8Array(await file.arrayBuffer()));
   const plain = { width: image.width, height: image.height, data: image.data };
   if (!image.iccProfile || typeof createImageBitmap !== 'function' || typeof document === 'undefined') return plain;
   try {
-    const bitmap = await createImageBitmap(await pngFileOf(image, file), { colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
-    try {
-      const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
-      const converted = readExportBitmapPixels(bitmap);
-      return converted.width === image.width && converted.height === image.height ? converted : plain;
-    } finally {
-      bitmap.close();
-    }
+    return await srgbPixelsOfTaggedPng(await heicPngFile(image, file), image) ?? plain;
   } catch {
     return plain;
+  }
+}
+
+/** The browser converts the PNG's profile to sRGB; null when the result is not the size that was decoded. */
+async function srgbPixelsOfTaggedPng(png: File, size: { width: number; height: number }): Promise<{ width: number; height: number; data: Uint8Array } | null> {
+  const bitmap = await createImageBitmap(png, { colorSpaceConversion: 'default', premultiplyAlpha: 'none' });
+  try {
+    const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
+    const converted = readExportBitmapPixels(bitmap);
+    return converted.width === size.width && converted.height === size.height ? converted : null;
+  } finally {
+    bitmap.close();
   }
 }
 
@@ -121,6 +178,7 @@ interface LibHeif {
 let libheif: Promise<LibHeif> | null = null;
 
 function loadLibheif(): Promise<LibHeif> {
+  // Keep this exact import: the worker build rewrites it to the page's precached decoder file (`libheifFromPageChunk` in vite.config.ts).
   libheif ??= import('libheif-js/libheif-wasm/libheif-bundle.mjs').then(module => {
     // The factory returns the ready module synchronously when the WebAssembly binary is inlined.
     const factory = (module as { default: () => LibHeif }).default;

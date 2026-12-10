@@ -569,6 +569,29 @@ describe('Gradient gestures', () => {
     );
     expect(useEditorStore.getState().history.undoStack).toEqual(before.history.undoStack);
   });
+
+  it.each([true, false])('hands the ramp to the shader fill and keeps the CPU fill when it refuses (shader accepts: %s)', (accepts) => {
+    const applyGradient = vi.fn<NonNullable<LayerResourceBridge['applyGradient']>>(() => accepts);
+    useEditorStore.setState({ resourceBridge: { ...resourceBridge(), applyGradient } });
+    const selection = rasterizeRectangle({ x: 8, y: 8, w: 44, h: 12 }, { width: 64, height: 64 });
+    const { before, bridge, finish } = openGradient(selection);
+    const layer = activeLayerOf(before.document)!;
+
+    finish(end);
+
+    expect(applyGradient).toHaveBeenCalledOnce();
+    const [layerId, kind, width, height, spec, opacity, clip] = applyGradient.mock.calls[0]!;
+    expect([layerId, kind, width, height, opacity]).toEqual([layer.id, 'layer', 64, 64, 1]);
+    expect([spec.shape, spec.startX, spec.startY, spec.stopCount, spec.dither]).toEqual([0, start.x, start.y, 2, before.toolOptions.gradientDither]);
+    expect(spec.axisX).toBeCloseTo(1 / (end.x - start.x), 12);
+    expect(clip).toEqual({ selection, shiftX: 0, shiftY: 0 });
+    expect(bridge.applyImage).toHaveBeenCalledTimes(accepts ? 0 : 1);
+    const { undoStack } = useEditorStore.getState().history;
+    expect(undoStack).toHaveLength(before.history.undoStack.length + 1);
+    expect(undoStack.at(-1)?.label).toBe('Gradient fill');
+    act(() => useEditorStore.getState().undo());
+    expect(bridge.restoreLayer).toHaveBeenCalledExactlyOnceWith(vi.mocked(bridge.copyLayer).mock.calls[0]![1], layer.id);
+  });
 });
 
 describe('Healing edge feedback', () => {
@@ -674,6 +697,9 @@ describe('hidden drawable refusal', () => {
     const { document: before, history, resourceBridge: bridge } = useEditorStore.getState();
     const showToast = vi.fn();
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool, showToast } });
+    // The cursor says so before the press does.
+    expect(result.current.cursorClass).toBe('cursor-not-allowed');
+    expect(result.current.pressBlock?.kind).toBe('hidden');
 
     const press = pointerDown(12, 12);
     act(() => result.current.onPointerDown(press));
@@ -869,5 +895,193 @@ describe('first-use selection cancellation', () => {
     expect(useEditorStore.getState().history).toBe(history);
     unmount();
     useEditorStore.getState().setResourceBridge(null);
+  });
+});
+
+describe('the canvas cursor agrees with the press before it happens', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 4, cloneSourceArmed: false },
+    });
+  });
+  afterEach(() => useEditorStore.getState().setResourceBridge(null));
+
+  const blank = () => createBlankDocument(64, 64, 'agree');
+  const cases: readonly [string, () => EditorDocument, string | null][] = [
+    ['an unlocked pixel layer', blank, null],
+    ['a locked pixel layer', () => { const b = blank(); return updateLayer(b, b.activeLayerId!, (layer) => ({ ...layer, locked: true })); }, 'locked'],
+    ['a group', () => { const g = createGroupLayer({ name: 'Group', width: 64, height: 64 }); return replaceLayers(blank(), [g], g.id); }, 'not-pixels'],
+    ['a text layer', () => textLayerDocument('agree-text', ['Title']), 'text'],
+  ];
+
+  it.each(cases)('brush over %s', (_name, make, kind) => {
+    act(() => useEditorStore.getState().setDocument(make()));
+    const bridge = useEditorStore.getState().resourceBridge;
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'brush' as const, showToast: vi.fn() } });
+    expect(result.current.pressBlock?.kind ?? null).toBe(kind);
+    expect(result.current.cursorClass).toBe(kind ? 'cursor-not-allowed' : 'cursor-crosshair');
+
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    // The press starts a stroke (backs the layer up) exactly when the cursor allowed it.
+    expect(vi.mocked(bridge!.copyLayer).mock.calls.length + vi.mocked(bridge!.stageLayerBackup ?? vi.fn()).mock.calls.length > 0).toBe(kind === null);
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    unmount();
+  });
+
+  // The tools that stroke only layer pixels, on a layer with a mask: the cursor
+  // refuses the mask exactly when the real press backs nothing up.
+  const maskTools = ['dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify'] as const;
+  const backups = (bridge: LayerResourceBridge) => [bridge.copyLayer, bridge.copyMask, bridge.stageLayerBackup, bridge.beginLazyLayerBackup, bridge.beginLazyMaskBackup]
+    .reduce((count, fn) => count + (fn ? vi.mocked(fn).mock.calls.length : 0), 0);
+  const maskedDocument = () => { const b = blank(); return updateLayer(b, b.activeLayerId!, (layer) => ({ ...layer, hasMask: true })); };
+  it.each(maskTools.flatMap((tool) => [[tool, 'mask'], [tool, 'layer']] as const))('%s pressed on the %s of a masked layer', (activeTool, kind) => {
+    const made = maskedDocument();
+    act(() => {
+      useEditorStore.getState().setDocument(made);
+      useEditorStore.getState().setActiveEditTarget({ layerId: made.activeLayerId!, kind });
+    });
+    const bridge = useEditorStore.getState().resourceBridge!;
+    // A compositor whose layer read refuses: a layer press backs up, then stops.
+    const compositor = { readLayerPixelsSrgb: () => null } as unknown as Compositor;
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool, showToast: vi.fn(), compositor } });
+    expect(result.current.pressBlock?.kind ?? null).toBe(kind === 'mask' ? 'mask' : null);
+    expect(result.current.cursorClass).toBe(kind === 'mask' ? 'cursor-not-allowed' : 'cursor-crosshair');
+    const press = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(press));
+    expect(backups(bridge) > 0, 'the press started a stroke').toBe(kind === 'layer');
+    act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
+    unmount();
+  });
+
+  it('Healing on a mask is refused by the press, as the cursor says', () => {
+    const made = maskedDocument();
+    act(() => {
+      useEditorStore.getState().setDocument(made);
+      useEditorStore.getState().setActiveEditTarget({ layerId: made.activeLayerId!, kind: 'mask' });
+      useEditorStore.getState().updateToolOptions({ healAutomatic: true });
+    });
+    const showToast = vi.fn();
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'heal' as const, showToast, compositor: {} as unknown as Compositor } });
+    expect(result.current.pressBlock?.kind).toBe('mask');
+    act(() => result.current.onPointerDown(pointerDown(12, 12)));
+    expect(showToast).toHaveBeenCalledWith('Healing needs an unlocked, untransformed raster layer.', 'info');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount();
+  });
+
+  it('shows the Clone source target while Alt is held, and the plain crosshair after', () => {
+    act(() => useEditorStore.getState().setDocument(blank()));
+    const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone' as const, showToast: vi.fn() } });
+    expect(result.current.cursorClass).toBe('cursor-crosshair');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })); });
+    expect(result.current.cursorClass).toBe('cursor-clone-source');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', altKey: false })); });
+    expect(result.current.cursorClass).toBe('cursor-crosshair');
+    act(() => useEditorStore.getState().updateToolOptions({ cloneSourceArmed: true }));
+    expect(result.current.cursorClass).toBe('cursor-clone-source');
+    unmount();
+  });
+});
+
+describe('the Color Picker hover swatch', () => {
+  beforeEach(() => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({
+      resourceBridge: resourceBridge(),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      toolOptions: { ...useEditorStore.getState().toolOptions, pickerSampleMerged: true, pickerSampleSize: 1 },
+    });
+  });
+  afterEach(() => { useEditorStore.getState().setResourceBridge(null); vi.restoreAllMocks(); });
+
+  function hover(x: number, y: number, buttons = 0): PointerEvent<HTMLElement> {
+    return { ...pointerDown(x, y), type: 'pointermove', buttons } as PointerEvent<HTMLElement>;
+  }
+
+  it('shows the colour a click would pick, read without a GPU stall when the pointer settles, and never during a press', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const runFrames = async () => { const due = frames.splice(0); for (const callback of due) callback(performance.now()); await flush(); };
+    const settle = async () => { vi.runOnlyPendingTimers(); await runFrames(); };
+    let clock = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const pixels = (rect: { w: number; h: number }) => ({
+      data: new Uint8Array(rect.w * rect.h * 4).fill(0).map((_, index) => [0x33, 0x66, 0x99, 0xff][index % 4]!),
+      width: rect.w,
+      height: rect.h,
+    });
+    // The click's synchronous read; the hover must never reach it.
+    const captureCompositeRectSample = vi.fn();
+    let release: (() => void) | null = null;
+    let hold = false;
+    const readCompositeRegionPixelsSrgbAsync = vi.fn((_document: unknown, rect: { w: number; h: number }) => hold
+      ? new Promise((resolve) => { release = () => resolve(pixels(rect)); })
+      : Promise.resolve(pixels(rect)));
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'loupe')));
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'picker' as const, showToast: vi.fn(), compositor: { captureCompositeRectSample, readCompositeRegionPixelsSrgbAsync } as unknown as Compositor },
+    });
+    const loupe = globalThis.document.createElement('div');
+    loupe.hidden = true;
+    loupe.innerHTML = '<span data-picker-loupe-swatch></span><span data-picker-loupe-hex></span>';
+    result.current.pickerLoupeRef.current = loupe;
+
+    // The first move reads on the next frame; a second move in the same frame adds nothing.
+    act(() => { result.current.onPointerMove(hover(10, 10)); result.current.onPointerMove(hover(11, 10)); });
+    expect(readCompositeRegionPixelsSrgbAsync).not.toHaveBeenCalled();
+    await runFrames();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[0]![1]).toEqual({ x: 11, y: 10, w: 1, h: 1 });
+    expect(loupe.hidden).toBe(false);
+    expect(loupe.dataset.pickerLoupe).toBe('#336699');
+    expect(loupe.querySelector('[data-picker-loupe-hex]')?.textContent).toBe('#336699');
+
+    // Moving on soon after: the swatch follows the pointer, and reads again only once it settles.
+    clock += 10;
+    act(() => result.current.onPointerMove(hover(20, 20)));
+    await runFrames();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(2);
+    // Over the same document pixel it does not read again.
+    clock += 300;
+    act(() => result.current.onPointerMove(hover(20.4, 20.2)));
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(2);
+
+    // A read that lands after the pointer left its pixel is not shown; the next settle reads again.
+    hold = true;
+    clock += 300;
+    act(() => result.current.onPointerMove(hover(30, 30)));
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(3);
+    act(() => result.current.onPointerMove(hover(40, 40)));
+    hold = false;
+    release!();
+    await flush();
+    expect(loupe.style.transform).not.toBe('');
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(4);
+    expect(readCompositeRegionPixelsSrgbAsync.mock.calls[3]![1]).toEqual({ x: 40, y: 40, w: 1, h: 1 });
+
+    // A press hides it, and off the photo it hides instead of showing a stale colour.
+    act(() => result.current.onPointerMove(hover(40, 40, 1)));
+    expect(loupe.hidden).toBe(true);
+    clock += 100;
+    act(() => result.current.onPointerMove(hover(200, 200)));
+    await settle();
+    expect(readCompositeRegionPixelsSrgbAsync).toHaveBeenCalledTimes(4);
+    expect(loupe.hidden).toBe(true);
+    expect(captureCompositeRectSample).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount();
+    vi.useRealTimers();
   });
 });

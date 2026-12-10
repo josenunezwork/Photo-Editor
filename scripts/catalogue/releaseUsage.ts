@@ -1,12 +1,37 @@
 // Kept free of imports so `--help` answers before the heavy import graph loads.
-export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run]
-Runs Prepare, then Method on the held originals, entirely on device.
-Input is a flat PNG/JPEG folder. Default: 2000 × 2000, white, 7.5% margin, keep shadow.
+export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
+    [--paid-outline --spend-cap USD [--paid-outline-max N]]
+Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
+Input is a flat folder of PNG, JPEG, WebP or HEIC originals. --recursive also reads subfolders: each folder that holds
+  originals is released into the same relative folder under --out (with its own report.json), all with one canvas
+  size, and release-tree.json sums them up. --recursive cannot be combined with --paid-outline. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
+  sized from the folder: the largest of 1000, 1200, 1600 or 2000 px that is no longer than the 25th-percentile long
+  edge of the originals (originals under 800 px count only when none reach it). It stays 2000 px only when that
+  edge is 2000 or more, or when no original's size can be read from its header (unreadable ones are left out of
+  the count). \`audit-set\` shows the same size.
+Other files are not processed but are listed under "skipped" in the plan and report: TIFF, HEIC, AVIF and other
+  photo formats, and subfolders without --recursive, count as not released (exit 2); dotfiles are ignored.
+The fallback Look enlarges a product by at most 1.5x to fill the frame. A photo that needs more is released on a
+  smaller frame of the same shape (no larger than the original), as long as its shorter edge is at least 1000 px,
+  or, when the original fills the frame, at native scale without enlarging; report.json says so on the row and the
+  summary counts them. Below that it is held as source-too-small with the
+  factor it needs, and wants a larger original or a --look with a smaller size.
+--no-smaller  Hold every photo too small for the frame instead (the behaviour before the smaller-frame default).
+A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
+  made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
+Method learns shared marks and captions from every original in the folder; release sets that itself.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this
   machine's cores and memory, capped at 8. Neither is part of the saved run, so a resume may change them.
 --dry-run  Validates the input, Look and output folder, prints the plan as JSON, writes nothing to --out.
+--paid-outline --spend-cap USD  Off by default. For photos Method holds because no on-device outline separates the
+  product, sends one 1K copy of the photo to Google (gemini-nano-banana-3) and uses only the outline of the reply;
+  the output's pixels still come from your original. Before the first call it
+  prints how many photos would be sent and the most they can cost. The price of a call is reserved before it starts,
+  the real cost is read from the reply, and no call starts that could pass the cap. The cap is in US dollars, has no
+  default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one
+  run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice.
 --help  Print this text from anywhere on the command line.
 Rerun the same command to verify and resume. Keep sources and Look unchanged.
 Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
-Exit 0: all released; 2: completed with holds; 1: invalid or incomplete run.`;
+Exit 0: all released; 2: completed with holds or skipped photos; 1: invalid or incomplete run.`;

@@ -9,12 +9,30 @@ import type { ROLE_PROGRAM_SCHEMA } from '@/lib/automation/generalImage/roleProg
 /** Typed error thrown when a Source requires a paired worker or consent-gated provider that is not attached. */
 export class SourceUnavailableError extends Error {
   readonly sourceKind: string;
+  /** Set only where a worker's reply is decoded: this refusal came back from the worker, not from this process. */
+  declare readonly workerAnswered?: true;
+  /** Set only by the paid port: a reply did come back and was charged, then refused before it reached the Source. */
+  declare readonly replyCharged?: true;
+  /** Beside `replyCharged`: the service's fixed reason for refusing that reply, when it gave one. */
+  declare readonly replyRefusal?: string;
 
   constructor(sourceKind: string, message: string) {
     super(message);
     this.name = 'SourceUnavailableError';
     this.sourceKind = sourceKind;
   }
+}
+
+/**
+ * Tags a decoded worker reply (a crop or a worker refusal) as evidence that the worker answered. The field is
+ * non-enumerable, so spreads, JSON, structured clones and equality checks never see it: competition's outage rule is
+ * its only reader. A frozen crop is copied (its enumerable fields only) before it is tagged.
+ */
+export function markWorkerAnswered<T extends RgbCrop | SourceUnavailableError>(value: T): T {
+  if (value.workerAnswered === true) return value;
+  const target = Object.isExtensible(value) ? value : { ...value } as T;
+  Object.defineProperty(target, 'workerAnswered', { value: true, enumerable: false });
+  return Object.isFrozen(value) ? Object.freeze(target) : target;
 }
 
 export interface WorkerRecolorRequest {
@@ -70,6 +88,16 @@ export interface GenerativeSourceRequest {
    * `protect` is never written and is kept out of the drift fit.
    */
   readonly softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array }>;
+  /**
+   * A graphic print (`graphicPrintSource.ts`): `refs[0]` names the person's graphic, `alpha` is the outline to fill and
+   * `softZone.core` the on-device placement's ink. The port sends the graphic only when the person approved it for sending.
+   */
+  readonly graphicPrint?: true;
+  /**
+   * The near-miss second call (`nearMissRefinement.ts`, `markNearMissSecondPaidSource`): the port lets it take only the
+   * turn's own near-miss slot, and no other call can take that slot.
+   */
+  readonly nearMiss?: true;
 }
 
 export interface AssetMarkReplaceContext {
@@ -112,6 +140,8 @@ export interface SourceExecutionContext {
   readonly sceneModel?: SceneModel;
   readonly nativeSize?: Size;
   readonly fullPhoto?: RgbaImage;
+  /** Reads native-photo RGBA for a native-grid rect; given only on an unframed stage whose working grid is `fullPhoto`. */
+  readonly readNativeRoi?: (roi: PixelRect) => Promise<Uint8Array | null>;
   readonly signal?: AbortSignal;
   readonly strictAssetPlacement?: boolean;
   readonly markReplace?: AssetMarkReplaceContext;
@@ -123,6 +153,10 @@ export interface SourceExecutionContext {
   readonly runWorkerGroundComposite?: (req: WorkerGroundCompositeRequest) => Promise<RgbCrop>;
   readonly runUpscale?: (rgbCrop: RgbCrop, params: unknown) => Promise<RgbCrop>;
   readonly runGenerative?: (req: GenerativeSourceRequest) => Promise<RgbCrop>;
+  /** The task offers placed graphics to the paid print; a task sets it unless created with `paidGraphicPrint: false`. A context without it places on the device only. */
+  readonly allowGraphicPrint?: true;
+  /** Receives the plain sentence that says whether a paid graphic print was shown or the on-device placement was kept. */
+  readonly noteGraphicPrint?: (note: string) => void;
 }
 
 /**
@@ -214,7 +248,7 @@ export function clampCropToMatte(
       }
     }
   }
-  return { width, height, roi: { ...roi }, data: out,
+  const clamped: RgbCrop = { width, height, roi: { ...roi }, data: out,
     ...(produced.seamContinuation ? { seamContinuation: produced.seamContinuation } : {}),
     ...(produced.railExtrusion ? { railExtrusion: produced.railExtrusion } : {}),
     ...(produced.surfaceAsset ? { surfaceAsset: produced.surfaceAsset } : {}),
@@ -222,6 +256,9 @@ export function clampCropToMatte(
     ...(produced.placedAssetBox ? { placedAssetBox: produced.placedAssetBox } : {}),
     ...(produced.matchRingReplay ? { matchRingReplay: produced.matchRingReplay } : {}),
     ...(produced.deviceDonorReplay ? { deviceDonorReplay: produced.deviceDonorReplay } : {}),
+    ...(produced.compressionRepairReplay ? { compressionRepairReplay: produced.compressionRepairReplay } : {}),
     // Grown coverage is a proposal the compositor bounds by its write zone; the clamped bytes above stay inside alpha.
     ...(produced.grownCoverage ? { grownCoverage: produced.grownCoverage } : {}) };
+  // A worker crop reaches the competition through this lock; the evidence that the worker answered survives it.
+  return produced.workerAnswered ? markWorkerAnswered(clamped) : clamped;
 }

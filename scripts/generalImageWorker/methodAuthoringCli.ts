@@ -1,8 +1,8 @@
 import { mkdir, open, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createMethodAuthoringRun, installedMethodAuthoringCatalog, type MethodAuthoringAdmission, type MethodAuthorLedger, type MethodAuthorTransport } from './methodAuthoring';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
+import { isEntryModule } from '../lib/isEntryModule';
 
 /** Run with vite-node --script; --admission, --out, --share-samples and --cap-micros name the reviewed grant.
  * CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted.
@@ -55,7 +55,7 @@ export async function runMethodAuthoringCli(args: readonly string[], environment
     } finally { process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop); }
   } finally { await rmdir(lock); }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isEntryModule(import.meta.url)) {
   try { await runMethodAuthoringCli(process.argv.slice(2).filter(v => v !== '--'), process.env); }
   catch (error) { process.stderr.write(error instanceof Error ? error.message + '\n' : 'Method authoring refused.\n'); process.exitCode = 1; }
 }

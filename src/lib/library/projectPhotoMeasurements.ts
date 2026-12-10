@@ -1,4 +1,4 @@
-import { photoMeasurementSourceKey, photoMeasurementFileKey, reusablePhotoMeasurements } from './photoMeasurementCache';
+import { currentFaceEvidence, photoMeasurementSourceKey, photoMeasurementFileKey, reusablePhotoMeasurements } from './photoMeasurementCache';
 import type { LibraryDocumentRef } from './types';
 import type { CachedPhotoMeasurements, PhotoMeasurements } from './photoMeasurements';
 import type { PhotoMeasurementWorkerRequest } from './photoMeasurementWorker';
@@ -16,9 +16,9 @@ type MeasurementOptions = {
   ids?: readonly string[]; signal?: AbortSignal; progress?: (done: number, total: number) => void;
 };
 
-/** Stored measurements answer a run only when fresh for this file and, for a subject run, already carry face evidence. */
+/** Stored measurements answer a run only when fresh for this file and, for a subject run, carry face evidence from the current rule. */
 function reusableForRun(cache: CachedPhotoMeasurements | undefined, sourceKey: string, fileKey: string, subject: boolean | undefined): cache is CachedPhotoMeasurements {
-  return reusablePhotoMeasurements(cache, sourceKey, fileKey) && (!subject || cache.evidence.faceDetected !== undefined);
+  return reusablePhotoMeasurements(cache, sourceKey, fileKey) && (!subject || currentFaceEvidence(cache.evidence));
 }
 
 const projectQueues = new Map<string, Promise<unknown>>();
@@ -85,14 +85,19 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
         if (!file) throw new Error('Local photo is unavailable.');
         // Snapshot export creates a fresh File timestamp; its immutable tile id supplies freshness instead.
         const fileKey = ref.source.kind === 'snapshot' ? sourceKey : photoMeasurementFileKey(file);
-        const evidence = reusableForRun(ref.photoMeasurements, sourceKey, fileKey, options.subject)
+        const measured = reusableForRun(ref.photoMeasurements, sourceKey, fileKey, options.subject)
           ? ref.photoMeasurements.evidence : await run(file, ref);
+        // A local model that is unavailable answers a null face; that must not replace a stored face, so the next run retries.
+        const old = ref.photoMeasurements;
+        const keepOld = options.subject === true && measured.faceDetected === null && old?.evidence.faceDetected === true
+          && reusablePhotoMeasurements(old, sourceKey, fileKey);
+        const evidence = keepOld ? old.evidence : measured;
         options.signal?.throwIfAborted();
         const saved = await mutateProject(projectId, current => {
           if (current.createdAt !== project.createdAt) return null;
           const live = current.documents.find(photo => photo.id === ref.id);
           if (!live || photoMeasurementSourceKey(live) !== sourceKey) return null;
-          if (reusableForRun(live.photoMeasurements, sourceKey, fileKey, options.subject)) return null;
+          if (keepOld || reusableForRun(live.photoMeasurements, sourceKey, fileKey, options.subject)) return null;
           return { ...current, documents: current.documents.map(photo => photo.id === ref.id
             ? { ...photo, photoMeasurements: { sourceKey, fileKey, evidence } } : photo) };
         });

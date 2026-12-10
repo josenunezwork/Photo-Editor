@@ -1,24 +1,37 @@
 /** Paired, offline stage substitutions on the registered planted removal banks. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import type { PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 import { readImageRgba, writePngRgba } from './imageIo';
 import { maskCrop, removalMaskAtlas } from './removalMaskAtlas';
 import { compareTruth, scoreTruth, visibleFailure, type TruthScore } from './oracleBudgetMetrics';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 import {
-  groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
+  DRAFT_CHOICE_DUMP_MEMORY, hasDraftChoiceCase, privateDumpDirectory, writeDraftChoiceCase, writeDraftChoiceManifest,
+  type DraftChoiceDumpCandidate, type DraftChoiceDumpCase, type DraftChoiceProductionPath,
+} from './draftChoiceEval';
+import { measurePhysicalDraftFeatures } from '@/lib/automation/generalImage/sources/physicalDraftFeatures';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import {
+  ASK_TIER_DOCKER_MEMORY, groundCase, offlineWorker, rehearseCase, rehearsalMaskMode, rehearsalRasterDigest, replayRehearsalCandidate,
   startOfflineRunner, type RehearsalCase, type RemovalIdentity, type RehearsalObservation,
 } from './rehearseStructuredRemoval';
+import type { RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
+import { isEntryModule } from '../lib/isEntryModule';
+import {
+  MIN_SIMULATED_INK_SHARE, matteInkShare, planVariants, simulatedSamMask, type PlantVariant, type VariantBaseCase,
+} from './oracleBudgetVariants';
+import { chooseFreshPhotos, freshPhotoPool, planFreshMarks, type FreshPlan } from './oracleBudgetFreshPhotos';
+import { rehearsalInkLabels } from './rehearseStructuredRemoval';
 
 const exec = promisify(execFile);
 const here = fileURLToPath(new URL('.', import.meta.url));
-type Case = RehearsalCase & { readonly sha256: string };
+type Case = RehearsalCase & { readonly sha256: string; readonly variantOf?: string; readonly fresh?: true };
 type ParametersTruth = {
   colour: [number, number, number]; opacity: number; shadow: [number, number, number, number, number, number] | null;
   opaque: boolean; singleCast: boolean; hasCompanion: boolean;
@@ -79,6 +92,46 @@ function countOutside(before: Raster, after: Raster, roi: PixelRect, permission:
   return count;
 }
 
+/**
+ * How the ranker-configured production route (previews shared, ranking deferred) delivered a case, against the
+ * rehearsal's physical leader:
+ * - `rerun-differs`: the arm's draft pool is not the main arm's (a cache miss or a nondeterministic reply); no other label.
+ * - `ranker`: a signal tie that production sends to the model ranker (the result carries `finalists`); none is called.
+ * - `signal-challenger`: the $0 signal rule chose a draft other than main's winner.
+ * - `leader-kept`: the signal kept the leader, or there was no contest.
+ */
+export type FinalistPath = DraftChoiceProductionPath;
+
+export function classifyFinalistPath(input: {
+  readonly poolMatchesMain: boolean; readonly finalists: boolean; readonly winnerId: string; readonly mainWinnerId: string;
+}): FinalistPath {
+  if (!input.poolMatchesMain) return 'rerun-differs';
+  if (input.finalists) return 'ranker';
+  return input.winnerId !== input.mainWinnerId ? 'signal-challenger' : 'leader-kept';
+}
+
+/**
+ * True when both arms rendered the same drafts. A grain finish applies to whichever draft was chosen, so each arm's
+ * winner may differ from the other arm's draft of that id: those ids are compared by presence only, every other draft
+ * by digest. Two winners of the same id must also share a digest.
+ */
+export function finalistPoolMatches(
+  main: readonly { readonly id: string; readonly digest: string }[], mainWinnerId: string,
+  arm: readonly { readonly id: string; readonly digest: string }[], armWinnerId: string,
+): boolean {
+  const finished = mainWinnerId === armWinnerId ? new Set<string>() : new Set([mainWinnerId, armWinnerId]);
+  const key = (pool: readonly { readonly id: string; readonly digest: string }[]) =>
+    JSON.stringify(pool.map(({ id, digest }) => finished.has(id) ? id : `${id}=${digest}`).sort());
+  return key(main) === key(arm);
+}
+
+export interface FinalistRecord {
+  readonly id: string; readonly path: FinalistPath; readonly loss: number; readonly ink: number; readonly shadow: number | null;
+  readonly outsideChanged: number; readonly digest: string; readonly digestMatchesDump: boolean;
+  readonly poolMatchesMain: boolean; readonly cacheHits: number; readonly cacheMisses: number;
+  readonly leader?: string; readonly challenger?: string; readonly leaderLoss?: number; readonly challengerLoss?: number;
+}
+
 function lowest(candidates: readonly Candidate[]): Candidate {
   return candidates.reduce((best, next) => compareTruth(next, best) < 0 ? next : best);
 }
@@ -89,16 +142,17 @@ function preferRepair(after: Candidate, before?: Candidate): Candidate {
 
 type WorkerEntry = { after: GeneralImageExperimentOutcome; trace?: Trace };
 
-function createWorker(image: string, context: string, driver: string) {
+function createWorker(image: string, context: string, driver: string, memory: string) {
   let parameters: ParametersTruth | null = null;
   let beforeRepair = false;
   let entry: WorkerEntry | undefined;
   let failure: Error | null = null;
   let trace = { ...EMPTY_TRACE };
   let maxMeasuredCharacters = 0;
+  let cacheHits = 0, cacheMisses = 0;
   const control = new Map<string, WorkerEntry>();
   const withParameters = new Map<string, WorkerEntry>();
-  const backend = startOfflineRunner(image, context, '1024m', {
+  const backend = startOfflineRunner(image, context, memory, {
     driver,
     request(request, packedCharacters) {
       const measured = request.program.includes('_MEASURED_REMOVAL_INPAINT_QUALIFIED = ');
@@ -118,6 +172,8 @@ function createWorker(image: string, context: string, driver: string) {
       const cache = parameters && measured ? withParameters : control;
       const key = createHash('sha256').update(JSON.stringify(request)).digest('hex');
       let saved = cache.get(key);
+      if (saved) cacheHits++;
+      else cacheMisses++;
       if (!saved) {
         entry = undefined;
         try {
@@ -145,7 +201,11 @@ function createWorker(image: string, context: string, driver: string) {
       beforeRepair = before;
       parameters = next;
       trace = { ...EMPTY_TRACE };
+      cacheHits = 0;
+      cacheMisses = 0;
     },
+    /** Reply-cache use since the last `configure`. */
+    cacheUse: () => ({ hits: cacheHits, misses: cacheMisses }),
     assertHealthy() { if (failure) throw failure; backend.assertHealthy(); },
     trace: () => trace,
     maxMeasuredCharacters: () => maxMeasuredCharacters,
@@ -153,10 +213,34 @@ function createWorker(image: string, context: string, driver: string) {
   };
 }
 
+/** Drafts compete.ts adds after its physical ranking; they never enter the ranked pool. */
+const STRUCTURAL_DRAFT = /:(?:continue-seam|extrude-rail|smooth-surface)$/;
+
+export function physicalFeatures(
+  working: Raster, matte: Parameters<typeof measurePhysicalDraftFeatures>[1],
+  result: { readonly fastPathTaken: boolean; readonly candidates: readonly { readonly proposal: { readonly id: string };
+    readonly raster: Raster; readonly score: Parameters<typeof measurePhysicalDraftFeatures>[2][number]['score'] }[] },
+) {
+  const noiseFloor = computePhotoPhysicsProfile(working).sigmaFlat ?? 0;
+  const set = measurePhysicalDraftFeatures(working, matte, result.candidates.map(candidate => ({
+    raster: candidate.raster, score: candidate.score, ranked: !STRUCTURAL_DRAFT.test(candidate.proposal.id),
+  })), noiseFloor);
+  return {
+    drafts: set.drafts,
+    context: {
+      noiseFloor, witnesses: set.witnesses, ringContamination: set.ringContamination, fastPathTaken: result.fastPathTaken,
+      leader: set.leader === null ? null : result.candidates[set.leader]!.proposal.id,
+    },
+  };
+}
+
 async function runCase(item: Case, directory: string, sampler: string, backend: ReturnType<typeof createWorker>,
-  crops: string, plain?: ReturnType<typeof startOfflineRunner>) {
+  crops: string, plain?: ReturnType<typeof startOfflineRunner>, dump?: string, finalistPath = false) {
   const path = await developmentPath(join(directory, item.id));
-  const mode = rehearsalMaskMode(item, sampler);
+  // A variant moved the mark and a fresh case is on a new photo, so no saved SAM response matches its pixels: it grounds
+  // on the simulated SAM mask, which keeps strokes thinner than its erosion instead of eroding them to nothing.
+  const simulated = Boolean(item.variantOf || item.fresh);
+  const mode = simulated ? { kind: 'simulation', mask: simulatedSamMask } as const : rehearsalMaskMode(item, sampler);
   if (mode.kind === 'fixture') await developmentPath(join(sampler, `${item.id}.json.gz`));
   const source = await developmentPath(join(path, 'marked.png'));
   const ground = await groundCase(item, path, mode, source);
@@ -167,10 +251,34 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
   const parameters = await readJson<ParametersTruth>(join(path, 'oracle-parameters.json'));
   const roi = roiAround(item.seedBox, native);
   const panels = new Map<string, Uint8Array>();
+  // Main-arm drafts kept for the draft-choice dump: the pool the route oracle chooses from.
+  const dumped: { frames: number; before?: DraftChoiceDumpCase['before']; matte?: DraftChoiceDumpCase['matte'];
+    candidates: DraftChoiceDumpCandidate[]; physical?: DraftChoiceDumpCase['physical'] } = { frames: 0, candidates: [] };
+  // The main arm's first matte: the one the case's own route removes with.
+  let firstMatte = null as DraftChoiceDumpCase['matte'] | null;
   const marked: Candidate = {
     ...scoreTruth(clean, native, native, ink, shadow, roi), id: 'no-draft', hardChecks: false,
     digest: rehearsalRasterDigest(native), outsidePreviewScope: 0, outsideNativeScope: 0,
   };
+
+  /** Scores one rendered draft at native size, the same way for every arm (a grain finish or native replay included). */
+  function scoreDraft(candidate: RenderedLayerCandidate, matte: ResolvedMatte, scope: MatteWriteScope | undefined, id: string) {
+    const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
+    const output = nativeReplay?.result ?? candidate.raster;
+    const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
+    const workingLimit = scope?.('working', matte.roi, working);
+    const alpha = workingLimit ? candidate.alpha.map((a, i) => Math.min(a, workingLimit[i]!)) : candidate.alpha;
+    const previewOutside = countOutside(working, candidate.raster, matte.roi, alpha);
+    const nativeOutside = nativeScope
+      ? countOutside(native, output, { x: 0, y: 0, width: native.width, height: native.height }, nativeScope)
+      : previewOutside;
+    const scored: Candidate = {
+      ...scoreTruth(clean, native, output, ink, shadow, roi), id,
+      digest: rehearsalRasterDigest(output), hardChecks: candidate.score.passedHardChecks,
+      outsidePreviewScope: previewOutside, outsideNativeScope: nativeOutside,
+    };
+    return { scored, output };
+  }
 
   async function run(mask: MaskName, withParameters: boolean): Promise<Arm> {
     const substitute = mask === 'main' ? undefined : (atlas: PartAtlas) => trueAtlas(atlas, ink, shadow, working, mask === 'inkShadow');
@@ -184,24 +292,23 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       const observation: RehearsalObservation = {
         ground, substitute,
         competition(result, matte, scope) {
-          for (const candidate of result.candidates) {
-            const nativeReplay = working === native ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
-            const output = nativeReplay?.result ?? candidate.raster;
-            const nativeScope = nativeReplay?.admitted ?? nativeReplay?.envelope;
-            const workingLimit = scope?.('working', matte.roi, working);
-            const alpha = workingLimit ? candidate.alpha.map((a, i) => Math.min(a, workingLimit[i]!)) : candidate.alpha;
-            const previewOutside = countOutside(working, candidate.raster, matte.roi, alpha);
-            const nativeOutside = nativeScope
-              ? countOutside(native, output, { x: 0, y: 0, width: native.width, height: native.height }, nativeScope)
-              : previewOutside;
+          const keep = Boolean(dump) && mask === 'main' && !withParameters && !before;
+          if (mask === 'main' && !withParameters && !before && !firstMatte) firstMatte = matte;
+          if (keep && !dumped.frames++) Object.assign(dumped, { before: working, matte });
+          // The physical ranking's per-draft features, recomputed on the same inputs (rehearsal ranks no finalists).
+          const physical = keep && dumped.frames === 1 && result.kind === 'removal'
+            ? physicalFeatures(working, matte, result) : null;
+          if (physical) dumped.physical = physical.context;
+          for (const [index, candidate] of result.candidates.entries()) {
             const id = candidate.proposal.id + (before ? '/before-refine' : '');
-            const scored = {
-              ...scoreTruth(clean, native, output, ink, shadow, roi), id,
-              digest: rehearsalRasterDigest(output), hardChecks: candidate.score.passedHardChecks,
-              outsidePreviewScope: previewOutside, outsideNativeScope: nativeOutside,
-            };
+            const { scored, output } = scoreDraft(candidate, matte, scope, id);
             if (!panels.has(scored.digest)) panels.set(scored.digest, crop(output, roi));
             scores.push(scored);
+            if (keep) {
+              dumped.candidates.push({ id, hardChecks: scored.hardChecks, digest: scored.digest, raster: candidate.raster,
+                truth: { ink: scored.ink, shadow: scored.shadow, loss: scored.loss, outsideChanged: scored.outsideChanged },
+                ...(physical ? { physical: physical.drafts[index] } : {}) });
+            }
             if (candidate === result.winner) winner = scored;
           }
           refused.push(...result.refused.map(item => ({ id: item.proposal.id, reason: item.reason })));
@@ -238,8 +345,53 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
     };
   }
 
+  /**
+   * The ranker-configured production route on the main mask with no parameters: previews shared, ranking deferred. No
+   * dump, no identity replay, no before-refine pass. The worker reply cache turns its sandbox requests into hits.
+   */
+  async function finalistArm(main: Arm): Promise<FinalistRecord> {
+    backend.configure(null, false);
+    const scores: Candidate[] = [];
+    let winner = marked;
+    let pending = null as { leader: string; challenger: string } | null;
+    await rehearseCase(item, path, backend.worker, mode, undefined, {
+      ground, finalistPath: true,
+      competition(result, matte, scope) {
+        for (const candidate of result.candidates) {
+          const { scored } = scoreDraft(candidate, matte, scope, candidate.proposal.id);
+          scores.push(scored);
+          if (candidate === result.winner) winner = scored;
+        }
+        if (result.finalists) {
+          pending = { leader: result.finalists.leader.proposal.id, challenger: result.finalists.challenger.proposal.id };
+        }
+      },
+    });
+    backend.assertHealthy();
+    const { hits, misses } = backend.cacheUse();
+    const mainPool = main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine'));
+    const poolMatchesMain = finalistPoolMatches(mainPool, main.winner.id, scores, winner.id);
+    const finalists = pending as { leader: string; challenger: string } | null;
+    const route = classifyFinalistPath({ poolMatchesMain, finalists: finalists !== null, winnerId: winner.id, mainWinnerId: main.winner.id });
+    const dumpedDraft = mainPool.find(candidate => candidate.id === winner.id);
+    // A ranker case brackets the outcome by both finalists, each scored from this arm's own output. The leader is the
+    // returned winner (finished); the challenger is unfinished, as no ranker ran to choose it.
+    const lossOf = (id: string) => scores.find(candidate => candidate.id === id)?.loss;
+    const bracket = route === 'ranker' && finalists ? {
+      leader: finalists.leader, challenger: finalists.challenger,
+      ...(lossOf(finalists.leader) === undefined ? {} : { leaderLoss: lossOf(finalists.leader)! }),
+      ...(lossOf(finalists.challenger) === undefined ? {} : { challengerLoss: lossOf(finalists.challenger)! }),
+    } : {};
+    return {
+      id: winner.id, path: route, loss: winner.loss, ink: winner.ink, shadow: winner.shadow, outsideChanged: winner.outsideChanged,
+      digest: winner.digest, digestMatchesDump: (dumpedDraft ?? marked).digest === winner.digest,
+      poolMatchesMain, cacheHits: hits, cacheMisses: misses, ...bracket,
+    };
+  }
+
   try {
     const main = await run('main', false);
+    const finalist = finalistPath ? await finalistArm(main) : null;
     const inkOnly = await run('ink', false);
     const inkShadow = parameters.hasCompanion ? await run('inkShadow', false) : inkOnly;
     const fitted = await run('main', true);
@@ -264,9 +416,38 @@ async function runCase(item: Case, directory: string, sampler: string, backend: 
       if (cropPath !== join(crops, `${item.id}.png`)) throw new Error('Do not redirect crop output.');
       await writePngRgba(cropPath, { width: roi.width, height: 5 * roi.height + 4 * 4, data: sheet });
     }
+    // A matte grounded on the simulated SAM mask that still misses most of the ink is not reliable, whatever the
+    // resolver said: its drafts cannot remove the mark.
+    const simulatedSam = simulated && item.grounding === 'find' && item.erodedSam;
+    const inkShare = simulatedSam && firstMatte ? matteInkShare(firstMatte, rehearsalInkLabels(ink, working), working.width) : null;
+    const matte = dumped.matte && inkShare !== null && inkShare < MIN_SIMULATED_INK_SHARE
+      ? { ...dumped.matte, reliable: false } : dumped.matte;
+    if (dump) {
+      if (dumped.candidates.length !== main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length) {
+        throw new Error(`${item.id}: the dump holds a different number of drafts than the study scored.`);
+      }
+      const { ink: markedInk, shadow: markedShadow, loss, outsideChanged } = marked;
+      await writeDraftChoiceCase(dump, {
+        id: item.id, group: item.group, sourceSha256: item.sha256, frames: dumped.frames,
+        mainChoice: main.winner.id === 'no-draft' ? null : main.winner.id,
+        noDraft: { ink: markedInk, shadow: markedShadow, loss, outsideChanged },
+        // A case that delivered no competition still gets a record, with no drafts to choose from.
+        before: dumped.before ?? working,
+        matte: matte ?? { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false },
+        candidates: dumped.candidates,
+        ...(dumped.physical ? { physical: dumped.physical } : {}),
+        ...(finalist ? {
+          productionChoice: finalist.id === 'no-draft' ? null : finalist.id,
+          productionTruth: { ink: finalist.ink, shadow: finalist.shadow, loss: finalist.loss, outsideChanged: finalist.outsideChanged },
+          productionPath: finalist.path,
+        } : {}),
+      });
+    }
     return { ...item, nativeWidth: native.width, nativeHeight: native.height, ground: ground.grounded.status,
       inputDigest: rehearsalRasterDigest(native), parameters, scores, needsCapability,
+      ...(inkShare === null ? {} : { simulatedMatte: { inkShare, unreliable: inkShare < MIN_SIMULATED_INK_SHARE } }),
       cropFile: cropPath && `crops/${item.id}.png`,
+      ...(finalist ? { finalist } : {}),
       arms: { main, ink: inkOnly, inkShadow, parameters: fitted, inkParameters: fittedInk, unionParameters: fittedUnion } };
   } finally {
     backend.clear();
@@ -277,9 +458,18 @@ async function main() {
   const { values } = parseArgs({ options: {
     out: { type: 'string', default: '.tmp/p26oracle' }, photos: { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
-    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:cx-p23merge-main-40bf5141d' },
+    'docker-image': { type: 'string', default: 'gimpshop/general-image-worker:experimental-toolkit-v4-lama' },
     prepared: { type: 'boolean' }, resume: { type: 'boolean' }, case: { type: 'string', multiple: true },
+    // Private directory outside the repository; every main-arm draft is saved there for draftChoiceEval.ts.
+    'dump-candidates': { type: 'string' },
+    // Seeded plant variants of every registered case: N more marks per case, ids `<case>-v<k>-s<seed>`.
+    variants: { type: 'string' }, seed: { type: 'string', default: '1' },
+    // N development photos no registered case uses, M marks each, ids `fresh-<sha8>-m<k>-s<seed>`; runs only those.
+    'fresh-photos': { type: 'string' }, 'fresh-marks': { type: 'string', default: '4' },
+    // One more main-mask competition on the ranker-configured production route (previews shared, ranking deferred).
+    'finalist-path': { type: 'boolean' },
   } });
+  const finalistPath = values['finalist-path'] === true;
   if ([values['docker-context'], values['docker-image']].some(value => /holdout|heldout|held[-_]out/i.test(value))) {
     throw new Error('Worker identifiers must refer to development resources.');
   }
@@ -297,14 +487,33 @@ async function main() {
     if (await developmentPath(path, true) !== path) throw new Error('Do not redirect study output.');
     return path;
   };
+  const dump = values['dump-candidates'] ? await privateDumpDirectory(values['dump-candidates'], repository) : undefined;
+  if (dump && DRAFT_CHOICE_DUMP_MEMORY !== ASK_TIER_DOCKER_MEMORY) throw new Error('The dump memory must equal the Ask worker memory.');
+  // The published study ran at 1024m. A dump feeds selector work, so it renders at the memory a person gets.
+  const memory = dump ? DRAFT_CHOICE_DUMP_MEMORY : '1024m';
   const banksPath = await writable('banks');
+  const variantCount = values.variants === undefined ? 0 : Number(values.variants);
+  const seed = Number(values.seed);
+  if (values.variants !== undefined && !(Number.isInteger(variantCount) && variantCount >= 1)) {
+    throw new Error('--variants takes a whole number of at least 1.');
+  }
+  const variantsPath = variantCount ? join(banksPath, `variants-n${variantCount}-s${seed}`) : null;
+  const plantVariants = variantsPath !== null && !await exists(variantsPath);
+  const freshCount = values['fresh-photos'] === undefined ? 0 : Number(values['fresh-photos']);
+  const freshMarks = Number(values['fresh-marks']);
+  if (values['fresh-photos'] !== undefined && !(Number.isInteger(freshCount) && freshCount >= 1)) {
+    throw new Error('--fresh-photos takes a whole number of at least 1.');
+  }
+  if (freshCount && variantCount) throw new Error('Run --fresh-photos and --variants as separate banks.');
+  const freshPath = freshCount ? join(banksPath, `fresh-n${freshCount}-m${freshMarks}-s${seed}`) : null;
+  const plantFresh = freshPath !== null && !await exists(freshPath);
+  const python = await developmentPath(join(here, 'oracleBudget.py'));
   if (!values.prepared) {
     if (!values.photos || !isAbsolute(values.photos)) throw new Error('Supply the absolute development photo root.');
     const photos = await developmentPath(values.photos);
-    const python = await developmentPath(join(here, 'oracleBudget.py'));
     await exec('python3', ['-I', '-c', 'import numpy, scipy, PIL']);
     await exec('python3', ['-I', python, '--photos', photos, '--out', banksPath]);
-  } else if (values.photos) {
+  } else if (values.photos && !plantVariants && !plantFresh) {
     await developmentPath(values.photos);
     throw new Error('Use either --prepared or --photos.');
   }
@@ -312,10 +521,57 @@ async function main() {
   const v1Cases = await readJson<Case[]>(join(v1, 'cases.json'));
   if (v1Cases.length !== 52 || new Set(v1Cases.map(item => item.id)).size !== 52
       || v1Cases.some(item => !/^[a-z][a-z0-9-]+-[0-9]{2}$/.test(item.id))) throw new Error('Expected 52 unique v1 cases.');
-  const groups = [
+  const v2Cases = await readPhysicsCases<Case>(v2);
+  const groups: { path: string; sampler: string; cases: Case[]; fresh?: true }[] = [
     { path: v1, sampler: await developmentPath(join(here, 'rehearsal-sam-fixtures')), cases: v1Cases },
-    { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: await readPhysicsCases<Case>(v2) },
+    { path: v2, sampler: await developmentPath(join(here, 'physics-v2-sam-fixtures')), cases: v2Cases },
   ];
+  if (variantsPath) {
+    const plan = planVariants([...v1Cases, ...v2Cases] as unknown as VariantBaseCase[], variantCount, seed);
+    if (plantVariants) {
+      if (!values.photos || !isAbsolute(values.photos)) throw new Error('Planting variants needs the absolute development photo root.');
+      const planPath = variantsPath + '.plan.json';
+      await writeFile(planPath, JSON.stringify(plan, null, 2) + '\n');
+      await exec('python3', ['-I', python, '--photos', await developmentPath(values.photos), '--banks', banksPath,
+        '--variants-plan', planPath, '--out', variantsPath], { maxBuffer: 16 * 1024 * 1024 });
+    }
+    const cases = await readJson<(Case & { variant: Pick<PlantVariant, 'k' | 'seed' | 'offset' | 'parameters'> })[]>(
+      join(variantsPath, 'cases.json'));
+    const planned = JSON.stringify(plan.variants.map(({ id, baseId, sourceSha256, offset, parameters }) =>
+      ({ id, baseId, sourceSha256, offset, parameters })));
+    if (planned !== JSON.stringify(cases.map(row => ({ id: row.id, baseId: row.variantOf, sourceSha256: row.sha256,
+      offset: row.variant.offset, parameters: row.variant.parameters })))) {
+      throw new Error(`${variantsPath} was planted from a different plan; plant into a new --seed or --out.`);
+    }
+    groups.push({ path: await developmentPath(variantsPath), sampler: '', cases });
+  }
+  let freshPlan = null as FreshPlan | null;
+  if (freshPath) {
+    const planPath = freshPath + '.plan.json';
+    if (plantFresh) {
+      if (!values.photos || !isAbsolute(values.photos)) throw new Error('Planting fresh photos needs the absolute development photo root.');
+      const photos = await developmentPath(values.photos);
+      const registry = new Set([...v1Cases, ...v2Cases].map(item => item.sha256));
+      const { pool, offered, registered } = await freshPhotoPool(photos, registry);
+      freshPlan = planFreshMarks(chooseFreshPhotos(pool, freshCount, seed, registry), freshMarks, seed);
+      process.stdout.write(`fresh photos: ${offered} in the named development folders, ${registered} registered, `
+        + `${pool.length} distinct unregistered; planting ${freshPlan.fresh.length} marks on ${freshCount}\n`);
+      await writeFile(planPath, JSON.stringify(freshPlan, null, 2) + '\n');
+      await exec('python3', ['-I', python, '--photos', photos, '--fresh-plan', planPath, '--out', freshPath],
+        { maxBuffer: 16 * 1024 * 1024 });
+    } else {
+      freshPlan = await readJson<FreshPlan>(planPath);
+    }
+    const registry = new Set([...v1Cases, ...v2Cases].map(item => item.sha256));
+    const cases = await readJson<Case[]>(join(freshPath, 'cases.json'));
+    if (freshPlan.fresh.some(mark => registry.has(mark.sourceSha256))
+        || JSON.stringify(freshPlan.fresh.map(mark => [mark.id, mark.sourceSha256]))
+          !== JSON.stringify(cases.map(row => [row.id, row.sha256]))
+        || cases.some(row => row.fresh !== true || registry.has(row.sha256))) {
+      throw new Error(`${freshPath} does not match its plan or names a registered photo; plant into a new --seed or --out.`);
+    }
+    groups.push({ path: await developmentPath(freshPath), sampler: '', cases, fresh: true });
+  }
   const runName = values.case ? 'smoke' : 'study';
   const crops = await writable(runName === 'study' ? 'crops' : 'smoke-crops');
   await mkdir(crops, { recursive: true });
@@ -326,46 +582,112 @@ async function main() {
   const resultPath = await writable(runName + '.json');
   const temporary = await writable(runName + '.json.tmp');
   type Result = Awaited<ReturnType<typeof runCase>>;
-  type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number; cases: Result[] };
-  const selected = groups.flatMap(group => group.cases.filter(item => !values.case || values.case.includes(item.id))
-    .map(item => ({ ...group, item })));
-  const expected = values.case?.length ?? 80;
-  if (selected.length !== expected) throw new Error('A requested development case is missing or duplicated.');
+  type Row = Result | SkippedCase;
+  type Receipt = { revision: string; image: string; elapsedSeconds: number; maxMeasuredCharacters: number;
+    variants?: { count: number; seed: number } | null; fresh?: { photos: number; marks: number; seed: number } | null;
+    finalistPath?: true; cases: Row[] };
+  const named = (item: Case) => !values.case || values.case.includes(item.id)
+    || (item.variantOf !== undefined && values.case.includes(item.variantOf));
+  // A fresh run confirms on the fresh cases only: the registered cases are already in the earlier banks.
+  const selected = groups.filter(group => !freshPath || group.fresh)
+    .flatMap(group => group.cases.filter(named).map(item => ({ ...group, item })));
+  const known = new Set(groups.flatMap(group => group.cases.map(item => item.id)));
+  if (values.case ? values.case.some(id => !known.has(id)) || new Set(values.case).size !== values.case.length
+    : selected.length !== (freshPlan ? freshPlan.fresh.length : 80 * (1 + variantCount))) throw new Error('A requested development case is missing or duplicated.');
   if (values.resume && (!values.prepared || values.case)) throw new Error('Resume requires --prepared on the full banks.');
+  const variants = variantCount ? { count: variantCount, seed } : null;
+  const fresh = freshCount ? { photos: freshCount, marks: freshMarks, seed } : null;
   const previous = values.resume ? await readJson<Receipt>(resultPath) : null;
   if (previous && (previous.revision !== rev.trim() || previous.image !== image.trim()
+    || JSON.stringify(previous.variants ?? null) !== JSON.stringify(variants)
+    || JSON.stringify(previous.fresh ?? null) !== JSON.stringify(fresh)
+    || (previous.finalistPath === true) !== finalistPath
     || previous.cases.some((row, i) => row.id !== selected[i]?.item.id || row.sha256 !== selected[i]?.item.sha256))) {
-    throw new Error('The partial receipt belongs to different code, images, or cases.');
+    throw new Error('The partial receipt belongs to different code, images, variants, finalist path or cases.');
   }
-  const results = previous?.cases ?? [];
+  const results: Row[] = previous?.cases ?? [];
+  if (dump) {
+    for (const row of results) {
+      if (!('skipped' in row) && !await hasDraftChoiceCase(dump, row.id)) throw new Error(`Resume found no dumped drafts for ${row.id}.`);
+    }
+  }
   let maxMeasuredCharacters = previous?.maxMeasuredCharacters ?? 0;
   const started = performance.now();
   const report = async (complete: boolean) => {
     await writeFile(temporary, JSON.stringify({
-      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters,
+      revision: rev.trim(), image: image.trim(), complete, maxMeasuredCharacters, variants, ...(fresh ? { fresh } : {}),
+      ...(finalistPath ? { finalistPath: true } : {}),
       elapsedSeconds: (previous?.elapsedSeconds ?? 0) + (performance.now() - started) / 1000, cases: results,
     }, null, 2) + '\n');
     await rename(temporary, resultPath);
+    if (dump) {
+      await writeDraftChoiceManifest(dump, {
+        revision: rev.trim(), image: image.trim(), memory, complete: complete && !values.case,
+        cases: results.flatMap(row => 'skipped' in row ? [] : [{ id: row.id,
+          candidates: row.arms.main.candidates.filter(candidate => !candidate.id.endsWith('/before-refine')).length }]),
+        skipped: results.flatMap(row => 'skipped' in row ? [{ id: row.id, reason: row.skipped.reason }] : []),
+      });
+    }
   };
   const seen = new Set(results.map(row => row.id));
-  for (const group of groups) {
-    const cases = selected.filter(item => item.path === group.path && !seen.has(item.item.id));
-    if (!cases.length) continue;
-    const backend = createWorker(image.trim(), values['docker-context'], driver);
-    const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], '1024m') : undefined;
-    try {
-      for (const { item } of cases) {
-        const result = await runCase(item, group.path, group.sampler, backend, crops, plain);
-        results.push(result);
-        maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
-        await report(false);
-        process.stdout.write(`${item.id} main=${result.scores.main.loss.toFixed(2)} all=${result.scores.all.loss.toFixed(2)} floor=${result.scores.floor.loss.toFixed(2)}\n`);
-      }
-    } finally {
-      await Promise.all([backend.backend.close(), plain?.close()]);
-    }
+  for (const { item, path, sampler } of selected.filter(entry => !seen.has(entry.item.id))) {
+    const caseStarted = performance.now();
+    // One sandbox per case: a memory kill ends that case only, and no case inherits another's worker memory.
+    const backend = createWorker(image.trim(), values['docker-context'], driver, memory);
+    const plain = values.case ? startOfflineRunner(image.trim(), values['docker-context'], memory) : undefined;
+    const row: Row = await isolateSandboxKill(item, memory,
+      () => runCase(item, path, sampler, backend, crops, plain, dump, finalistPath),
+      () => [backend.backend.close(), ...(plain ? [plain.close()] : [])]);
+    results.push(row);
+    if (!('skipped' in row)) maxMeasuredCharacters = Math.max(maxMeasuredCharacters, backend.maxMeasuredCharacters());
+    await report(false);
+    const seconds = ((performance.now() - caseStarted) / 1000).toFixed(1);
+    process.stdout.write('skipped' in row ? `${item.id} SKIPPED ${row.skipped.reason} ${seconds}s\n`
+      : `${item.id}${item.fresh ? ` ${(item as Case & { family?: string }).family}` : ''}${'simulatedMatte' in row && row.simulatedMatte
+        ? ` inkShare=${row.simulatedMatte.inkShare.toFixed(2)}` : ''} main=${row.scores.main.loss.toFixed(2)} all=${row.scores.all.loss.toFixed(2)} floor=${row.scores.floor.loss.toFixed(2)}${'finalist' in row && row.finalist
+        ? ` finalist=${row.finalist.loss.toFixed(2)}(${row.finalist.path})` : ''} ${seconds}s\n`);
   }
   await report(true);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+async function exists(path: string) {
+  return access(await developmentPath(path, true)).then(() => true, () => false);
+}
+
+/** A case whose sandbox was killed (exit 137 is the memory limit): recorded with its reason, and the run goes on. */
+export interface SkippedCase {
+  readonly id: string; readonly group: string; readonly sha256: string; readonly variantOf?: string;
+  readonly skipped: { readonly kind: 'sandbox-killed'; readonly reason: string };
+}
+
+const KILLED = /Offline sandbox exited with (137|SIGKILL)\b/;
+
+/**
+ * Runs one case and then closes its sandboxes. When the case failed and a sandbox exited with a kill, the case becomes
+ * a skipped row; any other failure (a code error, a changed replay, a refused request) still stops the run.
+ */
+export async function isolateSandboxKill<T>(item: Pick<Case, 'id' | 'group' | 'sha256' | 'variantOf'>, memory: string,
+  run: () => Promise<T>, close: () => Promise<unknown>[]): Promise<T | SkippedCase> {
+  let failure = null as { error: unknown } | null;
+  let result = null as T | null;
+  try {
+    result = await run();
+  } catch (error) {
+    failure = { error };
+  }
+  const closed = await Promise.allSettled(close());
+  const exit = closed.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
+  const killed = exit && KILLED.test(String((exit.reason as Error)?.message ?? exit.reason));
+  if (failure && killed) {
+    const during = failure.error instanceof Error ? failure.error.message : String(failure.error);
+    return {
+      id: item.id, group: item.group, sha256: item.sha256, ...(item.variantOf ? { variantOf: item.variantOf } : {}),
+      skipped: { kind: 'sandbox-killed', reason: `${(exit.reason as Error).message} (memory limit ${memory}) after: ${during}` },
+    };
+  }
+  if (failure) throw failure.error;
+  if (exit) throw exit.reason;
+  return result as T;
+}
+
+if (isEntryModule(import.meta.url)) await main();

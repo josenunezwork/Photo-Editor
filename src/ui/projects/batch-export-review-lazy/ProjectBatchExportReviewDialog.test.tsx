@@ -301,7 +301,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     };
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
     expect(scopeSelect().textContent).toContain(COPY.scopeOption(scopes.all, 2));
-    expect(screen.getByText(COPY.scopeAppearance(0, 0))).toBeTruthy();
+    expect(screen.queryByText(COPY.scopeAppearance(0, 0))).toBeNull();
     fireEvent.change(screen.getByLabelText(COPY.suffixLabel), { target: { value: 'listing' } });
     if (choseAll) {
       await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopes['edited-kept'], 1));
@@ -982,6 +982,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('dialog', { name: COPY.lookTitle })).toBeTruthy();
     expect(screen.getByText(PROJECT_COPY.photoScopeCount(scope, 2))).toBeTruthy();
     expect(screen.getByText(COPY.scopeAppearance(2, 0))).toBeTruthy();
+    // None in this scope needs a check, so the line does not say "0 photos still need a check".
+    expect(screen.getByText('2 photos with a kept look')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
@@ -1143,6 +1145,20 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(setItem).toHaveBeenCalledOnce();
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: docs, settings: initialSettings }));
     expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
+  });
+
+  it('counts a photo the person already fixed as settled, so the line agrees with the status band', () => {
+    const manualEdit = { ...docs[1]!, versions: [{ id: 'b-orig', tileDocumentId: 'tile-b-orig', savedAt: 1, estimatedBytes: 10, revisionAtSave: 1 }] };
+    const allDocs = [docs[0]!, manualEdit];
+    const props = {
+      documents: allDocs, scope: PROJECT_COPY.photoScopes.all, onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue',
+      lookStates: new Map([['a', 'kept' as const], ['b', 'needs-check' as const]]), scopeOptions: [{ id: 'all', documents: allDocs }] as const,
+    };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...props} />, { wrapper: TooltipPrimitive.Provider });
+    expect(screen.getByText(COPY.scopeAppearance(1, 1))).toBeTruthy();
+    rerender(<ProjectBatchExportReviewDialog {...props} fixedPhotoIds={new Set(['b'])} />);
+    expect(screen.queryByText(COPY.scopeAppearance(1, 1))).toBeNull();
+    expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
   });
 
   it('offers Photos to include scope choices at project scope and passes the chosen subset to onConfirm', async () => {
@@ -1379,10 +1395,14 @@ describe('ProjectBatchExportReviewDialog', () => {
     ]);
     const shell = { onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue' } as const;
 
-    it('says only naming and the list are remembered for a Look export, and keeps ordinary text', () => {
+    it('says naming and both CSV choices are remembered for a Look export, and keeps ordinary text', () => {
       const { unmount } = render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs}
         lookName="White Catalogue" />, { wrapper: TooltipPrimitive.Provider });
       expect(screen.getByText(COPY.lookDescription)).toBeTruthy();
+      // The audit choice is remembered with naming and the list (the audit export test above proves the storage).
+      expect(COPY.lookDescription).toBe(
+        'Naming and the list and audit CSV choices are remembered on this device when you export. '
+        + 'Size and format follow this export only.');
       expect(screen.queryByText(COPY.description)).toBeNull();
       unmount();
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs} />,

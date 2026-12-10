@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import type { EffectDraftKind, EffectDraftResult } from '@/state/effectDraft';
@@ -38,8 +38,9 @@ export function useEffectDraftGesture(layerId: string, nodeId: string) {
       cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
     };
   }, [layerId, nodeId]);
-  return {
+  // Stable for a node, so a memoised parameter control can skip a sibling's drag tick.
+  return useMemo(() => ({
     parameter: (name: string): EffectGestureFactory<AdjustmentParamValue> => () => begin('param', name),
     opacity: (): EffectGesture<number> | null => begin('opacity'),
-  };
+  }), [begin]);
 }

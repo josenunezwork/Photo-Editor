@@ -276,14 +276,14 @@ describe('photo manager grid', () => {
     const target = document.querySelector<HTMLButtonElement>('[data-project-photo-target="ref-1"]')!;
     expect(target).not.toBeNull();
     fireEvent.keyDown(target, { key: 'F2' });
-    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.renameOne })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.doubleClick(document.querySelector('[data-project-doc-title]')!);
-    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.rename })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.renameOne })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(target, { key: ' ' });
     expect(await screen.findByRole('dialog', { name: PROJECT_GRID_COPY.quickLook })).toBeTruthy();
-    expect(screen.getByRole('button', { name: PROJECT_GRID_COPY.cancel })).toBe(document.activeElement);
+    expect(screen.getByRole('button', { name: PROJECT_GRID_COPY.quickLookClose })).toBe(document.activeElement);
     await userEvent.keyboard('[Space]');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

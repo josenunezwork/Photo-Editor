@@ -415,7 +415,9 @@ export async function createGimpshopArchive({
   const carriesTextRuns = document.layers.some((layer) => (layer.text?.runs?.length ?? 0) > 0);
   const carriesParagraphTypography = document.layers.some((layer) => Boolean(layer.text)
     && (textCarriesParagraphTypography(layer.text!) || textCarriesRunDecoration(layer.text!)));
-  const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore');
+  // A node kept for the whole layer is the same compositing claim as a selection-independent adjustment.
+  const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore'
+    || layer.effects.some(effect => effect.selection === 'ignore'));
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
@@ -1377,6 +1379,9 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     if (entry.params !== undefined && !isRecord(entry.params)) {
       throw new Error(projectEffectAdmissionCopy.malformedParams);
     }
+    if (entry.selection !== undefined && entry.selection !== 'ignore') {
+      throw new Error(projectEffectAdmissionCopy.malformedParams);
+    }
     const specs = getOpDefinition(entry.type).params;
     const entries: Array<[string, AdjustmentParamValue]> = [];
     for (const [key, value] of Object.entries(entry.params ?? {})) {
@@ -1406,6 +1411,7 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       params,
       enabled: booleanValue(entry.enabled, true),
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
+      ...(entry.selection === 'ignore' ? { selection: 'ignore' as const } : {}),
     });
   }
 

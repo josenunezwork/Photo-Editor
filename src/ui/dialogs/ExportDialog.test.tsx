@@ -67,10 +67,10 @@ import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
 import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
-import { QUICK_EXPORT_PRESETS, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
+import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
-import { EXPORT_FLOW_COPY } from './exportFlowCopy';
+import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
@@ -91,7 +91,7 @@ import {
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
 } from './exportPreviewCopy';
-import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
+import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
@@ -157,6 +157,13 @@ interface ExportHarnessProps {
   onQualityChange?: ExportDialogProps['onQualityChange'];
   onSubmit: ExportDialogProps['onSubmit'];
   open?: boolean;
+  /**
+   * Export opens on the last-used settings, else the Web preset. Most cases pin
+   * behaviour from a known starting state, so by default the harness stands in for a
+   * device that last exported the initial format at full size; `firstExport` leaves
+   * storage empty so the dialog opens on Web.
+   */
+  firstExport?: boolean;
 }
 
 function ExportHarness({
@@ -174,6 +181,7 @@ function ExportHarness({
   initialFileName = 'campaign',
   initialFormat = 'png',
   initialQuality = 0.82,
+  firstExport = false,
   onBackgroundChange,
   onFileNameChange,
   onFormatChange,
@@ -183,6 +191,12 @@ function ExportHarness({
   open = true,
 }: ExportHarnessProps) {
   const [visit] = useState(() => {
+    if (!firstExport && !loadLastExportPreset()) {
+      saveLastExportPreset({
+        id: 'last-used', name: 'Last used', format: initialFormat, quality: initialQuality,
+        background: initialBackground, metadataPolicy: 'strip-location', size: { kind: 'full' },
+      });
+    }
     const source = documentId && documentWidth && documentHeight
       ? createBlankDocument(documentWidth, documentHeight, documentName ?? 'Campaign', documentDpi ?? 300) : null;
     if (source) {
@@ -304,6 +318,13 @@ it('switches lossy WebP to full quality without starting an export', async () =>
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+/** Scale, Width and Height sit under one size disclosure beside Long edge; open it before reading them. */
+function sizeField(name: string): HTMLInputElement {
+  const more = screen.queryByRole('button', { name: EXPORT_FLOW_COPY.moreSizes });
+  if (more?.getAttribute('aria-expanded') === 'false') fireEvent.click(more);
+  return screen.getByRole<HTMLInputElement>('spinbutton', { name });
+}
+
 async function selectValue(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
@@ -368,6 +389,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.removeItem('gimpshop:export-quick-presets:v1');
+  localStorage.removeItem('gimpshop:export-last-used:v1');
 });
 
 it('keeps an in-flight export preview through a thumbnail refresh', async () => {
@@ -399,7 +421,7 @@ describe('ExportDialog', () => {
       const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg' });
       expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
       expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toHaveProperty('value', 'keep');
-      await user.click(screen.getByRole('button', { name: /^Metadata/u }));
+      await user.click(screen.getByRole('button', { name: /^Author and copyright/u }));
       expect(screen.getByRole('textbox', { name: 'Author' })).toHaveProperty('value', '');
       expect(screen.getByRole('textbox', { name: 'Copyright' })).toHaveProperty('value', '');
       expect(screen.getByRole('textbox', { name: 'Description' })).toHaveProperty('value', '');
@@ -424,14 +446,14 @@ describe('ExportDialog', () => {
       documentWidth: 1_000, documentHeight: 1_000,
     };
     const view = render(<ExportHarness {...props} />);
-    const width = () => screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
+    const width = () => sizeField(EXPORT_WORKSPACE_COPY.width);
     const preset = () => screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
 
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
     await user.click(width());
     fireEvent.change(width(), { target: { value: '600' } });
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', '600');
+    expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', '600');
     await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
       expect.anything(), expect.objectContaining({ scale: 0.6 }),
     ));
@@ -447,9 +469,39 @@ describe('ExportDialog', () => {
     act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
     view.rerender(<ExportHarness {...props} />);
     expect(width()).toHaveProperty('value', '1000');
-    expect(preset()).toHaveProperty('value', '');
+    // Reopens on the saved last-used settings, not on the discarded edits.
+    expect(preset()).toHaveProperty('value', 'last-used');
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     expect(onSubmit.mock.calls[0]?.[0].targets).toMatchObject([{ width: 1_000, height: 1_000, scale: 1, format: 'jpeg' }]);
+  });
+
+  it('opens a first export on the Web preset and submits exactly what choosing Web by hand does', async () => {
+    const user = userEvent.setup({ delay: null });
+    const first = renderExportDialog({ firstExport: true, documentWidth: 4000, documentHeight: 3000 });
+    const preset = () => screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    expect(preset().value).toBe('web');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Export format' }).value).toBe('jpeg');
+    expect(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })).toHaveProperty('value', '2048');
+    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(2048, 1536));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    const opened = vi.mocked(first.onSubmit).mock.calls[0]?.[0].targets;
+    expect(opened).toMatchObject([{ format: 'jpeg', width: 2048, height: 1536, quality: 0.82, background: 'white' }]);
+    first.unmount();
+    localStorage.removeItem('gimpshop:export-last-used:v1');
+
+    const chosen = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
+    expect(preset().value).toBe('last-used');
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(vi.mocked(chosen.onSubmit).mock.calls[0]?.[0].targets).toEqual(opened);
+  });
+
+  it('opens on the last-used settings rather than Web when there are some', () => {
+    saveLastExportPreset({ id: 'last-used', name: 'Last used', format: 'webp', quality: 0.7, background: 'transparent', metadataPolicy: 'strip-all', size: { kind: 'full' } });
+    renderExportDialog({ firstExport: true });
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets }).value).toBe('last-used');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Export format' }).value).toBe('webp');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.metadata }).value).toBe('strip-all');
   });
 
   it('ignores legacy autosaved drafts, while remembering per-format edits during the current visit', async () => {
@@ -458,7 +510,7 @@ describe('ExportDialog', () => {
       quality: 0.65, scale: 0.6, background: 'black', metadataPolicy: 'strip-all',
     }));
     renderExportDialog({ initialFormat: 'jpeg', documentWidth: 1_000, documentHeight: 1_000 });
-    const width = () => screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
+    const width = () => sizeField(EXPORT_WORKSPACE_COPY.width);
     const metadata = () => screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata });
     expect(width()).toHaveProperty('value', '1000');
     expect(metadata()).toHaveProperty('value', 'strip-location');
@@ -530,9 +582,9 @@ describe('ExportDialog', () => {
     const view = render(<ExportHarness {...props} />);
     const expectSize = (width: number, height: number, scale: number) => {
       expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', String(scale));
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', String(width));
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', String(height));
+      expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', String(scale));
+      expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', String(width));
+      expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', String(height));
       expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
     };
 
@@ -541,15 +593,15 @@ describe('ExportDialog', () => {
       view.rerender(<ExportHarness {...props} open={false} />);
       view.rerender(<ExportHarness {...props} />);
       expectSize(1_200, 805, 60);
-      const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+      const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
       await user.click(scale);
       fireEvent.change(scale, { target: { value: '50' } });
       await user.tab();
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '1000');
+      expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', '1000');
       act(() => useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }));
       await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '50');
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '1000');
+      expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', '50');
+      expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', '1000');
       view.rerender(<ExportHarness {...props} open={false} />);
       act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
       view.rerender(<ExportHarness {...props} />);
@@ -588,7 +640,7 @@ describe('ExportDialog', () => {
         expect(limitEnabled.checked).toBe(true);
       }
 
-      const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+      const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
       await user.click(scale);
       fireEvent.change(scale, { target: { value: '200' } });
       await user.tab();
@@ -629,9 +681,9 @@ describe('ExportDialog', () => {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
       const refusal = exportTargetValidationError(2_000, 1_341, 8)!;
       expect(refusal).toContain('RGBA memory');
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '800');
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toHaveProperty('value', '16000');
-      expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.height })).toHaveProperty('value', '10728');
+      expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', '800');
+      expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', '16000');
+      expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', '10728');
       expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(16_000, 10_728));
       const exportButton = screen.getByRole('button', { name: exportActionLabel(exportSelectedActionLabel(1), refusal) });
       expect(exportButton).toHaveProperty('disabled', true);
@@ -700,7 +752,7 @@ describe('ExportDialog', () => {
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     expect(presets.value).toBe('web');
     expect((screen.getByRole('combobox', { name: 'Export format' }) as HTMLSelectElement).value).toBe('jpeg');
-    expect((screen.getByRole('spinbutton', { name: 'Scale %' }) as HTMLInputElement).checkValidity()).toBe(true);
+    expect((sizeField('Scale %') as HTMLInputElement).checkValidity()).toBe(true);
     expect(screen.getByRole('slider', { name: 'Export quality' }).getAttribute('aria-valuenow')).toBe('82');
     expect((screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }) as HTMLSelectElement).value).toBe('strip-location');
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
@@ -748,7 +800,7 @@ describe('ExportDialog', () => {
     const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
     fireEvent.change(square, { target: { value: '1200' } });
     expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
-    const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+    const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
     await user.click(scale);
     fireEvent.change(scale, { target: { value: '40' } });
     await user.tab();
@@ -798,7 +850,7 @@ describe('ExportDialog', () => {
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
     expect(presets.value).toBe('web');
-    expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale })).toHaveProperty('value', '100');
+    expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', '100');
     try {
       await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
       expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
@@ -818,10 +870,14 @@ describe('ExportDialog', () => {
     renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('label')!;
     expect(presetRow.className).toContain('flex-wrap');
-    const edgeColumn = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).closest('label')!.parentElement!;
-    expect(edgeColumn.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
-    // Scale, Long edge, Width and Height all sit in that one label column, so every input starts at the same x.
-    expect(edgeColumn.querySelectorAll('label')).toHaveLength(4);
+    // Long edge is the visible size field, with a read-only W × H read-out beside it.
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(4000, 3000));
+    // Long edge, Scale, Width and Height all use one label column, so every input starts at the same x.
+    const column = (input: HTMLElement) => input.closest('[class*="[&_label>span:first-child]:min-w-[4.5rem]"]');
+    for (const input of [edge, sizeField(EXPORT_WORKSPACE_COPY.scale), sizeField(EXPORT_WORKSPACE_COPY.width), sizeField(EXPORT_WORKSPACE_COPY.height)]) {
+      expect(column(input)).not.toBeNull();
+    }
   });
 
   it('saves an edited long edge as a pixel cap on differently sized photos', async () => {
@@ -883,7 +939,7 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
-    const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+    const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
     for (const value of ['40', '51.2']) {
       await user.click(scale);
       fireEvent.change(scale, { target: { value } });
@@ -903,7 +959,7 @@ describe('ExportDialog', () => {
     const { onSubmit } = renderExportDialog({ documentWidth: 800, documentHeight: 528 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
-    const scale = screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.scale });
+    const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
     await user.click(scale);
     fireEvent.change(scale, { target: { value: '50' } });
     await user.tab();
@@ -1026,7 +1082,7 @@ describe('ExportDialog', () => {
     renderExportDialog({ onQualityChange });
 
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Alpha' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Transparent' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('button', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
@@ -1035,14 +1091,17 @@ describe('ExportDialog', () => {
     const quality = await screen.findByRole('slider', { name: 'Export quality' });
     fireEvent.keyDown(quality, { key: 'ArrowLeft' });
     expect(onQualityChange).toHaveBeenCalledWith(0.81);
-    expect(screen.getByRole('button', { name: /^Alpha\. Unavailable: JPEG requires an opaque matte/u }).getAttribute('aria-disabled')).toBe('true');
+    // JPEG has no alpha: no Transparent choice, and the fill colour moves to Source and Color.
+    expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Transparent\./u })).toBeNull();
     expect(screen.getByRole('radio', { name: 'White output matte' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(exportFillNote('jpeg'))).toBeTruthy();
     expect(screen.getByText(
       'Every format exports RGB tagged or treated as sRGB, with no CMYK separation or output-profile conversion.',
     )).toBeTruthy();
 
     await selectValue(user, 'Export format', 'webp');
-    await user.click(screen.getByRole('button', { name: /Metadata.*Not included in WebP/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Not included in WebP/u }));
     expect((screen.getByRole('textbox', { name: 'Author' }).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
     // The disclosure's own summary says it once; no second box restates it.
     expect(screen.queryByText(/does not embed metadata/u)).toBeNull();
@@ -1059,7 +1118,8 @@ describe('ExportDialog', () => {
 
     await selectValue(user, 'Export format', 'bmp');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    expect(screen.getByRole('button', { name: /^Alpha\. Unavailable: BMP requires an opaque matte/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('radio', { name: 'Transparent' })).toBeNull();
+    expect(screen.getByText(exportFillNote('bmp'))).toBeTruthy();
   });
 
   it('links width and height and remeasures the encoded-size estimate at the new scale', async () => {
@@ -1088,11 +1148,11 @@ describe('ExportDialog', () => {
       }),
     );
 
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '600' } });
-    fireEvent.blur(screen.getByRole('spinbutton', { name: 'Width' }));
+    fireEvent.change(sizeField('Width'), { target: { value: '600' } });
+    fireEvent.blur(sizeField('Width'));
 
     await waitFor(() => expect(
-      (screen.getByRole('spinbutton', { name: 'Height' }) as HTMLInputElement).value,
+      (sizeField('Height') as HTMLInputElement).value,
     ).toBe('400'));
     expect(screen.getByRole('button', { name: exportQueueEditLabel(0, 600, 400) })).toBeTruthy();
     expect(await screen.findByText('1.0 KB')).toBeTruthy();
@@ -1106,7 +1166,7 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
-    const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+    const width = sizeField('Width') as HTMLInputElement;
 
     await user.click(width);
     fireEvent.change(width, { target: { value: '' } });
@@ -1122,13 +1182,13 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
-    const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+    const width = sizeField('Width') as HTMLInputElement;
 
     await user.click(width);
     fireEvent.change(width, { target: { value: '600' } });
     await user.keyboard('{Enter}');
 
-    await waitFor(() => expect((screen.getByRole('spinbutton', { name: 'Height' }) as HTMLInputElement).value).toBe('400'));
+    await waitFor(() => expect((sizeField('Height') as HTMLInputElement).value).toBe('400'));
     expect(screen.getByRole('button', { name: exportQueueEditLabel(0, 600, 400) })).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -1137,7 +1197,7 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
-    const width = screen.getByRole('spinbutton', { name: 'Width' });
+    const width = sizeField('Width');
 
     await user.click(width);
     fireEvent.change(width, { target: { value: '600' } });
@@ -1184,7 +1244,7 @@ describe('ExportDialog', () => {
     const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
 
-    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for PNG/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Jane Smith');
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Portfolio hero');
     expect(screen.getByText('2 fields set · Included in PNG')).toBeTruthy();
@@ -1270,8 +1330,8 @@ describe('ExportDialog', () => {
 
     await user.click(screen.getByRole('button', { name: '50%' }));
     expect(screen.getByRole('button', { name: exportQueueEditLabel(1, 600, 400) })).toBeTruthy();
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '1200' } });
-    fireEvent.blur(screen.getByRole('spinbutton', { name: 'Width' }));
+    fireEvent.change(sizeField('Width'), { target: { value: '1200' } });
+    fireEvent.blur(sizeField('Width'));
 
     expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
       EXPORT_WORKSPACE_COPY.duplicateScale, EXPORT_FORMAT_SET_COPY.collision,
@@ -1404,7 +1464,9 @@ describe('ExportDialog', () => {
 
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
-    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint));
+    const failedName = (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName;
+    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchFailureMessage(1, 1, 0, failedName, false));
+    expect(failedName).toBeTruthy();
     expect(screen.getByText('Disk access was denied.')).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalled();
     await waitFor(() => expect(
@@ -1654,7 +1716,7 @@ describe('ExportDialog', () => {
     const onOpenChange = vi.fn();
     renderExportDialog({ onOpenChange });
 
-    const scale = screen.getByRole('spinbutton', { name: 'Scale %' }) as HTMLInputElement;
+    const scale = sizeField('Scale %') as HTMLInputElement;
     await user.click(scale);
     fireEvent.change(scale, { target: { value: '250' } });
 
@@ -1669,7 +1731,12 @@ describe('ExportDialog', () => {
   it('keeps format, quality and dimensions before independently collapsed advanced controls', async () => {
     const user = userEvent.setup({ delay: null });
     renderExportDialog({ initialFormat: 'jpeg', expandOptions: false });
-    const width = await screen.findByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width });
+    const edge = await screen.findByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    // Width sits under the size disclosure, which starts collapsed like the advanced ones.
+    expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.moreSizes }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toBeNull();
+    const width = sizeField(EXPORT_WORKSPACE_COPY.width);
+    expect(edge.compareDocumentPosition(width) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Export format' })).toBeTruthy();
     expect(screen.getByRole('slider', { name: 'Export quality' })).toBeTruthy();
     const batch = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
@@ -1687,7 +1754,7 @@ describe('ExportDialog', () => {
     await user.click(batch);
     expect(screen.queryByRole('list', { name: EXPORT_WORKSPACE_COPY.queueLabel })).toBeNull();
     expect(presets.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('spinbutton', { name: EXPORT_WORKSPACE_COPY.width })).toBe(width);
+    expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toBe(width);
   });
 
   it('stacks Width and Height in the same label column as Scale so a four-digit size still reads', () => {
@@ -1696,9 +1763,9 @@ describe('ExportDialog', () => {
     // starts at the same x as Scale and Long edge.
     renderExportDialog();
 
-    const width = screen.getByRole('spinbutton', { name: 'Width' });
-    const height = screen.getByRole('spinbutton', { name: 'Height' });
-    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
+    const width = sizeField('Width');
+    const height = sizeField('Height');
+    const scale = sizeField('Scale %');
 
     const column = width.closest('label')?.parentElement;
     expect(column).toBeTruthy();
@@ -1725,15 +1792,16 @@ describe('ExportDialog', () => {
     expect(alert.className).not.toContain('truncate');
   });
 
-  it('opens on the scale field rather than on its own close button', async () => {
+  it('opens on the long edge field rather than on its own close button', async () => {
     // The focus scope takes the first tabbable candidate, and in this hand-rolled
     // surface that is the header's close button — so the first Enter after
-    // opening the largest dialog in the app dismissed it.
+    // opening the largest dialog in the app dismissed it. Long edge is the one
+    // visible size field, so the dialog opens there.
     renderExportDialog();
 
-    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
 
-    await waitFor(() => expect(document.activeElement).toBe(scale));
+    await waitFor(() => expect(document.activeElement).toBe(edge));
     expect(document.activeElement?.tagName).toBe('INPUT');
   });
 });
@@ -1933,7 +2001,7 @@ describe('ExportDialog exact source and visit ownership', () => {
   it('drops authored fields when refreshing to a replacement with the same name and ID', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog();
-    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for PNG/u }));
     const author = screen.getByRole('textbox', { name: 'Author' });
     await user.type(author, 'Previous author');
     const source = useEditorStore.getState().document!;
@@ -2112,10 +2180,10 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     const { primary, onSubmit, onOpenChange, view, finish } = await pendingDelivery();
     view.rerender(<ExportHarness actions={view.actions} onSubmit={onSubmit} onOpenChange={onOpenChange} open={false} />);
     view.rerender(<ExportHarness actions={view.actions} onSubmit={onSubmit} onOpenChange={onOpenChange} open />);
-    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
-    await waitFor(() => expect(document.activeElement).toBe(scale));
+    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
+    await waitFor(() => expect(document.activeElement).toBe(edge));
     await finish();
-    expect(document.activeElement).toBe(scale);
+    expect(document.activeElement).toBe(edge);
     expect(primary.isConnected).toBe(false);
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.done })).toBeNull();
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -2240,7 +2308,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     });
     renderExportDialog({ onSubmit });
     await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint)));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchFailureMessage(1, 1, 0, (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName, false)));
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.notRequested)).toBeTruthy();
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.downloadRequested)).toBeNull();
   });
@@ -2308,11 +2376,18 @@ describe('Export for Web in Essentials', () => {
     expect(form()).toBe('simple');
     expect(moreOptions().getAttribute('aria-expanded')).toBe('false');
     for (const [role, name] of [
-      ['combobox', 'Export format'], ['textbox', 'File name'], ['spinbutton', 'Scale %'], ['spinbutton', 'Width'],
-      ['spinbutton', 'Height'], ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
+      ['combobox', 'Export format'], ['textbox', 'File name'], ['spinbutton', EXPORT_FLOW_COPY.longEdge],
+      ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
     ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
+    // Scale, Width and Height wait under one size disclosure; the read-out says the pixel size.
+    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(1_200, 800));
+    expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.moreSizes })).toBeTruthy();
+    // One Metadata section with the privacy line; the simple form has no authorship fields.
+    expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeTruthy();
+    expect(screen.getByText(EXPORT_FLOW_COPY.privacy)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Author and copyright/u })).toBeNull();
     // One file: the footer names it alone and the primary says Export, never the counts.
-    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export');
+    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');
     expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
     const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
     expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));
@@ -2329,7 +2404,7 @@ describe('Export for Web in Essentials', () => {
     expect(screen.queryByRole('list', { name: 'Queued export sizes' })).toBeNull();
     // Nothing is hidden that Export would write, so there is no line to read.
     expect(moreOptions().getAttribute('aria-describedby')).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: 'Scale %' })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })));
 
     await selectValue(user, 'Export format', 'jpeg');
     expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
@@ -2465,3 +2540,14 @@ describe('Export for Web gives every refused control a reason a person can read'
     expect(screen.queryByRole('button', { name: RECEIPT_COPY.clear })).toBeNull();
   });
 });
+
+for (const mode of ['pro', 'essentials'] as const) {
+  it('first export then choosing PNG keeps transparency (' + mode + ')', async () => {
+    useEditorStore.setState({ experienceMode: mode });
+    const user = userEvent.setup({ delay: null });
+    const { onSubmit } = renderExportDialog({ firstExport: true, initialFormat: 'png', initialBackground: 'transparent' });
+    await selectValue(user, 'Export format', 'png');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: mode === 'pro' ? exportSelectedActionLabel(1) : 'Export Image' }));
+    expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.background).toBe('transparent');
+  });
+}

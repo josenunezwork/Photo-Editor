@@ -249,7 +249,7 @@ not mark the document dirty.
 
 ### Three ways to get it
 
-- **Edit ▸ Handoff & Status ▸ Copy Editor Handoff Pack** (palette searches such as
+- **Edit ▸ Share Details ▸ Copy Editor Handoff Pack** (palette searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
@@ -305,15 +305,15 @@ file**.
 
 ### Smaller status copies
 
-When the whole pack is more than you need, three commands in **Edit ▸ Handoff & Status** copy one
+When the whole pack is more than you need, three commands in **Edit ▸ Share Details** copy one
 section each:
 
-- **Edit ▸ Handoff & Status ▸ Copy Document Status** (search `doc stats handoff`) — the active
+- **Edit ▸ Share Details ▸ Copy Document Status** (search `doc stats handoff`) — the active
   document's name, save state, size, zoom, layer structure, and memory estimate, for bug reports
   or handoff notes.
-- **Edit ▸ Handoff & Status ▸ Copy Active Layer Status** (search `active layer status`) — the
+- **Edit ▸ Share Details ▸ Copy Active Layer Status** (search `active layer status`) — the
   selected layer's type, state, geometry, opacity and blend mode, and stack details.
-- **Edit ▸ Handoff & Status ▸ Copy Selection Status** (search `selection bounds handoff`) — the
+- **Edit ▸ Share Details ▸ Copy Selection Status** (search `selection bounds handoff`) — the
   active selection's canvas size, bounds, feather radius, and weighted coverage (see
   [Selections](selections.md)).
 

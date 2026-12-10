@@ -53,7 +53,7 @@ export async function readCodexWeeklyUsage(signal: AbortSignal, executable = COD
 }
 
 export function codexQuotaRefusal(error: unknown): 'billing' | 'usage' | null {
-  if (!(error instanceof GeneralImageModelTurnError) || error.refusalCause !== 'provider-rate-limited') return null;
+  if (!(error instanceof GeneralImageModelTurnError) || (error.refusalCause !== 'provider-rate-limited' && error.refusalCause !== 'provider-quota')) return null;
   return /(?:^|:)402$/.test(error.detail ?? '') ? 'billing' : 'usage';
 }
 

@@ -12,6 +12,7 @@ vi.mock('@/ui/primitives', () => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => canvasActionsMock.current,
+  useCanvasActionsView: () => canvasActionsMock.current,
 }));
 vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,
@@ -22,24 +23,31 @@ import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
+  askAreaHintText,
   toolHintText,
 } from '@/lib/shell/toolHints';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, updateLayer } from '@/model/Document';
+import { createTextContent, type Layer } from '@/model/Layer';
+import { toolPressBlockCopy } from '@/ui/canvas/hooks/toolPressBlockCopy';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { publishCanvasPointer } from '@/state/canvasPointerStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { resetAskAreaState, setAskAreaFinding, setAskAreaToolMode, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from '@/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload';
 import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
   canvasActionsMock.current = null;
+  publishCanvasPointer(null);
   useEditorStore.setState({
     activeTool: 'move',
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -60,7 +68,6 @@ afterEach(() => {
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
-    cursor: null,
     document: null,
     dirty: false,
     experienceMode: 'pro',
@@ -179,7 +186,7 @@ describe('StatusBar', () => {
     expectStatusField('Document save state: Saved to disk. Saved to poster.gimpshop on disk', 'Saved to disk');
   });
 
-  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', () => {
+  it('renders Pro dimensions, precision, comparison, memory, layer, picker, cursor, and selection state live', async () => {
     const selection = rasterizeRectangle(
       { x: 1, y: 2, w: 4, h: 2 },
       { antialias: false, height: 10, width: 20 },
@@ -192,7 +199,6 @@ describe('StatusBar', () => {
       canvasSize: { dpr: 2, height: 300, width: 500 },
       compareEffectsEnabled: true,
       compareEffectsSplit: 0.25,
-      cursor: { x: 7, y: 8 },
       document,
       experienceMode: 'pro',
       history,
@@ -206,6 +212,7 @@ describe('StatusBar', () => {
       },
       viewport: { panX: 12, panY: 14, zoom: 0.75 },
     });
+    publishCanvasPointer({ x: 7, y: 8 });
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
@@ -227,10 +234,13 @@ describe('StatusBar', () => {
 
     act(() => {
       useEditorStore.setState({
-        cursor: null,
         history: nextHistory,
         viewport: { panX: 12, panY: 14, zoom: 2 },
       });
+    });
+    await act(async () => {
+      publishCanvasPointer(null);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     });
 
     expect(screen.queryByText(initialMemoryLabel)).toBeNull();
@@ -334,7 +344,7 @@ describe('StatusBar', () => {
     expect(screen.queryByText('Editing pixels for Background')).toBeNull();
   });
 
-  // The `Target: Quick Mask` field above is gated at 1440 px, and quick mask
+  // The `Target: Quick Mask` field above is gated at 1536 px, and quick mask
   // replaces the marching ants with a tint. Below that width the Hint — visible
   // from 1024 px — was the only sentence about the current tool, and it said the
   // stroke paints pixels.
@@ -361,6 +371,131 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: { type: document.layers[0]!.type, locked: document.layers[0]!.locked, vector: Boolean(document.layers[0]!.vector) }, editingMask: false, hasDocument: true, hasSelection: false }));
+  });
+
+  describe('while Ask marks the photo', () => {
+    const MOVE_HINT = 'Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.';
+    const POINT_HINT = 'Tool hint: ' + askAreaHintText('point');
+    // jsdom reports a non-Mac platform, so the take-away key is spelled by the same helper the bar uses.
+    const BRUSH_HINT = 'Tool hint: ' + askAreaHintText('brush');
+
+    afterEach(() => {
+      act(() => {
+        setAskAreaFinding(false);
+        setAskAreaToolMode('idle');
+        resetAskAreaState();
+      });
+      useAgentWorkspaceStore.setState({ open: false, retained: false });
+    });
+
+    it.each(['pro', 'essentials'] as const)('in %s, Point and Brush take the Hint field and Esc (idle) gives it back', async (experienceMode) => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      expectStatusField(MOVE_HINT);
+
+      act(() => setAskAreaToolMode('point'));
+      expect(await screen.findByText(POINT_HINT)).toBeTruthy();
+      expect(screen.queryByText(MOVE_HINT)).toBeNull();
+
+      act(() => setAskAreaToolMode('brush'));
+      expectStatusField(BRUSH_HINT);
+
+      act(() => setAskAreaToolMode('idle'));
+      expectStatusField(MOVE_HINT);
+    });
+
+    it('says finding, not a download, while a Point click is looked up with the finder on this device', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      act(() => setAskAreaToolMode('point'));
+      await screen.findByText(POINT_HINT);
+
+      act(() => setAskAreaFinding(true));
+      expectStatusField('Tool hint: ' + askAreaHintText('point', { finder: 'finding' }));
+      expect(screen.queryByText(/getting the object finder ready/i)).toBeNull();
+      act(() => setAskAreaFinding(false));
+      expectStatusField(POINT_HINT);
+    });
+
+    it('follows the download store alone: a download that starts and ends without an area change', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      act(() => setAskAreaToolMode('brush'));
+      await screen.findByText(BRUSH_HINT);
+
+      const token = {};
+      act(() => noteAskAreaSelectorProgress(token, { loaded: 10, total: 100 }, () => undefined));
+      expectStatusField('Tool hint: ' + askAreaHintText('brush', { finder: 'downloading' }));
+      act(() => endAskAreaSelectorDownload(token));
+      expectStatusField(BRUSH_HINT);
+    });
+
+    it('offers the take-away drag in Brush only once this photo has a marked area', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      act(() => setAskAreaToolMode('brush'));
+      await screen.findByText(BRUSH_HINT);
+
+      act(() => setAskMarkedArea({ documentId: document.id, revision: document.revision, width: 20, height: 10 }, new Float32Array(200).fill(1)));
+      expectStatusField('Tool hint: ' + askAreaHintText('brush', { hasMark: true }));
+    });
+
+    it('marks the Ask hint with the accent dot and gives the tool hint back once Ask is closed', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      const { container } = render(<StatusBar />);
+      expect(container.querySelector('[data-ask-area-hint-dot]')).toBeNull();
+      act(() => setAskAreaToolMode('point'));
+      await screen.findByText(POINT_HINT);
+      expect(container.querySelector('[data-ask-area-hint-dot]')).not.toBeNull();
+
+      // Closing Ask unmounts its shell, which never resets the leftover mode; the bar must not keep claiming it.
+      act(() => useAgentWorkspaceStore.setState({ open: false, retained: false }));
+      expectStatusField(MOVE_HINT);
+      expect(container.querySelector('[data-ask-area-hint-dot]')).toBeNull();
+    });
+
+    it('takes the place of every active tool hint, not a field beside it', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      const fieldsBefore = screen.getByRole('contentinfo').children.length;
+
+      act(() => setAskAreaToolMode('point'));
+      await screen.findByText(POINT_HINT);
+      expect(screen.queryByText(/Drag to paint pixels/)).toBeNull();
+      expect(screen.getByRole('contentinfo').children.length).toBe(fieldsBefore);
+    });
+  });
+
+  // The hint used to promise "Drag to paint pixels" over a layer the press
+  // refuses. It now says the same reason the canvas cursor shows.
+  it.each([
+    ['a hidden layer', 'brush', (layer: Layer) => ({ ...layer, visible: false }), null, toolPressBlockCopy.hidden],
+    ['a text layer', 'brush', (layer: Layer) => ({ ...layer, text: createTextContent(20, 10) }), null, toolPressBlockCopy.text],
+    ['a layer mask', 'smudge', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+    ['a layer mask', 'heal', (layer: Layer) => ({ ...layer, hasMask: true }), 'mask', toolPressBlockCopy.mask],
+  ] as const)('over %s the %s hint says why the press is refused', (_name, activeTool, change, target, reason) => {
+    const base = createBlankDocument(20, 10, 'Refusal', 300);
+    const document = updateLayer(base, base.activeLayerId!, change);
+    useEditorStore.setState({
+      activeTool, document, experienceMode: 'pro', quickMaskActive: false,
+      activeEditTarget: target ? { kind: target, layerId: base.activeLayerId! } : null,
+    });
+    render(<StatusBar />);
+
+    expectStatusField('Tool hint: ' + reason + '.');
+    expect(screen.queryByText(/Drag/)).toBeNull();
   });
 
   // A shape or path layer is `type: 'raster'` with a sidecar, so the hint's
@@ -404,7 +539,8 @@ describe('active layer status width', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(258);
     render(<StatusBar />);
     const spoken = expectStatusField(meta.ariaLabel, width < 258 ? layer.name : meta.label);
-    expect(spoken.parentElement?.title).toBe(meta.tooltip);
+    // The Tooltip already carries the sentence; a native title would show a second one.
+    expect(spoken.parentElement?.hasAttribute('title')).toBe(false);
     expect(spoken.parentElement?.getAttribute('aria-describedby')).toBe(spoken.id);
     expect(spoken.textContent).toBe(meta.ariaLabel);
   });

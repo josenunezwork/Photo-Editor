@@ -24,10 +24,8 @@ const authoringMoney = new Intl.NumberFormat('en-US', { style: 'currency', curre
 const dollars = (micros: number) => authoringMoney.format(micros / 1_000_000);
 
 export const PROJECT_METHODS_COPY = Object.freeze({
-  title: 'Make These Consistent',
+  title: 'Looks',
   description: 'Try a look on a few photos, then apply it to the rest. Nothing changes until you keep it.',
-  launch: 'Make These Consistent',
-  launchHint: 'Bring the selected photos to one consistent look with a saved look.',
   savedTitle: 'Saved Looks',
   noSaved: 'No saved looks yet.',
   staleLook: STALE_PROJECT_LOOK_MESSAGE,
@@ -46,6 +44,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   back: 'Back',
   stepTrailLabel: 'Steps',
   stepTrail: ['Samples', 'Look', 'Check', 'Apply'] as const,
+  stepDone: 'done',
   // Samples
   samplesTitle: 'Choose Samples',
   samplesHelp: 'Pick 3–5 different photos to try the look on first.',
@@ -56,20 +55,24 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleChecking: 'Checking…',
   sampleCheckUnavailable: 'Couldn’t check the original here.',
   sampleNeedsCheck: (reason: string) => `Will need a check. ${reason}`,
+  sampleNeedsCheckShort: 'Needs a check',
+  sampleCheckUnavailableShort: 'Not checked',
+  sampleSharedNeedsCheck: (count: number, reason: string) => `${countNoun(count, 'photo')} will need a check. ${reason}`,
+  sampleNotesLabel: 'Things to know about these photos',
   samplePreviewUnavailable: 'Preview unavailable',
   fewFindableSamples: 'This device found a product in fewer than 3 photos.',
   chooseSample: (title: string) => `Use ${title} as a sample`,
   sampleMinimum: 'Choose at least 3 different photos.',
   sampleMaximum: 'Choose up to 5 photos.',
-  sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen`,
+  sampleCount: (count: number) => `${countNoun(count, 'sample')} chosen.`,
+  sampleChosenOfMinimum: (count: number) => `${count} of 3 chosen.`,
+  sampleSuggestionsDropped: (count: number) => `${countNoun(count, 'suggested photo')} didn’t pass ${count === 1 ? 'its check' : 'their checks'}.`,
   sampleCheckProgress: (checked: number, total: number) => checked === total
     ? `${checked} of ${total} sample checks finished.`
     : `Checking samples on this device… ${checked} of ${total} checked.`,
   sampleSuggestionsProvisional: 'Suggestions may change as checks finish.',
   sampleSuggestionChanged: (previous: string, next: string) => `Suggested “${next}” in place of “${previous}” after checking the originals.`,
   sampleSuggestionsChanged: (count: number) => `Updated ${countNoun(count, 'suggestion')} after checking the originals.`,
-  sampleSuggestionDropped: (title: string, reason: string) => `“${title}” isn’t suggested: ${reason}`,
-  sampleSuggestionsDroppedMore: (count: number) => `${countNoun(count, 'other photo')} also didn’t pass.`,
   sampleTooFewPassed: (count: number) => `Only ${countNoun(count, 'photo')} passed ${count === 1 ? 'its check' : 'their checks'}. Choose ${3 - count === 1 ? 'one more' : `${3 - count} more`}; ${3 - count === 1 ? 'it' : 'they'} will need a check.`,
   sampleSubstituteChecking: 'Checking another photo on this device…',
   sampleSubstitute: (title: string) => `Try “${title}” Instead`,
@@ -91,7 +94,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   detectedLogoMultipleMatches: 'A photo can match more than one logo.',
   detectedLogoMatchOverlap: 'A photo can match more than one logo. The look checks each photo before removing its logo.',
   detectedLogoAlt: (corner: string) => `Detected logo from the ${corner} corner`,
-  logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos',
+  logosNotCheckedTooFew: 'Logos were not checked: fewer than 3 different photos.',
   continue: 'Continue',
   tooFewPhotos: 'Add at least 3 photos to the project to try a look.',
   tooFewInGroup: 'A new look needs 3 sample photos. You can apply a saved look to this group.',
@@ -402,6 +405,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparing: (done: number, total: number) => `Preparing results… ${done} of ${total}`,
   stopRun: 'Stop',
   runStopping: 'Stopping…',
+  runHelpOnPage: 'Results are prepared on this device and wait for you. Progress shows on each photo in the project. No photo changes until you keep it.',
   runIntakeStopped: 'Stopped before preparing results.',
   runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
@@ -657,6 +661,7 @@ export const PROJECT_METHOD_SUBJECT_REASONS = Object.freeze({
   cropped: 'The product is cut off by the edge of the photo.',
   multiple: 'More than one product.',
   busy: 'The background is too busy.',
+  lowContrast: 'The product is too close in tone to its background to separate.',
 });
 
 export interface MethodResultCardMarks {
@@ -743,6 +748,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
+  'low-contrast': PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
   'source-enlargement-required': 'This size and margin would enlarge the product. Choose a smaller size or a larger margin.',
@@ -936,6 +942,10 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   'busy-background': {
     title: 'Background is too busy',
     fix: 'Open in the editor to separate the product from the scene, or select in the project to set aside.',
+  },
+  'low-contrast': {
+    title: 'Product blends into the background',
+    fix: 'The product and background are too similar in tone to separate here. Open in the editor to outline it, or select in the project to set aside.',
   },
   'multiple-products': {
     title: 'More than one product in the photo',

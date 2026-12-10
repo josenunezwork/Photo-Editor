@@ -26,6 +26,8 @@ export function unpackPreparedProjectClassical(
       workingAlpha: unpack(cached.workingAlpha, working.width * working.height),
       hasAlpha: cached.hasAlpha,
       busy: cached.busy,
+      // Only a literal true counts: an older row, or a malformed value, keeps the busy bar.
+      ...(cached.busy && cached.quietBusy === true ? { quietBusy: true as const } : {}),
       evidence: { ...cached.evidence, alpha: unpack(cached.alpha, source.width * source.height) },
     };
   } catch { return undefined; }

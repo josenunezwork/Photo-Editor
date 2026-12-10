@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { contrastSubjectCutout } from './contrastSubjectCutout';
 import { plainBackgroundCutout } from './plainBackgroundCutout';
-import { isBusySceneOrMultiObject, segmentBusySceneSubject } from './busySceneCutout';
+import { isBusySceneOrMultiObject, segmentBusySceneSubject, withoutAttachedSurface } from './busySceneCutout';
 
 function makeCanvas(width = 300, height = 220) {
   const data = new Uint8Array(width * height * 4);
@@ -263,4 +263,36 @@ it('does not treat three matching products as a pair', () => {
   for (const x of [60, 160, 260]) scene.fillDisc(x, 110, 26, 44, [140, 30, 30]);
   expect(isBusySceneOrMultiObject(scene, contrastSubjectCutout(scene))).toBe(true);
   expect(segmentBusySceneSubject(scene)).toMatchObject({ status: 'ambiguous', reason: 'more-than-one-product' });
+});
+
+describe('withoutAttachedSurface', () => {
+  // A 12x8 grid: the clicked object fills columns 2..5, the region it ran onto fills columns 6..9.
+  const w = 12, h = 8;
+  const block = (x0: number, x1: number) => {
+    const m = new Uint8Array(w * h);
+    for (let y = 1; y < h - 1; y += 1) m.fill(1, y * w + x0, y * w + x1);
+    return m;
+  };
+  const object = block(2, 6);
+  const winner = block(2, 10);
+  const objectPixels = object.reduce((sum, v) => sum + v, 0);
+  const gradWithSeam = (seam: number) => {
+    const grad = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y += 1) {
+      grad[y * w + 2] = 30;
+      grad[y * w + 5] = seam;
+    }
+    for (let x = 2; x < 6; x += 1) { grad[w + x] = 30; grad[(h - 2) * w + x] = 30; }
+    return grad;
+  };
+
+  it('drops a surface joined to the object across an edge as strong as its outline (a wall patch beside a shade)', () => {
+    const picked = withoutAttachedSurface(winner, 20, [{ mask: object, pixels: objectPixels, score: 17 }], gradWithSeam(30), w, h);
+    expect(picked).toBe(object);
+  });
+
+  it('keeps the larger outline across a weak seam, or when the smaller outline scores clearly worse', () => {
+    expect(withoutAttachedSurface(winner, 20, [{ mask: object, pixels: objectPixels, score: 17 }], gradWithSeam(4), w, h)).toBe(winner);
+    expect(withoutAttachedSurface(winner, 20, [{ mask: object, pixels: objectPixels, score: 10 }], gradWithSeam(30), w, h)).toBe(winner);
+  });
 });

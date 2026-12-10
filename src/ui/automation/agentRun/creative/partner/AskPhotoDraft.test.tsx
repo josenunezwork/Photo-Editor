@@ -2,11 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -62,14 +62,14 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
-  it('defers before-image work until a first draft exists', async () => {
+  it('reads the before picture once the person starts asking, so the first draft of a session has one to wipe from', async () => {
     const photo = ports();
     const live = creativeAssignmentViewFixtureV1();
-    const checked = await creativeAssignmentCheckedViewFixtureV1();
     const rendered = render(<AskExperience {...props(live, { photo })} />);
+    // A session that never asks never renders the photo for a picture.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
     expect(photo.captureBefore).not.toHaveBeenCalled();
-    rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+    rendered.rerender(<AskExperience {...props(live, { photo, draft: { text: 'warmer', context: null } })} />);
     await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
   });
 
@@ -134,36 +134,67 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(barKeep().disabled).toBe(false);
   });
 
-  it('wipes the before image away once per draft, over a layer that never takes a pointer', async () => {
+  it('wipes the before image away when the first draft lands, on the compositor, over a layer that never takes a pointer', async () => {
     const finish: Array<() => void> = [];
-    const animate = vi.fn(() => { const animation = { onfinish: null as null | (() => void), cancel: vi.fn() }; finish.push(() => animation.onfinish?.()); return animation; });
-    Object.defineProperty(HTMLCanvasElement.prototype, 'animate', { configurable: true, value: animate });
+    const animate = vi.fn(function animate(this: HTMLElement) {
+      const animation = { onfinish: null as null | (() => void), cancel: vi.fn() };
+      finish.push(() => animation.onfinish?.());
+      return animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
     try {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
       const live = creativeAssignmentViewFixtureV1();
-      const rendered = render(<AskExperience {...props(live)} />);
       const photo = ports();
-      rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+      const rendered = render(<AskExperience {...props(live, { photo, draft: { text: 'Make it warmer', context: null } })} />);
+      // The picture is in hand before any draft exists.
       await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
-      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
-      expect(animate).not.toHaveBeenCalled();
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      const arrivals = animate.mock.calls.length;
+      rendered.rerender(<AskExperience {...props(checked, { photo })} />);
+      await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).not.toBeNull());
+      const layer = workspace.querySelector<HTMLElement>('[data-ask-before-layer="wipe"]')!;
+      expect(layer.className).toContain('pointer-events-none');
+      expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
+      // The window slides across the photo while the picture inside slides back by as much: only transforms move.
+      const wipe = (animate.mock.calls.slice(arrivals) as unknown as Array<[Keyframe[], KeyframeAnimationOptions]>)
+        .filter(([frames]) => 'transform' in frames[0]!);
+      expect(wipe[0]).toEqual([[{ transform: 'translateX(0px)' }, { transform: 'translateX(90px)' }], expect.objectContaining({ duration: 400 })]);
+      expect(wipe[1]).toEqual([[{ transform: 'translateX(0px)' }, { transform: 'translateX(-90px)' }], expect.objectContaining({ duration: 400 })]);
+      expect(layer.querySelector('[data-ask-before-seam="true"]')).not.toBeNull();
+      // The window's wipe ends the moment.
+      act(() => finish[animate.mock.calls.findIndex(call => (call as unknown as [Keyframe[]])[0][1]?.transform === 'translateX(90px)')]!());
+      expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
+      // A follow-up that changes the draft on the photo is not an arrival: the bar's value marks it instead.
       const next = { ...checked, currentDraft: { ...checked.currentDraft!, graphDigest: 'next' },
         displayedFrame: { ...checked.displayedFrame!, graphDigest: 'next' } };
       rendered.rerender(<AskExperience {...props(next, { photo })} />);
-      await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).not.toBeNull());
-      const layer = workspace.querySelector<HTMLElement>('[data-ask-before-layer="wipe"]')!;
-      expect(layer).not.toBeNull();
-      expect(layer.className).toContain('pointer-events-none');
-      expect(layer.querySelector('canvas')!.className).toContain('pointer-events-none');
-      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
-      expect(animate.mock.calls[0]).toEqual([[{ clipPath: 'inset(0 0 0 0)' }, { clipPath: 'inset(0 0 0 100%)' }], expect.objectContaining({ duration: 400 })]);
-      act(() => finish[0]!());
-      expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
-      // The same draft again (for example, restored after an audition) does not wipe twice.
-      rendered.rerender(<AskExperience {...props(live)} />);
-      rendered.rerender(<AskExperience {...props(next, { photo })} />);
-      await waitFor(() => expect(animate).toHaveBeenCalledTimes(1));
-    } finally { delete (HTMLCanvasElement.prototype as { animate?: unknown }).animate; }
+      expect(workspace.querySelector('[data-ask-before-layer="wipe"]')).toBeNull();
+    } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
+  });
+
+  it('Discard plays the wipe backwards over the draft, then discards once the photo is covered', async () => {
+    const finish: Array<() => void> = [];
+    const animate = vi.fn(() => {
+      const animation = { onfinish: null as null | (() => void), cancel: vi.fn() };
+      finish.push(() => animation.onfinish?.());
+      return animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      const checked = await creativeAssignmentCheckedViewFixtureV1();
+      const onInput = vi.fn();
+      const photo = ports();
+      render(<AskExperience {...props(checked, { onInput, photo })} />);
+      await waitFor(() => expect((within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(within(bar()!).getByRole('button', { name: ASK_COPY.discard }));
+      expect(onInput).not.toHaveBeenCalled();
+      expect(workspace.querySelector('[data-ask-before-layer="unwipe"]')).not.toBeNull();
+      const back = animate.mock.calls.findIndex(call => (call as unknown as [Keyframe[]])[0][0]?.transform === 'translateX(90px)');
+      expect((animate.mock.calls[back] as unknown as [Keyframe[], KeyframeAnimationOptions])[1]).toEqual(expect.objectContaining({ duration: 240 }));
+      act(() => finish[back]!());
+      expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
+    } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
   });
 
   it('does not wipe under reduced motion', async () => {
@@ -307,10 +338,33 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       { id: 'm2', role: 'user', text: 'undo that', requestOrdinal: 2 },
     ];
     const mounted = render(<AskExperience {...props(restoredView, { messages: history })} />);
-    expect(within(bar()!).getByTitle('Warmer, +48 %')).not.toBeNull();
+    // Named by the edits the revived draft holds (the fixture graph), not by an earlier reply.
+    expect(within(bar()!).getByTitle('Warmer, cooler, brighter')).not.toBeNull();
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
     mounted.rerender(<AskExperience {...props({ ...restoredView, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document' }, { messages: history })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
+  });
+
+  it('names a revived draft by its edits, not by the reply to an “Undo that” that drafted the photo back', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const restoredView: CreativeAssignmentViewV1 = {
+      ...checked,
+      reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] },
+    };
+    // Keep “brighter”, draft “warmer”, press “Undo that” (which drafts the photo back), then type “undo”.
+    const history: readonly AskMessage[] = [
+      { id: 'm1', role: 'user', text: 'Make it brighter', reply: 'Brighter, +0.35 EV.', replyDrafted: true, requestOrdinal: 1 },
+      { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 2 },
+      // After a Keep, “Undo that” answers “Back to what you kept.” (j-askundo).
+      { id: 'm3', role: 'user', text: 'Undo that', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept, replyDrafted: true, requestOrdinal: 3 },
+      { id: 'm4', role: 'user', text: 'undo', requestOrdinal: 4 },
+    ];
+    render(<AskExperience {...props(restoredView, { messages: history })} />);
+    const summary = describeCreativeAssignmentGraphSummaryV1(checked.currentDraft!.graph, { maxItems: 4, capitalise: true })!;
+    expect(summary).toBeTruthy();
+    expect(within(bar()!).queryByTitle('Back to what you kept')).toBeNull();
+    expect(within(bar()!).queryByTitle('Back to your photo')).toBeNull();
+    expect(within(bar()!).getByTitle(summary.replace(/[.!?]+$/u, ''))).not.toBeNull();
   });
 
   it('answers a bare "undo" with Ask’s own hint even when Undo is in the command catalog and an engine is available', () => {
@@ -443,4 +497,35 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
   rendered.rerender(<AskDraftBar {...input} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-ask-zero-outside-badge="true"]')).toBeNull();
+});
+
+describe('Ask Keep History name', () => {
+  it('names the step as the bar names the draft, shortened by the bar\'s own shortener, with the whole name kept', () => {
+    expect(askKeepHistoryName('Blurred, 7.2 px.')).toEqual({ label: 'Ask: Blurred, 7.2 px', full: 'Ask: Blurred, 7.2 px' });
+    const long = 'Warmer, +26 %, brighter, +12 %, more contrast, +8 %, sharper, 0.4 px';
+    const named = askKeepHistoryName(long);
+    expect(named.full).toBe(`Ask: ${long}`);
+    expect(named.label.length).toBeLessThan(named.full.length);
+    expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
+  });
+});
+
+it('turns Before off while a Keep settles and back on once it has', () => {
+  const onHoldChange = vi.fn();
+  const input: AskDraftBarProps = {
+    name: 'Brighter', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: true,
+    beforeAvailable: true, holding: false, onHoldChange,
+    keep: { canKeep: false, checking: false, pending: true, samePhoto: false, reason: ASK_COPY.keeping, failure: null, keep: vi.fn() },
+  };
+  const rendered = render(<AskDraftBar {...input} />);
+  const before = () => screen.getByRole('button', { name: ASK_COPY.holdBefore }) as HTMLButtonElement;
+  expect(before().disabled).toBe(true);
+  fireEvent.pointerDown(before(), { button: 0, pointerId: 1 });
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).not.toHaveBeenCalled();
+
+  rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: true, pending: false, reason: null }} />);
+  expect(before().disabled).toBe(false);
+  fireEvent.keyDown(before(), { key: ' ' });
+  expect(onHoldChange).toHaveBeenCalledExactlyOnceWith(true);
 });

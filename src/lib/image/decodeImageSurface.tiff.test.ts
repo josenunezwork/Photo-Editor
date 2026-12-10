@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { decodeImageSurface, isAvif } from './decodeImageSurface';
+import { decodeImageSurface, isAnimatedPng, isAvif } from './decodeImageSurface';
 import { decodeTiff } from './tiffDecoder';
 
 const CORPUS = join(import.meta.dirname, '../../../tests/fixtures/compat');
@@ -28,5 +28,15 @@ describe('isAvif', () => {
     expect(isAvif(new Uint8Array(readFileSync(join(CORPUS, 'avif-alpha.avif'))))).toBe(true);
     expect(isAvif(new Uint8Array(readFileSync(join(CORPUS, 'heic-8bit.heic'))))).toBe(false);
     expect(isAvif(new Uint8Array(readFileSync(join(CORPUS, 'png-rgba8.png'))))).toBe(false);
+  });
+});
+
+describe('isAnimatedPng', () => {
+  it('finds acTL before the first IDAT; a still PNG, a JPEG and a truncated header are not animated', () => {
+    const apng = new Uint8Array(readFileSync(join(CORPUS, 'apng-animated.png')));
+    expect(isAnimatedPng(apng)).toBe(true);
+    expect(isAnimatedPng(new Uint8Array(readFileSync(join(CORPUS, 'png-rgba8.png'))))).toBe(false);
+    expect(isAnimatedPng(new Uint8Array(readFileSync(join(CORPUS, 'jpeg-baseline.jpg'))))).toBe(false);
+    expect(isAnimatedPng(apng.subarray(0, 20))).toBe(false);
   });
 });

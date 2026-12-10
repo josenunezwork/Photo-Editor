@@ -109,7 +109,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3 w-3 text-muted" />}
           </button>
-          {active ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
+          {/* With nothing shown, the empty message below carries the one Clear Filters button. */}
+          {active && shown > 0 ? <button className={PROJECT_TOOLBAR_GHOST} data-project-photo-clear="true" type="button"
             onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
           <p aria-atomic="true" aria-live="polite" className={count ? 'numeric whitespace-nowrap px-1 text-[11px] text-secondary' : 'sr-only'}
             data-project-photo-count="true">
@@ -121,9 +122,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}
+      <ProjectPhotoQuickFilters query={query} onChange={onChange} />
       <div hidden={!expanded} id={disclosureId}>
         <div className="flex flex-wrap items-center gap-2">
-          <ProjectPhotoQuickFilters query={query} onChange={onChange} />
           <button aria-controls={advancedId} aria-expanded={advanced} className={SECONDARY}
             onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
         </div>

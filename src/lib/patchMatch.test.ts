@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { inpaint, mulberry32, type InpaintImage } from './patchMatch';
+import { inpaint, inpaintDetailed, mulberry32, type InpaintImage } from './patchMatch';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): InpaintImage {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -149,5 +149,32 @@ describe('inpaint', () => {
     expect(result.data[i]).toBe(80);
     expect(result.data[i + 1]).toBe(160);
     expect(result.data[i + 2]).toBe(240);
+  });
+
+  it('never copies from excluded source pixels', () => {
+    // Left half red, right half blue; the hole sits on the border. Excluding the red half leaves only blue sources.
+    const img = makeImage(40, 20, x => (x < 20 ? [255, 0, 0, 255] : [0, 0, 255, 255]));
+    const mask = rectMask(40, 20, 17, 8, 6, 4);
+    const exclude = rectMask(40, 20, 0, 0, 20, 20);
+    const { image, validSources } = inpaintDetailed(img, mask, { seed: 3, patchSize: 5, excludeSourceMask: exclude });
+    expect(validSources).toBeGreaterThan(0);
+    for (let y = 8; y < 12; y += 1) {
+      for (let x = 17; x < 23; x += 1) {
+        const i = (y * 40 + x) * 4;
+        expect([image.data[i], image.data[i + 2]]).toEqual([0, 255]);
+      }
+    }
+    // Without the exclusion the red half is copied too.
+    const free = inpaint(img, mask, { seed: 3, patchSize: 5 });
+    expect(free.data[(9 * 40 + 17) * 4]).toBe(255);
+  });
+
+  it('reports no sources when the exclusion leaves none, and keeps the default search unchanged', () => {
+    const img = makeImage(20, 20, (x, y) => [(x * 13) % 256, (y * 7) % 256, ((x + y) * 5) % 256, 255]);
+    const mask = rectMask(20, 20, 8, 8, 3, 3);
+    expect(inpaintDetailed(img, mask, { excludeSourceMask: new Uint8Array(400).fill(1) }).validSources).toBe(0);
+    expect(inpaintDetailed(img, mask, { seed: 5 }).image.data).toEqual(inpaint(img, mask, { seed: 5 }).data);
+    expect(inpaintDetailed(img, mask, { seed: 5, excludeSourceMask: new Uint8Array(400) }).image.data)
+      .toEqual(inpaint(img, mask, { seed: 5 }).data);
   });
 });

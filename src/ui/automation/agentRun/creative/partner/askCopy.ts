@@ -6,9 +6,17 @@ import { describeImageEngineFallback } from '@/lib/automation/agent/creativePart
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
+import type { LayerFromAreaRefusalV1 } from '@/ui/canvas/agent/creativePartnerLayerFromArea';
 
 /** Ask controls are 28 px with an 8 px radius at a fine pointer; touch keeps the 44 px floor. */
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-border bg-panel px-3 py-1 text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+/**
+ * ASKTOUR: a row in More Options. Menu-style (left-aligned, no border until hover) so a list of launchers reads as a
+ * menu, one height, instead of a stack of same-weight buttons; 28 px at a fine pointer, 44 px at a coarse one.
+ */
+export const ASK_MENU_ROW_CLASS = 'focus-ring flex min-h-7 w-full items-center justify-start rounded-[8px] border border-transparent bg-transparent px-2 py-1 text-left text-[12px] leading-4 text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+/** A row's reason or meaning, attached directly under its label. */
+export const ASK_MENU_ROW_NOTE_CLASS = 'px-2 text-[11px] leading-4 text-secondary';
 export const ASK_PRIMARY_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-7 min-w-7 items-center justify-center rounded border border-ask-action bg-ask-action px-3 py-1 text-[12px] font-medium leading-4 text-on-ask-action transition-colors duration-150 hover:bg-ask-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 const formatEngineRequest = (request: string): string => request.trim().replace(/\s+/g, ' ');
@@ -20,18 +28,23 @@ function withArticle(noun: string): string {
 }
 
 export const ASK_COPY = Object.freeze({
+  /** Chip title for engine starters while the image route is open: the engine may finish them without an image call. */
+  starterMayUsePaid: 'May use paid image generation',
+  /** Chip title for starters that always use the image service. */
+  starterUsesPaid: 'Uses paid image generation',
   photoEditsOnly: 'I can help with photo edits.',
-  requestNotApplied: (reason: string) => `That request wasn’t applied. ${reason} Keep keeps the draft you see; try another request to change it.`,
+  requestNotApplied: (reason: string) => `I didn’t apply that. ${reason} The draft you see is still ready to keep; try another request to change it.`,
   previousDraftStillReady: 'I couldn’t show the latest change. Your earlier draft is still on the photo and ready to keep.',
   discarded: 'Discarded',
   engineDisconnected: 'Connect the optional image engine to try this change.',
   enginePromptForRequest: (request: string) => {
     const fallback = describeImageEngineFallback(request);
-    if (fallback) return `${fallback} Nothing is sent until you choose.`;
     const words = formatEngineRequest(request);
+    const next = 'The image engine will take a few minutes, and nothing is sent until you choose.';
+    if (fallback) return `${words ? `“${words}”. ` : ''}${fallback} ${next}`;
     return words
-      ? `The optional image engine can try “${words}”, and nothing is sent until you choose.`
-      : 'The optional image engine can try this change, and nothing is sent until you choose.';
+      ? `The optional image engine can try “${words}”. ${next}`
+      : `The optional image engine can try this change. ${next}`;
   },
   engineOneLineLink: (request: string) => {
     const words = formatEngineRequest(request);
@@ -39,7 +52,7 @@ export const ASK_COPY = Object.freeze({
       ? `Try “${words}” with the image engine…`
       : 'Try this with the image engine…';
   },
-  connectEngine: 'Connect Image Engine…',
+  connectEngine: 'Set Up Image Engine… (needs Docker)',
   onDeviceVersion: (draft: string | null) => draft ? `On-device version: ${draft.charAt(0).toLowerCase()}${draft.slice(1)}` : 'This is the on-device version.',
   extended: 'Extended on this device: the new space is filled from the photo’s own edges. Undo takes it back.',
   extendUnavailable: 'Ask could not extend this photo here. Canvas Size can enlarge it by hand.',
@@ -65,14 +78,18 @@ export const ASK_COPY = Object.freeze({
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Activity', series: 'Series',
   bodyNavigation: 'Ask views', returnToConversation: 'Back to Conversation',
-  selectedArea: 'Selected Area',
+  /** One name for an area however it was marked (selection, Point, Brush, reviewed area): the chip says "This area". */
+  selectedArea: 'This Area',
   keepToSelectedArea: 'Keep It to This Area',
-  wholePhoto: 'This Photo', reviewedArea: 'Reviewed Area', noPhoto: 'No Photo Yet',
+  wholePhoto: 'This Photo', reviewedArea: 'This Area', noPhoto: 'No Photo Yet',
   useWholePhoto: 'Use Whole Photo',
+  /** A request refused with an area marked: never "mark the area" again. The chips after it work in the area. */
+  areaCannot: 'I can’t do that in this area yet. These work here:', areaRefusalStarters: 'Works in this area',
   showPanels: 'Show Panels', hidePanels: 'Hide Panels',
   source: 'Photo', showEditorPanels: 'Show Editor Panels', openAsk: 'Open Ask',
   viewPhoto: 'View Photo', close: 'Close Ask',
   moreOptions: 'More Options',
+  optionGroups: { request: 'This request', reuse: 'Reuse', engine: 'How Ask runs' },
   dropPhoto: 'Open or drop a photo. Ask previews a draft; Keep applies it.',
   starters: 'Starting points', moreMoods: 'More Starting Points',
   firstScreen: 'Say what you’d like, or start here; nothing changes until you choose Keep.',
@@ -121,19 +138,23 @@ export const ASK_COPY = Object.freeze({
   writeRequest: 'Describe a change before sending',
   noSource: 'Open or create a document to preview an edit', openPhoto: 'Open Photo…', createDocument: 'New Canvas',
   noSourceDraft: 'Open a photo, then send these words.',
+  /** The open photo is being read for a request already sent; never said as "no photo". */
+  checkingPhoto: 'Checking this photo…',
+  /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
+  draftKeysHold: 'hold', draftKeysEscape: 'Esc',
   readyToAdmit: 'Send your request to use this photo.',
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
   draftPreview: 'Draft Preview',
-  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking Draft…', readyNext: 'What next?',
+  fullSizeDraft: 'Full-Size Draft', checkingDraft: 'Checking the draft…', readyNext: 'What next?',
   progressiveShown: 'Your draft is showing while it is checked.',
   export: 'Export…', exportPng: 'Export PNG…', exportUnavailable: `Export could not open. Try File → ${EXPORT_IMAGE_COPY.title}.`,
   kept: 'Kept', keptPartial: 'Kept Supported Changes', keptReceipt: 'Kept.', undoKeep: 'Undo',
   keep: 'Keep',
   noDraftToKeep: 'Make a draft first, then keep the result you want.',
   keepPartialDetail: 'Keep applies these edits in one step. Unfinished parts stay listed.',
-  keeping: 'Keeping This Draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
+  keeping: 'Keeping this draft…', keepQueued: 'Keeping this edit. Your next direction is ready.',
   successorBlocked: 'Your next words are saved. Resolve this issue to continue.',
   stop: 'Stop', resume: 'Continue',
   sourceChanged: 'The photo changed. Your words and the earlier direction are retained.',
@@ -180,6 +201,7 @@ export const ASK_COPY = Object.freeze({
   draftMoreParts: (count: number) => `…and ${count.toString()} more`,
   seamLoupe: 'Inspect Edges at 1:1',
   seamLoupeShort: '1:1',
+  seamLoupeTip: 'Zoom 1:1',
   seamLoupeRegion: '1:1 Before and After loupe',
   seamLoupeLoading: 'Finding edges to inspect…',
   seamLoupeEmpty: 'No edge change to inspect.',
@@ -196,7 +218,7 @@ export const ASK_COPY = Object.freeze({
   replyUndone: 'Undone. The photo is back to how it was.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
-  strengthValue: (percent: number) => `${percent.toString()} %`,
+  strengthValue: (percent: number) => `${percent.toString()}%`,
   straightenAngle: 'Straighten Angle',
   straightenLess: 'Less Angle',
   straightenMore: 'More Angle',
@@ -204,7 +226,7 @@ export const ASK_COPY = Object.freeze({
     ? `Draft ${aw.toString()}:${ah.toString()} crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`
     : `Draft crop frame at ${x.toString()}, ${y.toString()} — drag or use Arrow keys to reposition`,
   cropDraftDragHint: 'Drag to reposition crop before Keep',
-  samePhoto: 'Same as your photo: nothing to keep', followUps: 'Next words',
+  samePhoto: 'Your photo is back to how it was. Nothing to keep.', followUps: 'Next words',
 });
 
 export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefusal, string>> = {
@@ -233,6 +255,14 @@ export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Rea
   'finish-draft': { label: 'Finish for Me', description: 'Prepare your best editable result for me to keep.' },
 };
 
+/** Why “lift this” / “duplicate this” was refused before its draft, and what to do instead (ADR 0231). */
+export const ASK_LAYER_FROM_AREA_REFUSAL_COPY: Readonly<Record<LayerFromAreaRefusalV1, string>> = {
+  'photo-layer': 'I can only put an area on its own layer from a plain photo layer at the bottom of Layers; use Flatten Image first, then ask again.',
+  'photo-effects': 'The photo layer has an effect that blurs or sharpens across pixels, so a copied area would not look the same; use Flatten Image first, then ask again.',
+  'clipped-above': 'The layer above the photo is clipped to it, so a new layer in between would change the picture; turn off its clipping or use Flatten Image first.',
+  'see-through-copy': 'This area is partly see-through, so a copy over it would look more solid; ask to lift it instead.',
+};
+
 export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, string>> = {
   'invalid-input': 'Review your request before sending it.',
   unsupported: 'Ask can’t make part of this change yet. Try a starting point.',
@@ -246,17 +276,19 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   'stale-region': 'Review this area again on the current photo.',
   'stale-context': 'The saved context this draft used changed, so the draft was withdrawn. Your words are kept.',
   'ownership-changed': 'Your photo changed. Continue from the photo you see now.',
-  'proof-unavailable': 'The exact draft has not finished checking. Keep is unavailable.',
+  'proof-unavailable': 'The full-size draft is still being checked. Keep is ready when that finishes.',
   capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
   // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
-  cancelled: 'The action was cancelled. Your request is retained.',
-  busy: 'Wait for this step to finish, then try again.',
+  cancelled: 'Cancelled. Your request is saved.',
+  busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
-  'provider-unavailable': 'The selected model is unavailable. Your local request and draft are retained.',
+  'provider-unavailable': 'The model Ask uses isn’t responding. Your request and draft are saved; try again in a moment.',
   'recovery-required': ASK_COPY.recovery,
   'publication-refused': 'This draft could not be kept. Review the current photo before continuing.',
+  'invalid-plan': 'I couldn’t turn this request into an edit I can check. Try saying it another way.',
+  'internal-failure': 'Something went wrong while preparing this edit. Try again.',
 };
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
@@ -293,9 +325,9 @@ export function askStageCopy(view: CreativeAssignmentViewV1): string {
   if (view.sourceStatus === 'unavailable') return ASK_COPY.sourceUnavailable;
   const phases: Readonly<Record<CreativeAssignmentViewV1['execution'], string>> = {
     idle: view.presentation === 'progressive-draft' ? ASK_COPY.draftPreview : view.presentation === 'exact-draft' ? ASK_COPY.fullSizeDraft : ASK_COPY.readyNext,
-    interpreting: 'Understanding Your Request…', proposing: 'Preparing a Direction…', rendering: 'Preparing Your Draft…',
-    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your Choice', 'pause-requested': 'Pausing after this step…',
-    paused: 'Work Paused', stopping: 'Stopping…', stopped: 'Work Stopped',
+    interpreting: 'Reading your request…', proposing: 'Choosing a direction…', rendering: 'Making your draft…',
+    evaluating: ASK_COPY.checkingDraft, 'awaiting-choice': 'Your choice is needed below.', 'pause-requested': 'Pausing after this step…',
+    paused: `Paused. Choose ${ASK_COPY.resume} to carry on.`, stopping: 'Stopping…', stopped: 'Stopped. Ask for another change when you’re ready.',
   };
   return phases[view.execution];
 }
@@ -379,7 +411,7 @@ export function askComposerLabel(continuation: boolean): string {
 }
 
 /** First-request wording; local chips draft on click and engine chips open a send card. */
-export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string }>;
+export type AskStarter = Readonly<{ id: string; label: string; text: string; group?: 'fixes' | 'moods' | 'finishing' | 'background'; property?: CreativeAssignmentPropertyV1; look?: string; paid?: true }>;
 
 /**
  * Requests Ask's own on-device edits serve, word for word. A starter must never lead to a refusal, so the policy test
@@ -401,6 +433,13 @@ export const ASK_STARTERS: readonly AskStarter[] = Object.freeze([
 ]);
 
 const ASK_SET_STARTER_IDS: readonly string[] = ['warmer', 'brighter', 'contrast', 'golden-hour', 'cinematic', 'noir'];
+
+/** A starter whose words end open ("Remove ", "Recolor the product to ") is written into the box, never sent as it stands. */
+export const isOpenEndedStarter = (text: string): boolean => /(?:…|\.\.\.|\s)$/u.test(text)
+  || /\b(?:to|with|of|from|in|on|at|into|for|by|onto|under|over)$/iu.test(text.trim());
+
+/** Marks engine chips so they read apart from on-device ones; the paid badge is separate. */
+export const ASK_ENGINE_GLYPH = '✦';
 
 /**
  * Starting points offered when Ask covers a set of project photos and no single photo. Each one's words compile to
@@ -462,7 +501,7 @@ export const ASK_CROP_FOLLOW_UPS: readonly AskStarter[] = Object.freeze([
 
 /** Requests for the image engine; offered only while it is connected, because the on-device edits cannot serve them. */
 export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'white-background', label: 'White Background', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
+  Object.freeze({ id: 'white-background', label: 'Centered on White', text: 'Put the product on a pure white background, centered, filling most of the frame.' }),
   Object.freeze({ id: 'contact-shadow', label: 'Add a Shadow', text: 'Add a soft, natural contact shadow under the product.' }),
   Object.freeze({ id: 'recolor', label: 'Recolor…', text: 'Recolor the product to ' }),
 ]);
@@ -470,11 +509,11 @@ export const ASK_ENGINE_STARTERS: readonly AskStarter[] = Object.freeze([
 /**
  * Requests only the image service can serve (GIA-ASK decision 3): offered beside the engine's own starters only while
  * the engine is connected and says the image route is available. Each leaves the cursor where the person names the
- * scene or the thing to remove.
+ * thing to remove. Place in a Scene is not offered: scene staging was shelved on 2026-12-02 and a typed scene
+ * request is refused at admission (SCENE_STAGING_COPY).
  */
 export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
-  Object.freeze({ id: 'place-in-scene', label: 'Place in a Scene…', text: 'Place the product in ' }),
-  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ' }),
+  Object.freeze({ id: 'remove', label: 'Remove…', text: 'Remove ', paid: true as const }),
 ]);
 
 /**
@@ -482,11 +521,11 @@ export const ASK_IMAGE_STARTERS: readonly AskStarter[] = Object.freeze([
  * names what is missing and offers no button: nothing here can be started until the cause changes.
  */
 export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
-  'consent-off': 'Place in a Scene and Remove use paid image generation. Turn it on in Preferences.',
-  'consent-declined': 'Place in a Scene and Remove use paid image generation, which your last request turned off. Type a request to allow it again.',
-  'service-unavailable': 'This engine has no image service, so Place in a Scene and Remove are not offered.',
-  'provider-error': 'The image service is refusing requests, so Place in a Scene and Remove are not offered.',
-  'no-headroom': 'The image allowance is too small for Place in a Scene and Remove. Raise it when you send a request.',
+  'consent-off': 'Remove uses paid image generation. Turn it on in Preferences.',
+  'consent-declined': 'Remove uses paid image generation, which your last request turned off. Type a request to allow it again.',
+  'service-unavailable': 'This engine has no image service, so Remove is not offered.',
+  'provider-error': 'The image service is refusing requests, so Remove is not offered.',
+  'no-headroom': 'The image allowance is too small for Remove. Raise it when you send a request.',
   'scope-refused': null,
   unknown: null,
 } as const);
@@ -511,4 +550,55 @@ export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusal
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;
   const editable = result.editableLayers ? ` Its ${countNoun(result.editableLayers, 'editable layer')} would lose editability if flattened.` : '';
   return `This document${count} has ${reason}.${editable}`;
+}
+
+/**
+ * Thread-truth wording: what Ask says, in its own voice, when the on-device edits cannot serve a request. One sentence,
+ * real tool names, and the chips under it say the same thing as controls.
+ */
+export const ASK_THREAD_COPY = Object.freeze({
+  removeCannot: (target: string, engine: boolean) => engine
+    ? `I can’t remove the ${target} on this device. Paint it out with the Healing Brush, or send it to the image engine.`
+    : `I can’t remove the ${target} on this device. Paint it out with the Healing Brush.`,
+  pointCannot: 'I can’t tell which part you mean yet. Point at it on the photo, or start from one of these.',
+  cannot: 'I can’t make that change with on-device edits yet.',
+  healingBrush: 'Healing Brush',
+  point: 'Point',
+  engineAbsentSummary: 'Engine not in this build',
+  showFullReply: 'Show the whole reply',
+});
+
+/**
+ * Head words that name a tone, a colour, a whole-photo quality or a document part rather than an object in the photo: "remove
+ * the shadows" or "delete the layer" is not a Healing Brush job, so those requests get the plain sentence instead.
+ */
+const ASK_REMOVE_NOT_OBJECT_RE = /(?:^|\s)(?:shadows?|highlights?|noise|grain|cast|tint|hue|saturation|contrast|exposure|brightness|darkness|warmth|yellowness|redness|blueness|greenness|blur|haze|fog|vignette|glow|sharpness|skin|layers?|background|backdrop|filters?|effects?|edits?|changes?|looks?|photo|image|colou?rs?|red\s+eyes?)$/iu;
+
+const ASK_REMOVE_VERB_RE = /^(?:please\s+)?(?:can you\s+)?(?:remove|erase|delete|get\s+rid\s+of|take\s+(?:out|away|off)|wipe\s+out|clean\s+up)\s+/iu;
+
+/**
+ * The thing a plain removal names ("remove the cable" → "cable"), for Ask's own sentence about it. Null for anything that
+ * is not one short removal, so the generic sentence is used instead.
+ */
+export function askRemovalTarget(words: string): string | null {
+  const spoken = words.trim().replace(/[.!?]+$/u, '');
+  if (!ASK_REMOVE_VERB_RE.test(spoken) || /[,;]|\b(?:and|then|also|but|while)\b/iu.test(spoken)) return null;
+  const object = spoken.replace(ASK_REMOVE_VERB_RE, '').split(/\s+\b(?:in|from|on|at|near|over|across|behind|above|below)\b/iu, 1)[0] ?? '';
+  const target = object.replace(/^(?:the|a|an|my|that|those|all(?:\s+the)?)\s+/iu, '').trim().toLowerCase();
+  if (!target || /^(?:this|these|it|them)$/u.test(target) || target.split(/\s+/u).length > 4 || !/^[\p{L}\p{N}\s'’-]+$/u.test(target)
+    || ASK_REMOVE_NOT_OBJECT_RE.test(target)) return null;
+  return target;
+}
+
+const ASK_POINTED_OBJECT = '(?:this|these|those|that)(?:\\s+(?:one|ones|thing|things|object|objects|part|parts|bit|spot|spots|area))?';
+
+/**
+ * A request that names its object by pointing ("remove this", "brighten this part") needs the person to point first.
+ * "Make this look expensive" is about the photo, so a bare "this" counts only as the object of a removal or at the end.
+ */
+export function askPointRequest(words: string): boolean {
+  const spoken = words.trim().replace(/[.!?]+$/u, '');
+  return new RegExp(`${ASK_REMOVE_VERB_RE.source}${ASK_POINTED_OBJECT}$`, 'iu').test(spoken)
+    || /\b(?:this|these|those)\s+(?:one|ones|thing|things|object|objects|part|parts|bit|spot|spots)\b/iu.test(spoken)
+    || /\b(?:brighten|darken|blur|sharpen|recolou?r|fix)\s+(?:this|these|those)$/iu.test(spoken);
 }

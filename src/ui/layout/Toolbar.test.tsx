@@ -191,6 +191,22 @@ describe('Toolbar', () => {
     expect(brushTooltip?.textContent).toContain('B');
   });
 
+  it('draws the active fill once, on a mark the rail moves, not on each button', () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar mark'), activeTool: 'brush' });
+    const view = render(<Toolbar />);
+    const mark = view.container.querySelector<HTMLElement>('[data-tool-rail-mark]');
+    expect(mark?.className).toContain('bg-active');
+    expect(mark?.className).toContain('duration-[var(--motion-glide)]');
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    const brush = screen.getByRole('button', { name: 'Brush tool, shortcut B' });
+    expect(brush.getAttribute('aria-pressed')).toBe('true');
+    expect(brush.getAttribute('data-glide-target')).toBe('brush');
+    expect(brush.className.split(' ')).not.toContain('bg-active');
+    expect(brush.className).toContain('text-primary');
+    // The mark lives in the scrolling rail, so it scrolls with the buttons.
+    expect(mark?.parentElement).toBe(brush.closest('[role="toolbar"]'));
+  });
+
   it('reveals an externally selected tool without moving canvas focus or resetting a visible rail position', () => {
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar external target') });
     render(

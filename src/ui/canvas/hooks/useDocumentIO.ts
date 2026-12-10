@@ -4,6 +4,7 @@ import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
+import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
@@ -45,16 +46,18 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { isTiffSignature } from '@/lib/image/openableImageFile';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
   setHubOpenTransitionFrame,
   warmEditorEntry,
 } from '@/lib/shell/hubOpenTransition';
+import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { TextureLimitError, assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, documentTextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -95,7 +98,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, recentAccessFallbackMessage, unsupportedDropMessage } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, recentAccessFallbackMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -140,6 +143,7 @@ import {
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
+import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -157,7 +161,6 @@ import type {
   NewDocumentRequest,
   OpenLibrarySnapshotResult,
   ToastAction,
-  ToastTone,
 } from '@/ui/canvas/CanvasActionsContext';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -185,7 +188,32 @@ class LayeredExportPreflightRefusal extends Error {
 /** File admission can supply its own recovery text before decoding begins. */
 class FileOpenRefusal extends Error {}
 
+/** Multi-file opens pass a collector so every failed file lands in one application notice. */
+interface BatchOpenFileOptions extends OpenImageFileOptions {
+  readonly onOpenFailure?: (error: unknown) => void;
+  /** Receives a file that opened as a smaller copy, so the batch notice can name it. */
+  readonly onOpenedSmallerCopy?: (fileName: string) => void;
+}
+
+/** Reported to a batch collector for a file no open route accepts. */
+class UnsupportedOpenFile extends Error {}
+
+/**
+ * A decode worker that went silent settles with `ImageDecodeStalledError`. Matched by
+ * name: a static import of the decode client would pull it into this boot chunk.
+ */
+function isStalledDecode(error: unknown): error is Error & { readonly fileName: string } {
+  return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
+}
+
+function openFailureReason(error: unknown): OpenFailureReason {
+  if (error instanceof UnsupportedOpenFile) return 'unsupported';
+  if (isStalledDecode(error)) return 'stalled';
+  return error instanceof TextureLimitError ? 'too-large' : 'damaged';
+}
+
 function fileOpenFailure(error: unknown, fallback: string): string {
+  if (isStalledDecode(error)) return IO_COPY.openStalled(error.fileName);
   if (error instanceof PhotoshopSupportUnavailableError) return photoshopSupportCopy.unavailable;
   if (error instanceof TextureLimitError || error instanceof FileOpenRefusal) return error.message;
   return fallback;
@@ -207,7 +235,7 @@ interface OpenProjectRuntimeOptions {
 
 type OpenPublicationEffect = () => void;
 
-interface RepairOpenOptions extends OpenImageFileOptions {
+interface RepairOpenOptions extends BatchOpenFileOptions {
   beforeRepairPublication?: () => Promise<void>;
   repairPublicationStillAllowed?: () => boolean;
   onRepairPublication?: (owner: DocumentTabTransitionOwner) => void;
@@ -220,6 +248,33 @@ interface LifecycleOpenOptions extends RepairOpenOptions {
 
 function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
   (options.deferPublication ?? ((immediate) => immediate()))(effect);
+}
+
+/**
+ * The Photoshop layers of a layered TIFF for File > Open, drop and recents, or `null` to open the flat
+ * image. A non-TIFF costs a 4-byte read and never loads the layer reader. The layers are used only when
+ * the reader keeps them (they composite to the TIFF's first image, no lossy warning, a sound group
+ * chain) and the document and every layer fit `maxTextureSize`, which the flat path would otherwise resize to.
+ */
+async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promise<ParsedPhotoshopDocument | null> {
+  try {
+    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
+    const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+    // The flat path's document name (open.ts `documentNameFromFile`), so both opens title the tab alike.
+    const layered = await readTiffPhotoshopLayersFromFile(file, file.name.replace(/\.[^.]+$/, '') || 'Imported image');
+    if (!layered) return null;
+    // Every layer counts, visible or hidden: the layered open refuses any that exceeds the limit,
+    // where the flat path would have opened the file.
+    const { document, layerAssets, maskAssets } = layered.parsed;
+    if (documentTextureLimitError(document, maxTextureSize)) return null;
+    for (const asset of [...Object.values(layerAssets), ...Object.values(maskAssets)]) {
+      if (textureLimitError(asset, maxTextureSize)) return null;
+    }
+    return layered.parsed;
+  } catch {
+    // An unreadable file (or a failed reader chunk) is the flat path's to report, exactly as before.
+    return null;
+  }
 }
 
 function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]): void {
@@ -264,11 +319,12 @@ export interface DocumentIOPorts {
   readonly isOpenableName: (name: string) => boolean;
   readonly isProjectArchive: (file: Pick<File, 'name' | 'type'>) => boolean;
   readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
-  readonly openImage: (file: File, mode?: FilePickerMode, options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly openProject: (file: File, options?: OpenImageFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
-  readonly openOpenRaster: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly openImage: (file: File, mode?: FilePickerMode, options?: BatchOpenFileOptions) => Promise<boolean | void>;
+  readonly openProject: (file: File, options?: BatchOpenFileOptions, writableHandle?: FileSystemFileHandle) => Promise<boolean | void>;
+  readonly openOpenRaster: (file: File, options?: BatchOpenFileOptions) => Promise<boolean | void>;
+  /** `layeredTiff` is a TIFF's Photoshop layers already read by `readTiffPhotoshopLayersFromFile`. */
+  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions, layeredTiff?: ParsedPhotoshopDocument) => Promise<boolean | void>;
+  readonly showToast: ShowNotification;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly librarySnapshotIdentityMatches: (
     liveDocument: EditorDocument | null,
@@ -296,6 +352,8 @@ export interface DocumentIOPorts {
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
       failureAction?: (error: unknown) => ToastAction | undefined;
+      /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
+      onFailure?: (error: unknown) => void;
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
@@ -397,6 +455,20 @@ export interface DocumentLifecyclePorts {
 }
 
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
+
+/**
+ * A single photo opened from the Hub is shown there at once (`hubOpeningPhotoStore`); multi-file, folder and
+ * project opens keep the Hub's status line. Settle with `settleHubPhotoOpen` in a `finally`.
+ */
+function beginHubPhotoOpen(files: readonly File[]): object | null {
+  const state = useEditorStore.getState();
+  return files.length === 1 && imageImportIntent(state) === 'open' && state.hubOpen ? beginHubOpeningPhoto(files[0]!) : null;
+}
+
+/** A closed Hub means the editor took over: the stage keeps the picture until its first frame. */
+function settleHubPhotoOpen(token: object | null): void {
+  settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen);
+}
 
 function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
@@ -512,6 +584,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         startContext?: 'blank-canvas' | null;
         transitionToken?: DocumentTransitionToken;
         initialSavedSelections?: readonly SavedSelection[];
+        /** What the document was opened from, so a display reset before its first checkpoint can rebuild it. */
+        reopenSource?: ContextReopenSource;
       },
     ) => {
       // A backing handle names a particular opened archive, not merely a tab.
@@ -523,6 +597,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
+      // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
+      if (options?.reopenSource) recordContextReopenSource(nextDocument, options.reopenSource);
     },
     [activeDocumentTabIdRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, setDocument],
   );
@@ -628,6 +704,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             dirty: false,
             savedProjectName: null,
             transitionToken,
+            reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
           });
         } catch (error) {
           publicationFailed = true;
@@ -643,6 +720,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'image');
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
+          if (resized) options.onOpenedSmallerCopy?.(file.name);
           if (warning) {
             showToast(warning, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
@@ -1023,12 +1101,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openPhotoshop = useCallback(
-    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: LifecycleOpenOptions = {}, transitionToken?: DocumentTransitionToken, layeredTiff?: ParsedPhotoshopDocument) => {
       const compositor = compositorRef.current;
 
-      if (!compositor || !isPhotoshopFileCandidate(file)) {
+      // A layered TIFF arrives already read (and composite-checked) by the TIFF layer reader; it keeps
+      // the image recent-file kind its flat open would record.
+      if (!compositor || (!layeredTiff && !isPhotoshopFileCandidate(file))) {
         return;
       }
+      const recentKind: RecentFileKind = layeredTiff ? 'image' : 'project';
 
       const confirmed = await confirmDiscardIfNeeded();
 
@@ -1044,7 +1125,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       const content = await file.arrayBuffer();
       const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
-      const project = photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
+      const project = layeredTiff ?? photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const sourceProvenance = await sourceProvenancePromise;
 
@@ -1126,8 +1207,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const warningDetails = snapshotNotificationDetails(project.warnings);
       deferOpenPublication(options, () => {
         if (options.recordRecent !== false) {
-          rememberRecentFile(file.name, 'project');
-          captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
+          rememberRecentFile(file.name, recentKind);
+          captureRecentAssetRef.current(file.name, recentKind, options.recentCaptureToken);
         }
         if (warningSummary) {
           showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
@@ -1203,6 +1284,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         savedProjectName: null,
         startContext: 'blank-canvas',
         transitionToken,
+        reopenSource: { kind: 'blank', width: safeWidth, height: safeHeight, fill: [fillColor[0], fillColor[1], fillColor[2], fillColor[3]] },
       });
       showInstalledDocumentToast('Created new document', 'success');
     },
@@ -1250,7 +1332,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       : sample.document;
 
-    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken });
+    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
     showInstalledDocumentToast('Opened layered sample project', 'success');
 
     if (hasRemainder) {
@@ -1505,6 +1587,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
       failureAction?: (error: unknown) => ToastAction | undefined;
+      /** A batch open collects the failure for its one summary notice; no per-file notice is shown. */
+      onFailure?: (error: unknown) => void;
       /** A transient automation lease keeps this token through isolation setup. */
       transitionToken?: DocumentTransitionToken;
       /** Runs under the acquired Web Lock/transition before the pending tab is published. */
@@ -1660,7 +1744,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (documentBefore) await hydratePagedDocument(documentBefore);
       if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
-      if (!storageFailure) {
+      if (!storageFailure && options.onFailure) {
+        options.onFailure(error);
+      } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
         const message = fileOpenFailure(error, IO_COPY.openTab);
         if (failureAction) showToast(message, 'error', failureAction);
@@ -1759,6 +1845,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       {
         origin: { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
+        onFailure: options.onOpenFailure,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
         preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
@@ -2103,7 +2190,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   const openProjectInDocumentTab = useCallback(async (
     file: File,
-    options: OpenImageFileOptions = {},
+    options: BatchOpenFileOptions = {},
     writableHandle?: FileSystemFileHandle,
   ): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
@@ -2112,6 +2199,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }, {
       origin: { kind: 'project', name: file.name },
       allowSessionByteCeiling: true,
+      onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
     });
@@ -2131,12 +2219,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return true;
   }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
 
-  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: BatchOpenFileOptions = {}): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
     const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
       await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
       origin: { kind: 'opened-file', name: file.name },
+      onFailure: options.onOpenFailure,
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
@@ -2144,16 +2233,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     return opened;
   }, [openOpenRaster, runAsNewDocumentTab]);
 
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}): Promise<boolean> => {
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}, layeredTiff?: ParsedPhotoshopDocument): Promise<boolean> => {
     const publicationEffects: OpenPublicationEffect[] = [];
-    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
-      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
+    const tabName = layeredTiff ? file.name.replace(/\.[^.]+$/, '') || 'Image' : file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop';
+    const opened = await runAsNewDocumentTab(tabName, async (transitionToken) => {
+      await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken, layeredTiff);
     }, {
       origin: { kind: 'opened-file', name: file.name },
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
       preserveHubOnOpen: options.preserveHubOnOpen,
       failureAction: (error) => error instanceof PhotoshopSupportUnavailableError
-        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options); } }
+        ? { label: photoshopSupportCopy.retry, run: () => { void openPhotoshopInDocumentTab(file, options, layeredTiff); } }
         : undefined,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
@@ -3490,7 +3580,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, []);
 
   const openFileByMode = useCallback(
-    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
+    async (file: File, mode: FilePickerMode, options: BatchOpenFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
       // Every successful same-name open participates in ordering, including a
       // hidden-input/drop open with no File System Access handle. Otherwise a
       // later no-handle B could leave A's old re-grantable capability behind.
@@ -3554,13 +3644,23 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
 
         if (isSupportedImageFile(file)) {
+          // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
+          // reader has (and a document above this GPU's texture limit, which the flat path can resize)
+          // opens the flat first image exactly as before. Placing always takes the flat image.
+          const layeredTiff = mode === 'open' ? await readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0) : null;
+          if (layeredTiff) {
+            const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
+            return createOpenFileResult(opened === true);
+          }
           const opened = await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
           return createOpenFileResult(opened === true);
         }
-        showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+        if (options.onOpenFailure) options.onOpenFailure(new UnsupportedOpenFile(file.name));
+        else showToast(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
         return createOpenFileResult(false);
       } catch (error) {
-        showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
+        if (options.onOpenFailure) options.onOpenFailure(error);
+        else showToast(fileOpenFailure(error, mode === 'place' ? IO_COPY.placeFile(file.name) : IO_COPY.openFile(file.name)), 'error');
         return createOpenFileResult(false);
       } finally {
         // The capture callback, not the presence of a File System Access
@@ -3583,27 +3683,36 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeRecentCaptureTokensRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
+    [activeRecentCaptureTokensRef, compositorRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, showToast],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
   // opening once the residency cap is reached and reports the skipped count as a
   // single toast rather than one error per file. Shared by the folder picker and
   // (in wave 2) the Home dashboard and Project panel.
+  // `failures` seeds the batch with files the caller already refused; the one
+  // summary notice is published here, after the last tab has opened.
   const openFileList = useCallback(async (
     files: File[],
     options: OpenFileListOptions = {},
     handles: readonly (FileSystemFileHandle | null)[] = [],
+    failures: OpenBatchFailure[] = [],
   ): Promise<void> => {
-    const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handles[index] ?? null }] : []);
-
-    if (openable.length === 0) {
-      return;
-    }
+    const openable = files.flatMap((file, index) => {
+      if (isOpenableFile(file)) return [{ file, handle: handles[index] ?? null }];
+      failures.push({ name: file.name, reason: 'unsupported' });
+      return [];
+    });
 
     let skipped = 0;
+    const smallerCopies: string[] = [];
 
     for (const { file, handle } of openable) {
+      const batchOptions: BatchOpenFileOptions = {
+        ...options,
+        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error) }); },
+        onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
+      };
       if (isProjectArchiveFileCandidate(file)) {
         await openFileByMode(file, 'open', options, handle ?? undefined);
         continue;
@@ -3617,11 +3726,16 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         continue;
       }
 
-      await openFileByMode(file, 'open', options, handle ?? undefined);
+      await openFileByMode(file, 'open', batchOptions, handle ?? undefined);
     }
 
+    if (failures.length > 0) {
+      showToast(openBatchFailureMessage(failures, smallerCopies), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+    } else if (smallerCopies.length > 0) {
+      showToast(openBatchFailureMessage([], smallerCopies), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    }
     if (skipped > 0) {
-      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
+      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
   }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
 
@@ -3672,7 +3786,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const picked = await pickOpenFile(OPEN_FILE_ACCEPT_TYPES);
 
         if (picked) {
-          await openFileByMode(picked.file, 'open', {}, picked.handle);
+          const openingPhoto = beginHubPhotoOpen([picked.file]);
+          try {
+            await openFileByMode(picked.file, 'open', {}, picked.handle);
+          } finally {
+            settleHubPhotoOpen(openingPhoto);
+          }
         }
       } catch {
         showToast(IO_COPY.openPickedFile, 'error');
@@ -3743,7 +3862,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // exact place-vs-open behavior. Several photos (or a folder of them) dropped on
   // the open hub become one new project; any other multi-file drop opens a tab
   // per file.
-  const handleCanvasDrop = useCallback(async (
+  const routeCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
@@ -3755,7 +3874,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
     const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
-    let unsupported = 0;
+    const unsupported: OpenBatchFailure[] = [];
     let folderCount = 0;
     let looseCount = 0;
     let scanTruncated = false;
@@ -3778,7 +3897,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const handle = dropHandles[index];
         const fileHandle = handle?.kind === 'file' ? handle : null;
         if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-        else unsupported += 1;
+        else unsupported.push({ name: file.name, reason: 'unsupported' });
       }
     } else if (dropHandles.length === files.length) {
       for (let index = 0; index < files.length; index += 1) {
@@ -3790,7 +3909,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           const file = files[index]!;
           const fileHandle = handle?.kind === 'file' ? handle : null;
           if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported += 1;
+          else unsupported.push({ name: file.name, reason: 'unsupported' });
         }
       }
     } else {
@@ -3805,23 +3924,23 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           if (!file) continue;
           const fileHandle = handle?.kind === 'file' ? handle : null;
           if (isOpenableFile(file)) openable.push({ file, handle: fileHandle });
-          else unsupported += 1;
+          else unsupported.push({ name: file.name, reason: 'unsupported' });
         }
       }
       for (; fileIndex < files.length; fileIndex += 1) {
         looseCount += 1;
         const file = files[fileIndex]!;
         if (isOpenableFile(file)) openable.push({ file, handle: null });
-        else unsupported += 1;
+        else unsupported.push({ name: file.name, reason: 'unsupported' });
       }
     }
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
     if (scanTruncated) {
-      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info');
+      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
     if (hubOpenAtDrop && skippedDirectoriesAtMaxDepth > 0) {
-      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info');
+      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
     }
 
     if (openable.length === 0) {
@@ -3854,12 +3973,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    if (unsupported > 0) {
-      showToast(unsupportedDropMessage(unsupported), 'info');
-    }
+    // Every later route publishes new tabs, so outcomes go to one application
+    // notice (see OPEN_BATCH_NOTICE_POLICY), never to the drop-time document.
     if (hasDirectory && openable.length === 1) {
       const { file, handle } = openable[0]!;
-      await openFileByMode(file, 'open', {}, handle ?? undefined);
+      await openFileList([file], {}, [handle], unsupported);
       return;
     }
     const singleFolderName =
@@ -3873,6 +3991,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');
+      if (unsupported.length > 0) {
+        showToast(openBatchFailureMessage(unsupported), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+      }
       requestDropProject({
         files: photos,
         handles: photoHandles,
@@ -3887,8 +4008,21 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       });
       return;
     }
-    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle));
+    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), unsupported);
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
+
+  // The photo goes up before the handles resolve: that await is the first delay a drop has.
+  const handleCanvasDrop = useCallback(async (
+    files: File[],
+    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  ): Promise<void> => {
+    const openingPhoto = beginHubPhotoOpen(files);
+    try {
+      await routeCanvasDrop(files, handlePromises);
+    } finally {
+      settleHubPhotoOpen(openingPhoto);
+    }
+  }, [routeCanvasDrop]);
 
   const captureLibrarySnapshot = useCallback(async (
     fidelity: SnapshotFidelity,
@@ -4394,10 +4528,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    const unsupported = files.length - openable.length;
-    if (unsupported > 0) showToast(unsupportedDropMessage(unsupported), 'info');
+    const refused: OpenBatchFailure[] = files.filter((file) => !isOpenableFile(file)).map((file) => ({ name: file.name, reason: 'unsupported' }));
 
     if (mode === 'replace-contents') {
+      if (refused.length > 0) showToast(openBatchFailureMessage(refused), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
       const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
       if (blocked) {
         showToast(blocked, 'info');
@@ -4408,8 +4542,20 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       return;
     }
 
-    await openFileByMode(first, mode);
-    if (rest.length > 0) await openFileList(rest);
+    if (files.length === 1) {
+      const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
+      try {
+        await openFileByMode(first, mode);
+      } finally {
+        settleHubPhotoOpen(openingPhoto);
+      }
+      return;
+    }
+    // A multi-file pick reports every refused or failed file in one notice
+    // after the last tab opens. A placed first file keeps its own notice: it
+    // lands on the document that stays active.
+    if (mode === 'place') await openFileByMode(first, mode);
+    await openFileList(mode === 'place' ? rest : openable, {}, [], refused);
   }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents, showToast]);
 
   return {

@@ -67,14 +67,14 @@ it('offers Make These Consistent on corner logos but only Select These on a busy
   expect(onMakeConsistent).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
 });
 
-it('names the dialog Check Set, shows counts as chips and selects everything that stands out from the footer', async () => {
+it('names the dialog Find Outliers, shows counts as chips and selects everything that stands out from the footer', async () => {
   const user = userEvent.setup();
   vi.mocked(checkCatalogue).mockResolvedValue({ checked: 3, different: 2, findings: [
     { kind: 'background', ids: ['a', 'b'] }, { kind: 'dark', ids: ['b'] }] });
   const onSelect = vi.fn();
   render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={onSelect}
     onMakeConsistent={vi.fn()} /></TooltipProvider>);
-  expect(screen.getByRole('dialog', { name: 'Check Set' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Find Outliers' })).toBeTruthy();
   expect((await screen.findByText(COPY.matchChip(1))).textContent).toBe('1 match');
   expect(screen.getByText(COPY.standOutChip(2))).toBeTruthy();
   expect(screen.getByRole('radio', { name: COPY.storefront }).getAttribute('aria-checked')).toBe('true');

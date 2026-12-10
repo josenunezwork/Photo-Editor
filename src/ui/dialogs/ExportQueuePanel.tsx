@@ -10,6 +10,7 @@ import {
 import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
+import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -148,24 +149,33 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
       </div>
       {widthSetLauncher}</>}
       {showDimensions ? <div className="space-y-1">
-        {/* Scale, Long edge, Width and Height share one label column so every field starts at the same edge. */}
+        {/* Long edge is the one visible size field, with the output read-out beside it; Scale, Width
+            and Height sit under one disclosure and share Long edge's label column. */}
         <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
-        <DraftNumberInput
-          disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
-          label={COPY.scale} max={800} min={1} step={0.01}
-          onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
-          value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
-        />
-        {dimensionsAvailable ? <DraftNumberInput
-          disabled={deepColor} disabledTooltip={COPY.deepNative} label={EXPORT_FLOW_COPY.longEdge}
-          max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
-          onCommit={(value) => {
-            if (!deepColor && source.width && source.height) {
-              onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height), repeatLongEdge: Math.round(value) });
-            }
-          }}
-        /> : null}
-          {dimensionsAvailable ? <>
+        {dimensionsAvailable ? <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <DraftNumberInput
+              disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef} label={EXPORT_FLOW_COPY.longEdge}
+              max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={Math.max(dimensions.width!, dimensions.height!)}
+              onCommit={(value) => {
+                if (!deepColor && source.width && source.height) {
+                  onEdit({ type: 'scale', scale: value / Math.max(source.width, source.height), repeatLongEdge: Math.round(value) });
+                }
+              }}
+            />
+          </div>
+          <output aria-label={EXPORT_FLOW_COPY.outputSize} className="numeric shrink-0 text-[11px] text-secondary" data-export-output-size="">
+            {dimensionText(dimensions.width!, dimensions.height!)}
+          </output>
+        </div> : null}
+        {dimensionsAvailable ? <ExportOptionsDisclosure title={EXPORT_FLOW_COPY.moreSizes}>
+          <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
+            <DraftNumberInput
+              disabled={deepColor} disabledTooltip={COPY.deepNative}
+              label={COPY.scale} max={800} min={1} step={0.01}
+              onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
+              value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
+            />
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative} label={COPY.width}
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.width!}
@@ -176,10 +186,18 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
               max={MAX_IMAGE_DATA_DIMENSION} min={1} step={1} value={dimensions.height!}
               onCommit={(value) => { if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleFromHeight(source.height, value) }); }}
             />
-          </> : <>
-            <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.width, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.width} value={COPY.unavailable} />
-            <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.height, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.height} value={COPY.unavailable} />
-          </>}
+          </div>
+        </ExportOptionsDisclosure> : <>
+          {/* No pixel size to show: Scale is the only size that can still be set. */}
+          <DraftNumberInput
+            disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}
+            label={COPY.scale} max={800} min={1} step={0.01}
+            onCommit={(value) => { if (!deepColor) onEdit({ type: 'scale', scale: value / 100 }); }}
+            value={Math.round((activeTarget?.scale ?? 1) * 10_000) / 100}
+          />
+          <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.width, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.width} value={COPY.unavailable} />
+          <NumberInput aria-label={exportUnavailableDimensionLabel(COPY.height, source.unavailableReason)} disabled disabledTooltip={source.unavailableReason} label={COPY.height} value={COPY.unavailable} />
+        </>}
         </div>
       </div> : null}
       {showDimensions ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FLOW_COPY.resampler}</p> : null}

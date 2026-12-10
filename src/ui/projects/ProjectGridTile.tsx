@@ -1,18 +1,23 @@
-import { memo, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { energyView, type EnergyTints } from '@/ui/primitives/energy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
+import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
+import { projectTileEnergyTints } from './projectTileEnergy';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
+import { useProjectReadyDraft } from './useProjectPhotoLookStates';
 
 /**
  * What a tile asks of the project view when a person acts on it. The view hands every tile the same ref and
@@ -96,9 +101,11 @@ export function ProjectGridLookState({ state }: { state: Exclude<ProjectPhotoRes
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', runState = 'none', tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
+  /** While a look run is live, waiting and working replace the look label; once it ends the label returns. */
+  runState?: ProjectRunTileState;
   hideVersion: boolean;
   showProductSlot: boolean;
   tabIndex?: number;
@@ -109,7 +116,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
 
-  return <div className={`relative mt-2 flex min-w-0 items-center gap-1.5 ${showProductSlot ? 'h-10' : 'h-7'}`}
+  return <div className={`relative mt-2 flex min-w-0 items-center gap-1.5 px-1.5 ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
       <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
@@ -124,7 +131,10 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
         {identity}
       </span>
       <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
-        {lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
+        {runState === 'waiting' || runState === 'working' ? <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-run-state={runState}>
+          <span aria-hidden="true" className={'project-tile-run-dot ' + (runState === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={runState} />
+          {PROJECT_GRID_COPY.runStates[runState]}
+        </span> : lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
         {productLabel ? <ProjectGridName className="flex-1 text-secondary" name={photo.title} /> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
@@ -133,12 +143,59 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   </div>;
 }
 
+const TILE_WORKING_ENERGY = energyView('working');
+
+/** The corner word over a run's prepared result, and what it says while the original is held up. */
+export const TILE_DRAFT_COPY = {
+  draft: 'Draft',
+  original: 'Original',
+  holdHint: 'Hold to see the original',
+} as const;
+
+/** A press held this long shows the original under a draft; a shorter one is an ordinary click. */
+const PEEK_HOLD_MS = 220;
+
+/**
+ * The light around a photo while a Look run makes it. Mounted only on working tiles, so a grid of hundreds
+ * animates only the few being made; it sits beside the thumbnail box (which clips) and covers no pixel of it.
+ * The run reports no per-photo fraction, so the light travels (unknown progress).
+ */
+function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId: string; square: boolean; thumbnailHeight: number }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [tints, setTints] = useState<EnergyTints | null>(null);
+  useLayoutEffect(() => {
+    // One thumbnail per tile, so the tile's own picture needs no id in the selector.
+    const image = frame.current?.closest('[data-project-doc-tile]')?.querySelector<HTMLImageElement>('img[data-project-doc-thumbnail]') ?? null;
+    setTints(projectTileEnergyTints(image, document.documentElement.dataset.theme === 'light'));
+  }, [photoId]);
+  return <span ref={frame} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 rounded-lg" data-project-run-edge={photoId}
+    style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+    <EnergyEdge view={TILE_WORKING_ENERGY} tints={tints} size="small" ask={false} />
+  </span>;
+}
+
 function ProjectGridTileView({
   host, photo: ref, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
+  const runState = useProjectRunTileState(projectId, ref.id);
+  // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
+  const draft = useProjectReadyDraft(projectId, ref.id, lookState === 'ready' && !preview);
+  // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
+  const sawRun = useRef(false);
+  if (runState === 'waiting' || runState === 'working') sawRun.current = true;
+  const [peeking, setPeeking] = useState(false);
+  const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
+  // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
+  // it clears the flag there and a later keyboard activation is not swallowed.
+  const endHold = (clicks: boolean) => {
+    if (hold.current.timer !== null) window.clearTimeout(hold.current.timer);
+    hold.current.timer = null;
+    if (!clicks) hold.current.engaged = false;
+    setPeeking(false);
+  };
   const accessoryTabIndex = tabStop || detailsOpen ? undefined : -1;
   const isPlaceholder = ref.source.kind === 'placeholder';
   const rating = documentRating(ref);
@@ -158,23 +215,39 @@ function ProjectGridTileView({
       data-project-doc-rating={(rating ?? 0).toString()}
       data-project-doc-flag={flag ?? 'none'}
     >
-      <div className={'relative w-full overflow-hidden rounded-lg bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+      <div className={'relative w-full overflow-hidden rounded-lg bg-panel ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
-          tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
+          tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
+          onPointerDown={event => {
+            hold.current.engaged = false;
+            if (!draft || event.button !== 0) return;
+            hold.current.timer = window.setTimeout(() => { hold.current = { timer: null, engaged: true }; setPeeking(true); }, PEEK_HOLD_MS);
+          }}
+          onPointerUp={() => endHold(true)} onPointerLeave={() => endHold(false)} onPointerCancel={() => endHold(false)}
           onFocus={event => call(actions => actions.focus(ref.id, event.currentTarget))}
           onBlur={event => call(actions => actions.blur(event))}
           onKeyDown={event => call(actions => actions.keyDown(event, ref))}
-          onClick={event => call(actions => actions.activate(ref, event))}
+          onClick={event => {
+            // The click that ends a held peek is not a selection.
+            // A keyboard click (detail 0) is never the end of a hold.
+            const endsPeek = hold.current.engaged && event.detail !== 0;
+            hold.current.engaged = false;
+            if (endsPeek) return;
+            call(actions => actions.activate(ref, event));
+          }}
           onDoubleClick={event => {
             const opener = event.currentTarget;
             if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
           }}>
-          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} />
+          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking} />
         </button>
         {selectionMode ? <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected}
           className="focus-ring absolute left-1.5 top-1.5 z-10 h-4 w-4 accent-accent" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} type="checkbox" /> : null}
+        {draft ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
+          + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge={peeking ? 'original' : 'draft'}>
+          {peeking ? TILE_DRAFT_COPY.original : TILE_DRAFT_COPY.draft}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
@@ -228,11 +301,12 @@ function ProjectGridTileView({
           </span>
         ) : null}
       </div>
+      {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} runState={runState}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"

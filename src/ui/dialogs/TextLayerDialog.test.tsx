@@ -101,7 +101,7 @@ describe('TextLayerDialog', () => {
     const onSubmit = vi.fn();
     const props = createProps({ content: '   ', name: '   ', onSubmit });
     const view = renderDialog(props);
-    let create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    let create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
 
     expect(create.disabled).toBe(true);
     fireEvent.submit(create.closest('form')!);
@@ -112,7 +112,7 @@ describe('TextLayerDialog', () => {
         <TextLayerDialog {...props} content="   " name="Hero title" />
       </TooltipProvider>,
     );
-    create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     fireEvent.submit(create.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -122,7 +122,7 @@ describe('TextLayerDialog', () => {
         <TextLayerDialog {...props} content="Ready copy" name="   " />
       </TooltipProvider>,
     );
-    create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     fireEvent.submit(create.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe('TextLayerDialog', () => {
         <TextLayerDialog {...props} content="Ready copy" name="Hero title" />
       </TooltipProvider>,
     );
-    create = screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
     expect(create.disabled).toBe(false);
     await user.click(create);
 

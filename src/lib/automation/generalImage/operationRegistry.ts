@@ -50,6 +50,11 @@ export interface GeneralImageOperationScene {
   readonly localSkillSegmentation?: true;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   readonly glassPaneCount?: number;
+  /**
+   * The subject box comes from the mid-tone sweep test (a plain darker or tinted sweep the shared light-sweep
+   * cutout refuses), not from a framing matte: studio-shadow is offered, frame and replace-background are not.
+   */
+  readonly midToneSweep?: true;
 }
 
 interface OperationDefinition {
@@ -60,7 +65,7 @@ interface OperationDefinition {
   readonly available: (scene: GeneralImageOperationScene) => boolean;
 }
 
-const hasSubject = (scene: GeneralImageOperationScene) => scene.backdrop !== 'uncertain' && scene.subject !== null;
+const hasSubject = (scene: GeneralImageOperationScene) => scene.backdrop !== 'uncertain' && scene.subject !== null && !scene.midToneSweep;
 const hasLocalMatte = (scene: GeneralImageOperationScene) => scene.localSkills !== undefined
   && !scene.logoReference && (hasSubject(scene) || scene.localSkillSegmentation === true);
 const regionCoordinate = integer(0, GENERAL_IMAGE_REMOVAL_GRID);
@@ -162,6 +167,17 @@ export const GENERAL_IMAGE_OPERATIONS = {
 export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
 export const GENERAL_IMAGE_LAYER_OPERATIONS = {
   ...GENERAL_IMAGE_OPERATIONS,
+  // A LayerProgram composes layers, so the v2 one-operation rule does not apply.
+  'remove-mark': {
+    ...GENERAL_IMAGE_OPERATIONS['remove-mark'],
+    description: 'Remove printed or overlaid marks such as a price sticker, caption or overlay text. Ground where on the mark and supply a tight box enclosing the whole mark (with any faint outline or shadow), normalized on each axis from 0 to 10000. Use one layer per separate mark.',
+  },
+  // The layer source reads only exposureMilliEv; the where matte bounds the change.
+  'masked-tone': {
+    ...GENERAL_IMAGE_OPERATIONS['masked-tone'],
+    parameters: GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'],
+    description: 'Apply editable exposure inside the where matte only. Set exposureMilliEv to the signed change (1000 = one stop brighter, negative darkens).',
+  },
   'match-reference-look': {
     parameters: {},
     measurements: ['tone-direction', 'alpha-preserved'],
@@ -172,14 +188,27 @@ export const GENERAL_IMAGE_LAYER_OPERATIONS = {
   'studio-shadow': {
     parameters: { light: choice('top-front', 'front-left', 'front-right'), strength: number(0.1, 1) },
     measurements: ['effect-present', 'outside-support-exact'],
-    executor: 'device', available: scene => scene.backdrop === 'plain' && scene.subject !== null,
-    description: 'Add a soft contact and drop shadow under a product on a light studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
+    executor: 'device', available: scene => (scene.backdrop === 'plain' || scene.midToneSweep === true) && scene.subject !== null,
+    description: 'Add a soft contact and drop shadow under a product on a plain studio backdrop. Use a pre patch with where={part:"backdrop"} and detail="none". The host finds the product base. Use light="top-front" by default (or "front-left"/"front-right" for directional light) and strength=0.5 for a subtle shadow.',
   },
   'repair-compression': {
     parameters: {},
     measurements: ['compression-artefacts', 'outside-artefact-exact'],
     executor: 'device', available: () => true,
     description: 'Repair JPEG compression artefacts (8×8 blockiness, ringing beside edges, blurred colour edges) without inventing detail. Use for requests to fix compression, JPEG artefacts, blockiness or pixelation, or as a first clean-up before other edits. Use a pre patch on whole-photo with detail="none" and params={}. Pixels with no measured artefact stay exact.',
+  },
+  'repair-glare': {
+    parameters: {},
+    measurements: ['specular-glare', 'outside-glare-exact'],
+    executor: 'device', available: () => true,
+    description: 'Reduce specular glare, hotspots and reflections of light on glossy packaging, glass, metal or plastic. Recovers the surface colour and the print visible under the reflection; white print and white surfaces are not reflections and stay unchanged. Use a pre patch with where on the product part (or whole-photo), detail="none" and params={}. Pixels with no measured reflection stay exact.',
+  },
+  // Offered only on lighting, colour-match or composite wording (see layerProgramOfferedOperations).
+  'harmonize-appearance': {
+    parameters: { mode: choice('wb-and-tone', 'directional-relight'), strength: number(0.1, 1) },
+    measurements: ['scene-cast', 'outside-support-exact'],
+    executor: 'device', available: () => true,
+    description: 'Match a pasted object’s exposure, contrast and colour cast to the scene around it. Use a pre patch with where on that object only (never whole-photo), protect on labels, hardware or people, and detail="none". mode="wb-and-tone" for colour cast and brightness, "directional-relight" when scene light falls from one side; strength 0.75. Not for grounding a cutout on a floor (ground-composite).',
   },
 } as const satisfies Record<string, OperationDefinition>;
 
@@ -471,7 +500,7 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'enabledTypedFamilies', 'glassPaneCount'] });
+    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'enabledTypedFamilies', 'glassPaneCount', 'midToneSweep'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
   const { backdrop, tilt, logoReference, upscale, glassPaneCount } = raw;
@@ -481,7 +510,8 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     || 'markRemoval' in raw && raw.markRemoval !== true
     || 'localSkills' in raw && raw.localSkills !== 'evaluation' && raw.localSkills !== 'qualified'
     || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)
-    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)) return null;
+    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)
+    || 'midToneSweep' in raw && (raw.midToneSweep !== true || backdrop === 'transparent' || raw.subject === null)) return null;
   let enabledTypedFamilies: readonly GeneralImageTypedCoverageFamily[] | undefined;
   if ('enabledTypedFamilies' in raw) {
     const rawFamilies = readDenseDataArray(raw.enabledTypedFamilies, GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.length);
@@ -506,7 +536,8 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}),
     ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}),
     ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}),
-    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
+    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}),
+    ...(raw.midToneSweep === true ? { midToneSweep: true } : {}) };
 }
 
 export function isMeasuredGlassPaneCount(value: unknown): value is number {

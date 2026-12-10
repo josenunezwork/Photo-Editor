@@ -5,6 +5,7 @@ import {
   type StructuralLineProtectionConstraint,
 } from './structuralLineProtection';
 import { paidMarkSourceScope, paidRemovalZone } from './paidMarkFootprint';
+import { workerRefusalBehaviour } from './sources/workerRefusalReasons';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
@@ -29,7 +30,7 @@ import {
 } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, renderSelectiveCrop, retainedFrameTransform, unwarpRetainedFrameMask, warpRetainedFrameMaskOnto } from './framingRaster';
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
-import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
+import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { describeSourceKind, SourceUnavailableError } from './sources/types';
@@ -37,7 +38,7 @@ import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
+import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope } from './matteWriteScope';
 import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -50,6 +51,7 @@ import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './frameExtensionMatte';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
+import { measureSceneGeometry } from './sceneModelAnalysis';
 import { canExecuteNativeRoi, copyNativeRoiPatch, nativeContextPadPx, padPixelRect, previewNativeRoi, retainNativeRoi, type NativeRoiPatch } from './nativeRoiExecution';
 import type {
   AdjustmentNodeValue,
@@ -111,6 +113,20 @@ export class LayerSourceRefusedError extends SourceUnavailableError {
     this.name = 'LayerSourceRefusedError';
     this.layerId = layerId;
   }
+}
+
+/**
+ * A worker refusal for one tile of a tiled request. It judges that tile's slice of the matte, not the region, so the
+ * deterministic refusal table does not apply to it. The error keeps the base name, so its reported text is unchanged.
+ */
+export class TileSourceRefusedError extends SourceUnavailableError {}
+
+/**
+ * How a worker refusal behaves on a re-sent request: `region`, `context`, or null for transient. The closed table lives
+ * in `sources/workerRefusalReasons.ts`, pinned there to the worker's wording.
+ */
+export function deterministicWorkerRefusal(sourceKind: string, reason: string): 'region' | 'context' | null {
+  return workerRefusalBehaviour(sourceKind, reason);
 }
 
 export function isLocalPersonRemovalSource(source: Source): boolean {
@@ -190,6 +206,12 @@ export interface RetainedProgramPatchLayer {
   readonly workingSource: Raster | null;
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
+  /**
+   * The draft's pixels in `roi` right after this layer ran (preview only): the patch as the draft showed it, after
+   * detail transfer, the write limit and `blend`. The removal witness reads it to take a later adjustment's writes
+   * back to what this layer left (layerProgramFlow `removalAloneRaster`).
+   */
+  readonly written?: Raster;
   readonly targetCoverage?: readonly GroundedMarkCoverage[];
   readonly preserveAlpha?: true;
   readonly preserveCoverage?: true;
@@ -399,6 +421,70 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly cacheOnlyRecolorLayerId?: string;
   readonly replaySuffixAfter?: string;
   readonly observeAssetPlacement?: { readonly layerId: string; readonly record: (before: Raster, box: NormRect) => void };
+  /**
+   * The on-device draft of the layer whose image-service call this run makes (the local removal a paid repair
+   * replaces). Display only: just before that call the runner shows the draft once, see `paidWaitDraftFrom`.
+   */
+  readonly paidWaitDraft?: PaidWaitDraft | null;
+  /** Receives the `paidWaitDraft` frame; defaults to `onPartialPreview`. Same fences as a step partial. */
+  readonly onPaidWaitPreview?: LayerProgramPartialListener;
+}
+
+/**
+ * What one layer of an on-device draft wrote: its `written` pixels inside its own write alpha. The frame built from
+ * it is never cached, never retained, never part of the result and never keepable.
+ */
+export interface PaidWaitDraft {
+  readonly layerId: string;
+  readonly section: 'pre' | 'post';
+  readonly patches: readonly Readonly<{ roi: PixelRect; alpha: Uint8Array; written: Raster }>[];
+}
+
+/**
+ * The on-device draft of `layerId` (and of the union `memberLayerIds` a paid call replaces) from a finished preview
+ * execution, or null when that execution kept no preview pixels for it. A graphic print or any layer with no local
+ * draft gives null: nothing is shown in its place.
+ */
+export function paidWaitDraftFrom(
+  execution: LayerProgramExecutionResult | null | undefined,
+  layerId: string,
+  section: 'pre' | 'post',
+  memberLayerIds?: readonly string[],
+): PaidWaitDraft | null {
+  if (!execution || execution.target !== 'preview' || (section === 'post' && execution.reframeFrame)) return null;
+  const ids = new Set(memberLayerIds ?? [layerId]);
+  const patches = execution.retainedPatches.flatMap(patch => patch.section === section && ids.has(patch.layerId) && patch.written
+    ? [{ roi: patch.roi, alpha: patch.alpha, written: patch.written }] : []);
+  return patches.length ? Object.freeze({ layerId, section, patches: Object.freeze(patches) }) : null;
+}
+
+/**
+ * `current` with each draft patch's written pixels inside its write alpha and every permission, or null when the
+ * draft does not fit this grid or changes nothing. Pixels outside the edit area are `current`'s own bytes.
+ */
+function composePaidWaitFrame(
+  current: Raster,
+  draft: PaidWaitDraft,
+  permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
+): Raster | null {
+  const data = current.data.slice();
+  let changed = false;
+  for (const { roi, alpha, written } of draft.patches) {
+    if (written.width !== roi.width || written.height !== roi.height || alpha.length !== roi.width * roi.height
+      || roi.x < 0 || roi.y < 0 || roi.x + roi.width > current.width || roi.y + roi.height > current.height) return null;
+    const allowed = permissions.map(permission => permission && projectWriteScope(permission.alpha, permission.size, current, roi));
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const i = y * roi.width + x;
+      if (!alpha[i] || allowed.some(limit => limit && !limit[i])) continue;
+      const from = i * 4, to = ((y + roi.y) * current.width + x + roi.x) * 4;
+      for (let c = 0; c < 4; c++) {
+        if (data[to + c] === written.data[from + c]) continue;
+        data[to + c] = written.data[from + c]!;
+        changed = true;
+      }
+    }
+  }
+  return changed ? { width: current.width, height: current.height, data } : null;
 }
 
 // ── 3. Layer Identity and Render Cache ─────────────────────────────────────────
@@ -492,6 +578,9 @@ export function computeReframeHash(
     ...(workingGrid ? { workingGrid } : {}),
   });
 }
+
+/** Adjust nodes whose radii `applyAdjustmentNodeToRaster` multiplies by the draft grid's scale (an inline test there, not exported). */
+const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity']);
 
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
@@ -712,6 +801,48 @@ function layerPhotoReframeOutput(
   return layerPhotoReframeUsesWorkingGrid(reframe, source) ? source : preview;
 }
 
+type StraightenSpec = Extract<ReframeSpec, { kind: 'straighten' }>;
+const STRAIGHTEN_TILT_UNMEASURED = 'No tilt could be measured in this photo, so it was not rotated. Give an angle to straighten it.';
+
+/**
+ * The scene tilt the program was admitted with, re-measured from the same working pixels and mapped as
+ * `toOperationScene` maps it: a roll under 0.25 degrees on a measured axis is level (0), no axis is unknown (null).
+ */
+function measureAdmittedSceneTilt(source: Raster): number | null {
+  const { chosenAxis, recommendedRollDegrees } = measureSceneGeometry(source, source, 'plain', null, {}).tilt;
+  if (recommendedRollDegrees !== null && Math.abs(recommendedRollDegrees) >= 0.25) return recommendedRollDegrees;
+  return chosenAxis !== null ? 0 : null;
+}
+
+/**
+ * The contract lets a straighten leave `rotationDegrees` null for the host to fill from the measured tilt. Resolve it
+ * once, from the working pixels, with the sign the saved-method path uses (`rotationDegrees = sceneTilt`), so preview
+ * and native Keep rotate by one angle. With no measurable tilt the reframe refuses rather than rotating by 0.
+ */
+function resolveLayerStraightenAngle(spec: StraightenSpec, stage: Raster): StraightenSpec {
+  if (spec.rotationDegrees !== null) return spec;
+  const tilt = measureAdmittedSceneTilt(stage);
+  if (tilt === null) throw new LayerSourceRefusedError('reframe', 'reframe:straighten', STRAIGHTEN_TILT_UNMEASURED);
+  return Object.freeze({ ...spec, rotationDegrees: tilt });
+}
+
+/** A post patch over the added canvas replaces the padding, which then stays the neutral carrier main always used. */
+function postPatchFillsFrameExtension(program: LayerProgram): boolean {
+  return program.post.some(layer => layer.kind === 'patch'
+    && collectMatteRefs(layer.where).some(ref => 'part' in ref && ref.part === FRAME_EXTENSION_PART));
+}
+
+/**
+ * Resolves the values a reframe leaves to the host from the stage pixels: a null straighten angle from the working
+ * source, and `auto` expansion padding from the photo border when no post patch fills the added canvas.
+ */
+function resolveHostReframe(spec: ReframeSpec, program: LayerProgram, working: Raster, stage: Raster): ReframeSpec {
+  if (spec.kind === 'frame' && spec.expand && spec.padding === 'auto' && !postPatchFillsFrameExtension(program)) {
+    return Object.freeze({ ...spec, padding: estimateBorderRgb(stage) });
+  }
+  return spec.kind === 'straighten' ? resolveLayerStraightenAngle(spec, working) : spec;
+}
+
 function planLayerStraightenFrame(
   source: Size, reframe: Extract<ReframeSpec, { kind: 'straighten' }>, target: RenderTarget, native: Size,
 ): GeneralImageRetainedFrame | null {
@@ -841,7 +972,7 @@ export function planLayerReframeFrame(
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
   if (reframe.kind === 'straighten') {
-    return planLayerStraightenFrame(sourceSize, reframe, target, native);
+    return planLayerStraightenFrame(sourceSize, resolveLayerStraightenAngle(reframe, source), target, native);
   }
   return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
     : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
@@ -992,7 +1123,7 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'straighten') {
-    const frame = planLayerStraightenFrame(sourceSize, reframe, target, native);
+    const frame = planLayerStraightenFrame(sourceSize, resolveLayerStraightenAngle(reframe, source), target, native);
     if (!frame) throw new Error('Could not plan straighten transform for requested dimensions.');
     const { output } = frame.transform;
     const data = renderGeneralImageFrame(source, output, frame.transform, null);
@@ -1339,7 +1470,10 @@ export async function renderNativeLayerRoi(
     }, (source, crop, alpha, band, stage) => runSource(source, crop, alpha, band, stage, signal), nativeCrop, patchBlendDetail(layer));
   } catch (error) {
     signal?.throwIfAborted();
-    if (error instanceof SourceUnavailableError) return null;
+    // A region refusal repeats on the working grid (another crop, another worker job), so the layer refuses here.
+    // A tile's refusal judges only its slice; the working grid sends the whole matte as one crop, so it still runs.
+    if (error instanceof SourceUnavailableError && (error instanceof TileSourceRefusedError
+      || deterministicWorkerRefusal(error.sourceKind, error.message) !== 'region')) return null;
     throw error;
   }
   signal?.throwIfAborted();
@@ -1409,6 +1543,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
     ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
+  // Adjust radii are in native pixels; the preview draws them at working size so Keep matches the draft.
+  const workingRatio = Math.min(atlas.workingSize.width / atlas.nativeSize.width, atlas.workingSize.height / atlas.nativeSize.height);
+  const spatialScale = target === 'preview' && workingRatio > 0 && workingRatio < 1 ? workingRatio : 1;
   const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
@@ -1446,6 +1583,28 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       },
     );
   };
+  // At most one frame per run, only for the image-service layer the draft belongs to; it reads and never writes.
+  let paidWaitShown = false;
+  const emitPaidWaitDraft = (layerId: string, section: 'pre' | 'post', permissions: Parameters<typeof composePaidWaitFrame>[2]) => {
+    const draft = input.paidWaitDraft;
+    const listener = input.onPaidWaitPreview ?? input.onPartialPreview;
+    if (paidWaitShown || !draft || draft.layerId !== layerId || draft.section !== section
+      || target !== 'preview' || !listener || isStale()) return;
+    paidWaitShown = true;
+    const frame = composePaidWaitFrame(current, draft, permissions);
+    if (!frame || (previewInterior && previewInterior.some((inside, i) => inside
+      && !frame.data.subarray(i * 4, i * 4 + 4).every((byte, c) => byte === source.data[i * 4 + c])))) return;
+    const encoded = encodeGeneralImagePixels(frame.width, frame.height, frame.data);
+    if (!encoded) return;
+    // The canvas dims early step indexes; the draft is a finished on-device fill, so it takes the last index
+    // (drawn near-opaque, no ghost of the removed object) and never shares an index with a real step frame.
+    const waitIndex = Math.max(totalPartialSteps, 2);
+    emitFencedPartialPreview(
+      listener,
+      { layerId, steerEpoch: program.steerEpoch, index: waitIndex, total: waitIndex + 1, pixels: encoded },
+      { expectedSize: { width: frame.width, height: frame.height }, productInterior, signal, isSteerEpochCurrent },
+    );
+  };
 
   const runLayerList = async (
     layers: readonly Layer[],
@@ -1453,6 +1612,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     sectionAtlas: PartAtlas,
     permission: LayerProgramRunnerDeps['userPermissionMask'],
     frame: GeneralImageRetainedFrame | null = null,
+    sectionScale = spatialScale,
   ): Promise<boolean> => {
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
@@ -1552,7 +1712,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ...(preserveAlpha ? { preserveAlpha: true as const } : {}),
         ...(preserveCoverage ? { preserveCoverage: true as const } : {}),
       };
-      const scope = paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
+      // A paid zone is its own positive extent; the target's grounding box must not cut it (paidZoneWriteScope).
+      const scope = paidZone ? paidZoneWriteScope(layer, sectionAtlas, [writePermission, permission])
+        : paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
         : extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
@@ -1780,6 +1942,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (structuralConstraint) {
         layerHash += `|structural-lines:${structuralConstraint.strictMarginPx}`;
       }
+      // These four nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
+      // pixels at another scale is another render. Every other key keeps main's string.
+      if (layer.kind === 'adjust' && sectionScale !== 1 && SCALE_READING_NODES.has(layer.node.type)) {
+        layerHash += `|scale:${sectionScale}`;
+      }
 
       if (layer.kind === 'adjust') {
         const maskSize = { width: current.width, height: current.height };
@@ -1874,6 +2041,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeRoi: cached.nativeRoi,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
+            ...(target === 'preview' ? { written: sliceRgbCrop(cached.raster, effectiveMatte.roi) } : {}),
             ...(targetCoverage ? { targetCoverage } : {}),
             ...replayCoverage,
             ...(cached.preserveCoverage ? { preserveCoverage: true as const, preserveAlpha: true as const } : {}),
@@ -1922,7 +2090,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, sectionScale);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -1964,6 +2132,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         changedPixels = countChangedPixels(current, next, roi);
       } else {
+        // The image-service call below takes 20-40 s: show the on-device draft it replaces while it runs.
+        if (generative) emitPaidWaitDraft(layer.id, section, [writePermission, permission]);
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
         let composited: CompositedLayerSource;
         try {
@@ -2027,6 +2197,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeRoi,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
+          ...(target === 'preview' ? { written: sliceRgbCrop(next, effectiveMatte.roi) } : {}),
           ...(targetCoverage ? { targetCoverage } : {}),
           ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
@@ -2112,7 +2283,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
-    const spec = program.reframe;
+    // Values the contract leaves to the host resolve once here, so the cache key, the retained frame and Keep share them.
+    const spec = retained || input.executeReframe ? program.reframe
+      : resolveHostReframe(program.reframe, program, input.workingSource, preReframe);
     const expansion = spec.kind === 'frame' && spec.expand;
     const perspective = spec.kind === 'perspective';
     const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
@@ -2132,7 +2305,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -2146,7 +2319,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
         reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
       } else if (model && !input.executeReframe) {
-        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize, cropMarks);
+        const frame = planLayerReframeFrame(preReframe, spec, null, target, atlas.nativeSize, cropMarks);
         if (!frame?.requestedSize) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.size);
         const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
         retainLayerUpscale(frame, preReframe, raster, model);
@@ -2154,7 +2327,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
-          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize, cropMarks);
+          : applyLayerReframe(preReframe, spec, subjectMatte, target, atlas.nativeSize, cropMarks);
       }
       reframeFrame = reframed.frame;
       if (cacheReframe && !isStale()) {
@@ -2176,7 +2349,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? input.postAtlas(current, target)
       : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid, current) : atlas);
     const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame, current) : input.userPermissionMask;
-    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame))) {
+    // Keep draws post radii on the reframed output at its requested size, so the draft scales by its grid over that.
+    const keepSize = reframeFrame ? reframeFrame.requestedSize ?? reframeFrame.transform.output : null;
+    const postRatio = keepSize ? Math.min(current.width / keepSize.width, current.height / keepSize.height) : workingRatio;
+    const postScale = target === 'preview' && postRatio > 0 && postRatio < 1 ? postRatio : 1;
+    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame, postScale))) {
       return Object.freeze({
         raster: current,
         outputDigest: parentDigest,
@@ -2193,6 +2370,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         retainedAdjustments: Object.freeze(retainedAdjustments),
         aborted: true,
       });
+    }
+  }
+
+  if (previewInterior) {
+    // The draft gets the same rim unmixing over the new ground that Keep applies.
+    const finished = restoreCompositeProduct(source, current, { size: { width: source.width, height: source.height }, alpha: previewInterior });
+    if (finished.data !== current.data) {
+      current = finished;
+      parentDigest = await computeRasterDigest(current);
     }
   }
 

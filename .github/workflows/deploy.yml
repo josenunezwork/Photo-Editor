@@ -24,7 +24,12 @@ jobs:
       # "Tag the verified release" step can push the post-smoke rollback anchor
       # tag. Scoped to this job; every other consumer keeps the read default.
       contents: write
+    # Paused until the owner turns it on (2026-12-08): with the repository
+    # variable HOSTED_AUTO_DEPLOY unset, a green main CI run deploys nothing.
+    # To release one verified commit, set HOSTED_AUTO_DEPLOY=true, re-run that
+    # commit's skipped "Deploy hosted production" run, then unset it again.
     if: >-
+      vars.HOSTED_AUTO_DEPLOY == 'true' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -54,10 +59,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Use Node.js 24
+      - name: Use Node.js 24.20.0
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.20.0
           cache: npm
 
       - name: Install locked dependencies

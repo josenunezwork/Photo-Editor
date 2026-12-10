@@ -56,6 +56,8 @@ export interface EditorCommandRegistryValue {
     commands: readonly EditorCommandSource[],
     options?: EditorCommandRegistrationOptions,
   ) => EditorCommandRegistration;
+  /** Calls `listener` whenever the active command list may have changed (a registration or a release). */
+  subscribe: (listener: () => void) => () => void;
 }
 
 interface EditorCommandRegistryEntry {
@@ -83,12 +85,19 @@ export function EditorCommandRegistryProvider({ children }: { children: ReactNod
   // of mount/unmount ordering.
   const entriesRef = useRef<EditorCommandRegistryEntry[]>([]);
   const nextTokenRef = useRef(0);
+  const listenersRef = useRef(new Set<() => void>());
 
   const value = useMemo<EditorCommandRegistryValue>(() => {
     const activeEntry = (): EditorCommandRegistryEntry | null => entriesRef.current[entriesRef.current.length - 1] ?? null;
 
+    const notify = (): void => {
+      for (const listener of [...listenersRef.current]) listener();
+    };
+
     const release = (token: number): void => {
+      const before = entriesRef.current.length;
       entriesRef.current = entriesRef.current.filter((entry) => entry.token !== token);
+      if (entriesRef.current.length !== before) notify();
     };
 
     return {
@@ -120,8 +129,13 @@ export function EditorCommandRegistryProvider({ children }: { children: ReactNod
           ...entriesRef.current,
           { commands, surfaceScope: options?.surfaceScope ?? 'editor', token },
         ];
+        notify();
 
         return { release: () => release(token) };
+      },
+      subscribe: (listener) => {
+        listenersRef.current.add(listener);
+        return () => { listenersRef.current.delete(listener); };
       },
     };
   }, []);

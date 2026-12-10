@@ -3,7 +3,8 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
-import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageTaskController as createTaskControllerUnderTest } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -20,6 +21,8 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
+/** Marked-area fixtures that plan a whole-photo call answer the whole-photo hold re-ask (ADR draft-paidturns3). */
+const createGeneralImageTaskController: typeof createTaskControllerUnderTest = (...args) => withSimulatedWholePhotoHoldYes(createTaskControllerUnderTest(...args));
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../..', import.meta.url));
 const SRC_ROOT = join(REPO_ROOT, 'src');

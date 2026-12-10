@@ -1,5 +1,5 @@
 import { useDialogFocusRestore } from './useDialogFocusRestore';
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -22,6 +22,8 @@ interface DialogProps {
   description?: ReactNode;
   descriptionClassName?: string;
   dismissable?: boolean;
+  /** Fades and shadows the body's clipped edge(s) while more content lies beyond them. */
+  scrollHint?: boolean;
   /** Actions pinned below the scrolling body, so the primary action is never scrolled out of view. */
   footer?: ReactNode;
   initialFocusRef?: RefObject<HTMLElement>;
@@ -85,7 +87,7 @@ export function useQuietCloseTooltip(open: boolean) {
   };
 }
 
-export function Dialog({
+function DialogSurface({
   children,
   description,
   descriptionClassName,
@@ -99,6 +101,7 @@ export function Dialog({
   returnFocusFallback,
   returnFocusTarget,
   role = 'dialog',
+  scrollHint = false,
   showCloseButton = true,
   surfaceClassName,
   surfaceStyle,
@@ -205,7 +208,10 @@ export function Dialog({
               </Tooltip>
             ) : null}
           </div>
-          <div className={DIALOG_BODY_CLASS}>
+          <div
+            className={scrollHint ? `${DIALOG_BODY_CLASS} dialog-scroll-hint` : DIALOG_BODY_CLASS}
+            data-dialog-scroll-hint={scrollHint ? 'true' : undefined}
+          >
             {description ? (
               <DialogPrimitive.Description
                 className={
@@ -223,3 +229,12 @@ export function Dialog({
     </DialogPrimitive.Root>
   );
 }
+
+/**
+ * Owners keep their dialogs mounted closed (for Radix's exit animation and
+ * focus return) and rebuild the children on every render of their own, so a
+ * closed dialog re-rendered its Radix tree with each canvas, layer or tool
+ * change. While it stays closed it shows nothing, so it skips those renders;
+ * the render that closes it and every render while open still run.
+ */
+export const Dialog = memo(DialogSurface, (previous, next) => !previous.open && !next.open);

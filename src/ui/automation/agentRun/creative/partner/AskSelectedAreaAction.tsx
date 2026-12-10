@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { AskExperienceProps } from './askPresentationTypes';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useActiveAskArea } from './area/askAreaState';
 
 /** Copying the editor selection is one explicit decision, separate from Keep. */
 export function AskSelectedAreaAction({ session, isCurrent, onInput }: {
@@ -10,8 +12,10 @@ export function AskSelectedAreaAction({ session, isCurrent, onInput }: {
   onInput: AskExperienceProps['onInput'];
 }) {
   const [pending, setPending] = useState(false);
+  // A selection Ask already treats as its area shows only the "This area" chip; a second chip would name it twice.
+  const asArea = useActiveAskArea(useDocumentExceptEffectPreview()).hasArea;
   const selection = session.selectedArea?.getView();
-  if (selection?.status !== 'available' || selection.regionId) return null;
+  if (asArea || selection?.status !== 'available' || selection.regionId) return null;
   const accept = async () => {
     if (pending || !isCurrent()) return;
     setPending(true);

@@ -13,6 +13,7 @@ import type { Document } from '@/model/Document';
 import type { PaintCoverageEffect } from '@/model/EditorValueTypes';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
 
 /** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
@@ -160,6 +161,20 @@ export interface LayerResourceBridge {
   ) => import('@/engine/gl/drawableDifference').PendingDrawableDifference | null;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
   /**
+   * The Gradient tool's fill drawn by a shader. `selection` is passed only when the
+   * drawable maps to the document by translation alone. False means nothing was
+   * written and the caller keeps the `applyImage` fill.
+   */
+  applyGradient?: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    spec: import('@/engine/gl/gradientFill').GradientFillSpec,
+    opacity: number,
+    selection: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
+  ) => boolean;
+  /**
    * Dirty-rect image composite: writes only `rect` (drawable pixel space) while
    * sampling the pre-gesture `sourceId` snapshot, so texels outside the rect are
    * never rewritten from an 8-bit buffer. `pixels` holds only the rect
@@ -221,6 +236,8 @@ export interface LayerResourceBridge {
     erase?: boolean,
     blendMode?: BlendMode,
     effect?: PaintCoverageEffect,
+    /** The stroke's selection, when its layer maps to the document by translation alone. */
+    selectionClip?: { readonly selection: Selection; readonly shiftX: number; readonly shiftY: number } | null,
   ) => boolean;
   applyGpuCloneDabs?: (
     layerId: string,

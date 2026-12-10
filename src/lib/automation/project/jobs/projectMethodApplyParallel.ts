@@ -6,8 +6,8 @@ import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
 import {
-  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, ProjectMethodWorkerTimeoutError,
-  runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
+  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, projectMethodWorkerRetryNote, projectMethodWorkerRetryOrdinal,
+  ProjectMethodWorkerTimeoutError, runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
 } from './projectMethodBatchPool';
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
 import { rememberEncodedCandidate } from './projectMethodCandidateCodec';
@@ -16,7 +16,7 @@ import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
 import { methodJobJson, projectMethodTargetCurrent, type readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSourceInput } from './projectMethodSourceReader';
 import { markProjectMethodTiming, measureProjectMethodTiming } from './projectMethodTiming';
-import { projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes';
+import { projectMethodChunkEnd, projectMethodSource, publishProjectMethodInFlight } from './projectMethodTypes';
 import type { AutomationJobFence, AutomationJobRecord } from './types';
 
 const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
@@ -29,6 +29,8 @@ const WORKER_TIMED_OUT_JSON = methodJobJson({ failures: ['execution-time-limit']
  */
 const MAX_CONSECUTIVE_WORKER_FAILURES = 3;
 const STORAGE_HOLD_ACTOR = 'prepared-results-storage';
+/** Retry notes stop this many events short of the job's event limit, so later notes (a storage hold, a resume) still fit. */
+const RETRY_NOTE_EVENT_RESERVE = 50;
 /** The prepared-results limit projectMethodStorage enforces, for all runs together and for one run alone. */
 const PREPARED_RESULTS_LIMIT_BYTES = 4 * 1024 ** 3;
 
@@ -97,7 +99,31 @@ export async function applyProjectMethodItems(input: {
   let hold = null as ProjectMethodStorageHold | null;
   let consecutiveWorkerFailures = 0;
   const workerFailures = new Map<number, unknown>();
+  // Tiles read this to show every photo being made; the finally below removes it however the run ends, and a worker
+  // the window left behind (a retry still starting) cannot publish it again afterwards.
+  const inFlight = new Set<number>();
+  let ended = false;
+  const publishInFlight = () => { if (!ended) publishProjectMethodInFlight(job.id, { nextOrdinal, ordinals: inFlight }); };
   const honorControl = () => honorProjectMethodControl(database, job.id, fence);
+  // Saved so Review shows the retry count after a reload or in another tab. A note that cannot be written (a lost
+  // lease, a full event list) costs only that count, never the run.
+  let retryNoteRoom = database.policy.maxEventsPerJob - RETRY_NOTE_EVENT_RESERVE - job.nextEventSequence;
+  // The pool's own once-per-photo memory is per tab and evicted after 8 jobs, so the job's saved notes decide.
+  let savedNotes: Promise<Set<number>> | undefined;
+  const loadSavedNotes = () => savedNotes ??= database.listEvents(job.id).then(({ events }) => new Set(
+    events.flatMap(event => {
+      const noted = event.payload.type === 'info' ? projectMethodWorkerRetryOrdinal(event.payload.message) : null;
+      return noted === null ? [] : [noted];
+    })), () => new Set<number>());
+  const noteRetry = (ordinal: number) => {
+    void (async () => {
+      const saved = await loadSavedNotes();
+      if (saved.has(ordinal) || retryNoteRoom <= 0) return;
+      saved.add(ordinal);
+      retryNoteRoom--;
+      await database.appendEvent(job.id, fence, { type: 'info', message: projectMethodWorkerRetryNote(ordinal) });
+    })().catch(() => undefined);
+  };
   const accept = async (result: AutomationJobMutationResult) => {
     if (result.status === 'updated') return true;
     if (result.status === 'invalid-transition' && await honorControl()) { stopped = true; return false; }
@@ -120,6 +146,7 @@ export async function applyProjectMethodItems(input: {
     stopped = true;
   };
 
+  publishInFlight();
   try {
     if (await honorControl()) return { stopped: true, markCheckError };
     signal?.throwIfAborted();
@@ -130,7 +157,7 @@ export async function applyProjectMethodItems(input: {
       signal?.throwIfAborted();
       pool.configure({ jobId: job.id, plan: job.plan, markSet: effectiveMarkSet, useBrowserSubject: !scope.offlineOnly,
         reviewDrafts: scope.reviewDrafts,
-        capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start);
+        capabilitySummaries: [...capabilitySessions].map(([id, { setSummary }]) => ({ id, setSummary })) }, start, noteRetry);
       markProjectMethodTiming('prepare.first-progress');
       const runChunk = (from: number, end: number) => runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
         from, end, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
@@ -143,6 +170,7 @@ export async function applyProjectMethodItems(input: {
             failureJson: error instanceof ProjectMethodWorkerTimeoutError ? WORKER_TIMED_OUT_JSON : WORKER_FAILED_JSON };
         },
         async prepare(ordinal) {
+          if (!inFlight.has(ordinal)) { inFlight.add(ordinal); publishInFlight(); }
           const target = scope.targets[ordinal]!;
           if (!projectMethodTargetCurrent(sourceProject, scope, target)) return { kind: 'skip', reason: COPY.staleSource };
           const source = await projectMethodSourceInput(sourceProject!, target.documentRefId, browserWorker.ensureReadPermission).catch(() => null);
@@ -213,6 +241,7 @@ export async function applyProjectMethodItems(input: {
             }
           }
           nextOrdinal = ordinal + 1;
+          inFlight.delete(ordinal); publishInFlight();
           onProgress?.();
           if (markCheckError !== null) return false;
           pool.completePorts(ordinal);
@@ -244,6 +273,8 @@ export async function applyProjectMethodItems(input: {
     if (signal?.aborted && await honorControl()) return { stopped: true, markCheckError };
     throw error;
   } finally {
+    ended = true;
+    publishProjectMethodInFlight(job.id, null);
     pool?.dispose();
     signal?.removeEventListener('abort', stopWorkers);
   }

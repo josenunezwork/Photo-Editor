@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "synthetic": true,
+  "cassettes": [
+    {
+      "name": "accepted-removal",
+      "describes": "clean return: the dark mark is gone, the bowl beside it is untouched",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "alignment-outside-mask-refusal",
+      "describes": "the carrier also erased the bowl outside the mask",
+      "verdict": "refused",
+      "rejectedCheck": "alignment-outside-mask"
+    },
+    {
+      "name": "soft-zone-shadow-tail",
+      "describes": "a shadow tail beside the mark, covered by the soft zone, is cleaned along with the mark",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "invented-detail-refusal",
+      "describes": "the carrier fills the mark with high-contrast specks (invented hardware-like detail)",
+      "verdict": "refused",
+      "rejectedCheck": "hallucination"
+    },
+    {
+      "name": "exterior-residual-refusal",
+      "describes": "the carrier brightened the whole upper exterior while leaving the mask neighbourhood matching",
+      "verdict": "refused",
+      "rejectedCheck": "exterior-residual"
+    },
+    {
+      "name": "pipeline-cable-clean",
+      "describes": "short diagonal lead, fat relight zone, faint contact rim and coarse grain beside it; clean reply",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "pipeline-cable-dark-lift",
+      "describes": "the reply lifts the dark part of the crop by up to 8 levels (live-10 dark-area drift)",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "pipeline-cable-no-trace-brief",
+      "describes": "the finding fallback \"... with no trace of the white cable\" must still name the cable",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "pipeline-cable-reframed",
+      "describes": "the reply is zoomed 12% about its centre (the model reframed the crop)",
+      "verdict": "refused",
+      "rejectedCheck": "alignment-outside-mask"
+    },
+    {
+      "name": "pipeline-two-marks-mask",
+      "describes": "two separate marks: the mask image is sent and is the gate's own geometry",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "pipeline-long-shadow-clean",
+      "describes": "a long lead under low light: the reply also removes its long cast shadow, which the zone must take whole",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    },
+    {
+      "name": "pipeline-cable-hard-mask",
+      "describes": "the default removal path: an isolated lead goes as the tagged hard mask, PNG base and mask out, PNG reply in",
+      "verdict": "accepted",
+      "rejectedCheck": null
+    }
+  ]
+}

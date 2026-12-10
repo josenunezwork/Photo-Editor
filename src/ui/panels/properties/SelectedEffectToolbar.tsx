@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, Trash2 } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceUndoLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
 
 interface SelectedEffectToolbarProps {
   readonly management?: ReactNode;
@@ -17,12 +17,14 @@ interface SelectedEffectToolbarProps {
   readonly onAction: (action: 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength') => void;
   readonly onBack: () => void;
   readonly onReveal: () => void;
+  /** The last effect change, shown as the status line; undo it with Edit › Undo (⌘Z). */
   readonly undoLabel: string | null;
-  readonly onUndo: () => void;
+  /** Ignored: the toolbar's Undo text button is gone (Edit › Undo does the same). */
+  readonly onUndo?: () => void;
   readonly message: string;
 }
 
-export function SelectedEffectToolbar({ management, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, onUndo, message }: SelectedEffectToolbarProps) {
+export function SelectedEffectToolbar({ management, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
   if (!node && !message && !undoLabel) return null;
   const definition = known && node ? getOpDefinition(node.type) : null;
   const label = definition?.label ?? node?.type ?? '';
@@ -59,9 +61,6 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
               </TooltipIconButton>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              <Tooltip content={(node.opacity ?? 1) === 1 ? EFFECT_WORKSPACE_COPY.fullStrength : EFFECT_WORKSPACE_COPY.strengthHelp} side="bottom">
-                <button aria-label={effectWorkspaceActionLabel('strength', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={(node.opacity ?? 1) === 1} onClick={() => { if ((node.opacity ?? 1) !== 1) onAction('strength'); }} type="button">{EFFECT_WORKSPACE_COPY.resetStrength}</button>
-              </Tooltip>
               <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">
                 <button aria-label={effectWorkspaceActionLabel('reset', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
               </Tooltip>
@@ -81,7 +80,6 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
       </> : null}
       {message || undoLabel ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
         <p aria-live="polite" className="min-w-0 flex-1 truncate py-1 text-[11px] leading-4 text-secondary" role="status" title={message || undoLabel || undefined}>{message || undoLabel}</p>
-        {undoLabel ? <button aria-disabled={!undoLabel} aria-label={undoLabel ? effectWorkspaceUndoLabel(undoLabel) : EFFECT_WORKSPACE_COPY.undo} className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (undoLabel) onUndo(); }} type="button"><Undo2 aria-hidden="true" className="h-3.5 w-3.5" />{EFFECT_WORKSPACE_COPY.undo}</button> : null}
       </div> : null}
     </div>
   );

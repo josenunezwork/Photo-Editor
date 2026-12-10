@@ -1,6 +1,7 @@
 import type { PixelRect, Source } from './layerProgramTypes';
 import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 export const PAID_MARK_MAX_PROTECTED_CLIP_RATIO = 0.15;
 
@@ -173,6 +174,12 @@ export const REMOVAL_ZONE_MIN_ANCHOR_PX = 24;
 export const REMOVAL_ZONE_ANCHOR_FRACTION = 0.22;
 /** Below the whole-photo coverage threshold (0.9), so a removal zone never turns a regional call into a whole-photo one. */
 export const REMOVAL_ZONE_MAX_FRAME_FRACTION = 0.8;
+/**
+ * The largest enclosed gap in protection that still belongs to the protected objects, as a share of the frame: about
+ * the speck detector's largest crumb (5% of the long edge across). A crumb on a kept plate is a hole in the plate's
+ * mask; the table seen through a mug handle is a far larger opening and stays outside protection.
+ */
+export const PAID_KEEP_HOLE_FRAME_FRACTION = 0.0035;
 
 export interface RemovalZoneInput {
   /** Full working-frame grid that every mask below shares. */
@@ -200,6 +207,29 @@ export interface RemovalZoneInput {
    * those pixels where they really changed. It stays inside the provider crop and never covers protected pixels.
    */
   readonly relightPer1024Px?: number;
+  /** Largest protection hole filled, as a share of the frame (default PAID_KEEP_HOLE_FRAME_FRACTION; 0 fills none). */
+  readonly keepHoleFrameFraction?: number;
+}
+
+/**
+ * Small gaps fully enclosed by protected pixels (or by them and the photo's edge) that hold none of the target: what
+ * lies on a kept object (a crumb on a plate) is part of what the person kept, though its segmenter mask leaves it out.
+ * A gap holding target pixels (a sticker on a kept bag) is the target's and stays writable. Marks `protect` in place.
+ */
+function protectEnclosedKeepHoles(protect: Uint8Array, seed: Uint8Array, width: number, height: number, maxArea: number): void {
+  if (maxArea < 1) return;
+  const open = new Uint8Array(protect.length);
+  let any = false;
+  for (let i = 0; i < protect.length; i++) {
+    if (protect[i]) any = true;
+    else open[i] = 1;
+  }
+  if (!any) return;
+  const { labels, components } = labelComponents(open, width, height, 4);
+  const holes = new Set(components.filter(c => c.pixels <= maxArea).map(c => c.id));
+  if (!holes.size) return;
+  for (let i = 0; i < seed.length; i++) if (seed[i] && labels[i]) holes.delete(labels[i]!);
+  if (holes.size) for (let i = 0; i < protect.length; i++) if (holes.has(labels[i]!)) protect[i] = 255;
 }
 
 /**
@@ -226,8 +256,8 @@ function erodeSquare(mask: Uint8Array, width: number, height: number, radius: nu
   return Uint8Array.from(grown, (value, i) => mask[i] && !value ? 1 : 0);
 }
 
-/** ROI-local flags: pixels within `radius` (chamfer 3-4 distance) of a nonzero `mask` pixel on the full frame. */
-function chamferReach(mask: Uint8Array, width: number, roi: PixelRect, radius: number): Uint8Array {
+/** ROI-local chamfer 3-4 distance (3 per pixel step) to the nearest nonzero `mask` pixel on the full frame. */
+function chamferDistance(mask: Uint8Array, width: number, roi: PixelRect): Float32Array {
   const w = roi.width, h = roi.height, d = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = mask[(roi.y + y) * width + roi.x + x] ? 0 : 1e9;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -254,7 +284,7 @@ function chamferReach(mask: Uint8Array, width: number, roi: PixelRect, radius: n
     }
     d[i] = v;
   }
-  return Uint8Array.from(d, value => (value <= radius * 3 ? 1 : 0));
+  return d;
 }
 
 /** Builds the paid edit zone so the halo ring and cast shadow outside a tight matte are replaced too. */
@@ -274,9 +304,12 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
   const protect = new Uint8Array(count);
   const zone = new Uint8Array(count);
   let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let i = 0; i < count; i++) if (productCore?.[i] || plaques?.[i] || people?.[i]) protect[i] = 255;
+  protectEnclosedKeepHoles(protect, seed, width, height,
+    Math.floor(Math.max(0, input.keepHoleFrameFraction ?? PAID_KEEP_HOLE_FRAME_FRACTION) * count));
   for (let i = 0; i < count; i++) {
-    if (productCore?.[i] || plaques?.[i] || people?.[i]) protect[i] = 255;
-    else if (grown[i]) {
+    if (protect[i]) continue;
+    if (grown[i]) {
       zone[i] = 255;
       const x = i % width, y = (i - x) / width;
       if (x < minX) minX = x;
@@ -298,13 +331,17 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
     // Round (chamfer) growth, so the band never ends in the straight sides a square kernel draws around a plug or
     // corner; and a margin from crop sides inside the photo, so the zone never stops exactly on the crop line.
     const margin = Math.max(4, Math.round(relightPx / 8));
-    const reach = chamferReach(zone, width, roi, relightPx);
+    const distance = chamferDistance(zone, width, roi);
     for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
       const gx = roi.x + x, gy = roi.y + y, i = gy * width + gx;
-      if (!reach[y * roi.width + x] || protect[i] || zone[i]) continue;
-      const nearInteriorSide = (roi.x > 0 && x < margin) || (roi.y > 0 && y < margin)
-        || (roi.x + roi.width < width && roi.width - 1 - x < margin) || (roi.y + roi.height < height && roi.height - 1 - y < margin);
-      if (!nearInteriorSide) zone[i] = 255;
+      const reach = distance[y * roi.width + x]! / 3;
+      if (reach > relightPx || protect[i] || zone[i]) continue;
+      // Distance to the nearest crop side inside the photo (photo edges do not count). The band may reach no further
+      // than that distance less the margin: near a side its outline follows the zone's own shape inward instead of
+      // being cut along the crop line, so no straight box edge crosses a shadow there (live check 10: the plug's shadow).
+      const side = Math.min(roi.x > 0 ? x : Infinity, roi.y > 0 ? y : Infinity,
+        roi.x + roi.width < width ? roi.width - 1 - x : Infinity, roi.y + roi.height < height ? roi.height - 1 - y : Infinity);
+      if (reach <= side - margin) zone[i] = 255;
     }
   }
   // A regional call stays regional: when the grown zone would cover most of the frame (a large target on a small

@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap } from './geminiImageService';
-import { geminiMaskFreeBrief, geminiRegionalCoreGate, geminiRegionalMaskImageNeeded } from './geminiEditInput';
+import { geminiMaskFreeBrief, geminiRegionalCoreBox, geminiRegionalMaskImageNeeded } from './geminiEditInput';
 import { paidPatchPrompt } from './paidPatchPrompt';
 
 const model = 'gemini-nano-banana-2.1';
-const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
+const catalog = (name: string) => new Response(JSON.stringify({ models: [{ name: `models/${name}` }] }), { status: 200 });
 type Part = { type: string; text?: string; mime_type?: string };
-type Body = { input: Part[]; response_format: { image_size: string; aspect_ratio: string } };
+type Body = { input: Part[]; response_format: { image_size: string; aspect_ratio: string }; generation_config?: Record<string, unknown> };
 
 /** Textured synthetic photo; `mask`, `core` and `protect` are predicates on source pixels. */
 function scene(width: number, height: number, mask: (x: number, y: number) => boolean, core?: (x: number, y: number) => boolean, protect?: (x: number, y: number) => boolean) {
@@ -27,14 +27,15 @@ function scene(width: number, height: number, mask: (x: number, y: number) => bo
   };
 }
 
-async function send(fields: ReturnType<typeof scene>, extra: Partial<GeneralImageServiceRequest> = {}): Promise<{ body: Body | null; error: unknown }> {
+async function send(fields: ReturnType<typeof scene>, extra: Partial<GeneralImageServiceRequest> = {}, editModel: 'gemini-nano-banana-2.1' | 'gemini-nano-banana-3' = model): Promise<{ body: Body | null; error: unknown }> {
   const sent: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
-    if (init?.method !== 'POST') return catalog();
+    if (init?.method !== 'POST') return catalog(editModel);
     sent.push(String(init.body));
     return new Response('{}', { status: 500 });
   });
-  const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto' });
+  const adapter = createGeminiFullFrameImageService({ model: editModel, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, imageSize: 'auto', focusWindow: 'auto',
+    regionalMask: 'envelope' }); // this file pins the envelope's mask gate and carrier; the removal hard mask has its own file
   const imageService = await adapter.status(new AbortController().signal);
   let error: unknown = null;
   await adapter.imageEdit({
@@ -52,38 +53,45 @@ function segmentDistance(x: number, y: number, ax: number, ay: number, bx: numbe
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
-describe('core-only mask-free gate', () => {
+describe('regional mask-free gate', () => {
   // A diagonal cable: thin core, and the zone (core + ~64 px relight band) that fills its box well past 0.6.
   const cable = (x: number, y: number) => segmentDistance(x, y, 620, 420, 690, 490) <= 12;
   const cableZone = (x: number, y: number) => segmentDistance(x, y, 620, 420, 690, 490) <= 76;
 
-  it('the fat zone alone passes the old gate (the defect), the core does not', () => {
+  it('decides on the zone that would be sent; the core only places the location word', () => {
     const w = 400, h = 400, zone = new Uint8Array(w * h * 4), core = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (segmentDistance(x, y, 100, 100, 170, 170) <= 76) zone[(y * w + x) * 4 + 3] = 255;
       if (segmentDistance(x, y, 100, 100, 170, 170) <= 12) core[y * w + x] = 255;
     }
     expect(geminiRegionalMaskImageNeeded('remove', zone, w, h)).toBe(false);
-    expect(geminiRegionalCoreGate('remove', core, null, w, h).maskImageNeeded).toBe(true);
+    expect(geminiRegionalCoreBox(core, w, h)).toEqual(expect.objectContaining({ x: expect.any(Number), width: expect.any(Number) }));
+    expect(geminiRegionalCoreBox(new Uint8Array(w * h), w, h)).toBeNull();
   });
 
-  it('keeps the mask image for a diagonal cable whose relight-fattened zone fills its box', async () => {
+  // Live check 10 (cable photo): the core-only gate sent this box-like zone as the mask image and the carrier reframed or
+  // erased a neighbour on 3 of 4 calls; the mask-free brief was accepted. A blob mask carries no shape the brief lacks.
+  it('sends a diagonal cable mask-free when its relight-fattened zone fills its box, with or without a soft zone', async () => {
     const withCore = await send(scene(1400, 1000, cableZone, cable));
-    expect(images(withCore.body)).toEqual(['image/jpeg', 'image/png']);
-    // No soft zone: the historical zone-only gate (and wire) are unchanged.
+    expect(images(withCore.body)).toEqual(['image/jpeg']);
+    expect(briefOf(withCore.body)).toContain('On the single defect in the centre of Image 1');
     const zoneOnly = await send(scene(1400, 1000, cableZone));
     expect(images(zoneOnly.body)).toEqual(['image/jpeg']);
   });
 
-  it('keeps the mask image when a protected part lies within 24 px of a compact core, and drops it otherwise', async () => {
+  it('keeps the mask image when the zone that would be sent is itself ambiguous (two regions)', async () => {
+    const two = (x: number, y: number) => Math.hypot(x - 600, y - 500) <= 40 || Math.hypot(x - 800, y - 500) <= 40;
+    const { body } = await send(scene(1400, 1000, two, two));
+    expect(images(body)).toEqual(['image/jpeg', 'image/png']);
+  });
+
+  it('a protected part beside a compact zone no longer forces the mask image; the brief keeps neighbours', async () => {
     const blob = (x: number, y: number) => Math.hypot(x - 700, y - 500) <= 40;
     const zone = (x: number, y: number) => Math.hypot(x - 700, y - 500) <= 104;
     const nearPart = (x: number, y: number) => x >= 752 && x < 800 && y >= 480 && y < 520;
     const near = await send(scene(1400, 1000, (x, y) => zone(x, y) && !nearPart(x, y), blob, nearPart));
-    expect(images(near.body)).toEqual(['image/jpeg', 'image/png']);
-    const clear = await send(scene(1400, 1000, zone, blob));
-    expect(images(clear.body)).toEqual(['image/jpeg']);
-    const brief = briefOf(clear.body);
+    expect(images(near.body)).toEqual(['image/jpeg']);
+    const brief = briefOf(near.body);
     expect(brief).toContain('On the single defect in the centre of Image 1, leaving every neighbouring object exactly as it is, remove that defect');
     expect(brief).not.toMatch(/\bx \d+|\d+ px of Image 1|Image 2|mask|\bmarked\b/u);
   });
@@ -124,5 +132,14 @@ describe('aspect-matched 2K regional carrier', () => {
     const { body, error } = await send(scene(2000, 1600, large), { quality: undefined, maxCostMicros: 150_000 });
     expect(body).toBeNull();
     expect(error).toMatchObject({ dispatch: 'notSent', reason: 'allowance-insufficient' });
+  });
+
+  it('on Nano Banana 3 the same large crop reaches 2K on its own 1:1 carrier, without max_output_tokens', async () => {
+    const { body } = await send(scene(2000, 1600, large), { quality: undefined, maxCostMicros: 200_000 }, 'gemini-nano-banana-3');
+    expect(body?.response_format).toEqual(expect.objectContaining({ image_size: '2K', aspect_ratio: '1:1' }));
+    expect(body?.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+    expect(images(body)).toEqual(['image/jpeg']);
+    const small2 = await send(scene(2000, 1600, small), { quality: undefined, maxCostMicros: 200_000 }, 'gemini-nano-banana-3');
+    expect(small2.body?.response_format.image_size).toBe('1K');
   });
 });

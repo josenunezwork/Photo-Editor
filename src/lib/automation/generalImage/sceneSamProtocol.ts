@@ -1,7 +1,15 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes } from './pixels';
 import { parseGeneralImagePixels } from './protocol';
-import { SCENE_MODEL_GRID, type SceneNormalizedBox, type ScenePixelBox, type SceneRawSegmentMask } from './sceneModelTypes';
+import {
+  SCENE_MODEL_GRID,
+  SCENE_POINT_PROMPT_MAX_POINTS,
+  type SceneNormalizedBox,
+  type SceneNormalizedPoint,
+  type ScenePixelBox,
+  type ScenePointPrompt,
+  type SceneRawSegmentMask,
+} from './sceneModelTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from './types';
 
 export type GeneralImageSceneSamRequest =
@@ -18,6 +26,14 @@ export type GeneralImageSceneSamRequest =
       source: GeneralImagePixels;
       sourceSha256: string;
       box: SceneNormalizedBox;
+      label?: string;
+    }>
+  | Readonly<{
+      version: typeof GENERAL_IMAGE_PROTOCOL;
+      kind: 'segment-points';
+      source: GeneralImagePixels;
+      sourceSha256: string;
+      prompt: ScenePointPrompt;
       label?: string;
     }>
   | Readonly<{
@@ -78,6 +94,33 @@ function parseNormalizedBox(value: unknown): SceneNormalizedBox | null {
   return Object.freeze({ left: v.left, top: v.top, right: v.right, bottom: v.bottom });
 }
 
+function parseNormalizedPoint(value: unknown): SceneNormalizedPoint | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [x, y] = value as unknown[];
+  return isSafeInt(x, 0, SCENE_MODEL_GRID) && isSafeInt(y, 0, SCENE_MODEL_GRID) ? Object.freeze([x, y] as const) : null;
+}
+
+/**
+ * Validates an interactive point prompt: whole-number clicks on the `0..SCENE_MODEL_GRID` grid, at most
+ * `SCENE_POINT_PROMPT_MAX_POINTS` clicks in all, and at least one foreground click or a box.
+ */
+export function parseScenePointPrompt(value: unknown): ScenePointPrompt | null {
+  const v = readExactDataRecord(value, { required: ['foreground', 'background'], optional: ['box'] });
+  if (!v || !Array.isArray(v.foreground) || !Array.isArray(v.background)) return null;
+  if (v.foreground.length + v.background.length > SCENE_POINT_PROMPT_MAX_POINTS) return null;
+  const foreground = v.foreground.map(parseNormalizedPoint);
+  const background = v.background.map(parseNormalizedPoint);
+  if (foreground.some(point => point === null) || background.some(point => point === null)) return null;
+  const box = v.box === undefined ? undefined : parseNormalizedBox(v.box);
+  if (box === null) return null;
+  if (foreground.length === 0 && !box) return null;
+  return Object.freeze({
+    foreground: Object.freeze(foreground as SceneNormalizedPoint[]),
+    background: Object.freeze(background as SceneNormalizedPoint[]),
+    ...(box ? { box } : {}),
+  });
+}
+
 function parsePixelBox(value: unknown, maxW: number, maxH: number): ScenePixelBox | null {
   const v = readExactDataRecord(value, { required: ['x', 'y', 'width', 'height'] });
   if (!v) return null;
@@ -116,6 +159,22 @@ export function parseGeneralImageSceneSamRequest(value: unknown): GeneralImageSc
       source,
       sourceSha256: v.sourceSha256,
       box,
+      ...(typeof v.label === 'string' ? { label: v.label } : {}),
+    });
+  }
+  if (kind === 'segment-points') {
+    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256', 'prompt'], optional: ['label'] });
+    if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)) return null;
+    const source = parseGeneralImagePixels(v.source);
+    const prompt = parseScenePointPrompt(v.prompt);
+    if (!source || !prompt) return null;
+    if (v.label !== undefined && (typeof v.label !== 'string' || v.label.length > 160)) return null;
+    return Object.freeze({
+      version: GENERAL_IMAGE_PROTOCOL,
+      kind: 'segment-points' as const,
+      source,
+      sourceSha256: v.sourceSha256,
+      prompt,
       ...(typeof v.label === 'string' ? { label: v.label } : {}),
     });
   }

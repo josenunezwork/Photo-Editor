@@ -79,12 +79,30 @@ export function createCreativePartnerSelectionNeutralCompilerV1(compiler: Creati
     compile(input: CreativeAssignmentCompileInputV1) {
       const selection = liveSelectionOf(input.anchorDocument);
       const compiled = compiler.compile({ ...input, sourceDocument: plain(input.sourceDocument), anchorDocument: plain(input.anchorDocument) });
-      if (compiled.code !== 'compiled' || selection === null) return compiled;
-      // The owned layers are self-contained under a selection: a region's own mask is the area,
-      // so the live selection must not clip it a second time now or after the person deselects.
-      const owned = new Set(compiled.proofStages.map(stage => stage.adjustmentLayerId));
-      const layers = owned.size === 0 ? compiled.document.layers
-        : compiled.document.layers.map(layer => owned.has(layer.id) ? { ...layer, adjustmentSelection: 'ignore' as const } : layer);
+      if (compiled.code !== 'compiled') return compiled;
+      // The owned layers are self-contained: a region's own mask is the area, and a whole-photo edit
+      // is the whole photo. A live selection must not clip them now, after the person deselects, or
+      // after a Keep made with no selection when the person later draws one (a kept transparent
+      // background otherwise showed the old backdrop everywhere outside a new marquee).
+      // Owned means every adjustment layer this compile added: the masked area stages and, on a layered photo, the
+      // whole-photo stage (a kept "warmer" otherwise vanished outside a marquee drawn later).
+      const owned = new Set([...compiled.proofStages.map(stage => stage.adjustmentLayerId),
+        ...compiled.affectedLayerIds.filter(id => compiled.document.layers.some(layer => layer.id === id && layer.type === 'adjustment'))]);
+      // A whole-photo look appended to the photo layer itself, drafted with no live selection, marks only its own new
+      // nodes whole, so a marquee drawn after Keep does not clip them (ADR draft j-askmarquee). The person's own effects
+      // on that layer are untouched, and a look drafted inside a live selection keeps following it (the complement
+      // proof relies on that), even when the layer already carries an earlier kept look.
+      const ownEffects = selection === null ? new Set(compiled.affectedEffectIds) : new Set<string>();
+      const photo = compiled.document.layers[0];
+      const marksPhoto = photo !== undefined && photo.type !== 'adjustment'
+        && photo.effects.some(effect => ownEffects.has(effect.id) && effect.selection !== 'ignore');
+      if (selection === null && owned.size === 0 && !marksPhoto) return compiled;
+      const layers = compiled.document.layers.map((layer, index) => {
+        const marked = index === 0 && marksPhoto
+          ? { ...layer, effects: layer.effects.map(effect => ownEffects.has(effect.id) ? { ...effect, selection: 'ignore' as const } : effect) }
+          : layer;
+        return owned.has(layer.id) ? { ...marked, adjustmentSelection: 'ignore' as const } : marked;
+      });
       return Object.freeze({ ...compiled, document: { ...compiled.document, layers, selection } });
     },
     matchesPreparedGraph(preview, committed, remap) {

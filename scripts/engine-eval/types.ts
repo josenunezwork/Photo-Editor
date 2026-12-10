@@ -362,7 +362,13 @@ export interface RecordedLayerProgramVerdict {
 export interface RecordedLayerProgramTurnCapture {
   readonly turnIndex: number;
   readonly mode: 'plan' | 'repair' | 'diff' | 'final';
+  /** The program the host applied for this turn (after any repair-ladder rewrite). */
   readonly file: string;
+  /**
+   * Plan turns only: the planner's own parsed reply, before the host rebound the turn to what it applied
+   * (`programs/<turn>.reply.json`). Absent on older captures and when the reply could not be written.
+   */
+  readonly replyFile?: string;
 }
 
 export interface RecordedLayerMatteCapture {

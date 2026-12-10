@@ -1,5 +1,4 @@
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadDevOutputs } from './calibrationData';
 import { candidateCheckNeedsSol } from './candidateJudge';
@@ -14,6 +13,7 @@ import { evaluateDevLook, planScoreStages, poolScoreBaselines, PRACTICAL_RUBRIC_
 import { classifyTaskTier, devTierRegistry, tieredCandidateItems, type AssumedCanaryScore } from './taskTiers';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS } from './types';
+import { isEntryModule } from '../lib/isEntryModule';
 
 type Arm = Awaited<ReturnType<typeof readDevScoreArchive>>;
 type Decision = ReturnType<typeof evaluateDevLook>['decision'];
@@ -315,7 +315,7 @@ function simulate(
   };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (isEntryModule(import.meta.url)) {
   void (async () => {
     const { values: { a, b, draws = String(REPEAT_REPLAY_DRAWS), seed = String(REPEAT_REPLAY_SEED), 'tiers-only': tiersOnly = false } } = parseArgs({ options: {
       a: { type: 'string' }, b: { type: 'string' }, draws: { type: 'string' }, seed: { type: 'string' },

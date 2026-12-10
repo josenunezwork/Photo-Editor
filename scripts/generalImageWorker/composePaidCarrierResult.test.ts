@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, GeneralImagePixelLockViolationError, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { srgbLuma709 } from '@/lib/marketplace/color';
-import { composePaidCarrierResult } from './composePaidCarrierResult';
+import { composePaidCarrierResult, refuseChangedHardware } from './composePaidCarrierResult';
 import { registerGeminiCarrierFrame } from './geminiFrameMapping';
 
 const width = 256, height = 256;
@@ -413,4 +413,47 @@ it('keeps refusing a regional removal whose carrier erased a neighbour, shifted 
     expect(verdict.refused).toBe(true);
     expect(['drift', 'alignment-outside-mask', 'textured-residual', 'exterior-residual']).toContain(verdict.checkTrace.rejectedCheck);
   }
+});
+
+describe('paid removals never invent or delete product hardware', () => {
+  const panel = [182, 180, 176, 255] as const;
+  const lock = (data: Uint8Array, cx: number, cy: number) => {
+    for (let y = cy - 7; y <= cy + 7; y++) for (let x = cx - 7; x <= cx + 7; x++) {
+      const d2 = (x - cx) ** 2 + (y - cy) ** 2;
+      if (d2 > 49) continue;
+      const keyway = Math.abs(x - cx) <= 1 && y >= cy - 3 && y <= cy + 4;
+      data.set(keyway ? [16, 18, 20, 255] : d2 >= 30 ? [28, 30, 34, 255] : [82, 84, 88, 255], (y * width + x) * 4);
+    }
+  };
+  const row = [28, 68, 108, 148, 188, 228];
+  // Brushed-metal grain (+-8): too faint to read as hardware, but enough that the surround is not a flat panel.
+  const grain = (x: number, y: number) => ((x * 7 + y * 13) % 17) - 8;
+  const withLocks = (xs: readonly number[]) => {
+    const data = raster((x, y) => [panel[0] + grain(x, y), panel[1] + grain(x, y), panel[2] + grain(x, y), 255]);
+    for (const x of xs) lock(data, x, 128);
+    return data;
+  };
+  // An opaque sticker between the two locks inside the 96..160 mask; the paid model is asked to remove it.
+  const truth = withLocks(row);
+  const source = truth.slice();
+  for (let y = 104; y < 152; y++) for (let x = 118; x < 138; x++) source.set([224, 36, 23, 255], (y * width + x) * 4);
+
+  it('accepts a clean plate that keeps the row of locks (control)', () => {
+    const { measurements } = compose(source, truth.slice());
+    expect(measurements.hardwareInventoryChecked).toBe(1);
+  });
+
+  it('refuses a return that deletes a lock from the row, naming the check', () => {
+    expect(() => compose(source, withLocks(row.filter(x => x !== 148)))).toThrow(/check hardware-inventory: .*latticeRemoved=1/);
+  });
+
+  it('refuses a return that invents a lock where the sticker was', () => {
+    const invented = truth.slice();
+    lock(invented, 128, 112);
+    // The edge-island check already refuses this one in the full composition; the hardware check refuses it on its own.
+    expect(() => compose(source, invented.slice())).toThrow(); // the composition zeroes its frame
+    const full = { frame: invented, frameWidth: width, frameHeight: height, focus: null, core: null };
+    expect(() => refuseChangedHardware(source, invented, mask, width, height, full)).toThrow(/check hardware-inventory: .*invented=/);
+    expect(refuseChangedHardware(source, truth, mask, width, height, { ...full, frame: truth }).hardwareInventoryChecked).toBe(1);
+  });
 });

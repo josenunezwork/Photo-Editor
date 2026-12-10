@@ -14,6 +14,7 @@ import {
   discardFreshProjectDocumentSnapshotV1,
   loadProjectDocumentSnapshotHeader,
   type AuthoritativeSavedProjectDocumentSnapshot,
+  type ProjectSnapshotHashScope,
 } from '@/lib/library/projectDocuments';
 import {
   isValidPhotoReplacement,
@@ -251,7 +252,9 @@ export async function replaceProjectImportUpgrades(
   const isCloudBacked = overrides.isCloudBacked ?? defaultIsCloudBacked;
   const verifySnapshotExists = overrides.verifySnapshotExists
     ?? (async (tileDocumentId: string) => (await loadProjectDocumentSnapshotHeader(tileDocumentId)) !== null);
-  const saveFileSnapshot = overrides.saveFileSnapshot ?? saveIngestFileSnapshot;
+  // One listing of stored pixel hashes serves every pair in this run.
+  const hashScope: ProjectSnapshotHashScope = {};
+  const saveFileSnapshot = overrides.saveFileSnapshot ?? ((file: File) => saveIngestFileSnapshot(file, hashScope));
   const discardFreshSnapshot = overrides.discardFreshSnapshot ?? discardFreshProjectDocumentSnapshotV1;
   const ensureHandleReadable = overrides.ensureHandleReadable ?? ensureReadPermission;
   const readHandleFile = overrides.readHandleFile ?? ((handle: FileSystemFileHandle) => handle.getFile());
@@ -497,6 +500,11 @@ export async function replaceProjectImportUpgrades(
                 },
                 storageBytes: savedPrior.receipt.estimatedBytes,
                 revisionAtAdd: savedPrior.revision,
+                // The archived head is the snapshot just saved, so it records that snapshot's layers. A
+                // linked layered TIFF added before its layers were read kept a count of 1 on its row.
+                layerCount: Number.isInteger(savedPrior.layerCount) && savedPrior.layerCount >= 1
+                  ? savedPrior.layerCount
+                  : liveExisting.layerCount,
                 ...(priorSourceByteHash !== undefined ? { sourceByteHash: priorSourceByteHash } : {}),
               };
               baseProject = {

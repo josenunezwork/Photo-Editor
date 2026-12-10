@@ -310,6 +310,50 @@ export function paidMarkWriteScope(
   return combineScopes(bounds.filter((bound): bound is MatteWriteScope => bound !== undefined));
 }
 
+const containmentFences = new WeakMap<MatteWriteScope, MatteWriteScope | null>();
+
+/**
+ * Records which part of a write scope is a containment fence (stay inside this part, this permission) as opposed to a
+ * box hint (where to look). `null` means the scope has no containment fence: all of it is a hint.
+ */
+export function withContainmentFence(scope: MatteWriteScope, containment: MatteWriteScope | null): MatteWriteScope {
+  containmentFences.set(scope, containment);
+  return scope;
+}
+
+/**
+ * The containment fence of a write scope: what a paid removal zone may not leave. A scope with no record is all fence,
+ * so an unmarked bound (a compound matte, an older scope) keeps clipping as before.
+ */
+export function containmentFenceOf(scope: MatteWriteScope): MatteWriteScope | null {
+  return containmentFences.has(scope) ? containmentFences.get(scope)! : scope;
+}
+
+/**
+ * The write scope of a paid layer admitted with a removal zone: the zone itself is the positive extent (core and any
+ * attached shadow, halo and relight band, already minus protected pixels), so the target's box hint and grounded mark
+ * do not clip it; a hint's edge drew a straight line across a shadow (live check 10, ADR draft paid-zone-crosses-hint).
+ * The target's containment fence (a part to stay inside) and every independent exclusion still apply: the layer's
+ * protected parts, other protected parts and products, and each permission.
+ */
+export function paidZoneWriteScope(
+  layer: Layer, atlas: PartAtlas,
+  permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
+): MatteWriteScope {
+  const targetScope = matteWriteScope(layer.where, atlas);
+  const bounds = [
+    // The target's containment fence (a part it must stay inside, a permission) still bounds the zone; its box hint does not.
+    targetScope ? containmentFenceOf(targetScope) ?? undefined : undefined,
+    layer.protect ? exactMatteScope(layer.protect, atlas, true) : undefined,
+    protectedMarkWriteScope(layer.where, atlas, true, { admitHostSurface: true }),
+    ...permissions.flatMap(permission => permission ? [
+      ((grid, roi, output) => projectWriteScope(permission.alpha, permission.size,
+        output ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize), roi)) satisfies MatteWriteScope,
+    ] : []),
+  ].filter((bound): bound is MatteWriteScope => bound !== undefined);
+  return bounds.length ? combineScopes(bounds) : (_grid, roi) => new Uint8Array(roi.width * roi.height).fill(255);
+}
+
 /** Preserve the fitted result inside scope and restore the source bytes outside it. */
 export function constrainMatteWrites(
   before: Raster, after: Raster, roi: PixelRect, limit: Uint8Array | undefined, preserveAlpha = false,

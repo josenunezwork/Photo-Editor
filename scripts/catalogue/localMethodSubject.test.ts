@@ -153,17 +153,19 @@ describe('method subject from the local segmenter', () => {
   });
   it('refuses a matte whose contour misses the photograph’s edges, a person, rival products and an unsure model', async () => {
     const shifted = mask((x, y) => inDisc(x - 12, y));
-    const cases: [Parameters<typeof segmenter>[0], string][] = [
-      [{ text: [{ alpha: shifted, score: 0.9 }], box: [{ alpha: shifted, score: 0.98 }] }, 'edge-disagreement'],
-      [{ text: [{ alpha: disc, score: 0.9 }], box: [{ alpha: disc, score: 0.98 }], person: [disc] }, 'person-or-animal'],
-      [{ text: [{ alpha: disc, score: 0.9 }, { alpha: mask((x, y) => inDisc(x, y, 340, 60, 50)), score: 0.85 }] }, 'more-than-one-product'],
-      [{ text: [{ alpha: disc, score: 0.5 }], box: [{ alpha: disc, score: 0.9 }] }, 'model-unsure'],
-      [{ text: [] }, 'subject-prompt-not-found'],
+    const cases: [Parameters<typeof segmenter>[0], string, string][] = [
+      [{ text: [{ alpha: shifted, score: 0.9 }], box: [{ alpha: shifted, score: 0.98 }] }, 'edge-disagreement', 'not-separated'],
+      [{ text: [{ alpha: disc, score: 0.9 }], box: [{ alpha: disc, score: 0.98 }], person: [disc] }, 'person-or-animal', 'person-or-animal'],
+      [{ text: [{ alpha: disc, score: 0.9 }, { alpha: mask((x, y) => inDisc(x, y, 340, 60, 50)), score: 0.85 }] }, 'more-than-one-product', 'not-separated'],
+      [{ text: [{ alpha: disc, score: 0.5 }], box: [{ alpha: disc, score: 0.9 }] }, 'model-unsure', 'not-separated'],
+      [{ text: [] }, 'subject-prompt-not-found', 'not-separated'],
     ];
-    for (const [answers, reason] of cases) {
+    for (const [answers, reason, failure] of cases) {
       const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: segmenter(answers).port }, subjectOverride: 'jar' });
       expect(result.status, reason).toBe('needs-check');
-      expect(result.receipt.failures.join(), reason).toContain(reason);
+      expect(result.receipt.failures.join(), reason).toContain(failure);
+      const admission = 'subjectAdmission' in result.receipt ? result.receipt.subjectAdmission : undefined;
+      expect(admission?.attempts.map(attempt => attempt.reason), reason).toContain(reason);
     }
   });
   it('admits both parts of a matching pair without a saved noun and refuses a partial mask', async () => {

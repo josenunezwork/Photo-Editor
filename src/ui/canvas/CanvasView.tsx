@@ -35,13 +35,14 @@ import {
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
+import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, GripVertical, Scan, Sparkles, X } from 'lucide-react';
@@ -97,10 +98,15 @@ import {
   engineContextValidatingState,
   engineDegradedState,
   engineErrorPresentation,
+  engineResumedAtCheckpointNotice,
   engineFailureState,
   engineInitFailureState,
   type EngineErrorState,
 } from './engineErrorCopy';
+import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
+import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
+import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   cleanupRecoveryCheckpoint,
@@ -195,6 +201,7 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
@@ -266,6 +273,7 @@ import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, 
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
+import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
@@ -398,6 +406,7 @@ import {
   wholeLayerPixelOpPublicationIsExact,
   WholeLayerPixelOpIntegrityError,
 } from './pixelOps/wholeLayerPixelOpTransaction';
+import { stageWholeLayerReadbackForWorker, type StagedWholeLayerReadback } from './pixelOps/wholeLayerReadbackStaging';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
@@ -631,7 +640,7 @@ const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (aw
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
-const SubjectPartsReview = lazy(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }));
+const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'inline');
 const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'inline');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
@@ -1071,6 +1080,34 @@ export interface OverlayLiveSignature {
   readonly quickMaskSession: unknown;
   /** `quickMaskStrokeRef.current.revision`, or -1 with no session: the in-place mutation's witness. */
   readonly quickMaskRevision: number;
+  /** `selectionMoveRef.current.delta` — replaced (never mutated) per move while a selection is carried. */
+  readonly selectionCarry: unknown;
+  /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
+  readonly pressBlocked: boolean;
+  /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
+  readonly antsCommittedStep: number;
+  /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
+  readonly antsPreviewStep: number;
+}
+
+/** Milliseconds per one-pixel dash step: committed ants march at 12.5 px/s, previews at ~8.3 px/s. */
+export const ANTS_COMMITTED_STEP_MS = 80;
+export const ANTS_PREVIEW_STEP_MS = 120;
+
+/**
+ * The ants' dash offset, in whole pixels. Stepping instead of a continuous
+ * `now / period` keeps every dash edge on the pixel grid (crisp at any zoom)
+ * and is what lets the idle fence skip the frames between steps: the ants then
+ * repaint 12.5 times a second instead of at the display rate. Pinned to 0
+ * under reduced motion. A hidden tab runs no rAF at all, so it paints nothing.
+ */
+export function antsDashStep(nowMs: number, stepMs: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : Math.floor(nowMs / stepMs);
+}
+
+/** True while the WebGL display is lost, being restored, or has failed: canvas presses are ignored. */
+export function canvasPressIsBlockedByDisplay(engineErrorShown: boolean, contextRestorePending: boolean): boolean {
+  return engineErrorShown || contextRestorePending;
 }
 
 /**
@@ -1089,23 +1126,24 @@ export interface OverlayLiveSignature {
  * loop. A frame whose live values equal the last PAINTED frame's would put the
  * same pixels back, so it is skipped and the previous frame is left on screen.
  *
- * Marching ants are the one genuinely time-driven consumer (the three
- * `antsPhase` calls). While any ants boundary is on screen and motion is allowed
- * the fence never engages. Under `prefers-reduced-motion` `antsPhase` pins to 0,
- * so the dashes are static and the fence may engage again — but `reducedMotion`
- * is in the signature, so flipping the preference repaints once either way.
+ * Marching ants are the one genuinely time-driven consumer. Their dash offset
+ * moves in whole-pixel steps (`antsDashStep`), and the step numbers are in the
+ * signature, so a frame between two steps is skipped like any idle frame: the
+ * ants repaint at their own calm step rate, not the display's. Under
+ * `prefers-reduced-motion` both steps pin to 0 and the dashes are static; as
+ * `reducedMotion` is in the signature too, flipping it repaints once either way.
  */
 export function overlayRepaintIsRedundant(
   painted: OverlayLiveSignature | null,
   live: OverlayLiveSignature,
-  antsPresent: boolean,
 ): boolean {
   // Nothing painted yet by THIS effect instance. The canvas still holds the
   // previous instance's pixels, so the first frame must always repaint —
   // otherwise a restart whose new inputs draw nothing leaves stale affordances.
   if (painted === null) return false;
-  if (antsPresent && !live.reducedMotion) return false;
   return painted.reducedMotion === live.reducedMotion
+    && painted.antsCommittedStep === live.antsCommittedStep
+    && painted.antsPreviewStep === live.antsPreviewStep
     && painted.surfaceWidth === live.surfaceWidth
     && painted.surfaceHeight === live.surfaceHeight
     && painted.viewportPanX === live.viewportPanX
@@ -1115,10 +1153,12 @@ export function overlayRepaintIsRedundant(
     && painted.cloneSource === live.cloneSource
     && painted.cloneAlignedOffset === live.cloneAlignedOffset
     && painted.quickMaskSession === live.quickMaskSession
-    && painted.quickMaskRevision === live.quickMaskRevision;
+    && painted.quickMaskRevision === live.quickMaskRevision
+    && painted.selectionCarry === live.selectionCarry
+    && painted.pressBlocked === live.pressBlocked;
 }
 
-function CanvasZoomReadout({
+const CanvasZoomReadout = memo(function CanvasZoomReadout({
   controllerRef,
 }: {
   controllerRef: { current: ((zoom: number) => void) | null };
@@ -1153,7 +1193,7 @@ function CanvasZoomReadout({
       {Math.round(zoomReadout * 100)}%
     </div>
   );
-}
+});
 
 export interface RectMeasurementBox {
   readonly height: number;
@@ -1273,7 +1313,7 @@ export interface LayerPickerMenuProps {
  * fences the whole menu off from the canvas key bindings — no arrow key here
  * can reach the Move-tool nudge, and no bare letter can switch tools.
  */
-export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
+export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
   const labelId = useId();
   const open = picker !== null;
   const entries = picker
@@ -1351,7 +1391,7 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
-}
+});
 
 function readImagePalette(compositor: Compositor, document: EditorDocument, medianCut: typeof import('@/lib/medianCut').medianCut): string[] {
   compositor.invalidate();
@@ -1512,6 +1552,7 @@ export function CanvasView() {
   const canvasInteractionState = useCanvasInteractionState();
   const {
     brushCursorRef,
+    pressBlockedRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
     cloneRef,
@@ -1524,6 +1565,8 @@ export function CanvasView() {
     layerPicker,
     liquifyRef,
     moveRef,
+    selectionMoveRef,
+    dragPreviewDocumentRef,
     pinchRef,
     quickMaskStrokeRef,
     smudgeRef,
@@ -1558,7 +1601,7 @@ export function CanvasView() {
   const [cullModeAttempt, setCullModeAttempt] = useState(0);
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
-  const previousViewportRef = useRef<{ panX: number; panY: number; zoom: number } | null>(null);
+  const previousViewportRef = useRef<ContextViewportSample | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
   const pendingPaintFlushRef = useRef<(() => void) | null>(null);
@@ -1644,7 +1687,12 @@ export function CanvasView() {
     signature: string;
     pagedSignature: string;
     snapshot: ResourceManagerSnapshot;
+    /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
+    tabs: readonly DocumentTabSession[];
+    activeTabId: string;
+    savedSelections: unknown;
   } | null>(null);
+  const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
@@ -1658,7 +1706,7 @@ export function CanvasView() {
     channelView: useEditorStore.getState().channelView,
     channelTarget: useEditorStore.getState().channelTarget,
   });
-  const setCanvasActions = useCanvasActionsRegistry().setActions;
+  const { setActions: setCanvasActions, publishActionsView: publishCanvasActionsView } = useCanvasActionsRegistry();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const effectDraft = useEditorStore((state) => state.effectDraft);
@@ -1843,11 +1891,15 @@ export function CanvasView() {
    */
   const [transientDocumentPreviewAnnouncement, setTransientDocumentPreviewAnnouncement] = useState('');
   // MAGIC2 N4 — surfaces that step aside while a draft waits for Keep read this, not Ask's files.
-  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null;
+  // A Keep's presentation hold keeps the draft's frame on screen, so it still counts as a draft on the photo.
+  const presentationHeld = useCanvasPresentationHeld();
+  const transientDocumentPreviewShowing = transientDocumentPreviewState !== null || presentationHeld;
   useEffect(() => {
     publishCanvasDraftPresence(transientDocumentPreviewShowing);
     return () => publishCanvasDraftPresence(false);
   }, [transientDocumentPreviewShowing]);
+  // Frames skipped under a hold stay owed; the release presents the newest state at once.
+  useEffect(() => subscribeCanvasPresentationHold(() => { if (!canvasPresentationHeld()) dirtyRef.current = true; }), []);
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
@@ -2042,46 +2094,10 @@ export function CanvasView() {
     return subscribeLibraryProjectRefresh();
   }, []);
 
-  useEffect(() => {
-    if (tabTransitionRef.current) {
-      return;
-    }
-
-    const activeTabId = activeDocumentTabIdRef.current;
-    const currentTab = documentTabsRef.current.find((tab) => tab.id === activeTabId);
-
-    if (!currentTab) {
-      return;
-    }
-
-    const session = useEditorStore.getState().captureDocumentSession();
-    const nextTab: DocumentTabSession = document
-      ? {
-          ...currentTab,
-          title: documentTabTitle(document.name, savedProjectName),
-          kind: 'document',
-          dirty,
-          memoryBytes: estimateDocumentSessionBytes(session),
-          session,
-        }
-      : createEmptyDocumentTab(currentTab.id);
-
-    if (
-      currentTab.title === nextTab.title
-      && currentTab.kind === nextTab.kind
-      && currentTab.dirty === nextTab.dirty
-      && currentTab.session?.document === nextTab.session?.document
-      && currentTab.session?.history === nextTab.session?.history
-      && currentTab.memoryBytes === nextTab.memoryBytes
-    ) {
-      return;
-    }
-
-    commitDocumentTabState(
-      documentTabsRef.current.map((tab) => tab.id === activeTabId ? nextTab : tab),
-      activeTabId,
-    );
-  }, [activeDocumentTabIdRef, commitDocumentTabState, dirty, document, documentTabsRef, history, savedProjectName, tabTransitionRef]);
+  useActiveDocumentTabSync({
+    document, dirty, history, savedProjectName,
+    activeDocumentTabIdRef, documentTabsRef, tabTransitionRef, commitDocumentTabState,
+  });
 
   useEffect(() => {
     if (!inlineTextEdit) {
@@ -2966,12 +2982,18 @@ export function CanvasView() {
       return undefined;
     }
 
+    // The three refs contextRestoreSettle.ts keeps consistent: who owns the cold
+    // pages, whether a restore is pending, and whether rendering is halted.
+    const contextRestoreRefs: ContextRestoreRefs<ResourceManager> = {
+      pending: contextRestorePendingRef, halted: renderHaltedRef, owner: contextResourceOwnerRef,
+    };
+
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
-      contextRestorePendingRef.current = true;
-      contextResourceOwnerRef.current = compositorRef.current?.resources ?? null;
-      contextResourceOwnerRef.current?.suspendPaging();
+      // Halts, marks the restore pending and keeps the page owner right: a loss
+      // while a restore is pending never replaces it (contextRestoreSettle.ts).
+      noteContextLost(contextRestoreRefs, compositorRef.current?.resources ?? null);
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       dirtyRef.current = false;
@@ -3001,6 +3023,52 @@ export function CanvasView() {
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
+    type ContextReopenCompositor = import('@/engine/Compositor').Compositor;
+    // Every await in the re-open is followed by these checks: the context it
+    // started on is still live and still halted under this restore, no tab
+    // change, draft or lease owns the stores, and the tab signature has not moved.
+    const contextReopenRequestFor = (
+      compositor: ContextReopenCompositor,
+    ): ContextReopenRequest<ResourceManagerSnapshot, ResourceManager, DocumentTabSession, PreparedContextReopen> => ({
+      readState: () => {
+        const editor = useEditorStore.getState();
+        return {
+          checkpoint: resourceCheckpointRef.current,
+          signature: resourceCheckpointSignature(documentTabsRef.current),
+          currentTabs: documentTabsRef.current,
+          currentActiveTabId: activeDocumentTabIdRef.current,
+          currentActiveDocument: editor.document,
+          currentActiveHistory: editor.history,
+          currentSavedSelections: editor.savedSelections,
+          tabTransitionActive: tabTransitionRef.current,
+          storeBusy: contextRestoreStoreBusy(editor, useDocumentTabsStore.getState()),
+        };
+      },
+      stillAllowed: () => compositorRef.current === compositor && !compositor.isContextLost()
+        && renderHaltedRef.current && contextRestorePendingRef.current,
+      resourceOwner: contextResourceOwnerRef.current,
+      target: {
+        restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
+        adoptPagedResources: (owner) => { owner.transferPagedResourcesTo(compositor.resources); noteContextPagesMoved(contextRestoreRefs, compositor.resources); },
+        clearRestoredResources: () => compositor.resources.disposeAll(),
+      },
+      reopenSourceRevision: (documentId) => contextReopenSourceFor(documentId)?.revision ?? null,
+      prepare: async (documentId) => {
+        const recorded = contextReopenSourceFor(documentId);
+        if (!recorded) throw new Error('No source was recorded for this document.');
+        return prepareContextReopen(recorded.source, { maxTextureSize: compositor.caps.maxTextureSize });
+      },
+      install: (prepared, document) => installPreparedReopen(prepared, document as EditorDocument, {
+        resources: compositor.resources,
+        uploadImageToLayer: (layerId, source) => compositor.uploadImageToLayer(layerId, source),
+        clearLayer: (layerId, color) => compositor.clearLayer(layerId, color),
+      }),
+      release: releasePreparedContextReopen,
+      publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+      captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+      publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+    });
+
     const initialize = ({ Compositor }: typeof import('@/engine/Compositor')) => {
     try {
       const compositor = new Compositor(canvas);
@@ -3011,32 +3079,50 @@ export function CanvasView() {
       let exactContextRestore = false;
 
       if (restoringContext) {
-        const checkpoint = resourceCheckpointRef.current;
-        const currentSignature = resourceCheckpointSignature(documentTabsRef.current);
-
-        const resourceOwner = contextResourceOwnerRef.current;
-        if (checkpoint && resourceOwner && checkpoint.signature === currentSignature && checkpoint.pagedSignature === resourceOwner.pagedResourceSignature()) {
-          try {
-            compositor.restoreResourceSnapshot(
-              checkpoint.snapshot,
-              CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
-            );
-            resourceOwner.transferPagedResourcesTo(compositor.resources);
-            contextResourceOwnerRef.current = null;
-            exactContextRestore = true;
-          } catch { /* The recovery notice below offers the saved copy. */ }
+        // Exact checkpoint first; a stale one resumes every tab at the moment it was captured.
+        const outcome = restoreContextFromCheckpoint({
+          checkpoint: resourceCheckpointRef.current,
+          resourceOwner: contextResourceOwnerRef.current,
+          target: {
+            restoreResourceSnapshot: (snapshot) => compositor.restoreResourceSnapshot(snapshot, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES),
+            adoptPagedResources: (owner) => { owner.transferPagedResourcesTo(compositor.resources); noteContextPagesMoved(contextRestoreRefs, compositor.resources); },
+            clearRestoredResources: () => compositor.resources.disposeAll(),
+          },
+          currentSignature: resourceCheckpointSignature(documentTabsRef.current),
+          currentTabs: documentTabsRef.current,
+          currentActiveTabId: activeDocumentTabIdRef.current,
+          currentActiveHistory: useEditorStore.getState().history,
+          currentActiveDocument: useEditorStore.getState().document,
+          currentSavedSelections: useEditorStore.getState().savedSelections,
+          tabTransitionActive: tabTransitionRef.current,
+          storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+          publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
+          captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
+          publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
+        });
+        if (outcome.kind !== 'none') {
+          exactContextRestore = true;
+          if (outcome.kind === 'checkpoint') contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
         }
       }
-
-      renderHaltedRef.current = restoringContext && !exactContextRestore;
+      // Tabs no checkpoint covers yet (opened moments ago) are rebuilt from what
+      // they were opened from, when they are still exactly as opened. The context
+      // stays halted and the restore pending until that finishes or degrades.
+      const contextReopen = restoringContext && !exactContextRestore ? contextReopenRequestFor(compositor) : null;
+      const reopening = contextReopen !== null && contextReopenAvailable(contextReopen);
+      // A restore settles only on a live context: one lost again before its
+      // event arrives stays halted and pending, so the next restore retries.
+      // A re-open settles later, in settleReopen.
+      const restoreSettled = !restoringContext
+        || settleContextRestore(contextRestoreRefs, exactContextRestore, compositor.isContextLost());
+      if (!restoringContext) renderHaltedRef.current = false;
       compositorRef.current = compositor;
 
-      if (!restoringContext || exactContextRestore) {
+      if (restoreSettled) {
         setEngineError(null);
-      } else {
+      } else if (!reopening) {
         setEngineError(engineDegradedState());
       }
-      contextRestorePendingRef.current = false;
       const applyGpuBrushDabs: LayerResourceBridge['applyGpuBrushDabs'] = (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs);
       const applyGpuCloneDabs: LayerResourceBridge['applyGpuCloneDabs'] = (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs);
       setResourceBridge({
@@ -3107,6 +3193,8 @@ export function CanvasView() {
         },
         applyImage: (layerId, kind, width, height, pixels, opacity, replace) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace),
+        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
+          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
         applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace) =>
           compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
@@ -3153,6 +3241,27 @@ export function CanvasView() {
           return currentDocument ? compositor.runBenchmark(currentDocument, iterations) : null;
         },
       });
+      if (reopening && contextReopen) {
+        // Only this restore may settle it: a later loss, teardown or new context
+        // replaces compositorRef and the late result is dropped.
+        const settleReopen = (outcome: ContextReopenOutcome) => {
+          if (compositorRef.current !== compositor || !contextRestorePendingRef.current) return;
+          // Pending clears, and rendering resumes, only for a re-open on a live
+          // context. Anything else stays halted and pending (degraded), so a
+          // context lost again is retried by its next restore.
+          if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
+            dirtyRef.current = true;
+            setEngineError(null);
+            if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
+          } else {
+            setEngineError(engineDegradedState());
+          }
+        };
+        void reopenContextFromSources(contextReopen).then(
+          settleReopen,
+          () => settleReopen({ kind: 'none', reason: 'reopen-failed' }),
+        );
+      }
     } catch (error) {
       compositorRef.current?.dispose();
       compositorRef.current = null;
@@ -3181,9 +3290,9 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef]);
 
-  const syncCanvasStageSize = useCallback(() => {
+  const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
@@ -3224,6 +3333,8 @@ export function CanvasView() {
     }
     dirtyRef.current = true;
   }, [setCanvasSize]);
+  // Resizing clears the canvas, and a Keep's presentation hold presents nothing, so a resize waits for the hold to end.
+  const syncCanvasStageSize = useCallback(() => whenCanvasPresentationFree(applyCanvasStageSize), [applyCanvasStageSize]);
 
   // Measure the stage synchronously when chrome visibility changes so leaving
   // the full-bleed Hub sizes the WebGL canvas and fits the viewport before the
@@ -3308,19 +3419,23 @@ export function CanvasView() {
       }
       const compositor = compositorRef.current;
 
-      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()
+      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
         && !latestRef.current.document?.layers.some(layer => compositor.resources.isLayerResourcePaged(layer.id))) {
         const latest = latestRef.current;
 
         try {
           if (latest.document) {
+            // A move or transform drag in flight: draw its newest preview while
+            // the store still holds the object that preview replaces.
+            const dragPreview = dragPreviewDocumentRef.current;
+            const liveDocument = dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document;
             const renderDocumentWithPreviews = transientDocumentPreviewRef.current
-              ? documentForTransientDocumentPreview(latest.document, transientDocumentPreviewRef.current)
+              ? documentForTransientDocumentPreview(liveDocument, transientDocumentPreviewRef.current)
               : effectSoloPreviewRef.current
-                ? documentForEffectSoloPreview(latest.document, effectSoloPreviewRef.current)
+                ? documentForEffectSoloPreview(liveDocument, effectSoloPreviewRef.current)
                 : lookPresetPreviewRef.current
-                  ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
-                  : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
+                  ? documentForLookPresetPreview(liveDocument, lookPresetPreviewRef.current)
+                  : documentForLayerBlendPreview(liveDocument, layerBlendPreviewRef.current);
             const cropInteraction = interactionRef.current;
             const renderDocument = documentForInlineTextEdit(
               cropInteraction?.type === 'crop' ? documentForCropRotation(renderDocumentWithPreviews, cropInteraction.angle ?? 0) : renderDocumentWithPreviews,
@@ -3535,7 +3650,7 @@ export function CanvasView() {
       }
       window.cancelAnimationFrame(frame);
     };
-  }, [clearActiveTransientDocumentPreview, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, tabTransitionRef]);
+  }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, revokeAllDisplayedTransientFrames, tabTransitionRef]);
 
   // Marching-ants motion is a preference, not information: the dashed outline
   // delimits the selection identically whether or not the dashes crawl. Held in
@@ -3546,17 +3661,12 @@ export function CanvasView() {
   prefersReducedMotionRef.current = prefersReducedMotion;
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
-  if (
-    previousViewportRef.current
-    && (
-      previousViewportRef.current.panX !== viewport.panX
-      || previousViewportRef.current.panY !== viewport.panY
-      || previousViewportRef.current.zoom !== viewport.zoom
-    )
-  ) {
+  // Only the person's own view moves count; the fit of a newly landed document does not.
+  const viewportSample: ContextViewportSample = { panX: viewport.panX, panY: viewport.panY, zoom: viewport.zoom, documentId: document?.id ?? null };
+  if (viewportChangeIsUserActivity(previousViewportRef.current, viewportSample, useEditorStore.getState().viewportFollowsCanvas)) {
     lastViewportActivityAtRef.current = Date.now();
   }
-  previousViewportRef.current = viewport;
+  previousViewportRef.current = viewportSample;
 
   useEffect(() => {
     let frame = 0;
@@ -3569,11 +3679,6 @@ export function CanvasView() {
 
     let viewport = viewportRef.current;
     let boundaryViewport = viewport;
-
-    /** Dash offset for the ants; pinned rather than animated under reduced motion. */
-    const antsPhase = (periodMs: number): number => (
-      prefersReducedMotionRef.current ? 0 : performance.now() / periodMs
-    );
 
     const toScreen = (point: LocalPoint): LocalPoint => ({
       x: viewport.panX + point.x * viewport.zoom,
@@ -3594,13 +3699,12 @@ export function CanvasView() {
 
     /*
       PERF/F10 — all three ants boundaries are computed from dependencies, so
-      whether this instance has animating content is fixed for its lifetime. A
-      null committed boundary can still coexist with a live wand or overlay
-      preview, which is why all three are ORed rather than just the committed one.
+      which ants this instance animates is fixed for its lifetime. A null
+      committed boundary can still coexist with a live wand or overlay preview,
+      which is why the two previews are ORed into their own step.
     */
-    const antsPresent = committedSelectionBoundary !== null
-      || wandPreviewBoundary !== null
-      || overlayPreviewBoundary !== null;
+    const committedAntsPresent = committedSelectionBoundary !== null;
+    const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
     let lightHandleInk: string | null = null;
@@ -4241,6 +4345,7 @@ export function CanvasView() {
       */
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
+      const frameNow = performance.now();
       const liveSignature: OverlayLiveSignature = {
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
@@ -4253,6 +4358,10 @@ export function CanvasView() {
         cloneAlignedOffset: cloneAlignedOffsetRef.current,
         quickMaskSession,
         quickMaskRevision: quickMaskSession ? quickMaskSession.revision : -1,
+        selectionCarry: selectionMoveRef.current?.delta ?? null,
+        pressBlocked: pressBlockedRef.current,
+        antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
+        antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
 
       const boundaryAdvanced = (committedSelectionBoundary ? advanceSelectionBoundary(committedSelectionBoundary) : false)
@@ -4262,7 +4371,7 @@ export function CanvasView() {
         paintedOverlaySignature = null;
       }
 
-      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature, antsPresent)) {
+      if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature)) {
         frame = window.requestAnimationFrame(draw);
         return;
       }
@@ -4299,15 +4408,25 @@ export function CanvasView() {
       }
 
       if (committedSelectionBoundary) {
-        drawMarchingAnts(context, committedSelectionBoundary, antsPhase(80));
+        // A selection being carried by its tool draws shifted; the mask itself
+        // is rebuilt once, on release.
+        const carried = liveSignature.selectionCarry as { x: number; y: number } | null;
+        if (carried && (carried.x !== 0 || carried.y !== 0)) {
+          context.save();
+          context.translate(carried.x * viewport.zoom, carried.y * viewport.zoom);
+          drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
+          context.restore();
+        } else {
+          drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
+        }
       }
 
       if (wandPreviewBoundary) {
-        drawMarchingAnts(context, wandPreviewBoundary, antsPhase(120), 'preview');
+        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
       }
 
       if (overlayPreviewBoundary) {
-        drawMarchingAnts(context, overlayPreviewBoundary, antsPhase(120), 'preview');
+        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
       }
 
       if (interaction?.type === 'marquee') {
@@ -4588,7 +4707,7 @@ export function CanvasView() {
       // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
       // of tools that draw it, and `brushCursorMetrics` already refuses every other
       // tool, so this gate is only a data-availability check.
-      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document) {
+      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
@@ -4633,7 +4752,7 @@ export function CanvasView() {
       window.removeEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSource, displayedOverlayPreview, document, guideDraft, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -4762,6 +4881,17 @@ export function CanvasView() {
     };
   }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
+  // Stable, so the memoised picker skips CanvasView's renders while closed.
+  const layerPickerHandlers = useStableHandlers({
+    onClose: () => {
+      setLayerPicker(null);
+    },
+    onSelectLayer: (layerId: string) => {
+      useEditorStore.getState().setActiveLayer(layerId);
+      setLayerPicker(null);
+    },
+  });
+
   const showZoomReadout = useCallback((zoom: number) => {
     zoomReadoutControllerRef.current?.(zoom);
   }, []);
@@ -4792,6 +4922,7 @@ export function CanvasView() {
       }, delay);
     }
   }, [document?.id]);
+  contextRestoreNoticeRef.current = (message) => showToast(message, 'info');
   useEffect(() => {
     if (selectionOutlineFailed) showToast(selectionOutlineLoadFailure, 'error', { label: selectionRetryLabel, run: retrySelectionOutline });
   }, [retrySelectionOutline, selectionOutlineFailed, showToast]);
@@ -5352,51 +5483,106 @@ export function CanvasView() {
   // a last-resort 8-bit checkpoint, not the transport used by tab switches.
   const autosaveRecovery = useCallback(async (): Promise<RecoveryCheckpointResult> => {
     const compositor = compositorRef.current;
-
-    if (tabTransitionRef.current || useEditorStore.getState().automationDocumentIsolationActive || !compositor || compositor.isContextLost()) {
-      return { ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) };
-    }
+    const refused = (): RecoveryCheckpointResult => ({ ok: false, saved: 0, failed: documentTabsRef.current.filter((tab) => tab.session?.dirty).map((tab) => tab.title) });
+    let signatureAtStart = null as string | null;
+    // A lost, degraded or half-restored context holds no pixels that belong to
+    // the live documents: it must never overwrite the stored recovery copy or
+    // the raw checkpoint a later restore resumes from. Checked behind every await.
+    const captureStillAllowed = (): boolean => contextAutosaveStillAllowed({
+      compositorLive: !!compositor && compositor === compositorRef.current && !compositor.isContextLost(),
+      halted: renderHaltedRef.current || contextRestorePendingRef.current,
+      tabTransitionActive: tabTransitionRef.current,
+      isolationActive: useEditorStore.getState().automationDocumentIsolationActive,
+      storeBusy: contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+      signatureAtStart,
+      signatureNow: signatureAtStart === null ? '' : resourceCheckpointSignature(documentTabsRef.current),
+    });
+    if (!compositor || !captureStillAllowed()) return refused();
 
     const paging = await import('./hooks/documentTabPaging');
     const releaseCheckpointVisit = await paging.acquireDocumentResourceVisit(compositor);
     try {
-      if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
-        return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
-      }
+      if (!captureStillAllowed()) return refused();
       const active = useEditorStore.getState().document;
       if (active) await paging.hydrateDocumentResources(compositor, active);
+      if (!captureStillAllowed()) return refused();
       syncLiveDocumentTab(activeDocumentTabIdRef.current);
 
       const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
+      signatureAtStart = signatureBeforeCapture;
+      const tabsBeforeCapture = documentTabsRef.current;
+      const activeTabIdBeforeCapture = activeDocumentTabIdRef.current;
+      const savedSelectionsBeforeCapture = useEditorStore.getState().savedSelections;
+      const pagedSignatureBeforeCapture = compositor.resources.pagedResourceSignature();
+      const captureBasis: ContextCheckpointCaptureBasis = {
+        signature: signatureBeforeCapture,
+        pagedSignature: pagedSignatureBeforeCapture,
+        activeTabId: activeTabIdBeforeCapture,
+        savedSelections: savedSelectionsBeforeCapture,
+        document: useEditorStore.getState().document,
+        history: useEditorStore.getState().history,
+      };
+      // Judged against the store's live state: the tab list lags it by a render
+      // and does not move at all during a stroke.
+      const captureStillCurrent = () => {
+        const store = useEditorStore.getState();
+        return contextCheckpointCaptureStillCurrent(captureBasis, {
+          signature: resourceCheckpointSignature(documentTabsRef.current),
+          pagedSignature: compositor.resources.pagedResourceSignature(),
+          activeTabId: activeDocumentTabIdRef.current,
+          savedSelections: store.savedSelections,
+          document: store.document,
+          history: store.history,
+          compositorLive: compositor === compositorRef.current && !compositor.isContextLost(),
+          halted: renderHaltedRef.current || contextRestorePendingRef.current,
+          tabTransitionActive: tabTransitionRef.current,
+          sourceEditActive: sourceDocumentEditIsActive() || hasPendingRasterCommit(),
+          storeBusy: contextRestoreStoreBusy(store, useDocumentTabsStore.getState()),
+        });
+      };
 
-      // The raw GPU checkpoint is by far the most expensive part of an autosave —
-      // a float32 readback of every live resource *and* every retained history
-      // backup, 16 B/px. The context-restore path refuses any checkpoint whose
+      // The raw GPU checkpoint is the most expensive part of an autosave: float32
+      // readback, 16 B/px, of whatever changed among the live resources and
+      // retained history backups. The context-restore path refuses any checkpoint whose
       // signature no longer matches the live tabs, so a checkpoint already held
       // under this exact signature is precisely as restorable as a fresh one:
       // re-reading it would burn the readback to produce an interchangeable
       // snapshot. Skip the capture and keep the one we have; the per-tab tiled
       // checkpoints below still run.
-      const pagedSignature = compositor.resources.pagedResourceSignature();
-      if (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature) {
+      const pagedSignature = pagedSignatureBeforeCapture;
+      // A checkpoint never holds an open opacity or effect preview: resuming one would publish it as a conflict.
+      if (captureStillCurrent() && (resourceCheckpointRef.current?.signature !== signatureBeforeCapture || resourceCheckpointRef.current.pagedSignature !== pagedSignature)) {
         while (isAskUserTyping()) {
           await yieldToAskInput(undefined, { background: true });
         }
-        if (tabTransitionRef.current || compositor !== compositorRef.current || compositor.isContextLost()) {
-          return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
-        }
-        try {
+        if (!captureStillAllowed()) return refused();
+        // An edit, draft or stroke may have started while the capture waited for typing to pause.
+        if (captureStillCurrent()) try {
+          // The incremental capture rewrites the pixel arrays of the checkpoint it
+          // returned last time, so that one stops being restorable the moment the
+          // next capture starts. Its signature is already stale, so nothing is lost.
+          resourceCheckpointRef.current = null;
+          const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
-          if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
+          if (captureStillCurrent()) {
             resourceCheckpointRef.current = {
               capturedAt: Date.now(),
               signature: signatureBeforeCapture,
               pagedSignature,
               snapshot,
+              tabs: tabsBeforeCapture,
+              activeTabId: activeTabIdBeforeCapture,
+              savedSelections: savedSelectionsBeforeCapture,
             };
+            // A covered document resumes from this checkpoint now, so its open source is no longer held.
+            const coveredDocumentIds = tabsBeforeCapture.flatMap((tab) => tab.session?.document ? [tab.session.document.id] : []);
+            forgetContextReopenSources(coveredDocumentIds);
+            pruneContextReopenSources(new Set(coveredDocumentIds));
+            // Read by the context-loss proof to judge the cost of the early first checkpoint.
+            try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
         } catch {
           // Release a stale checkpoint rather than implying an oversized or changed
@@ -5410,6 +5596,9 @@ export function CanvasView() {
       return { ok: false, saved: 0, failed: documentTabsRef.current.filter(tab => tab.session?.dirty).map(tab => tab.title) };
     } finally { releaseCheckpointVisit(); }
 
+    // The capture may have been dropped or refused; the stored copy is written
+    // only from the context and tab list this run started from.
+    if (!captureStillAllowed()) return refused();
     let releaseResourceVisit: (() => void) | undefined;
     const result = await writeRecoveryCheckpointTabs(
       () => { syncLiveDocumentTab(activeDocumentTabIdRef.current); return documentTabsRef.current; },
@@ -5441,8 +5630,8 @@ export function CanvasView() {
         },
       },
     );
-    return { ...result, ok: result.ok && !tabTransitionRef.current && !compositor.isContextLost() };
-  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, syncLiveDocumentTab, tabTransitionRef]);
+    return { ...result, ok: result.ok && !tabTransitionRef.current && !renderHaltedRef.current && !contextRestorePendingRef.current && !compositor.isContextLost() };
+  }, [activeDocumentTabIdRef, documentTabsRef, refreshPagedTabBytes, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5633,19 +5822,22 @@ export function CanvasView() {
 
     let timer = 0;
     const runOrDefer = () => {
-      if (
-        canvasInteractionState.panRef.current !== null
-        || pinchRef.current !== null
-        || sourceDocumentEditIsActive()
-        || useEditorStore.getState().automationDocumentIsolationActive
-        || Date.now() - lastViewportActivityAtRef.current < 1200
-      ) {
-        timer = window.setTimeout(runOrDefer, 1000);
+      const deferMs = contextCheckpointDeferMs({
+        now: Date.now(),
+        lastViewportActivityAt: lastViewportActivityAtRef.current,
+        gestureActive: canvasInteractionState.panRef.current !== null
+          || pinchRef.current !== null
+          || sourceDocumentEditIsActive()
+          || hasPendingRasterCommit()
+          || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+      });
+      if (deferMs > 0) {
+        timer = window.setTimeout(runOrDefer, deferMs);
         return;
       }
       void autosaveRecovery();
     };
-    timer = window.setTimeout(runOrDefer, 2500);
+    timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
   }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
@@ -7533,10 +7725,7 @@ export function CanvasView() {
 
       let noOpReason: string | null = null;
       let cancelledBeforeAdmission = false;
-      const staged: { copy: Uint8ClampedArray | null; original: ReadbackPixels | null } = {
-        copy: null,
-        original: null,
-      };
+      const staged: { original: StagedWholeLayerReadback | null } = { original: null };
 
       const readbackAbort = new AbortController();
       const abortReadback = () => { readbackAbort.abort(); };
@@ -7581,7 +7770,7 @@ export function CanvasView() {
           // frame before this callback runs. `cancel()` on an idle host records nothing except the
           // generation bump, so this comparison against the pre-yield identity is the only thing
           // that sees such a click — and seeing it here is what saves the operator the full-layer
-          // GPU readback and copy below. `run`'s own stale-identity refusal remains the backstop.
+          // GPU readback below. `run`'s own stale-identity refusal remains the backstop.
           if (workerHost.generation !== identity.generation) {
             cancelledBeforeAdmission = true;
             return;
@@ -7614,11 +7803,9 @@ export function CanvasView() {
             noOpReason = 'Could not read the active layer.';
             return;
           }
-          // The original readback stays on this thread: it is the rollback oracle the transaction
-          // verifies against, and it must not be detached by the transfer. Only this dedicated
-          // copy's buffer crosses.
-          staged.original = sourcePixels;
-          staged.copy = new Uint8ClampedArray(sourcePixels.data.buffer.slice(0));
+          // The readback's own buffer crosses to the worker; nothing here reads it again. Rollback
+          // is verified on the GPU against the backup (`verifyRollback`), so no CPU copy is kept.
+          staged.original = stageWholeLayerReadbackForWorker(sourcePixels);
         });
 
         if (cancelledBeforeAdmission) {
@@ -7631,8 +7818,7 @@ export function CanvasView() {
         }
 
         const sourcePixels = staged.original;
-        const copy = staged.copy;
-        if (noOpReason || !sourcePixels || !copy) {
+        if (noOpReason || !sourcePixels) {
           const reason = noOpReason ?? 'Could not read the active layer.';
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
@@ -7645,7 +7831,7 @@ export function CanvasView() {
           // Resolved here, against the authoritative descriptor table, so the worker carries no
           // copy of it and only the closed scalar vocabulary crosses.
           params: resolveWholeLayerFilterParams(method, params),
-          pixels: copy,
+          pixels: sourcePixels.pixels,
           width: sourcePixels.width,
         }, options?.signal);
 
@@ -7655,7 +7841,7 @@ export function CanvasView() {
         }
         if (outcome.width !== sourcePixels.width
           || outcome.height !== sourcePixels.height
-          || outcome.data.byteLength !== sourcePixels.data.byteLength) {
+          || outcome.data.byteLength !== sourcePixels.byteLength) {
           const reason = 'Could not verify the whole-layer operation output.';
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
@@ -7711,7 +7897,7 @@ export function CanvasView() {
               layerId: layer.id,
               expectedDocumentId: currentDocument.id,
               expectedRevision: currentDocument.revision + 1,
-              original: sourcePixels,
+              original: null,
               expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
               copyLayer: (sourceId, targetId) => (
                 preparedUpload && sourceId === layer.id && targetId === finalId
@@ -7941,7 +8127,7 @@ export function CanvasView() {
     let noOpReason: string | null = null;
     let cancelledBeforeAdmission = false;
     const staged: {
-      original: ReadbackPixels | null;
+      original: StagedWholeLayerReadback | null;
       targetCopy: Uint8ClampedArray | null;
       refCopy: Uint8ClampedArray | null;
       refWidth: number;
@@ -8024,9 +8210,10 @@ export function CanvasView() {
           noOpReason = 'Could not read the layers.';
           return;
         }
-        staged.original = targetPixels;
-        staged.targetCopy = new Uint8ClampedArray(targetPixels.data.buffer.slice(0));
-        staged.refCopy = new Uint8ClampedArray(refPixels.data.buffer.slice(0));
+        // Both readbacks' own buffers cross to the worker; neither is read here again.
+        staged.original = stageWholeLayerReadbackForWorker(targetPixels);
+        staged.targetCopy = staged.original.pixels;
+        staged.refCopy = stageWholeLayerReadbackForWorker(refPixels).pixels;
         staged.refWidth = refPixels.width;
         staged.refHeight = refPixels.height;
       });
@@ -8062,7 +8249,7 @@ export function CanvasView() {
       }
       if (outcome.width !== targetPixels.width
         || outcome.height !== targetPixels.height
-        || outcome.data.byteLength !== targetPixels.data.byteLength) {
+        || outcome.data.byteLength !== targetPixels.byteLength) {
         const reason = 'Could not verify the whole-layer operation output.';
         showToast(reason, 'error');
         return canvasActionNoOp(reason, revisionBefore);
@@ -8113,7 +8300,7 @@ export function CanvasView() {
             layerId: layer.id,
             expectedDocumentId: currentDocument.id,
             expectedRevision: currentDocument.revision + 1,
-            original: targetPixels,
+            original: null,
             expected: { width: targetPixels.width, height: targetPixels.height, data: output },
             copyLayer: (sourceId, targetId) => (
               preparedUpload && sourceId === layer.id && targetId === finalId
@@ -8211,6 +8398,7 @@ export function CanvasView() {
     operationInput: DocumentGeometryOperation,
     afterTransform?: (after: EditorDocument) => EditorDocument,
     fitViewportOnAspectChange = false,
+    historyLabel?: string,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image';
@@ -8261,7 +8449,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -8365,7 +8553,7 @@ export function CanvasView() {
           // replay route: its History-owned replay deliberately does not reuse
           // this released strict isolation token.
           const witness = prepared.commitCompletedDocumentResourceCommand(
-            geometryEditHistoryLabel(operation),
+            historyLabel ?? geometryEditHistoryLabel(operation),
             beforeDocument,
             afterDocument,
             () => {},
@@ -8428,7 +8616,7 @@ export function CanvasView() {
           }
         };
         const witness = prepared.commitCompletedDocumentResourceCommand(
-          geometryEditHistoryLabel(operation),
+          historyLabel ?? geometryEditHistoryLabel(operation),
           beforeDocument,
           afterDocument,
           () => restore(beforeDocument, work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
@@ -9675,6 +9863,7 @@ export function CanvasView() {
     creativeStudioRendererGeneration: canvasGeneration,
     renderPrecision,
     register: setCanvasActions,
+    publishView: publishCanvasActionsView,
     commands: {
       ensureRendererReady,
       isCanvasEditActive: guideWorkflowEditIsActive,
@@ -9956,11 +10145,25 @@ export function CanvasView() {
     onCanvasDoubleClick,
     onPointerDown,
     onPointerMove,
+    pickerLoupeRef,
+    pressBlock,
+    pressBlockReadoutRef,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
+    // A lost, restoring or failed display shows no photo. A press on that
+    // blank surface must not move, paint or pick what the person cannot see.
+    if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {
+      event.preventDefault();
+      return;
+    }
+    // Under a Keep's presentation hold the photo on screen is a frozen draft frame, not the document a press would edit.
+    if (canvasPresentationHeld()) {
+      event.preventDefault();
+      return;
+    }
     if (document && shouldEvaluatePixelProvenance(pixelProvenancePlacementActive, 'down', event.button)) {
       const bounds = event.currentTarget.getBoundingClientRect();
       const x = (event.clientX - bounds.left - viewport.panX) / viewport.zoom;
@@ -10000,7 +10203,7 @@ export function CanvasView() {
     ) {
       renderNowRef.current?.(performance.now());
     }
-  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,
@@ -10136,10 +10339,10 @@ export function CanvasView() {
   }, [interaction]);
   const cropPreview = interaction?.type === 'crop' && document && !hubOpen
     ? (() => {
-        // A new strip would resize the canvas under the pointer. During a redraw,
-        // keep the existing strip seated until the replacement rectangle is ready.
-        const redrawBase = interaction.drag?.kind === 'draw' ? interaction.drag.baseRect : null;
-        if (redrawBase && !rectHasArea(redrawBase)) return null;
+        // The strip is seated with the Crop tool, so a first box can show its
+        // live size while it is drawn. During a redraw the fields keep the box
+        // being replaced until the new rectangle has area.
+        const redrawBase = interaction.drag?.kind === 'draw' && rectHasArea(interaction.drag.baseRect) ? interaction.drag.baseRect : null;
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
         if (rectHasArea(rect)) return { ...interaction, rect };
         return redrawBase ? { ...interaction, rect: redrawBase } : null;
@@ -10162,14 +10365,19 @@ export function CanvasView() {
   const PerfHud = perfHud;
   const CullMode = cullMode;
   const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);
+  // The strip is an in-flow row above the canvas, and a view that still follows
+  // its box re-fits when that box changes. Seating the row with the Crop tool,
+  // not with the first box, keeps the canvas still under a crop drag.
+  const cropStripSeated = cropPreview !== null || (activeTool === 'crop' && document !== null && !hubOpen);
   return <>
-    {cropPreview && document ? (
+    {cropStripSeated && document ? (
       <Suspense fallback={null}><CropActionStrip
         canvasFocusRef={containerRef}
         documentSize={document}
-        angle={cropPreview.angle}
-        constrain={cropPreview.constrain !== false}
-        drawing={cropPreview.drawHorizon}
+        idle={!cropPreview}
+        angle={cropPreview?.angle}
+        constrain={cropPreview ? cropPreview.constrain !== false : useCropSession.getState().constrain}
+        drawing={cropPreview?.drawHorizon}
         straightenDisabled={document.layers.some(layer => layer.type !== 'raster' && layer.hasMask)}
         onAngleChange={(angle) => {
           if (!cropPreviewEntry.current()) return;
@@ -10211,7 +10419,7 @@ export function CanvasView() {
         onRectChange={(rect, edge) => {
           if (cropPreviewEntry.current()) updateCropPreviewRect(rect, edge);
         }}
-        rect={cropPreview.rect}
+        rect={cropPreview?.rect ?? { x: 0, y: 0, w: document.width, h: document.height }}
         completionRef={cropPreviewCompletionRef}
       /></Suspense>
     ) : null}
@@ -10273,7 +10481,8 @@ export function CanvasView() {
           </div>
         )
       ) : null}
-      {dragActive ? (
+      {/* On the Hub, its own whole-window overlay says what a drop does. */}
+      {dragActive && !hubOpen ? (
         <div
           aria-label={dropOverlayMeta.ariaLabel}
           className={EDITOR_NOTICE_CLASS + ' border-dashed border-accent bg-panel font-medium'}
@@ -10404,7 +10613,11 @@ export function CanvasView() {
       onPointerLeave={clearPointerCursor}
       onPointerMove={(event) => {
         if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
-        else clearHealEdgeReadout();
+        else {
+          clearHealEdgeReadout();
+          if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
+          if (pickerLoupeRef.current) pickerLoupeRef.current.hidden = true;
+        }
       }}
       onPointerUp={(event) => { if (canvasPointerBoundary.ownsPointerEvent(event)) endPointer(event); }}
       ref={containerRef}
@@ -10566,13 +10779,8 @@ export function CanvasView() {
       */}
       <LayerPickerMenu
         layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
-        onClose={() => {
-          setLayerPicker(null);
-        }}
-        onSelectLayer={(layerId) => {
-          useEditorStore.getState().setActiveLayer(layerId);
-          setLayerPicker(null);
-        }}
+        onClose={layerPickerHandlers.onClose}
+        onSelectLayer={layerPickerHandlers.onSelectLayer}
         openerRef={containerRef}
         picker={document && !hubOpen ? layerPicker : null}
       />
@@ -10905,6 +11113,28 @@ export function CanvasView() {
         hidden
         ref={healEdgeReadoutRef}
       />
+      {/* Placed beside the pointer by `placePressBlockReadout`; the key replays the fade per reason. */}
+      <div
+        className="pointer-events-none absolute left-0 top-0 z-30 animate-fade-in whitespace-nowrap will-change-transform rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
+        data-press-block={pressBlock?.kind}
+        hidden
+        key={pressBlock?.kind ?? 'none'}
+        ref={pressBlockReadoutRef}
+      >
+        {pressBlock?.reason}
+      </div>
+      {/* The Color Picker's live swatch; `useCanvasInteraction` fills and places it outside React.
+          A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
+          the pointer composites instead of repainting the canvas area. */}
+      <div
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        data-picker-loupe=""
+        hidden
+        ref={pickerLoupeRef}
+      >
+        <span className="h-4 w-4 rounded-sm border border-strong" data-picker-loupe-swatch="" />
+        <span data-picker-loupe-hex="" />
+      </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div
           className={`absolute left-3 z-20 flex flex-wrap items-center gap-1 rounded border border-border bg-panel p-1 shadow-xl shadow-black/20

@@ -258,6 +258,27 @@ describe('Agy process owner', () => {
     expect(expiredRes.receipt.failure).toBe('protocol-error');
     expect(expiredRes.notSignedIn).toBe(true);
   });
+
+  it.each([
+    ['RESOURCE_EXHAUSTED: quota exceeded for model group', true],
+    ['You have reached your usage limit for this model', true],
+    ['rate limit exceeded', false],
+    ['Quota exceeded for requests per minute', false],
+    ['RESOURCE_EXHAUSTED', false],
+    ['Quota exceeded, try again in 30s', false],
+  ] as const)('tells a used-up quota from a rate limit: %s', async (message, quota) => {
+    const failing = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: ${JSON.stringify(message)} } }));
+      });
+    `);
+    const result = await invoke(failing);
+    expect(result.receipt.failure).toBe('protocol-error');
+    expect(result.usageLimited).toBe(true);
+    expect(result.quotaExhausted).toBe(quota ? true : undefined);
+  });
 });
 
 describe('Agy warm ACP server runner', () => {

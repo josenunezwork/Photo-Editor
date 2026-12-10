@@ -4,12 +4,13 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 import { useAskSetController } from './useAskSetController';
 import type { AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetCopy';
+import { ASK_SET_HEADER_COPY } from './askSetCopy';
 import { askSetProgress } from './askSetProgress';
 
 type Controller = ReturnType<typeof useAskSetController>;
@@ -52,16 +53,20 @@ export function AskSetRuntime(props: {
   useEffect(() => () => bind(null), [bind]);
   const effectiveOpen = view.open && targetMatches;
   useEffect(() => { onOpenChange(effectiveOpen); }, [effectiveOpen, onOpenChange]);
-  const status = askSetProgress(view);
+  // The first set on a device waits on the look model's one-time download; the status says so.
+  const modelDownload = useObjectModelDownload();
+  const status = askSetProgress(view, modelDownload);
   useEffect(() => { onStatusChange(status, view.preparing); }, [status, view.preparing, onStatusChange]);
-  const scopeLabel = view.scope === 'selection' ? COPY.selectionScopeHint(view.projectName ?? '', view.tiles.length)
-    : view.scope === 'project' ? COPY.projectScopeHint(view.projectName ?? '', view.tiles.length) : COPY.openTabsScopeHint(view.tiles.length);
+  // The Ask header's scope line (its only reader), in the short count-first form.
+  const scopeLabel = view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', view.tiles.length)
+    : view.scope === 'project' ? ASK_SET_HEADER_COPY.project(view.projectName ?? '', view.tiles.length) : ASK_SET_HEADER_COPY.openTabs(view.tiles.length);
   const { onScopeLabelChange } = props;
   useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
   if (!props.visible || !targetMatches) return null;
   return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={controller.toggleSkipTile}
+    onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
     onCloseInspection={controller.closeInspection} onChangeScope={controller.changeScope}

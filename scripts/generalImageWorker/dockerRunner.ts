@@ -9,6 +9,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { isRecord } from '@/lib/guards';
+import { WORKER_SANDBOX_MEMORY_REFUSAL } from '@/lib/automation/generalImage/sources/workerRefusalReasons';
 import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
@@ -185,7 +186,7 @@ interface CommandResult {
 class DockerCommandError extends Error {
   constructor(readonly causeCode: 'exit' | 'deadline' | 'output-limit', message: string) { super(message); }
 }
-export const IMAGE_SANDBOX_MEMORY_MESSAGE = 'The local image worker ran out of memory. Try selecting a smaller area or editing the photo in sections.';
+export const IMAGE_SANDBOX_MEMORY_MESSAGE = WORKER_SANDBOX_MEMORY_REFUSAL;
 const empty = (value: unknown): boolean => value === null || value === undefined || (Array.isArray(value) && value.length === 0) || (isRecord(value) && Object.keys(value).length === 0);
 
 /** The trusted supervisor owns container lifetime; generated code only sees bounded stdin and stdout. */

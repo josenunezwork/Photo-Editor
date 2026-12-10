@@ -14,7 +14,8 @@ import { geminiImageActualCost, geminiNoImageActualCost } from './imagePrices';
  * Gemini Batch API (batchGenerateContent) for opt-in catalogue clean plates. Requests are collected per run, submitted as
  * one job, polled, and settled from reported usage. The batch endpoint speaks generateContent, not Interactions, so the
  * request is derived from the synchronous Interactions body: the parts, their order, the same-photo reference admission,
- * the thinking level, the aspect ratio and max_output_tokens are the synchronous path's own, so the quote bounds billing.
+ * the thinking level, the aspect ratio and max_output_tokens are the synchronous path's own (a Nano Banana 3 hard-mask
+ * body has no aspect ratio and no output cap, and its tagged parts become imageMetadata), so the quote bounds billing.
  * Shapes read from https://aistudio.google.com/docs/batch-api on 2026-12-06.
  *
  * Billing: Google documents batch at 50% of the interactive price but reports nothing that confirms the discount on a
@@ -28,30 +29,51 @@ export const GEMINI_BATCH_WINDOW_MS = 48 * 3_600_000;
 export const GEMINI_BATCH_DEFAULT_WAIT_MS = 20 * 60_000;
 const API = 'https://generativelanguage.googleapis.com';
 
-type RequestPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+type RequestPart = { text: string }
+  | { inlineData: { mimeType: string; data: string }; imageMetadata?: { referenceType: 'BASE_IMAGE' | 'MASK' } };
 export interface BatchGenerateContentRequest {
   readonly contents: readonly { readonly role: 'user'; readonly parts: readonly RequestPart[] }[];
   readonly generationConfig: {
     readonly responseModalities: readonly ['IMAGE'];
-    readonly maxOutputTokens: number;
-    readonly imageConfig: { readonly aspectRatio: string; readonly imageSize: '1K' | '2K' };
+    /** Absent for Nano Banana 3, which rejects an output cap. */
+    readonly maxOutputTokens?: number;
+    /** A hard-mask body has no aspect ratio (the reply keeps the base's size) and asks for an opaque background. */
+    readonly imageConfig: { readonly aspectRatio?: string; readonly imageSize: '1K' | '2K'; readonly background?: 'OPAQUE' };
     readonly thinkingConfig: { readonly thinkingLevel: 'minimal' | 'medium' };
   };
 }
 
 export function buildBatchGenerateContentRequest(payload: SingleCallPayload): BatchGenerateContentRequest {
   // The synchronous builder owns content, ordering and reference admission; it throws on an unadmitted reference.
-  const sync = JSON.parse(buildGeminiInteractionsRequestBody(payload)) as {
-    input: { type: string; text?: string; mime_type?: string; data?: string }[];
-    generation_config: { max_output_tokens: number; thinking_level: 'minimal' | 'medium' };
-    response_format: { aspect_ratio: string; image_size: '1K' | '2K' };
+  return batchRequestFromInteractionsBody(buildGeminiInteractionsRequestBody(payload));
+}
+
+/**
+ * Maps one Interactions body onto generateContent. The Nano Banana 3 hard-mask tags map to `imageMetadata.referenceType`
+ * BASE_IMAGE / MASK and `background: 'opaque'` to `imageConfig.background: 'OPAQUE'` (generateContent variant of
+ * https://aistudio.google.com/docs/image-generation, read 2026-12-08). That variant names no output MIME field, so a batch
+ * reply may come back as JPEG; parseBatchResponse admits both.
+ */
+export function batchRequestFromInteractionsBody(body: string): BatchGenerateContentRequest {
+  const sync = JSON.parse(body) as {
+    input: { type: string; text?: string; mime_type?: string; data?: string; annotations?: { type: string; reference_type?: string }[] }[];
+    generation_config: { max_output_tokens?: number; thinking_level: 'minimal' | 'medium' };
+    response_format: { aspect_ratio?: string; image_size: '1K' | '2K'; background?: string };
   };
-  const parts = sync.input.map((part): RequestPart => part.type === 'image'
-    ? { inlineData: { mimeType: part.mime_type ?? 'image/png', data: part.data ?? '' } } : { text: part.text ?? '' });
+  const parts = sync.input.map((part): RequestPart => {
+    if (part.type !== 'image') return { text: part.text ?? '' };
+    const reference = part.annotations?.find(note => note.type === 'image_metadata')?.reference_type;
+    if (reference !== undefined && reference !== 'base_image' && reference !== 'mask') throw new Error('Unknown image reference type.');
+    return { inlineData: { mimeType: part.mime_type ?? 'image/png', data: part.data ?? '' },
+      ...(reference ? { imageMetadata: { referenceType: reference === 'mask' ? 'MASK' as const : 'BASE_IMAGE' as const } } : {}) };
+  });
+  if (sync.response_format.background !== undefined && sync.response_format.background !== 'opaque') throw new Error('Unknown image background.');
   return {
     contents: [{ role: 'user', parts }],
-    generationConfig: { responseModalities: ['IMAGE'], maxOutputTokens: sync.generation_config.max_output_tokens,
-      imageConfig: { aspectRatio: sync.response_format.aspect_ratio, imageSize: sync.response_format.image_size },
+    generationConfig: { responseModalities: ['IMAGE'],
+      ...(sync.generation_config.max_output_tokens === undefined ? {} : { maxOutputTokens: sync.generation_config.max_output_tokens }),
+      imageConfig: { ...(sync.response_format.aspect_ratio === undefined ? {} : { aspectRatio: sync.response_format.aspect_ratio }),
+        imageSize: sync.response_format.image_size, ...(sync.response_format.background ? { background: 'OPAQUE' as const } : {}) },
       thinkingConfig: { thinkingLevel: sync.generation_config.thinking_level } },
   };
 }
@@ -320,9 +342,16 @@ export type PaidBatchOutcome = { readonly reply?: SingleCallReply; readonly micr
 
 /**
  * One run's batches. Every queued image holds the FULL synchronous quote inside the run cap, so a batch the remaining cap
- * cannot hold is trimmed at enqueue and the cap holds even at the standard rate. A job that does not succeed holds every
+ * cannot hold is trimmed at enqueue. For a model that takes an output cap (2.1) the quote is a ceiling and the cap holds
+ * even at the standard rate. Nano Banana 3 takes none, so its quote is not a ceiling: a job is sent whole, every reply is
+ * settled at its reported cost, and replies above their quotes can end the run above the cap by that excess (the first
+ * one stops all further paid work). A job that does not succeed holds every
  * reservation and halts further paid work; it never falls back to synchronous paid calls (the caller keeps the on-device
  * result). Several rounds (the empty-reply retry) share one cap.
+ *
+ * A batch job names one model, so a dispatch whose queue holds two (Nano Banana 3 hard-mask plates beside plates that
+ * kept the 2.1 envelope) submits one job per model, each its own round with its own request and result files. Once a
+ * job has not succeeded, the models still waiting are not submitted and hold nothing.
  */
 export class PaidBatch {
   readonly #cap: number;
@@ -332,13 +361,13 @@ export class PaidBatch {
   readonly #poll: number;
   readonly #wait: number;
   readonly #signal: AbortSignal | undefined;
-  #model: string | undefined;
   #settled = 0;
   #open = 0;
   #attempted = 0;
   #rounds = 0;
   #stopped = false;
   #info: { jobName?: string; state?: string; latencyMs?: number } = {};
+  readonly #jobs: { jobName?: string; state?: string; latencyMs?: number; model: string; round: number }[] = [];
 
   constructor(options: { capMicros: number; directory: string; runner: BatchJobRunner; pollIntervalMs?: number; maxWaitMs?: number;
     signal?: AbortSignal }) {
@@ -355,14 +384,14 @@ export class PaidBatch {
     return { capMicros: this.#cap, settledMicros: this.#settled, openReservedMicros: this.#open, attempted: this.#attempted, stopped: this.#stopped };
   }
 
-  get job() { return this.#info; }
+  /** The last job, and under `jobs` every job of the run when there was more than one (one per model and round). */
+  get job() { return this.#jobs.length > 1 ? { ...this.#info, jobs: this.#jobs } : this.#info; }
   get stopped() { return this.#stopped; }
 
   enqueue(id: string, payload: SingleCallPayload, syncQuoteMicros: number): boolean {
     if (this.#stopped || payload.provider !== 'gemini' || !Number.isSafeInteger(syncQuoteMicros) || syncQuoteMicros < 1
-      || (this.#model !== undefined && this.#model !== payload.model) || this.#queue.some(item => item.id === id)
+      || this.#queue.some(item => item.id === id)
       || this.#settled + this.#open + syncQuoteMicros > this.#cap) return false;
-    this.#model ??= payload.model;
     this.#open += syncQuoteMicros;
     this.#attempted += 1;
     this.#queue.push({ id, payload, quote: syncQuoteMicros });
@@ -376,10 +405,27 @@ export class PaidBatch {
   async dispatch(): Promise<Map<string, PaidBatchOutcome>> {
     const out = new Map<string, PaidBatchOutcome>();
     if (!this.#queue.length) return out;
-    const queue = this.#queue.splice(0);
-    const round = ++this.#rounds;
+    const all = this.#queue.splice(0);
     // Last check before anything leaves the machine: the reservations must fit the cap at the standard rate.
-    if (this.#settled + queue.reduce((sum, item) => sum + item.quote, 0) > this.#cap) throw new Error('Batch reservations exceed the run cap.');
+    if (this.#settled + all.reduce((sum, item) => sum + item.quote, 0) > this.#cap) throw new Error('Batch reservations exceed the run cap.');
+    const models = [...new Set(all.map(item => item.payload.model))];
+    for (const model of models) {
+      const queue = all.filter(item => item.payload.model === model);
+      if (this.#stopped) {
+        // An earlier job in this dispatch did not succeed: nothing of this model is sent, so nothing is held.
+        for (const item of queue) {
+          this.#open -= item.quote;
+          out.set(item.id, { micros: 0, status: 'not-submitted', fallback: 'clean-plate-batch-not-submitted' });
+        }
+        continue;
+      }
+      await this.#dispatchModel(model, queue, out);
+    }
+    return out;
+  }
+
+  async #dispatchModel(model: string, queue: readonly Queued[], out: Map<string, PaidBatchOutcome>): Promise<void> {
+    const round = ++this.#rounds;
     for (const item of queue) await this.#record({ event: 'reserved', id: item.id, micros: item.quote, round });
     const jsonlPath = join(this.#dir, round === 1 ? 'batch-requests.jsonl' : `batch-requests-${String(round)}.jsonl`);
     await writeFile(jsonlPath, buildBatchJsonl(queue.map(({ id, payload }) => ({ key: id, payload }))), { flag: 'wx', mode: 0o600 });
@@ -398,10 +444,10 @@ export class PaidBatch {
       // Interrupted before anything was sent: nothing can bill, so nothing is held.
       this.#stopped = true;
       for (const item of queue) await settle(item, { micros: 0, status: 'not-submitted', fallback: 'clean-plate-batch-aborted' }, 'interrupted');
-      return out;
+      return;
     }
     try {
-      job = await this.#runner.run({ model: this.#model!, jsonlPath,
+      job = await this.#runner.run({ model, jsonlPath,
         resultsPath: join(this.#dir, round === 1 ? 'batch-results.jsonl' : `batch-results-${String(round)}.jsonl`),
         displayName: 'catalogue-clean-plates', pollIntervalMs: this.#poll, maxWaitMs: this.#wait },
       { signal: this.#signal, onJob: async jobName => { named = jobName; await this.#record({ event: 'job', jobName, round }); } });
@@ -410,6 +456,7 @@ export class PaidBatch {
     }
     const jobName = job?.jobName ?? named;
     this.#info = job ? { jobName, state: job.state, latencyMs: job.latencyMs } : { jobName, state: 'unknown' };
+    this.#jobs.push({ ...this.#info, model, round });
     if (!job || job.state !== 'succeeded') {
       // Unsuccessful, unfinished or unknown: the job may still exist and bill, so every reservation is held and the run
       // stops paid work. Never a synchronous fallback.
@@ -421,7 +468,7 @@ export class PaidBatch {
         : jobName && (!job || job.state === 'timeout') ? 'pending' as const : 'settled' as const;
       for (const item of queue) await settle(item, { micros: item.quote, status: 'upper-bound', fallback, ...(jobName ? { jobName } : {}),
         ...(job ? { latencyMs: job.latencyMs } : {}) }, event);
-      return out;
+      return;
     }
     const byKey = new Map((job.results ?? []).map(result => [result.key, result]));
     for (const item of queue) {
@@ -434,7 +481,6 @@ export class PaidBatch {
       await settle(item, { reply: parsed.reply, micros: parsed.micros, status: parsed.micros > item.quote ? 'over-ceiling' : parsed.status,
         ...(parsed.batchRateMicros === undefined ? {} : { batchRateMicros: parsed.batchRateMicros }), jobName, latencyMs: job.latencyMs });
     }
-    return out;
   }
 }
 

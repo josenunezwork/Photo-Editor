@@ -2,6 +2,7 @@ import {
   applyLayerBlend, atlasCoversReliablePersonHalf, limitLocalRemovalWrites, isLocalPersonRemovalSource, maskCoversPersonHalf, patchBlendDetail,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
@@ -13,6 +14,7 @@ import { detectOpenBevelRim } from './bevelRimCleanup';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
+import { arrowText } from '@/lib/shell/copyFormat';
 import type {
   CandidateLabel,
   CandidateRankDecision,
@@ -20,6 +22,7 @@ import type {
   CandidateRankSummary,
   DetailTransferMode,
   GroundedMarkTarget,
+  GuidedPatchKeepOutcome,
   Layer,
   LayerIntent,
   PixelRect,
@@ -42,7 +45,10 @@ import {
   type CandidateContactSheetResult,
 } from '@/lib/automation/generalImage/reviewContract';
 import { describeSourceKind, SourceUnavailableError } from './types';
+import { shouldSkipSource, type SourcePriorFeatures, type SourcePriorTable } from './sourcePriorTable';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
+import { componentLocalFill, componentLocalMaxPx, planComponentClusters } from './componentLocalFill';
+import { guidedPatchFill, guidedPatchReplay } from './guidedPatchFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
@@ -61,9 +67,24 @@ import {
   type GeneratedVsLocalSelection,
 } from './generatedDraftSelection';
 import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals } from './removalDraftSignals';
-import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
+import {
+  GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
+  GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
+  GeneralImageLayerSourceTransportError,
+} from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Calibration and contracts — Declare the competition kinds, calibration and result shapes.
+//   2. Candidate classification — Classify a source and decide whether its kind competes.
+//   3. Proposing candidates — Propose and prune the candidate sources by prior.
+//   4. Rendering competing sources — Render each proposed candidate into a scored layer.
+//   5. Source-specific competitions — Run the structural, guided-patch and component-local competitions.
+//   6. Physical ranking and finalists — Label, rank and review the rendered candidates.
+//   7. Run competition — Run the whole competition and choose between generated and local drafts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Calibration and contracts ─────────────────────────────────────────
 export interface CompetitionKindCalibrationEntry {
   readonly enabled: boolean;
   readonly forgedCases: number;
@@ -184,6 +205,7 @@ export interface LayerCompetitionResult {
   readonly finalists?: LayerCompetitionFinalists;
 }
 
+// ── 2. Candidate classification ──────────────────────────────────────────
 /** True strictly for on-device Sources (never paid generative image-service Sources). */
 export function isOnDeviceSource(source: Source): boolean {
   return !('generative' in source);
@@ -248,6 +270,22 @@ function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
   return JSON.stringify({ source: normalize(source), detail });
 }
 
+function contractCarriesLamaCompetes(): boolean {
+  return parseSource({ op: 'remove-mark', params: { left: 0, top: 0, right: 10_000, bottom: 10_000, lamaCompetes: true } }) !== null;
+}
+
+/**
+ * The measured removal carries `lamaCompetes` only while an `inpaint:lama` candidate competes beside it (the worker
+ * then skips its embedded LaMa). When pruning removes that candidate the flag is dropped, so the embedded LaMa runs.
+ */
+function withoutStaleLamaCompetes(candidate: ProposedLayerCandidate, lamaStays: boolean): ProposedLayerCandidate {
+  if (lamaStays || !('op' in candidate.source) || candidate.source.op !== 'remove-mark') return candidate;
+  const { lamaCompetes, ...params } = candidate.source.params as Record<string, unknown>;
+  if (lamaCompetes === undefined) return candidate;
+  return Object.freeze({ ...candidate, source: Object.freeze({ op: 'remove-mark' as const, params: Object.freeze(params) }) as Source });
+}
+
+// ── 3. Proposing candidates ──────────────────────────────────────────────
 export interface ProposeCandidatesOptions {
   readonly inpaintDonorAvailable?: boolean;
   readonly inpaintLamaAvailable?: boolean;
@@ -259,15 +297,93 @@ export interface ProposeCandidatesOptions {
   readonly personMask?: Uint8Array | null;
   readonly matte?: Pick<ResolvedMatte, 'roi' | 'alpha'>;
   readonly frameSize?: Size;
+  /**
+   * Evidence for leaving out local competitors that are refused or lose on this physical class. Absent: nothing is
+   * pruned and the proposals are exactly what they were before priors existed.
+   */
+  readonly sourcePrior?: {
+    readonly table: SourcePriorTable;
+    readonly features: SourcePriorFeatures;
+    readonly toolkitRevision: string;
+  };
+}
+
+export interface PrunedLayerCandidates {
+  /** What competition should spawn. */
+  readonly proposals: readonly ProposedLayerCandidate[];
+  /** Candidates left out on prior evidence (empty when no prior applied). */
+  readonly skipped: readonly ProposedLayerCandidate[];
+  /** The full, unpruned list: the fallback when every kept source refuses at run time. */
+  readonly unpruned: readonly ProposedLayerCandidate[];
+}
+
+/** Candidates kept no matter what the priors say. */
+export const PRIOR_PRUNE_MIN_CANDIDATES = 2;
+
+/**
+ * Applies source priors to an already-proposed list. Pure and conservative: the planned baseline is never dropped, at
+ * least `PRIOR_PRUNE_MIN_CANDIDATES` stay (skipped ones return in original order to fill), and survivors are relabelled
+ * A, B, C in order so the ranking sheet is contiguous.
+ */
+export function pruneCandidatesByPrior(
+  candidates: readonly ProposedLayerCandidate[],
+  prior: NonNullable<ProposeCandidatesOptions['sourcePrior']>,
+  layerId: string,
+): PrunedLayerCandidates {
+  const baselineId = `${layerId}:baseline`;
+  const skipIds = new Set<string>();
+  for (const candidate of candidates) {
+    if (candidate.id === baselineId) continue;
+    const decision = shouldSkipSource(prior.table, {
+      ...prior.features, sourceKind: candidate.sourceKind, toolkitRevision: prior.toolkitRevision,
+    });
+    if (decision.skip) skipIds.add(candidate.id);
+  }
+  let kept = candidates.filter(candidate => !skipIds.has(candidate.id));
+  for (const candidate of candidates) {
+    if (kept.length >= PRIOR_PRUNE_MIN_CANDIDATES) break;
+    if (!skipIds.has(candidate.id)) continue;
+    skipIds.delete(candidate.id);
+    kept = candidates.filter(c => !skipIds.has(c.id));
+  }
+  if (skipIds.size === 0) return Object.freeze({ proposals: candidates, skipped: Object.freeze([]), unpruned: candidates });
+  const lamaStays = kept.some(candidate => candidate.sourceKind === 'inpaint:lama');
+  const relabelled = kept.map((candidate, i) => Object.freeze({
+    ...withoutStaleLamaCompetes(candidate, lamaStays), label: CANDIDATE_LABELS[i]!,
+  }));
+  return Object.freeze({
+    proposals: Object.freeze(relabelled),
+    skipped: Object.freeze(candidates.filter(candidate => skipIds.has(candidate.id))),
+    unpruned: candidates,
+  });
+}
+
+/** `proposeLayerCandidates` plus the prior pruning (when `options.sourcePrior` is set) and what it left out. */
+export function proposeLayerCandidatesPruned(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  options: ProposeCandidatesOptions = {},
+): PrunedLayerCandidates {
+  const unpruned = proposeAllCandidates(layer, options);
+  if (!options.sourcePrior) return Object.freeze({ proposals: unpruned, skipped: Object.freeze([]), unpruned });
+  return pruneCandidatesByPrior(unpruned, options.sourcePrior, layer.id);
 }
 
 /**
  * Proposes 2–4 distinct on-device candidate Sources for a patch layer from the plan's baseline,
  * any plan-proposed variants, and the per-kind competition table. Never admits generative Sources.
+ * With `options.sourcePrior`, local competitors the prior says are rarely useful are left out
+ * (`proposeLayerCandidatesPruned` also returns them, for the all-refused fallback).
  */
 export function proposeLayerCandidates(
   layer: Extract<Layer, { kind: 'patch' }>,
   options: ProposeCandidatesOptions = {},
+): readonly ProposedLayerCandidate[] {
+  return proposeLayerCandidatesPruned(layer, options).proposals;
+}
+
+function proposeAllCandidates(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  options: ProposeCandidatesOptions,
 ): readonly ProposedLayerCandidate[] {
   const kind = classifyCompetitionKind(layer.source);
   if (!kind) return Object.freeze([]);
@@ -278,49 +394,56 @@ export function proposeLayerCandidates(
   const seen = new Set<string>();
   const out: ProposedLayerCandidate[] = [];
 
-  const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
-    if (out.length >= cap) return;
-    if (!isOnDeviceSource(source)) return;
-    if (blocksLocalRemoval && isLocalPersonRemovalSource(source)) return;
+  const admitCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode,
+    label: CandidateLabel): ProposedLayerCandidate | null => {
+    if (!isOnDeviceSource(source)) return null;
+    if (blocksLocalRemoval && isLocalPersonRemovalSource(source)) return null;
     if ('asset' in layer.source) {
       if (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== layer.source.fit
-        || (source.fit !== 'contain' && source.fit !== 'mark')) return;
+        || (source.fit !== 'contain' && source.fit !== 'mark')) return null;
       if ('box' in layer.source && layer.source.box) {
         const box = layer.source.box;
         if (!source.box || source.box.left !== box.left || source.box.right !== box.right
-          || source.box.top !== box.top || source.box.bottom !== box.bottom) return;
+          || source.box.top !== box.top || source.box.bottom !== box.bottom) return null;
       }
     }
     const sk = describeSourceKind(source);
-    if (refused.has(sk) || refused.has(`source:${sk}`)) return;
+    if (refused.has(sk) || refused.has(`source:${sk}`)) return null;
     const fp = sourceFingerprint(source, detail);
-    if (seen.has(fp)) return;
+    if (seen.has(fp)) return null;
     seen.add(fp);
-    const label = CANDIDATE_LABELS[out.length]!;
-    out.push(Object.freeze({
+    return Object.freeze({
       id: `${layer.id}:${idSuffix}`,
       label,
       source,
       detail,
       sourceKind: sk,
       rationale,
-    }));
+    });
+  };
+  const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
+    if (out.length >= cap) return;
+    const candidate = admitCandidate(idSuffix, source, rationale, detail, CANDIDATE_LABELS[out.length]!);
+    if (candidate) out.push(candidate);
   };
 
+  const measuredRemovalId = `${layer.id}:remove-mark`;
+  const measuredRemovalSource = (lamaCompetes = false): Source => {
+    const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
+      ? readParams(layer.source.params)
+      : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+    return Object.freeze({
+      op: 'remove-mark' as const,
+      params: Object.freeze({
+        ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false,
+        ...(lamaCompetes ? { lamaCompetes: true } : {}),
+      }),
+    });
+  };
+  const measuredRemovalRationale = 'Measured mark removal / overlay unmix.';
   const pushMeasuredRemoval = () => {
     if (options.markRemovalAvailable !== false) {
-      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
-        ? readParams(layer.source.params)
-        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
-      pushCandidate(
-        'remove-mark',
-        Object.freeze({
-          op: 'remove-mark' as const,
-          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
-        }),
-        'Measured mark removal / overlay unmix.',
-        'none',
-      );
+      pushCandidate('remove-mark', measuredRemovalSource(), measuredRemovalRationale, 'none');
     }
   };
 
@@ -387,6 +510,23 @@ export function proposeLayerCandidates(
     if (!seen.has(sourceFingerprint(fill, 'none'))) {
       pushCandidate('match-ring', fill, 'Surround-matched shading fill.', 'match-grain');
     }
+    // Translucent ink is unmixed inside the measured removal before any inpainting, so beside LaMa it is the only
+    // candidate that recovers the substrate seen through the ink. It takes the slot of the same-Source detail=none
+    // re-render rather than being crowded out by the cap.
+    const lamaCompetes = out.some(candidate => candidate.sourceKind === 'inpaint:lama');
+    const reRender = out.findIndex(candidate => candidate.id === `${layer.id}:no-hf-detail`);
+    if (lamaCompetes && reRender > 0 && options.markRemovalAvailable !== false
+      && !out.some(candidate => candidate.id === measuredRemovalId)) {
+      const replacement = admitCandidate('remove-mark', measuredRemovalSource(), measuredRemovalRationale, 'none', out[reRender]!.label);
+      if (replacement) out[reRender] = replacement;
+    }
+    // The measured removal's embedded LaMa would only repeat the inpaint:lama candidate. The flag is attached after
+    // every candidate is chosen (LaMa may be pushed after the measured removal), and only while the program contract
+    // can carry it: the winning Source is re-parsed in repair, diff, point and program-memory turns.
+    const measuredIndex = out.findIndex(candidate => candidate.id === measuredRemovalId);
+    if (lamaCompetes && measuredIndex >= 0 && contractCarriesLamaCompetes()) {
+      out[measuredIndex] = Object.freeze({ ...out[measuredIndex]!, source: measuredRemovalSource(true) });
+    }
   } else if ('asset' in layer.source && (layer.source.fit === 'contain' || layer.source.fit === 'mark')) {
     pushCandidate('decal', Object.freeze({ ...layer.source, finish: 'decal' as const }), 'Decal finish with less substrate shading.');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
@@ -440,6 +580,7 @@ export function proposeLayerCandidates(
   return Object.freeze(out);
 }
 
+// ── 4. Rendering competing sources ───────────────────────────────────────
 function sliceCrop(raster: Raster, roi: PixelRect): RgbCrop {
   const data = new Uint8Array(roi.width * roi.height * 4);
   const rowBytes = roi.width * 4;
@@ -495,6 +636,8 @@ export interface RunLayerCompetitionInput {
     readonly confirmNative: (candidate: RenderedLayerCandidate) => boolean;
     readonly evidence?: (stage: SmoothSurfaceEvidence | 'native-check' | 'selected') => void;
   };
+  /** Observes each native Keep of a guided-patch winner (healed on native pixels, or why it resampled). */
+  readonly guidedPatchKeep?: (outcome: GuidedPatchKeepOutcome) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -506,9 +649,27 @@ type CandidateRender =
       limit: Uint8Array | undefined;
       localRemoval: boolean;
       targetLab: RecolorTarget['lab'] | undefined;
+      workerAnswered?: true;
     }
-  | { refused: RefusedLayerCandidate }
+  | { refused: RefusedLayerCandidate; interrupted?: GeneralImageLayerSourceTransportError; workerAnswered?: true }
   | { error: unknown };
+
+/** Closed reason for a candidate whose worker connection dropped; the failure brief has no code for it. */
+export const CANDIDATE_CONNECTION_INTERRUPTED = 'The image worker connection was interrupted for this candidate.';
+
+/** Whether a refused candidate's reason is a dropped connection rather than a verdict on the Source. */
+export const isTransientCandidateRefusal = (reason: string): boolean => reason === CANDIDATE_CONNECTION_INTERRUPTED;
+
+/**
+ * Whether a source call's outcome shows that the worker answered. Only positive evidence counts: the worker-sources
+ * port tags a call whose worker reply it decoded (`markWorkerAnswered`), pixels or refusal. An untagged patch or
+ * refusal came from this process (a smooth-surround op shortcut, a source the worker does not offer, an encode
+ * failure), and a dropped connection is never an answer.
+ */
+function sourceCallAnswered(outcome: { patch: RgbCrop } | { error: unknown }): boolean {
+  if ('error' in outcome) return outcome.error instanceof SourceUnavailableError && outcome.error.workerAnswered === true;
+  return outcome.patch.workerAnswered === true;
+}
 
 type CompletedCandidateRender = Extract<CandidateRender, { composited: CompositedLayerSource }>;
 
@@ -546,6 +707,23 @@ async function renderCompetingSources(
     while (next < proposals.length && !failed && !input.signal?.aborted) {
       const index = next++;
       const proposal = proposals[index]!;
+      let answered = false;
+      const note = (outcome: Parameters<typeof sourceCallAnswered>[0]) => { answered ||= sourceCallAnswered(outcome); };
+      const candidateSource: RunSourceFn = (...args) => {
+        let pending: ReturnType<RunSourceFn>;
+        try {
+          pending = runSource(...args);
+        } catch (error) {
+          note({ error });
+          throw error;
+        }
+        if (!(pending instanceof Promise)) {
+          note({ patch: pending });
+          return pending;
+        }
+        return pending.then(patch => { note({ patch }); return patch; }, (error: unknown) => { note({ error }); throw error; });
+      };
+      const answer = () => (answered ? { workerAnswered: true as const } : {});
       try {
         const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
         const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
@@ -605,19 +783,26 @@ async function renderCompetingSources(
           ? { ...proposal, detail: 'none' as const } : proposal;
         const expandedRim = removal && limit !== removal.limit;
         const native = input.renderNative && !expandedRim
-          ? await input.renderNative(scoringProposal, matte, runSource, limit) : null;
+          ? await input.renderNative(scoringProposal, matte, candidateSource, limit) : null;
         const layer = { ...input.layer, source: proposal.source, detail: scoringProposal.detail };
-        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
+        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, candidateSource, input.baseRaster, patchBlendDetail(layer),
           undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
-          targetLab: settings ? swatch?.lab : undefined };
+          targetLab: settings ? swatch?.lab : undefined, ...answer() };
       } catch (error) {
         if (error instanceof SourceUnavailableError) {
           results[index] = { refused: Object.freeze({
             proposal,
             sourceKind: error.sourceKind,
             reason: error.message,
-          }) };
+          }), ...answer() };
+        } else if (error instanceof GeneralImageLayerSourceTransportError && !input.signal?.aborted) {
+          // Only the client's closed transport class is a candidate's own failure; anything else is a bug and stops the competition.
+          results[index] = { refused: Object.freeze({
+            proposal,
+            sourceKind: proposal.sourceKind,
+            reason: CANDIDATE_CONNECTION_INTERRUPTED,
+          }), interrupted: error };
         } else {
           results[index] = { error };
           failed = true;
@@ -713,6 +898,7 @@ function acceptsCornerBaseline(
   return changed;
 }
 
+// ── 5. Source-specific competitions ──────────────────────────────────────
 async function competeStructuralFill(
   input: RunLayerCompetitionInput, crop: RgbCrop, winner: RenderedLayerCandidate | undefined,
   fill: 'continue-seam' | 'extrude-rail',
@@ -810,6 +996,316 @@ async function recoverSmoothSurface(
   if (!smoothSurface.confirmNative(candidate)) return;
   smoothSurface.evidence?.('selected');
   return candidate;
+}
+
+/**
+ * Frame-sized source exclusion for local texture synthesis: no source patch may copy the mark itself, a protected part
+ * or a person. Null when a protected part cannot be resolved reliably.
+ */
+function removalSourceExclusion(input: RunLayerCompetitionInput): Uint8Array | null {
+  return removalSourceExclusionParts(input)?.excluded ?? null;
+}
+
+/** `removalSourceExclusion` with its guarded part (protected parts and people, not the mark) kept apart, frame-sized. */
+function removalSourceExclusionParts(
+  input: RunLayerCompetitionInput,
+): Readonly<{ excluded: Uint8Array; guarded: Uint8Array }> | null {
+  const { width, height } = input.baseRaster;
+  const roi = input.matte.roi;
+  const protect = input.layer.protect;
+  if (protect && !input.stage) return null;
+  const protectedMatte = protect && input.stage ? resolveMatte(protect, undefined, input.stage.atlas, input.stage.grid) : null;
+  if (protectedMatte && !protectedMatte.reliable) return null;
+  const excludedFrame = new Uint8Array(width * height);
+  const guarded = new Uint8Array(width * height);
+  const raw = input.structuralExclusion ?? input.matte.alpha;
+  for (let i = 0; i < roi.width * roi.height; i++) {
+    if (raw[i] || input.matte.alpha[i]) excludedFrame[(roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width] = 1;
+  }
+  if (protectedMatte) {
+    const box = protectedMatte.roi;
+    for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y++) {
+      for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x++) {
+        if (sampleResolvedMatteBuffer(protectedMatte.alpha, box, x, y, width, height) <= 0) continue;
+        excludedFrame[y * width + x] = 1;
+        guarded[y * width + x] = 1;
+      }
+    }
+  }
+  const person = input.personMask;
+  if (person) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (sampleResolvedMatteBuffer(person, roi, x, y, width, height) <= 0) continue;
+        excludedFrame[y * width + x] = 1;
+        guarded[y * width + x] = 1;
+      }
+    }
+  }
+  return Object.freeze({ excluded: excludedFrame, guarded });
+}
+
+/**
+ * LaMa keeps a removal's shading but smooths the grain of wood, cardboard or fabric. When the rendered LaMa draft
+ * measurably lost the surround's grain, this candidate keeps LaMa's shading and synthesizes the grain from the clean
+ * surround. It rewrites only pixels LaMa itself fully wrote, so its write scope is LaMa's. Plain surrounds, a LaMa
+ * draft that kept the grain, or no passing LaMa draft add nothing.
+ */
+function competeGuidedPatch(
+  input: RunLayerCompetitionInput, rendered: readonly RenderedLayerCandidate[], qualityMatte: ResolvedMatte | undefined,
+): RenderedLayerCandidate | undefined {
+  const { layer, baseRaster, signal } = input;
+  if (!input.matte.reliable || layer.blend || signal?.aborted) return;
+  const lama = rendered.find(candidate => candidate.proposal.sourceKind === 'inpaint:lama' && candidate.score.passedHardChecks);
+  if (!lama || lama.nativeRoi) return;
+  const roi = input.matte.roi;
+  const { crop: lamaCrop, raster: lamaRaster, alpha } = lama;
+  if (lamaCrop.width !== roi.width || lamaCrop.height !== roi.height || alpha.length !== roi.width * roi.height) return;
+  if (blocksLocalPersonCandidate(input, lama.proposal.source, lama.writeScope.matte, lama.writeScope.limit)) return;
+  const exclusion = removalSourceExclusionParts(input);
+  if (!exclusion) return;
+  const { excluded: excludedFrame, guarded } = exclusion;
+  // Only pixels LaMa fully replaced, and whose shown value is LaMa's own patch, are resynthesized.
+  const { width } = baseRaster;
+  const hole = new Uint8Array(alpha.length);
+  for (let i = 0; i < alpha.length; i++) {
+    if (alpha[i] !== 255) continue;
+    const f = ((roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width) * 4;
+    let changed = false, shown = true;
+    for (let c = 0; c < 3; c++) {
+      if (lamaRaster.data[f + c] !== baseRaster.data[f + c]) changed = true;
+      if (lamaRaster.data[f + c] !== lamaCrop.data[i * 4 + c]) shown = false;
+    }
+    if (changed && shown) hole[i] = 255;
+  }
+  const outcome = guidedPatchFill(baseRaster, lamaRaster, roi, hole, { excludedFrame });
+  if (!outcome.ok || signal?.aborted) return;
+  const { result } = outcome;
+  const raster = { width: lamaRaster.width, height: lamaRaster.height, data: lamaRaster.data.slice() };
+  const crop = lamaCrop.data.slice();
+  for (let i = 0; i < hole.length; i++) {
+    if (!hole[i]) continue;
+    const f = ((roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width) * 4;
+    for (let c = 0; c < 3; c++) {
+      raster.data[f + c] = result.crop.data[i * 4 + c]!;
+      crop[i * 4 + c] = result.crop.data[i * 4 + c]!;
+    }
+  }
+  const { matte, limit } = lama.writeScope;
+  // The mark is what LaMa may write; protected parts and people stay guarded even where its alpha overlaps them.
+  const mark = limit ? alpha.map((a, i) => limit[i] === 255 ? a : 0) : alpha;
+  const replay = guidedPatchReplay(baseRaster, roi, hole, mark, excludedFrame, 1, guarded);
+  const score = scoreLayerCandidate({
+    kind: 'removal', before: baseRaster, after: raster, matte: layerSourceVerificationMatte(lama.proposal.source, matte, null),
+    ...(qualityMatte ? { qualityMatte } : {}),
+    groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
+    personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
+  });
+  if (!score.passedHardChecks) return;
+  return Object.freeze({
+    proposal: Object.freeze({
+      id: `${layer.id}:guided-patch`,
+      label: CANDIDATE_LABELS[Math.min(rendered.length, CANDIDATE_LABELS.length - 1)]!,
+      source: lama.proposal.source, detail: 'none', sourceKind: lama.proposal.sourceKind,
+      rationale: `Keep LaMa's shading and restore the surround grain (texture ${arrowText(result.guideTextureRatio.toFixed(2), result.fillTextureRatio.toFixed(2))}`
+        + ` of the surround).`,
+    }),
+    raster, crop: Object.freeze({ ...lamaCrop, data: crop }), alpha, score,
+    // Keep reruns the fill on native pixels; when it declines there, Keep resamples this patch as before.
+    ...(replay ? { nativeReplay: { kind: 'guided-patch' as const, ...replay, ...(input.guidedPatchKeep ? { report: input.guidedPatchKeep } : {}) } } : {}),
+    writeScope: { matte, limit },
+  });
+}
+
+/**
+ * ROI pixels whose nearest mask component (8-connected distance, ties to the first reached) is one of `left`: the
+ * pixels a partial component-local fill hands to another candidate, its feather band included.
+ */
+function nearestLeftRegion(alpha: Uint8Array, left: Uint8Array, width: number, height: number): Uint8Array {
+  const owner = new Int8Array(alpha.length).fill(-1);
+  let frontier: number[] = [];
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    owner[i] = left[i] ? 1 : 0;
+    frontier.push(i);
+  }
+  while (frontier.length > 0) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % width, y = (i - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
+          if (owner[j] !== -1) continue;
+          owner[j] = owner[i]!;
+          next.push(j);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return Uint8Array.from(owner, value => value === 1 ? 1 : 0);
+}
+
+/** Grounded-mark coverage as the fraction of admitted pixels changed; null when the score has none. */
+function markCoverage(score: RenderedLayerCandidate['score']): number | null {
+  const targets = score.targetCoverage;
+  if (!targets || targets.length === 0) return null;
+  let admitted = 0, changed = 0;
+  for (const target of targets) {
+    admitted += target.admittedPixels;
+    changed += Math.min(target.changedPixels, target.admittedPixels);
+  }
+  return admitted > 0 ? changed / admitted : null;
+}
+
+/** Every grounded mark target changed on all its admitted pixels. False when the score measured none. */
+function fullMarkCoverage(score: RenderedLayerCandidate['score']): boolean {
+  const targets = score.targetCoverage;
+  return !!targets && targets.length > 0 && targets.every(t => t.admittedPixels > 0 && t.changedPixels >= t.admittedPixels);
+}
+
+/**
+ * The passing other candidate a partial component-local fill hands its large components to: most `left` pixels
+ * changed from `frame`, then most grounded-mark coverage, then composite score. Undefined when none changes any.
+ */
+function pickLeftDonor(
+  frame: Raster, roi: PixelRect, left: Uint8Array, rendered: readonly RenderedLayerCandidate[],
+): RenderedLayerCandidate | undefined {
+  const ranked = rendered
+    .filter(c => c.score.passedHardChecks && !c.nativeRoi && c.crop.width === roi.width && c.crop.height === roi.height
+      && c.alpha.length === roi.width * roi.height && c.raster.width === frame.width && c.raster.height === frame.height)
+    .map(c => {
+      let changed = 0;
+      for (let i = 0; i < left.length; i++) {
+        if (!left[i]) continue;
+        const f = ((roi.y + Math.floor(i / roi.width)) * frame.width + roi.x + i % roi.width) * 4;
+        if (c.raster.data[f] !== frame.data[f] || c.raster.data[f + 1] !== frame.data[f + 1]
+          || c.raster.data[f + 2] !== frame.data[f + 2]) changed++;
+      }
+      return { c, changed, coverage: markCoverage(c.score) ?? -1 };
+    })
+    .filter(entry => entry.changed > 0)
+    .sort((a, b) => b.changed - a.changed || b.coverage - a.coverage || b.c.score.compositeScore - a.c.score.compositeScore);
+  return ranked[0]?.c;
+}
+
+/**
+ * Scattered specks heal one cluster at a time from their own clean collar. Only a mask of two or more components with
+ * at least one speck-sized gets this candidate; every other mask competes exactly as before. The speck limit follows
+ * the speck detector's frame-relative size. Components larger than that keep the pixels of the passing other candidate
+ * that changes the most of them (its feather band included); with no such candidate this one declines.
+ */
+async function competeComponentLocalFill(
+  input: RunLayerCompetitionInput, crop: RgbCrop, rendered: readonly RenderedLayerCandidate[],
+): Promise<RenderedLayerCandidate | undefined> {
+  const { layer, baseRaster, signal } = input;
+  const roi = input.matte.roi;
+  const reach = { maxComponentPx: componentLocalMaxPx(baseRaster.width, baseRaster.height), partial: true } as const;
+  if (!input.matte.reliable || signal?.aborted || !planComponentClusters(input.matte.alpha, roi.width, roi.height, 1, reach)) return;
+  const source = { fill: 'match-ring' } as const;
+  const removal = input.localRemovalScope?.(source);
+  const limit = removal ? removal.limit : input.writeLimit?.(source);
+  const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
+  const sameRoi = matte.roi.x === roi.x && matte.roi.y === roi.y && matte.roi.width === roi.width && matte.roi.height === roi.height;
+  if (!sameRoi || (limit && limit.length !== matte.alpha.length) || !matte.alpha.some(Boolean)) return;
+  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
+  const excludedFrame = removalSourceExclusion(input);
+  if (!excludedFrame) return;
+  const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame, ...reach });
+  if (!fill || signal?.aborted) return;
+  // Large components: the passing other candidate that actually removes them (most left pixels changed, then most
+  // grounded-mark coverage, then composite score), or no candidate. One that leaves them untouched never answers.
+  const other = fill.left ? pickLeftDonor(baseRaster, roi, fill.left, rendered) : undefined;
+  if (fill.left && !other) return;
+  // A mixed patch never competes with (and so never outranks) a candidate that already removes every grounded mark.
+  if (other && rendered.some(c => c.score.passedHardChecks && fullMarkCoverage(c.score))) return;
+  const healMatte = fill.left ? { ...matte, alpha: matte.alpha.map((a, i) => fill.left![i] ? 0 : a) } : matte;
+  const composited = await renderLayerSource(source, crop, healMatte, undefined, () => fill.crop, baseRaster, 'none');
+  if (signal?.aborted) return;
+  let alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
+  const constrained = limit ? constrainMatteWrites(baseRaster, composited.raster, roi, alpha) : composited.raster;
+  let raster = layer.blend ? applyLayerBlend(baseRaster, constrained, roi, alpha, layer.blend, limit) : constrained;
+  let patch = composited.patch;
+  let nativeReplay = composited.nativeReplay;
+  let scoreMatte: ResolvedMatte = matte;
+  if (fill.left && other) {
+    const region = nearestLeftRegion(matte.alpha, fill.left, roi.width, roi.height);
+    const data = raster.data.slice(), patchData = patch.data.slice();
+    alpha = alpha.slice();
+    for (let i = 0; i < region.length; i++) {
+      if (!region[i]) continue;
+      const f = ((roi.y + Math.floor(i / roi.width)) * baseRaster.width + roi.x + i % roi.width) * 4;
+      for (let c = 0; c < 4; c++) {
+        data[f + c] = other.raster.data[f + c]!;
+        patchData[i * 4 + c] = other.crop.data[i * 4 + c]!;
+      }
+      alpha[i] = other.alpha[i]!;
+    }
+    raster = { ...raster, data };
+    // No replay marker: Keep resamples this mixed patch, as it does for guided-patch fills.
+    patch = Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: patchData });
+    nativeReplay = undefined;
+    scoreMatte = layerSourceVerificationMatte(other.proposal.source, matte, null);
+  }
+  const score = scoreLayerCandidate({
+    kind: 'removal', before: baseRaster, after: raster, matte: scoreMatte,
+    groundedMarkTargets: input.groundedMarkTargets, writeLimit: limit,
+    personMask: input.personMask, targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
+  });
+  if (!score.passedHardChecks) return;
+  return Object.freeze({
+    proposal: Object.freeze({
+      id: `${layer.id}:component-local`,
+      label: CANDIDATE_LABELS[Math.min(input.proposals.length, CANDIDATE_LABELS.length - 1)]!,
+      source, detail: 'none', sourceKind: describeSourceKind(source),
+      rationale: `Heal ${fill.components} scattered specks in ${fill.clusters} clusters, each from its own clean surround.`
+        + (other ? ` ${fill.leftComponents} larger mark(s) keep ${other.proposal.sourceKind}.` : ''),
+    }),
+    raster, crop: patch, alpha, nativeReplay, score,
+    writeScope: { matte, limit },
+  });
+}
+
+// ── 6. Physical ranking and finalists ────────────────────────────────────
+/**
+ * Candidates competed in beside the proposals (component-local, guided patch, structural and smooth recoveries) each
+ * take the first label no proposal holds (rendered or refused) and no earlier extra took. With all four taken, the
+ * weakest unpinned candidate (failing hard checks first, then lowest composite score, then latest) leaves the list and
+ * frees its label. Returns null when every candidate already has a label of its own.
+ */
+export function uniqueCandidateLabels(
+  rendered: readonly RenderedLayerCandidate[], proposals: readonly ProposedLayerCandidate[],
+  refused: readonly RefusedLayerCandidate[], pinned: ReadonlySet<RenderedLayerCandidate>,
+): Readonly<{ kept: readonly RenderedLayerCandidate[]; labels: ReadonlyMap<RenderedLayerCandidate, CandidateLabel> }> | null {
+  const proposalIds = new Set(proposals.map(p => p.id));
+  const isExtra = (c: RenderedLayerCandidate) => !proposalIds.has(c.proposal.id);
+  const labels = new Map<RenderedLayerCandidate, CandidateLabel>();
+  for (const c of rendered) if (!isExtra(c)) labels.set(c, c.proposal.label);
+  const kept = [...rendered];
+  const weakness = (c: RenderedLayerCandidate) => (c.score.passedHardChecks ? 0 : 1);
+  for (const extra of rendered.filter(isExtra)) {
+    const taken = new Set<string>([...refused.map(r => r.proposal.label), ...labels.values()]);
+    let label = CANDIDATE_LABELS.find(l => !taken.has(l));
+    if (!label) {
+      const pool = kept.filter(c => !pinned.has(c) && (c === extra || labels.has(c)));
+      let weakest = undefined as RenderedLayerCandidate | undefined;
+      for (const c of pool) {
+        if (!weakest || weakness(c) > weakness(weakest)
+          || (weakness(c) === weakness(weakest) && c.score.compositeScore <= weakest.score.compositeScore)) weakest = c;
+      }
+      if (!weakest) continue;
+      kept.splice(kept.indexOf(weakest), 1);
+      if (weakest === extra) continue;
+      label = labels.get(weakest)!;
+      labels.delete(weakest);
+    }
+    labels.set(extra, label);
+  }
+  const changed = kept.length !== rendered.length || kept.some(c => labels.has(c) && labels.get(c) !== c.proposal.label);
+  return changed ? Object.freeze({ kept: Object.freeze(kept), labels }) : null;
 }
 
 interface PhysicalCandidate {
@@ -1004,6 +1500,7 @@ async function reviewFinalists(
     decision: { ...confirmed, ...(rejected?.includes('A') && swapped.decision.rejected?.includes('B') ? { rejected: ['A' as const] } : {}) } };
 }
 
+// ── 7. Run competition ───────────────────────────────────────────────────
 /**
  * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
  * finalists can be compared in both orders; removal finalists reach that comparison only on a signal tie
@@ -1093,6 +1590,14 @@ export async function runLayerCompetition(
   const phaseConflict = kind === 'removal' && results.some(result =>
     'refused' in result && result.refused.sourceKind === 'inpaint:donor'
     && result.refused.reason === GENERAL_IMAGE_DONOR_PHASE_REFUSAL);
+  // A dropped connection is rethrown when no candidate rendered, or when no candidate's source call was answered
+  // beyond this process: an in-process fill rendering beside dropped workers is an outage, not a winner.
+  let interrupted = null as GeneralImageLayerSourceTransportError | null;
+  for (const result of results) if ('refused' in result) interrupted ??= result.interrupted ?? null;
+  if (interrupted && !results.some(result => 'error' in result)
+    && (!results.some(result => 'composited' in result) || !results.some(result => 'workerAnswered' in result))) {
+    throw interrupted;
+  }
   for (const result of results) {
     if (input.signal?.aborted) return null;
     if ('error' in result) throw result.error;
@@ -1133,6 +1638,15 @@ export async function runLayerCompetition(
     rendered.push(candidate);
   }
 
+  // A donor phase refusal limits every fill to verified flat surfaces, so no synthesis competes there.
+  if (kind === 'removal' && !fastPathTaken && !phaseConflict) {
+    const local = await competeComponentLocalFill(input, rgbCrop, rendered);
+    if (input.signal?.aborted) return null;
+    if (local) rendered.push(local);
+    const guided = competeGuidedPatch(input, rendered, bevelQualityMatte);
+    if (guided) rendered.push(guided);
+  }
+
   const passing = rendered.filter(c => c.score.passedHardChecks);
   const pool = passing.length > 0 ? passing : rendered;
 
@@ -1163,21 +1677,36 @@ export async function runLayerCompetition(
       rendered.push(recovery);
     }
   }
-  const frozenCandidates = Object.freeze(rendered);
+  const pinned = new Set([winner, leader?.candidate, challenger?.candidate]
+    .filter((c): c is RenderedLayerCandidate => c !== undefined));
+  const unique = uniqueCandidateLabels(rendered, input.proposals, refused, pinned);
+  const relabelled = new Map<RenderedLayerCandidate, RenderedLayerCandidate>();
+  const withLabel = (candidate: RenderedLayerCandidate, key: RenderedLayerCandidate) => {
+    const label = unique?.labels.get(key);
+    if (!label || label === candidate.proposal.label) return candidate;
+    let out = relabelled.get(candidate);
+    if (!out) {
+      out = Object.freeze({ ...candidate, proposal: Object.freeze({ ...candidate.proposal, label }) });
+      relabelled.set(candidate, out);
+    }
+    return out;
+  };
+  const frozenCandidates = Object.freeze(unique ? unique.kept.map(c => withLabel(c, c)) : rendered);
   const frozenRefused = Object.freeze(refused);
   const buildResult = (
     chosenWinner: RenderedLayerCandidate,
     finalReview: Awaited<ReturnType<typeof reviewFinalists>> | null,
     pendingFinalists?: LayerCompetitionFinalists,
   ): LayerCompetitionResult => {
-    const winner = grainFinishes.get(chosenWinner)?.() ?? chosenWinner;
+    const shownWinner = withLabel(chosenWinner, chosenWinner);
+    const winner = withLabel(grainFinishes.get(chosenWinner)?.() ?? chosenWinner, chosenWinner);
     return Object.freeze({
       layerId: input.layer.id,
       kind,
       fastPathTaken,
       winner,
-      candidates: winner === chosenWinner ? frozenCandidates
-        : Object.freeze(frozenCandidates.map(candidate => candidate === chosenWinner ? winner : candidate)),
+      candidates: winner === shownWinner ? frozenCandidates
+        : Object.freeze(frozenCandidates.map(candidate => candidate === shownWinner ? winner : candidate)),
       refused: frozenRefused,
       usedReviewer: finalReview?.decision != null,
       reviewerCalls: finalReview?.calls ?? 0,

@@ -168,15 +168,15 @@ describe('ProjectCard summary', () => {
 });
 
 describe('ProjectCard look', () => {
-  it('reads as one Meta line, with no hover slab and an Open pill only for keyboard focus', () => {
+  it('reads as one Meta line, with no hover slab and no Open pill (the card opens)', () => {
     const { container } = renderCard([photo(0), photo(1)]);
     expect(container.querySelector('[data-project-card-meta]')?.textContent).toMatch(/^2 photos · Edited \S/);
     const card = document.querySelector<HTMLButtonElement>(`[data-project-card="${project.id}"]`)!;
     expect(card.className).not.toMatch(/hover:bg-/);
-    const open = screen.getByRole('button', { name: PROJECT_CARD_COPY.openProject(project.name) });
-    expect(open.className).not.toMatch(/group-hover:opacity-100/);
-    expect(open.className).toMatch(/group-has-\[:focus-visible\]:opacity-100/);
-    expect(screen.getByRole('button', { name: `Project actions for ${project.name}` }).className).toMatch(/group-hover:opacity-100/);
+    expect(screen.queryByRole('button', { name: PROJECT_CARD_COPY.openProject(project.name) })).toBeNull();
+    const menu = screen.getByRole('button', { name: `Project actions for ${project.name}` });
+    expect(menu.className).toMatch(/group-hover:opacity-100/);
+    expect(menu.getAttribute('title')).toBe('Project actions');
   });
 });
 
@@ -389,5 +389,30 @@ describe('ProjectCard waiting status', () => {
     await user.click(await screen.findByRole('button', { name: PROJECT_CARD_COPY.checks(3) }));
     await user.click(screen.getByRole('menuitem', { name: PROJECT_CARD_COPY.reviewBatch(look.name, 2, 2) }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(project.id, { kind: 'review', jobId: first.id, section: 'checks' });
+  });
+});
+
+describe('ProjectCard as a drop target', () => {
+  it('asks for photos on an empty project, in words', () => {
+    const { container } = renderCard([]);
+    const hint = container.querySelector('[data-project-card-empty-drop]');
+    expect(hint).not.toBeNull();
+    expect(hint?.textContent).toBe(PROJECT_CARD_COPY.dropHere);
+    cleanup();
+    expect(renderCard([photo(0)]).container.querySelector('[data-project-card-empty-drop]')).toBeNull();
+  });
+
+  it('names the project a drag will add to while files hover the card', () => {
+    const { container } = render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard dropActive onDuplicate={() => false} onOpen={() => undefined} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
+    const ring = container.querySelector('[data-project-card-drop-ring]');
+    expect(ring?.textContent).toBe(PROJECT_CARD_COPY.dropToAdd(project.name));
+    // The ring is a picture of the drop: it never takes the pointer from the card under it.
+    expect(ring?.classList.contains('pointer-events-none')).toBe(true);
   });
 });

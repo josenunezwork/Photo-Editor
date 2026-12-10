@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDocument, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1, CreativeAssignmentNativeIdsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
@@ -77,10 +78,59 @@ describe('MAGIC1 T selection-neutral compiler', () => {
     expect(source.layers[0]!.effects).toHaveLength(0);
   });
 
-  it('leaves a selection-free compile exactly as the plain compiler makes it', () => {
+  it('compiles a selection-free whole-photo look as the plain compiler does, with its own nodes kept whole', () => {
+    // j-askmarquee: a kept "warmer" on a one-layer photo vanished outside a marquee drawn after Keep.
     const source = photo(false);
     const input = { sourceDocument: source, anchorDocument: source, graph: warm, ownedIds: ids, regions: [] };
-    expect(compiler.compile(input)).toEqual(CREATIVE_ASSIGNMENT_COMPILER_V1.compile(input));
+    const plain = CREATIVE_ASSIGNMENT_COMPILER_V1.compile(input), neutral = compiler.compile(input);
+    if (plain.code !== 'compiled' || neutral.code !== 'compiled') throw new Error('compile');
+    expect(plain.document.layers[0]!.effects.every(effect => effect.selection === undefined)).toBe(true);
+    expect(neutral.document.layers[0]!.adjustmentSelection).toBeUndefined();
+    expect(neutral.document.layers[0]!.effects.map(effect => effect.selection)).toEqual(plain.document.layers[0]!.effects.map(() => 'ignore'));
+    const unmark = (document: Document) => ({ ...document, layers: document.layers.map(layer => ({ ...layer,
+      effects: layer.effects.map(({ selection: _selection, ...effect }) => effect) })) });
+    expect({ ...neutral, document: unmark(neutral.document) }).toEqual({ ...plain, document: unmark(plain.document) });
+  });
+
+  it('marks nothing when the look is drafted inside a live selection, and keeps an earlier kept look marked', () => {
+    const fresh = photo(true);
+    const result = compiler.compile({ sourceDocument: fresh, anchorDocument: fresh, graph: warm, ownedIds: ids, regions: [] });
+    if (result.code !== 'compiled') throw new Error(result.reason);
+    expect(result.document.layers[0]!.effects.map(effect => effect.selection)).toEqual(result.document.layers[0]!.effects.map(() => undefined));
+    // Review round 2, finding 1: an earlier kept look stays whole while the new edit follows the marquee.
+    const keptNode: AdjustmentNode = { id: 'kept-warm', type: 'color-temperature', params: { temperature: 0.2 }, enabled: true, selection: 'ignore' };
+    const kept = { ...photo(true), layers: [{ ...photo(true).layers[0]!, effects: [keptNode] }] };
+    const fake: CreativeAssignmentCompilerPortV1 = { matchesPreparedGraph: vi.fn(() => true), compile: vi.fn(() => ({ code: 'compiled', strategy: 'masked-adjustment-v1',
+      document: { ...kept, selection: null, layers: [{ ...kept.layers[0]!, effects: [keptNode, { id: 'new-exposure', type: 'exposure', params: { exposure: 0.3 }, enabled: true }] }] },
+      resourcePlan: [], proofStages: [], affectedLayerIds: ['base'], affectedEffectIds: ['new-exposure'], nativeNodeCount: 1, proofRequirements: ['whole-photo-exact'] }) as CreativeAssignmentCompiledV1) };
+    const layered = createCreativePartnerSelectionNeutralCompilerV1(fake).compile({ sourceDocument: kept, anchorDocument: kept, graph: warm, ownedIds: ids, regions: [] });
+    if (layered.code !== 'compiled') throw new Error(layered.reason);
+    expect(layered.document.layers[0]!.effects.map(effect => [effect.id, effect.selection])).toEqual([['kept-warm', 'ignore'], ['new-exposure', undefined]]);
+  });
+
+  it('never marks the person\'s own effects on the photo layer (review round 2, finding 2)', () => {
+    const manual: AdjustmentNode = { id: 'manual-exposure', type: 'exposure', params: { exposure: 0.1 }, enabled: true };
+    const source = { ...photo(false), layers: [{ ...photo(false).layers[0]!, effects: [manual] }] };
+    const area = createAdjustmentLayer({ id: 'cp-area', name: 'Area', width: 4, height: 3, effects: [] });
+    const fake: CreativeAssignmentCompilerPortV1 = { matchesPreparedGraph: vi.fn(() => true), compile: vi.fn(() => ({ code: 'compiled', strategy: 'masked-adjustment-v1',
+      document: { ...source, layers: [...source.layers, area] }, resourcePlan: [], proofStages: [{ regionId: 'r', adjustmentLayerId: 'cp-area' }],
+      affectedLayerIds: ['base', 'cp-area'], affectedEffectIds: [], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact', 'preserve-complement'] }) as CreativeAssignmentCompiledV1) };
+    const result = createCreativePartnerSelectionNeutralCompilerV1(fake).compile({ sourceDocument: source, anchorDocument: source, graph: warm, ownedIds: ids, regions: [] });
+    if (result.code !== 'compiled') throw new Error(result.reason);
+    expect(result.document.layers[0]!.effects).toEqual([manual]);
+    expect(result.document.layers[0]!.adjustmentSelection).toBeUndefined();
+  });
+
+  it('makes the owned whole-photo adjustment layer of a layered photo self-contained too', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 4, height: 3 });
+    const upper = createAdjustmentLayer({ id: 'user-fill', name: 'Fill', width: 4, height: 3, effects: [] });
+    const global = createAdjustmentLayer({ id: 'cp-global', name: 'Global', width: 4, height: 3, effects: [] });
+    const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', strategy: 'masked-adjustment-v1', document: { ...photo(false), layers: [base, upper, global] },
+      resourcePlan: [], proofStages: [], affectedLayerIds: ['cp-global'], affectedEffectIds: [], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact'] };
+    const fake: CreativeAssignmentCompilerPortV1 = { compile: vi.fn(() => compiled), matchesPreparedGraph: vi.fn(() => true) };
+    const result = createCreativePartnerSelectionNeutralCompilerV1(fake).compile({ sourceDocument: photo(false), anchorDocument: photo(false), graph: warm, ownedIds: ids, regions: [] });
+    if (result.code !== 'compiled') throw new Error(result.reason);
+    expect(result.document.layers.map(layer => layer.adjustmentSelection ?? null)).toEqual([null, null, 'ignore']);
   });
 
   it('makes only the owned masked region layers self-contained under a selection', () => {
@@ -90,7 +140,7 @@ describe('MAGIC1 T selection-neutral compiler', () => {
     const other = createAdjustmentLayer({ id: 'cp-global', name: 'Global', width: 4, height: 3, effects: [] });
     const compiled: CreativeAssignmentCompiledV1 = { code: 'compiled', strategy: 'masked-adjustment-v1', document: { ...source, selection: null, layers: [base, other, region] },
       resourcePlan: [{ kind: 'mask-only', targetLayerId: 'cp-region', regionId: 'r' }], proofStages: [{ regionId: 'r', adjustmentLayerId: 'cp-region' }],
-      affectedLayerIds: ['cp-global', 'cp-region'], affectedEffectIds: [], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact', 'preserve-complement'] };
+      affectedLayerIds: ['cp-region'], affectedEffectIds: [], nativeNodeCount: 0, proofRequirements: ['whole-photo-exact', 'preserve-complement'] };
     const fake: CreativeAssignmentCompilerPortV1 = { compile: vi.fn(() => compiled), matchesPreparedGraph: vi.fn(() => true) };
     const result = createCreativePartnerSelectionNeutralCompilerV1(fake).compile({ sourceDocument: source, anchorDocument: source, graph: warm, ownedIds: ids, regions: [] });
     if (result.code !== 'compiled') throw new Error(result.reason);
@@ -98,10 +148,12 @@ describe('MAGIC1 T selection-neutral compiler', () => {
     // The plain compiler saw no selection at all.
     const seen = vi.mocked(fake.compile).mock.calls[0]![0];
     expect(seen.anchorDocument.selection).toBeNull(); expect(seen.sourceDocument.selection).toBeNull();
-    // Without a selection nothing is marked.
+    // Without a selection the owned region layer is marked too: a selection drawn after its Keep must not clip it
+    // (a kept transparent background showed the old backdrop outside a new marquee). Nothing else is marked.
     const plain = createCreativePartnerSelectionNeutralCompilerV1(fake).compile({ sourceDocument: photo(false), anchorDocument: photo(false), graph: warm, ownedIds: ids, regions: [] });
     if (plain.code !== 'compiled') throw new Error(plain.reason);
-    expect(plain.document.layers.some(layer => layer.adjustmentSelection === 'ignore')).toBe(false);
+    expect(plain.document.layers.map(layer => layer.adjustmentSelection ?? null)).toEqual([null, null, 'ignore']);
+    expect(plain.document.selection).toBeNull();
   });
 
   it('matches prepared graphs only when both carry the same selection object', () => {

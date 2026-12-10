@@ -103,6 +103,16 @@ function isOpaque(pixels: PixelBuffer): boolean {
 }
 
 /**
+ * The pixels as the clamped view `ImageData` takes. `putImageData` only reads them, so a view over a
+ * plain ArrayBuffer is used as it is; a full-size composite is otherwise copied once just to be drawn.
+ */
+function clampedView(data: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  return data.buffer instanceof ArrayBuffer
+    ? new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength)
+    : new Uint8ClampedArray(data);
+}
+
+/**
  * Downscales straight-alpha preview pixels through the bounded edge policy.
  * Degrades to `null` in DOM-less environments or when every candidate exceeds
  * `MAX_LIBRARY_THUMBNAIL_BYTES`.
@@ -121,7 +131,7 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
     return null;
   }
 
-  sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
+  sourceContext.putImageData(new ImageData(clampedView(pixels.data), pixels.width, pixels.height), 0, 0);
   const opaque = isOpaque(pixels);
 
   let previousWidth = 0;

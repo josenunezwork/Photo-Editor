@@ -1,9 +1,26 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
+import { Check, Copy, X } from 'lucide-react';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, engineConnectionState, engineHostMismatch, engineImageServiceOff } from './generalImageConnectionCopy';
+import {
+  ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
+  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineProviderStateSentence, type EngineConnectionState,
+} from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
+
+/** How long a Copy button shows its check after a successful copy. */
+export const ENGINE_COPY_CONFIRM_MS = 2_000;
+
+/** The status dot's three looks: the engine is ready, it needs the person to act, or it is being checked. */
+export type EngineConnectionTone = 'ready' | 'action' | 'checking';
+export function engineConnectionTone(phase: EngineConnectionState, methodUnavailable = false): EngineConnectionTone {
+  if (phase === 'checking') return 'checking';
+  if (methodUnavailable) return 'action';
+  // A replay engine needs nothing from the person; it is a ready engine that answers from recordings.
+  return ENGINE_CONNECTION_STATES[phase].live || phase === 'replay' ? 'ready' : 'action';
+}
 
 export interface GeneralImageConnectionStatusProps {
   readonly working?: boolean;
@@ -25,7 +42,6 @@ export function GeneralImageConnectionStatus({
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [setupOpen, setSetupOpen] = useState(setupRequest > 0);
-  const [copyOutcome, setCopyOutcome] = useState<'copied' | 'failed' | null>(null);
   const [checked, setChecked] = useState(false);
   const setupId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
@@ -42,13 +58,41 @@ export function GeneralImageConnectionStatus({
     const timer = window.setInterval(refresh, 15_000);
     return () => { window.removeEventListener('focus', refresh); window.clearInterval(timer); };
   }, [monitoring, state.phase]);
+  // Re-check an engine that isn't reachable or ready when the window regains focus, debounced, so a fix made in
+  // Terminal shows up without pressing Check.
+  const lastRecheck = useRef(Number.NEGATIVE_INFINITY);
+  const recheckTimer = useRef<number | null>(null);
+  const recheck = () => {
+    const now = Date.now();
+    if (now - lastRecheck.current < ENGINE_RECHECK_DEBOUNCE_MS) return;
+    lastRecheck.current = now;
+    void generalImageConnection.discover();
+  };
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
+  useEffect(() => {
+    if (!monitoring || !ENGINE_RECHECK_PHASES.has(state.phase)) return;
+    const refresh = () => { if (!document.hidden) recheckRef.current(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [monitoring, state.phase]);
+  useEffect(() => () => { if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current); }, []);
+  // Each Copy button shows its own outcome (its icon flips to a check, or a short failure line beside it); this only
+  // arms the re-check, so a fix pasted into Terminal shows up without pressing Check.
+  const copied = (outcome: 'copied' | 'failed') => {
+    if (outcome !== 'copied') return;
+    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
+    recheckTimer.current = window.setTimeout(() => { recheckTimer.current = null; recheckRef.current(); }, ENGINE_RECHECK_AFTER_COPY_MS);
+  };
   useEffect(() => { if (setupRequest > 0) setSetupOpen(true); }, [setupRequest]);
 
   const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
   const unavailable = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus === 'unavailable';
   const info = ENGINE_CONNECTION_STATES[phase];
+  // A ready engine whose provider reported a limit (quota, busy) says so; gating stays with the phase.
+  const providerSentence = phase === 'provider-limited' || phase === 'connected' || phase === 'working' ? engineProviderStateSentence(state.worker) : null;
   const sentence = unavailable ? COPY.methodUnavailable
-    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : info.sentence;
+    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : providerSentence ?? info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
   const showSetup = !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
@@ -56,13 +100,18 @@ export function GeneralImageConnectionStatus({
     && (phase === 'connected' || phase === 'working')
     ? generalImageSessionAddress() : null;
 
+  // One copyable command for every state that isn't ready; hidden while the setup panel already shows the same command (the doctor command stays: setup shows the start command, and Troubleshooting drops its doctor copy while this row is the fix).
+  const fixKind = compact || unavailable ? undefined : ENGINE_FIX_COMMANDS[phase];
+  const fix = fixKind === undefined || (setupVisible && fixKind !== 'doctor') ? null
+    : fixKind === 'doctor' ? { kind: fixKind, command: COPY.doctorCommand, label: COPY.copyDoctor }
+      : { kind: fixKind, command: COPY.command, label: fixKind === 'restart' ? COPY.copyRestart : COPY.copy };
+
   const hostMismatch = !compact && (phase === 'proof-required' || phase === 'origin-refused') ? engineHostMismatch() : null;
 
   const check = async (connect = false) => {
     statusRef.current?.focus();
     setChecking(true);
     setChecked(true);
-    setCopyOutcome(null);
     try {
       if (connect) {
         await generalImageConnection.connect();
@@ -74,15 +123,27 @@ export function GeneralImageConnectionStatus({
   };
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
-  const dismissButton = onDismiss ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} aria-label={COPY.dismissAriaLabel} onClick={onDismiss}>{COPY.dismiss}</button> : null;
-  // A ready or working engine is good news: the success hue, never Ask's orange, which reads as an error at dot size.
-  const dot = <span aria-hidden="true" data-engine-connection-dot={info.live && !unavailable ? 'live' : 'idle'} className={`h-1.5 w-1.5 shrink-0 rounded-full ${info.live && !unavailable ? 'bg-success' : 'bg-muted'}`} />;
+  // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
+  const dismissButton = onDismiss ? <Tooltip content={COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
+    aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button></Tooltip> : null;
+  // Three looks for thirteen states: ready (success hue, never Ask's orange, which reads as an error at dot size), needs
+  // action (warning hue) and checking (muted, pulsing). Hovering the dot reads the status sentence.
+  const tone = engineConnectionTone(phase, unavailable);
+  const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
+  const dot = <Tooltip content={dotTitle} side="top"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+    <span aria-hidden="true" data-engine-connection-dot={info.live && !unavailable ? 'live' : 'idle'} data-engine-connection-tone={tone}
+      className={`h-1.5 w-1.5 rounded-full ${tone === 'ready' ? 'bg-success' : tone === 'action' ? 'bg-warn' : 'bg-muted motion-safe:animate-pulse'}`} />
+  </span></Tooltip>;
+  // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
+  // A working engine is the dot as well: the engine panel's step rail already says what it is doing, so the sentence
+  // would repeat it ("Image engine working…" over "Planning").
+  const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"
         aria-description={compact && imageServiceOff ? COPY.imageServiceOff : undefined}>
-        {dot}<span className={compact ? 'truncate' : undefined}
-          title={compact ? imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence : undefined}>{sentence}</span>
+        {dot}{compact ? <Tooltip content={imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence} side="top"><span className={sentenceHidden ? 'sr-only' : 'truncate'}>{sentence}</span></Tooltip>
+          : <span className={sentenceHidden ? 'sr-only' : undefined}>{sentence}</span>}
       </p>
       {!compact && !setupVisible ? dismissButton : null}
     </div>
@@ -96,26 +157,30 @@ export function GeneralImageConnectionStatus({
       {imageServiceOff ? <p>{COPY.imageServiceOff}</p> : null}
       {capsAddress ? <GeneralImageWorkerCaps pairingAddress={capsAddress} /> : null}
       {phase === 'model-missing' ? <p>{COPY.providerSetup}</p> : null}
+      {fix ? <div className="grid gap-1" data-engine-fix={fix.kind}>
+        <p className="font-medium text-primary">{COPY.fixIt}</p>
+        <CopyCommand command={fix.command} label={fix.label} onOutcome={copied} />
+      </div> : null}
       {showSetup && phase !== 'origin-refused' && !(setupRequest > 0 && setupOpen) ? <button
         type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-controls={setupVisible ? setupId : undefined} aria-expanded={setupOpen}
-        onClick={() => { setSetupOpen(value => !value); setCopyOutcome(null); }}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
+        onClick={() => setSetupOpen(value => !value)}>{setupVisible ? COPY.hideSetup : COPY.showSetup}</button> : null}
       {setupVisible ? <div className="grid gap-2 rounded border border-border bg-panel-raised p-2" data-engine-setup="true" id={setupId}>
         {phase !== 'origin-refused' ? <div className="flex items-start justify-between gap-2">
           <div className="grid gap-1"><p className="font-medium text-primary">{COPY.setup}</p><p>{COPY.prerequisites}</p></div>
           {dismissButton}
         </div> : dismissButton ? <div className="flex justify-end">{dismissButton}</div> : null}
         {COPY.repositoryLocation ? <p>{COPY.repositoryLocation}</p> : null}
-        <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={setCopyOutcome}>
+        <CopyCommand command={COPY.command} label={phase === 'origin-refused' ? COPY.copyRestart : COPY.copy} onOutcome={copied}>
           {checkConnection}
         </CopyCommand>
-        {copyOutcome === 'copied' ? <p role="status">{COPY.copied}</p> : null}
-        {copyOutcome === 'failed' ? <p role="status">{COPY.copyFailed}</p> : null}
         {variant !== 'project' ? <details className="min-w-0">
           <summary className="focus-ring w-fit cursor-pointer text-primary">{COPY.troubleshooting}</summary>
           <div className="mt-2 grid gap-2">
             <p>{COPY.imageServiceSetup}</p>
-            <p>{COPY.doctor}</p>
-            <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={setCopyOutcome} />
+            {fixKind === 'doctor' ? null : <>
+              <p>{COPY.doctor}</p>
+              <CopyCommand command={COPY.doctorCommand} label={COPY.copyDoctor} onOutcome={copied} />
+            </>}
           </div>
         </details> : null}
       </div> : null}
@@ -126,7 +191,7 @@ export function GeneralImageConnectionStatus({
   if (!header) return variant === 'project' ? details : <div className="px-3 py-1">{details}</div>;
   const label = !checked && phase === 'checking' ? COPY.idle : info.label;
   const badgeClass = 'focus-ring inline-flex h-8 min-w-[108px] max-w-full shrink-0 items-center justify-center gap-1.5 rounded px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary';
-  const labelContent = <>{dot}<span aria-live="polite" className="truncate" title={label}>{label}</span></>;
+  const labelContent = <>{dot}<Tooltip content={label} side="top"><span aria-live="polite" className="truncate">{label}</span></Tooltip></>;
 
   return <Popover.Root open={open} onOpenChange={next => {
     setOpen(next);
@@ -144,11 +209,25 @@ export function GeneralImageConnectionStatus({
 }
 
 function CopyCommand({ command, label, onOutcome, children }: Readonly<{ command: string; label: string; onOutcome: (outcome: 'copied' | 'failed') => void; children?: ReactNode }>) {
+  // The outcome lives on the button: a check for a moment after a copy, or the way forward beside it when the
+  // clipboard refuses. Assistive technology hears "Copied" from a visually hidden status.
+  const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null);
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  const settle = (next: 'copied' | 'failed') => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    setOutcome(next);
+    if (next === 'copied') timer.current = window.setTimeout(() => { timer.current = null; setOutcome(null); }, ENGINE_COPY_CONFIRM_MS);
+    onOutcome(next);
+  };
+  const Icon = outcome === 'copied' ? Check : Copy;
   return <div className="grid min-w-0 gap-1">
     <code className="break-words whitespace-pre-wrap text-primary">{command}</code>
-    <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={async () => {
-      try { await navigator.clipboard.writeText(command); onOutcome('copied'); }
-      catch { onOutcome('failed'); }
-    }}>{label}</button>{children}</div>
+    <div className="flex flex-wrap items-center gap-2"><button type="button" className={`${ASK_CONTROL_CLASS} inline-flex w-fit items-center gap-1.5`} onClick={async () => {
+      try { await navigator.clipboard.writeText(command); settle('copied'); }
+      catch { settle('failed'); }
+    }}><Icon aria-hidden="true" data-engine-copy-icon={outcome === 'copied' ? 'check' : 'copy'} className={`h-3.5 w-3.5 shrink-0 ${outcome === 'copied' ? 'text-success' : ''}`} />{label}</button>{children}
+      {outcome ? <span role="status" className={outcome === 'failed' ? 'basis-full' : 'sr-only'}>{outcome === 'copied' ? COPY.copied : COPY.copyFailed}</span> : null}</div>
   </div>;
 }

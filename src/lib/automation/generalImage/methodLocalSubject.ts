@@ -26,7 +26,7 @@ import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { maskSanity } from '@/lib/marketplace/subject';
-import { dilate, labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, erode, labelComponents, type MaskComponent } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { measureStudioRimAgreement, studioBaseHasResidual, STUDIO_GLASS_MIN_RIM_AGREEMENT } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutQuality';
@@ -75,6 +75,8 @@ export interface LocalSubjectEvidence {
   readonly allowedPieces?: number;
   /** Person/animal exclusion masks returned by local SAM (`[]` = checked, none found; `undefined` = not checked). */
   readonly excludedMasks?: readonly LocalSubjectExcludedMask[];
+  /** Detached corner pieces left out of the matte as logo or badge evidence (see `CORNER_MARK_PIECE`); absent when none. */
+  readonly cornerMarksSetAside?: number;
 }
 
 export function resampleSubjectExcludedMasks(
@@ -135,25 +137,44 @@ export type PreparedClassicalReader = (
   pixelDigest: string, anchorClipped: boolean,
 ) => Promise<ReturnType<typeof deriveClassicalSubject> | undefined>;
 
+/**
+ * A busy reading on a studio photo: the outer border is studio-plain, the backdrop is not varied and the contrast
+ * candidate is not cut by the frame. This is the negation of the room evidence `roomLikeBackdrop` reads in
+ * methodLocalSam.ts, so a room is never quiet. Only the object-model bar reads it; the busy flag itself is unchanged.
+ */
+export function quietBusyScene(scene: BusySubjectSceneEvidence | null): boolean {
+  return !!scene && scene.studioBorder && !scene.variedBackdrop && (scene.contrastFrameContact ?? 0) <= METHOD_CLIPPED_CONTACT;
+}
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
-  onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
-): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
+  onBusyScene?: (scene: BusySubjectSceneEvidence) => void, setAsideCornerMarks = false,
+): {
+  evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean;
+  /** Present (true) only when the busy reading is `quietBusyScene`: the object model may answer it off the busy-scene route. */
+  quietBusy?: true;
+  /** `estimateStudioSweepField(working)` when the plain route measured it (null: no sweep); absent when it was not measured. */
+  sweep?: ReturnType<typeof estimateStudioSweepField>;
+} {
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
-  let hasAlpha = false, busy = false;
+  let hasAlpha = false, busy = false, quietBusy = false;
+  let sweep: ReturnType<typeof estimateStudioSweepField> | undefined;
   for (let i = 3; i < source.rgba.length; i += 4) if (source.rgba[i] !== 255) { hasAlpha = true; break; }
-  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy });
+  const result = (evidence: LocalSubjectEvidence) => ({ evidence, working, workingAlpha: alpha, hasAlpha, busy,
+    ...(quietBusy ? { quietBusy: true as const } : {}), ...(sweep !== undefined ? { sweep } : {}) });
   if (hasAlpha) {
     alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   } else {
     const plain = chooseMarketplaceCutout(working, null);
     if (plain) {
       alpha = plain.alpha; method = plain.method; route = 'plain-background';
+      // Both arms hold the default-option field of this working raster; callers reuse it instead of measuring again.
+      sweep = plain.sweep ?? estimateStudioSweepField(working);
       const studio = plain.sweep && plain.seedAlpha
         ? { alpha: plain.alpha, unfeathered: plain.seedAlpha, sweep: plain.sweep }
-        : studioSweepCutout(working);
+        : studioSweepCutout(working, sweep);
       const glass = studio && studioGlassContour(working, studio);
       if (studio && glass) {
         if (glass.widenedBase || studioBaseHasResidual(width, height, rgba, glass.alpha, studio.sweep)
@@ -165,8 +186,10 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
       }
     } else {
       const contrast = contrastSubjectCutout(working);
-      if (isBusySceneOrMultiObject(working, contrast, onBusyScene)) {
+      let reading = null as BusySubjectSceneEvidence | null;
+      if (isBusySceneOrMultiObject(working, contrast, measured => { reading = measured; onBusyScene?.(measured); })) {
         busy = true;
+        quietBusy = quietBusyScene(reading);
         const scene = segmentBusySceneSubject(working);
         if (scene?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: scene.reason, route: 'busy-scene', borderContact: 1 });
         if (scene?.status === 'cutout') { alpha = scene.alpha; route = 'busy-scene'; method = 'contrast'; }
@@ -183,28 +206,42 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   // The source's own matte explicitly supplies the product. An opaque clipped scene still needs product evidence.
   let reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !(anchorClipped && hasAlpha) ? 'cropped-at-source-frame' : null;
+  // A corner mark is set aside before the product count; the matte changes only for a photo the count would refuse.
+  const markAside = !reason && setAsideCornerMarks ? setAsideCornerMarkPieces(alpha, width, height) : null;
+  if (markAside) alpha = markAside.alpha;
   if (!reason && clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
   const assess = route === STUDIO_GLASS_SUBJECT_ROUTE ? assessSubjectMattePlacementV1 : assessSubjectMatteConfidenceV1;
   if (!reason && !hasAlpha && assess({ width, height, rgba, subjectAlpha: alpha, method, hasFace: false }) === 'low') reason = 'not-separated';
   if (!reason && !clipped && countSubjectMattePieces(alpha, width, height) > 1) reason = 'more-than-one-product';
-  return result({ alpha: reason ? null : hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
-    : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height),
-  confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact });
+  let full: Uint8Array | null = null;
+  if (!reason) {
+    full = hasAlpha ? Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!)
+      : upsampleAlpha8Bilinear(alpha, width, height, source.width, source.height);
+    if (markAside && hasAlpha) clearSetAsideAtSource(full, source.width, source.height, markAside.aside, width, height);
+  }
+  return result({ alpha: full,
+    confidence: reason ? 0 : route === 'source-alpha' ? 1 : 0.95, reason, route, borderContact,
+    ...(markAside && !reason ? { cornerMarksSetAside: markAside.pieces } : {}) });
 }
 
-/** The object model may answer only an opaque, quiet photo whose classical outline is missing or unreliable. */
-export function localObjectModelMayAnswer(classical: ReturnType<typeof deriveClassicalSubject>): boolean {
+/**
+ * The object model may answer only an opaque, quiet photo whose classical outline is missing or unreliable. A busy
+ * reading bars it unless the reading is a quiet studio one (`quietBusy`); the busy-scene route stays barred.
+ */
+export function localObjectModelMayAnswer(classical: Pick<ReturnType<typeof deriveClassicalSubject>, 'evidence' | 'hasAlpha' | 'busy' | 'quietBusy'>): boolean {
   const reason = classical.evidence.reason;
-  if (!reason || classical.hasAlpha || classical.busy || classical.evidence.route === 'busy-scene') return false;
+  if (!reason || classical.hasAlpha || (classical.busy && !classical.quietBusy) || classical.evidence.route === 'busy-scene') return false;
   return reason === 'not-separated' || reason === 'no-subject' || reason.startsWith('mask covers');
 }
 
 /** All segmentation is local. A refusal survives every fallback, including a supplied coarse matte. */
 export function deriveLocalSubjectEvidence(source: { width: number; height: number; rgba: Uint8Array }, admitted?: LocalSubjectEvidence,
-  anchorClipped = false, clearedMark?: ValidatedLocalMethodMark | null,
+  anchorClipped = false, clearedMark?: ValidatedLocalMethodMark | null, setAsideCornerMarks = false,
 ): LocalSubjectEvidence {
   if (admitted?.reason) return { ...admitted, alpha: null };
-  if (!admitted?.alpha) return deriveClassicalSubject(source, anchorClipped, clearedMark).evidence;
+  if (!admitted?.alpha) {
+    return deriveClassicalSubject(source, anchorClipped, clearedMark, undefined, undefined, setAsideCornerMarks).evidence;
+  }
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
   if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
     const working = localMethodWorkingSource(source);
@@ -251,10 +288,15 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
   const verifiedPair = admitted.route === 'sam31-text' || admitted.route === 'sam31-text+source-contour';
+  const counted = !setAsideCornerMarks || !sanity.sane || (clipped && !anchorClipped) || !(clipped || !verifiedPair) ? null
+    : setAsideCornerMarkPieces(alpha, width, height);
   const reason: string | null = !sanity.sane ? sanity.reason ?? 'mask-sanity-failed'
     : clipped && !anchorClipped ? 'cropped-at-source-frame'
-    : (clipped || !verifiedPair) && countSubjectMattePieces(alpha, width, height) > 1 ? 'more-than-one-product' : null;
-  return { alpha: reason ? null : admitted.alpha.slice(), confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact };
+    : (clipped || !verifiedPair) && countSubjectMattePieces(counted?.alpha ?? alpha, width, height) > 1 ? 'more-than-one-product' : null;
+  const kept = reason ? null : admitted.alpha.slice();
+  if (kept && counted) clearSetAsideAtSource(kept, source.width, source.height, counted.aside, width, height);
+  return { alpha: kept, confidence: reason ? 0 : admitted.confidence, reason, route: admitted.route, borderContact,
+    ...(kept && counted ? { cornerMarksSetAside: counted.pieces } : {}) };
 }
 
 // ── 2. Matte Admission and Consolidation ───────────────────────────────────────
@@ -327,12 +369,136 @@ function significantSubjectMatte(mask: Uint8Array, width: number, height: number
   const significant = largest
     ? components.filter(c => c.pixels >= largest.pixels * SUBJECT_MATTE_ADMISSION.significantPiece)
     : [];
-  return { labels, largest, significant };
+  return { labels, components, largest, significant };
 }
 
 /** Admission can count the same pieces without building a new mask or labelling its background. */
 export function countSubjectMattePieces(mask: Uint8Array, width: number, height: number): number {
   return significantSubjectMatte(mask, width, height).significant.length;
+}
+
+/**
+ * When a small detached piece of a plain-backdrop matte reads as a corner logo or badge rather than a second product.
+ * Measured on drawn corner badges (11% of the short edge, inset 3%) over 1000 px to 24 MP sources: 0.4-1.1% of the
+ * frame, 2-7% of the product, far edge at most 15% of the short edge from both frame edges. Two products side by side
+ * fail on size; a piece off the corner, touching the frame, or within the gap of the product's own pixels stays
+ * counted.
+ */
+export const CORNER_MARK_PIECE = Object.freeze({
+  maximumFrameShare: 0.03,
+  maximumProductShare: 0.15,
+  /** Corner zone, as a share of the short edge, measured from both frame edges of one corner. */
+  cornerZone: 0.22,
+  /** Least gap between the piece's pixels and the product's pixels, as a share of the short edge. */
+  minimumGap: 0.02,
+  maximumAspect: 4,
+  /** Least share of its own box the piece fills: a compact mark, not a strap or cable curving out of view. */
+  minimumBoxFill: 0.25,
+  /** Least share of the frame for a mark found only after a one-pixel opening (the badges measured 0.4% and up). */
+  minimumBridgedFrameShare: 0.002,
+});
+
+/**
+ * Whether a Method run sets corner marks aside before the product count. A Look that keeps logos counts every piece,
+ * so a badge there is still held as a second product. The catalogue's keep-logo retry of a remove Look
+ * (`releaseRetryOfRemoveLook`) is a remove Look and sets them aside.
+ */
+export function setsAsideCornerMarks(logosPolicy: 'keep' | 'remove' | 'replace' | undefined, releaseRetryOfRemoveLook = false): boolean {
+  return logosPolicy === 'remove' || logosPolicy === 'replace' || releaseRetryOfRemoveLook;
+}
+
+/**
+ * Removes the significant matte pieces that are corner marks, so the product count sees only products and the mark is
+ * left to the background fill. Returns null unless something was set aside and exactly one product piece remains, so
+ * a photo the count already accepts, or one with two products, keeps its matte unchanged.
+ */
+export function setAsideCornerMarkPieces(mask: Uint8Array, width: number, height: number): { alpha: Uint8Array; aside: Uint8Array; pieces: number } | null {
+  const { labels, components, largest, significant } = significantSubjectMatte(mask, width, height);
+  if (!largest) return null;
+  if (significant.length < 2) return setAsideBridgedCornerMark(mask, width, height, labels, largest);
+  const marks = significant.filter(c => c !== largest && isCornerMarkPiece(c, labels, largest, width, height));
+  if (!marks.length || significant.length - marks.length !== 1) return null;
+  const ids = new Set(marks.map(c => c.id));
+  // Specks too small to count (a JPEG fringe, a stroke split off the badge) go with the mark they sit beside.
+  const reach = 2 * cornerMarkGap(width, height);
+  for (const c of components) {
+    if (c.id === largest.id || ids.has(c.id)) continue;
+    const b = c.box;
+    if (marks.some(m => b.x >= m.box.x - reach && b.y >= m.box.y - reach
+      && b.x + b.width <= m.box.x + m.box.width + reach && b.y + b.height <= m.box.y + m.box.height + reach)) ids.add(c.id);
+  }
+  const aside = new Uint8Array(mask.length);
+  for (let i = 0; i < aside.length; i++) if (ids.has(labels[i]!)) aside[i] = 1;
+  return clearCornerMarkAside(mask, aside, width, height, marks.length);
+}
+
+function cornerMarkGap(width: number, height: number) {
+  return Math.max(1, Math.round(CORNER_MARK_PIECE.minimumGap * Math.min(width, height)));
+}
+
+/** Size, shape, corner and distance evidence for one detached piece; `labels` and `product` give the product's pixels. */
+function isCornerMarkPiece(c: MaskComponent, labels: Int32Array, product: MaskComponent, width: number, height: number): boolean {
+  const limits = CORNER_MARK_PIECE, zone = limits.cornerZone * Math.min(width, height), b = c.box;
+  if (c.touchesFrame) return false;
+  if (c.pixels > limits.maximumFrameShare * width * height || c.pixels > limits.maximumProductShare * product.pixels) return false;
+  if (Math.max(b.width, b.height) > limits.maximumAspect * Math.min(b.width, b.height) || c.pixels < limits.minimumBoxFill * b.width * b.height) return false;
+  const nearX = b.x + b.width <= zone || b.x >= width - zone, nearY = b.y + b.height <= zone || b.y >= height - zone;
+  if (!nearX || !nearY) return false;
+  // Pixel distance, not box distance: a wide product's box may reach into the corner the mark sits in.
+  const piece = new Uint8Array(labels.length);
+  for (let y = b.y; y < b.y + b.height; y++) for (let x = b.x; x < b.x + b.width; x++) if (labels[y * width + x] === c.id) piece[y * width + x] = 1;
+  const reach = dilate(piece, width, height, cornerMarkGap(width, height));
+  for (let i = 0; i < reach.length; i++) if (reach[i] && labels[i] === product.id) return false;
+  return true;
+}
+
+/**
+ * A corner mark the cutout joined to the product by a one-pixel trail (a backdrop row the plain-background cutout
+ * kept). Only a one-pixel opening is tried, so a mark that truly touches the product, or a strap, never qualifies;
+ * the mark must have been part of the product piece, so a matte whose mark is already apart stays as it was.
+ */
+function setAsideBridgedCornerMark(mask: Uint8Array, width: number, height: number, labels: Int32Array, product: MaskComponent) {
+  const on = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
+  const opened = dilate(erode(on, width, height, 1), width, height, 1);
+  const split = labelComponents(opened, width, height, 8);
+  const body = split.components.reduce<MaskComponent | undefined>((a, b) => !a || b.pixels > a.pixels ? b : a, undefined);
+  if (!body) return null;
+  const minimum = CORNER_MARK_PIECE.minimumBridgedFrameShare * width * height;
+  const marks = split.components.filter(c => c !== body && c.pixels >= minimum
+    && labels[(c.box.y + (c.box.height >> 1)) * width + c.box.x + (c.box.width >> 1)] === product.id
+    && isCornerMarkPiece(c, split.labels, body, width, height));
+  if (!marks.length) return null;
+  const ids = new Set(marks.map(c => c.id));
+  const aside = new Uint8Array(mask.length);
+  for (let i = 0; i < aside.length; i++) if (ids.has(split.labels[i]!)) aside[i] = 1;
+  // The trail is what the opening removed and still reaches the mark; the product's own rim is not connected to it.
+  const trail = new Uint8Array(mask.length);
+  for (let i = 0; i < trail.length; i++) if (on[i] && !opened[i]) trail[i] = 1;
+  const pieces = labelComponents(trail, width, height, 8);
+  const near = dilate(aside, width, height, 1);
+  const trailIds = new Set<number>();
+  for (let i = 0; i < trail.length; i++) if (trail[i] && near[i]) trailIds.add(pieces.labels[i]!);
+  for (let i = 0; i < trail.length; i++) if (trailIds.has(pieces.labels[i]!)) aside[i] = 1;
+  const cleared = clearCornerMarkAside(mask, aside, width, height, marks.length);
+  return countSubjectMattePieces(cleared.alpha, width, height) === 1 ? cleared : null;
+}
+
+function clearCornerMarkAside(mask: Uint8Array, aside: Uint8Array, width: number, height: number, pieces: number) {
+  const alpha = mask.slice();
+  // One working pixel of margin takes the soft rim below the 128 threshold too; the gap keeps it off the product.
+  const grown = dilate(aside, width, height, 1);
+  for (let i = 0; i < alpha.length; i++) if (grown[i]) alpha[i] = 0;
+  return { alpha, aside: grown, pieces };
+}
+
+/** Clears, on a full-size alpha, the source pixels whose working-grid cell was set aside as a corner mark. */
+function clearSetAsideAtSource(alpha: Uint8Array, sourceWidth: number, sourceHeight: number, aside: Uint8Array, width: number, height: number) {
+  for (let y = 0; y < sourceHeight; y++) {
+    const wy = Math.min(height - 1, Math.floor(y * height / sourceHeight));
+    for (let x = 0; x < sourceWidth; x++) {
+      if (aside[wy * width + Math.min(width - 1, Math.floor(x * width / sourceWidth))]) alpha[y * sourceWidth + x] = 0;
+    }
+  }
 }
 
 /**

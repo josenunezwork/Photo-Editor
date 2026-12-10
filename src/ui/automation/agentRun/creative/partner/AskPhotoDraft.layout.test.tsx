@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AskDraftBar, askDraftBarLayout, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, askDraftBarLayout, askDraftBarNameSqueezed, askDraftBarReply, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskStrengthControlView } from './AskStrength';
 import { ASK_COPY } from './askCopy';
 import { ASK_DRAFT_BAR_COPY } from './askDraftBarCopy';
@@ -118,6 +118,15 @@ it('retains checking, before and no-change explanations when the draft subtitle 
   expect(bar.querySelector('[data-ask-draft-status]')?.textContent).toBe(ASK_DRAFT_BAR_COPY.draft);
 });
 
+it('says a short Keeping beside the name while a Keep settles, so the name keeps its room', () => {
+  const { bar, rendered, props } = mountBar();
+  rendered.rerender(<AskDraftBar {...props} keep={{ ...props.keep, pending: true }} />);
+  const status = bar.querySelector<HTMLElement>('[data-ask-draft-status]')!;
+  expect(status.dataset.askDraftStatus).toBe('keeping');
+  expect(status.textContent).toBe(ASK_DRAFT_BAR_COPY.keeping);
+  expect(ASK_DRAFT_BAR_COPY.keeping.length).toBeLessThanOrEqual(ASK_COPY.checking.length);
+});
+
 it('shortens only overflowing multi-clause replies, at a clause boundary', () => {
   const clauses = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'];
   const full = clauses.join(', ');
@@ -126,9 +135,21 @@ it('shortens only overflowing multi-clause replies, at a clause boundary', () =>
   expect(askDraftBarReply(clauses[0]!, true)).toBe(clauses[0]);
 });
 
+it('reads one edit named with its amount as one edit, never as "…and 1 more"', () => {
+  // Short of room, a word after the amount's unit goes first; the number and the unit stay.
+  expect(askDraftBarReply('Pixelated, 45 px blocks.', true)).toBe('Pixelated, 45 px');
+  expect(askDraftBarReply('Pixelated, 45 px blocks.', false)).toBe('Pixelated, 45 px blocks');
+  for (const one of ['Blurred, 24 px', 'Straightened, +2.1°', 'Less yellow, 12 %', 'Warmer, +6 %', 'Brighter, −0.5 EV']) {
+    expect(askDraftBarReply(`${one}.`, true)).toBe(one);
+  }
+  expect(askDraftBarReply('Pixelated, 45 px blocks; Warmer, +6 %', true)).toBe(`Pixelated, 45 px blocks ${ASK_COPY.draftMoreParts(1)}`);
+  expect(askDraftBarReply('Adjusted all blues in this area: richer, +20 %; Warm highlights and cool shadows, 30 %', true))
+    .toBe(`Adjusted all blues in this area: richer, +20 % ${ASK_COPY.draftMoreParts(1)}`);
+});
+
 it('remeasures the full reply on one line and keeps it available when the visible summary fits', () => {
   const { bar, props, rendered, resize } = mountBar(572);
-  const name = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'].join(', ');
+  const name = ['Balanced the light: brighter +1 EV', 'warmer +6%', 'more contrast +20%'].join(', ');
   const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
   Object.defineProperty(visible, 'clientWidth', { configurable: true, value: 180 });
   rendered.rerender(<AskDraftBar {...props} name={name} />);
@@ -146,4 +167,29 @@ it('remeasures the full reply on one line and keeps it available when the visibl
   expect(visible.querySelector('.sr-only')).toBeNull();
   expect(visible.parentElement?.hasAttribute('data-ask-name-truncated')).toBe(false);
   expect(visible.title).toBe(name);
+});
+
+describe('a long Keep label', () => {
+  it('counts the name squeezed only when one row leaves it under about ten characters', () => {
+    // 640 px bar, ordinary controls, the Draft label beside the name: plenty of room.
+    expect(askDraftBarNameSqueezed(640, 411, 38)).toBe(false);
+    // The same bar with "Keep Supported Changes" and the 1:1 loupe: the name had 34 px and read "M".
+    expect(askDraftBarNameSqueezed(640, 502, 76)).toBe(true);
+    // Nothing measured yet (no layout): leave the width steps alone.
+    expect(askDraftBarNameSqueezed(0, 0, 0)).toBe(false);
+  });
+
+  it('gives the name its own row when the partial Keep label crowds it out, and one row again when it fits', () => {
+    const widths = { controls: 540 };
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.askDraftControls ? widths.controls : this.dataset.askDraftStatus ? 30 : 0;
+    });
+    const { bar, rendered, props } = mountBar();
+    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keepPartial} />);
+    expect(bar.className).toContain('grid-cols-1');
+    expect(bar.querySelector('[data-ask-draft-controls]')?.className).toContain('justify-end');
+    widths.controls = 411;
+    rendered.rerender(<AskDraftBar {...props} keepLabel={ASK_COPY.keep} />);
+    expect(bar.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+  });
 });

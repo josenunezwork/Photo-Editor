@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { FolderKanban, MoreHorizontal, Pencil } from 'lucide-react';
+import { FolderKanban, MoreHorizontal } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
@@ -274,8 +274,9 @@ export function ProjectCard({
           {cover.length > 0 ? (
             <ProjectCardMosaic cover={cover} projectId={project.id} showWholePhoto={documentCount === 1 && summary.allPhotos} />
           ) : (
-            <div className="grid h-full w-full place-items-center text-muted">
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted">
               <FolderKanban aria-hidden="true" className="h-8 w-8" />
+              {documentCount === 0 ? <span className="text-[12px] text-secondary" data-project-card-empty-drop>{PROJECT_CARD_COPY.dropHere}</span> : null}
             </div>
           )}
         </div>
@@ -313,10 +314,6 @@ export function ProjectCard({
         : cull ? <CardWaitingButton projectId={project.id} status={cull} onOpen={onOpen} /> : null
         : null}
 
-      <button aria-label={PROJECT_CARD_COPY.openProject(project.name)} className="focus-ring absolute left-2 top-2 inline-flex h-7 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[12px] text-primary opacity-0 transition-opacity duration-150 ease-pro hover:bg-hover focus-visible:opacity-100 group-has-[:focus-visible]:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:opacity-100" onClick={() => onOpen(project.id)} onFocus={onOpenIntent} onPointerDown={onOpenIntent} type="button">
-        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />{PROJECT_CARD_COPY.openAction}
-      </button>
-
       <DropdownMenu.Root onOpenChange={(open) => {
         if (open) menuProjectCreatedAt.current = project.createdAt;
         setMenuOpen(open);
@@ -329,6 +326,7 @@ export function ProjectCard({
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}
+            title="Project actions"
             onClick={(event) => event.stopPropagation()}
             ref={menuTrigger}
             type="button"
@@ -374,12 +372,15 @@ export function ProjectCard({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
 
-      {/* Dashed-accent drop affordance while a file drag hovers the card. */}
+      {/* Dashed-accent drop affordance while a file drag hovers the card, naming the project the drop adds to. */}
       {dropActive ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent-veil"
-        />
+          className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded border-2 border-dashed border-accent bg-accent-veil p-2"
+          data-project-card-drop-ring
+        >
+          <span className="max-w-full truncate rounded bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary shadow-lg">{PROJECT_CARD_COPY.dropToAdd(project.name)}</span>
+        </div>
       ) : null}
 
       {/* Before the total is known, preparation is a status. Once adding starts,

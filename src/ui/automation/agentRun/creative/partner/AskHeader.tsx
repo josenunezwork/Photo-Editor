@@ -7,6 +7,11 @@ import type { AskBody, AskExperienceProps } from './askPresentationTypes';
 import { AskInvolvementControl } from './AskInvolvementControl';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { useActiveAskArea } from './area/askAreaState';
+import { AskTip } from './AskTip';
+import { ASK_SET_HEADER_COPY } from './askSetCopy';
+import { AskMark } from '@/ui/primitives/AskMark';
 
 /**
  * The involvement control renders its own prose, and that is the single biggest band
@@ -63,12 +68,13 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'selec
  * words with it. Coarse pointers keep the 44 px floor on every icon.
  */
 export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, projectScopeLabel, taskWorkspaceActive = false, hideEditorPanels = false, engineStatus, options }: AskHeaderProps) {
-  const scopeLabel = projectScopeLabel ?? (selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
+  const markedArea = useActiveAskArea(useDocumentExceptEffectPreview()).hasArea;
+  const scopeLabel = projectScopeLabel ?? (markedArea || selectedArea?.getView().target === 'selected-area' ? ASK_COPY.selectedArea : !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto);
   const escapes = <>
     {onRequestPeek ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_TEXT_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
     {hideEditorPanels ? null : <AskEditorPanelsButton onShowEditorPanels={onShowEditorPanels} compact={!taskWorkspaceActive} />}
     {taskWorkspaceActive ? null : options}
-    {onClose ? <button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} title={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button> : null}
+    {onClose ? <AskTip content={ASK_COPY.close}><button type="button" className={taskWorkspaceActive ? ASK_CONTROL_CLASS : ASK_HEADER_ICON_CLASS} aria-label={ASK_COPY.close} onClick={onClose}><X size={16} aria-hidden="true" /></button></AskTip> : null}
   </>;
 
   if (taskWorkspaceActive) {
@@ -83,12 +89,18 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   }
 
   // The name is always present: the host's photo name when it supplies one, the scope sentence otherwise. The scope
-  // stays in the accessibility tree beside a name. Each is one truncated Meta line; the full name is the tooltip.
-  const metaLine = 'min-w-0 truncate text-[11px] leading-4 text-secondary';
+  // stays in the accessibility tree beside a name. Each is one truncated Meta line; the full line is the tooltip. A
+  // set's line is already short ("8 photos · Project"), so its tooltip is the set-aware sentence.
+  const metaLine = 'min-w-0 truncate text-[12px] leading-4 text-secondary';
+  const scopeTitle = projectScopeLabel ? ASK_SET_HEADER_COPY.title(projectScopeLabel) : undefined;
   return <header data-ask-header="true" className="relative flex h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
-    <h2 id={titleId} className="shrink-0 text-[15px] font-semibold leading-5 text-primary">{ASK_COPY.title}</h2>
+    {/* Ask's one mark, the same spark as the top-bar entry; the heading text stays exactly "Ask". */}
+    <span className="flex shrink-0 items-center gap-1.5">
+      <AskMark size={16} />
+      <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
+    </span>
     <div className="flex min-w-0 flex-1 items-baseline">
-      <p className={sourceLabel ? 'sr-only' : metaLine}>{scopeLabel}</p>
+      <p className={sourceLabel ? 'sr-only' : metaLine} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
       {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
           1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
       {sourceLabel ? <p className={metaLine} aria-label={ASK_COPY.source} role="group" title={sourceLabel}>{shortenName(sourceLabel, 28)}</p> : null}
@@ -109,8 +121,8 @@ function AskEditorPanelsButton({ onShowEditorPanels, compact }: Pick<AskExperien
   const shared = useAgentWorkspaceStore(state => state.sharedRowAvailable);
   const shown = useAgentWorkspaceStore(state => state.askDockExpanded);
   const label = shared ? shown ? ASK_COPY.hidePanels : ASK_COPY.showPanels : ASK_COPY.showEditorPanels;
-  return <button type="button" data-ask-editor-panels="true" className={compact ? ASK_HEADER_ICON_CLASS : ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
-    title={label} onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button>;
+  return <AskTip content={label}><button type="button" data-ask-editor-panels="true" className={compact ? ASK_HEADER_ICON_CLASS : ASK_CONTROL_CLASS} aria-label={label} aria-pressed={shared ? shown : undefined}
+    onClick={onShowEditorPanels}><PanelsLeftRight aria-hidden="true" className="h-4 w-4" /></button></AskTip>;
 }
 
 export interface AskHeaderOptionsProps extends Pick<AskExperienceProps, 'view' | 'activeBody' | 'onBodyChange' | 'onInput'> {

@@ -10,4 +10,9 @@ export const GENERAL_IMAGE_ACTION_COPY = Object.freeze({
   keepGoing: 'Keep Going',
   /** After a failure: the same request, photo and choices, started again by this click. */
   tryAgain: 'Try Again',
+  /** After Stop, with a direction typed: the box's one button continues the request in that direction. */
+  continueWithDirection: 'Continue With Direction',
+  /** A partial result, outside Details: what is done and what is left. */
+  partialProgress: (done: number, total: number, left: string) => `${done} of ${total} done · left: ${left}`,
+  partialLeft: (left: string) => `Left: ${left}`,
 });

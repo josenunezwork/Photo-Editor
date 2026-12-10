@@ -10,6 +10,8 @@
  *   without the mouse. Other keys in a text field belong to that field.
  * - A menu, list box or dialog opened inside the surface owns its keys; one the surface itself sits in does not.
  * - Any Cmd, Ctrl or Alt chord, and any key during input-method composition, is left alone.
+ * - The composer adds three keys of its own (`askComposerFocusKey`, `askAreaToolChord`): `/` puts the caret in the
+ *   request box from anywhere that takes no typing, and Point and Brush toggle by chord, from the field too.
  */
 
 export type AskKeyAction = 'keep' | 'discard' | 'before' | 'next' | 'previous' | 'leave-field';
@@ -77,6 +79,39 @@ export function askKeyEndsBefore(key: string): boolean {
   return key === 'h' || key === 'H';
 }
 
+/**
+ * Point and Brush chords. Cmd/Ctrl+Shift+P is the Project Hub, so Point takes O ("Object", the nearest free
+ * letter); Cmd/Ctrl+Shift+B is free in the editor. Both are matched on the physical key too, so a layout that
+ * changes the produced character under Shift still works.
+ */
+export const ASK_AREA_TOOL_CHORDS = { point: 'Cmd+Shift+O', brush: 'Cmd+Shift+B' } as const;
+
+/** Which area tool a keydown toggles, or `null`. Needs Cmd or Ctrl with Shift, and no Alt or composition. */
+export function askAreaToolChord(event: AskKeyEvent & { readonly shiftKey: boolean; readonly code?: string }): 'point' | 'brush' | null {
+  if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
+  const key = event.key.toLowerCase();
+  if (key === 'o' || event.code === 'KeyO') return 'point';
+  if (key === 'b' || event.code === 'KeyB') return 'brush';
+  return null;
+}
+
+/**
+ * Whether `/` should put the caret in the Ask composer: no Cmd, Ctrl or Alt, no composition, a target that takes no
+ * typing, and no menu, list box or dialog open (unless that dialog holds the composer itself).
+ */
+export function askComposerFocusKey(event: AskKeyEvent, field: Element | null): boolean {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return false;
+  const target = event.target;
+  if (target instanceof Element && (isTextField(target) || (target instanceof HTMLElement
+    && (target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null)))) return false;
+  for (const overlay of Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) {
+    if (overlay instanceof HTMLElement && overlay.hidden) continue;
+    if (field && overlay.contains(field)) continue;
+    return false;
+  }
+  return true;
+}
+
 /** The one list of Ask's keys: the shortcuts sheet, Ask's Keys list and the controls' tooltips read it. */
 export const ASK_SHORTCUT_HINTS = [
   { action: 'Send the request', shortcut: 'Cmd+Enter' },
@@ -85,6 +120,9 @@ export const ASK_SHORTCUT_HINTS = [
   { action: 'Hold to see Before', shortcut: 'H' },
   { action: 'Next or previous look, option or set photo', shortcut: '] [' },
   { action: 'Leave the request box', shortcut: 'Esc' },
+  { action: 'Go to the request box', shortcut: '/' },
+  { action: 'Turn Point on or off', shortcut: ASK_AREA_TOOL_CHORDS.point },
+  { action: 'Turn Brush on or off', shortcut: ASK_AREA_TOOL_CHORDS.brush },
 ] as const satisfies ReadonlyArray<{ action: string; shortcut: string }>;
 
 /** `aria-keyshortcuts` values for the controls the keys press. */

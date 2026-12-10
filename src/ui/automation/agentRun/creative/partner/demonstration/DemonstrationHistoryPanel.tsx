@@ -1,5 +1,5 @@
 import { useCallback, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { DemonstrationRangeV1, DemonstrationWorkspaceControllerV1 } from './demonstrationWorkspaceController';
 import { FollowThisEditReview } from './FollowThisEditReview';
 import { DemonstrationRangeReview } from './DemonstrationRangeReview';
@@ -92,7 +92,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
   const showHistoryRefusal = historyRefusal !== null && (view.review.phase !== 'refused'
     || view.review.refusal?.origin !== historyRefusal.origin || view.review.refusal?.reason !== historyRefusal.reason);
   const disabled = !foreground || view.working || recoveryLocked;
-  if (!view.open) return <button ref={launcher} type="button" className={control} disabled={!foreground}
+  if (!view.open) return <button ref={launcher} type="button" className={ASK_MENU_ROW_CLASS} disabled={!foreground}
     onClick={() => { if (ownership.current()) controller.open(); }}>{COPY.open}</button>;
   return <section ref={panel} tabIndex={-1} aria-labelledby={`${id}-title`} className="focus-ring grid min-w-0 gap-3 rounded border border-border p-3" data-demonstration-history="true"
     onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }}

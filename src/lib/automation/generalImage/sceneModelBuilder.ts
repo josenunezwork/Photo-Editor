@@ -6,11 +6,13 @@ import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
-import { limitWriteAlpha } from './matteWriteScope';
+import { containmentFenceOf, limitWriteAlpha, withContainmentFence } from './matteWriteScope';
 import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepair';
 import { detectAttachedObjectShadow } from './objectShadowGrounding';
 import { MIN_RESIDUE_PIXELS } from './markResidue';
 import { isRemovalRequest } from './removalRequest';
+import { findSmallDefects, protectedNounsFromGoal, scatteredDefectRoute, speckLimits, type ScatteredDefectRoute } from './scatteredSpecks';
+import { colorRegionQuery } from './colorRegionQuery';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
@@ -94,7 +96,11 @@ import {
   isStructuralLineProtectionNoun,
 } from './structuralLineProtection';
 import { formatSceneModelSummary } from './sceneModelProtocol';
+import { GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS } from './deliveryGateTypes';
 import type { GeneralImagePixels, GeneralImagePreview } from './types';
+
+// The delivery gate asks SAM for these exact strings; the same text shares the worker's SAM text cache.
+const PROTECTION_FACE_PROMPT = GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS[1];
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Constants, fingerprints, and mask helpers — Thresholds, priorities, corner specks, shadows, and plane masks.
@@ -118,6 +124,9 @@ const PRINTED_PRODUCT_LABEL = /\b(?:printed\s+(?:product\s+)?(?:brand(?:ing)?|la
 const EXPLICIT_NEUTRAL_OVERLAY_NOUN = /\b(?:white|gr[ae]y|black|silver|neutral|achromatic|emboss\w*|engrav\w*|bevel\w*|translucent|semi-?transparent|faint)\b(?:\s+[\w'-]+){0,2}\s+\b(?:texts?|lettering|words?|watermarks?|overlays?|captions?|badges?|stickers?|seals?|logos?|emblems?|marks?|labels?|stamps?)\b/i;
 const WHOLE_PRODUCT_NOUN = /^(?:(?:whole|entire)\s+\S.*|[\p{L}\p{N} -]+\s(?:unit|assembly))$/iu;
 const PART_OR_GROUP_NOUN = /\bof\b|\b(?:badge|caption|decal|door|drawer|handle|label|logo|mark|pane|panel|sticker|text|watermark)s?$/i;
+// Parts a scattered-speck search never enters: anything that is an object, never the surface the specks lie on.
+const SCATTERED_PROTECTED_KINDS: ReadonlySet<ScenePartKind> = new Set(['product', 'product-subpart', 'hardware', 'text',
+  'mark', 'label', 'logo', 'glass-pane', 'person', 'occluder']);
 const CORNER_SPECK_MIN_DIFF = 4;
 const CORNER_SPECK_MAX_DIFF = 28;
 const CORNER_SPECK_MIN_PEAK = 10;
@@ -302,6 +311,29 @@ function expandCornerBox(
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/**
+ * Per-channel `q` percentile of an opaque window: the value at index `floor(n * q)` of the sorted channel,
+ * read from 256-bin counts. Null when any window pixel has alpha under 240. Exported for tests.
+ */
+export function cornerWindowPercentileRgb(
+  image: RgbaImage, wx: number, wy: number, ww: number, wh: number, q: number,
+): [number, number, number] | null {
+  const counts = new Uint32Array(768);
+  for (let ly = 0; ly < wh; ly++) {
+    for (let p = ((wy + ly) * image.width + wx) * 4, end = p + ww * 4; p < end; p += 4) {
+      if (image.data[p + 3]! < 240) return null;
+      counts[image.data[p]!]++; counts[256 + image.data[p + 1]!]++; counts[512 + image.data[p + 2]!]++;
+    }
+  }
+  const rank = Math.floor(ww * wh * q);
+  const channel = (offset: number) => {
+    let seen = 0, value = 0;
+    while (value < 255 && (seen += counts[offset + value]!) <= rank) value++;
+    return value;
+  };
+  return [channel(0), channel(256), channel(512)];
+}
+
 function proposeDetachedCornerSpecks(
   image: RgbaImage,
   corner: OperationCorner,
@@ -313,20 +345,8 @@ function proposeDetachedCornerSpecks(
   const wh = Math.max(16, Math.round(image.height * 0.16));
   const wx = isRight ? image.width - ww : 0;
   const wy = isBottom ? image.height - wh : 0;
-  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
-  for (let ly = 0; ly < wh; ly++) {
-    for (let lx = 0; lx < ww; lx++) {
-      const p = ((wy + ly) * image.width + wx + lx) * 4;
-      if (image.data[p + 3]! < 240) return null;
-      rs.push(image.data[p]!); gs.push(image.data[p + 1]!); bs.push(image.data[p + 2]!);
-    }
-  }
-  rs.sort((a, b) => a - b); gs.sort((a, b) => a - b); bs.sort((a, b) => a - b);
-  const bg: [number, number, number] = [
-    rs[Math.floor(rs.length * 0.8)]!,
-    gs[Math.floor(gs.length * 0.8)]!,
-    bs[Math.floor(bs.length * 0.8)]!,
-  ];
+  const bg = cornerWindowPercentileRgb(image, wx, wy, ww, wh, 0.8);
+  if (!bg) return null;
   if (Math.min(...bg) < 180 || Math.max(...bg) - Math.min(...bg) > 30) return null;
   const diffMap = new Uint8Array(ww * wh);
   const product = new Uint8Array(ww * wh);
@@ -406,31 +426,273 @@ function isAdmittedTextMask(mask: SceneRawSegmentMask): boolean {
   return !mask.unreliable && !mask.cleanupGuarded && mask.score >= SCENE_MODEL_LIMITS.minSamScore;
 }
 
+// A 0.55-0.79 detection (a small plug, a thin cable) is real often enough to use, but only where the person's own
+// pointer box agrees: at least this much of the mask lies inside the near box.
+const MIN_SAM_CORROBORATED_SCORE = 0.55;
+
+/** Person-facing reasons for the click, speck, shadow and colour queries a repair or diff turn can ask. */
+const QUERY_COPY = Object.freeze({
+  samPointsUnavailable: 'Couldn\u2019t outline a part from clicks on this device.',
+  samPointsMissed: 'Couldn\u2019t outline a part that covers those clicks and keeps clear of the excluded ones.',
+  scopeMissing: 'Couldn\u2019t find the part that query depends on.',
+  specksTexture: 'The surface\u2019s own texture looks like specks here, so I left it alone.',
+  specksNone: 'Couldn\u2019t see any small specks there to remove.',
+  shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
+  colorRegionNone: 'Couldn\u2019t find that colour there.',
+  colorRegionFlood: 'That colour fills most of the box, so it is the surface, not a mark on it.',
+  detectorSilent: (noun: string) =>
+    `The object detector isn\u2019t answering, so I couldn\u2019t locate the ${noun} and left the photo unchanged.`,
+});
+/** `askTextUnion` got no reply: the detector is missing, threw, timed out or said it is unavailable. */
+const NO_DETECTOR_ANSWER = 'no-answer';
+/** DeltaE00 tolerance of a `color-region` query that names none. */
+const COLOR_REGION_DEFAULT_TOLERANCE = 10;
+/** A `color-region` match larger than this share of its padded box is the surface, not a mark on it. */
+const COLOR_REGION_MAX_BOX_FRACTION = 0.6;
+/** The least padding around a `color-region` box when its flood test is measured. */
+const COLOR_REGION_MIN_PAD_PX = 8;
+
+/**
+ * `findSmallDefects` on the rows (landscape) or columns (portrait) that hold the searched area, padded past every
+ * filter's reach. The strip keeps the frame's long edge, so speck size limits, halo and protection margin are the
+ * full frame's; nothing outside the strip can be found or written. Returns full-frame planes.
+ */
+export function findSmallDefectsInStrip(input: {
+  readonly source: RgbaImage;
+  readonly surface: Uint8Array | null;
+  readonly protect: Uint8Array | null;
+  readonly within: Uint8Array | null;
+  readonly polarity: 'light' | 'dark' | null;
+  /** Whether at least two specks must be found; one is enough when the search is a box around a missed speck. */
+  readonly plural: boolean;
+}): ReturnType<typeof findSmallDefects> {
+  const { source } = input;
+  const { width, height } = source;
+  const rows = width >= height;
+  const searched = (i: number) => (!input.surface || input.surface[i]) && (!input.within || input.within[i]! >= 128);
+  let lo = rows ? height : width, hi = -1;
+  for (let i = 0; i < width * height; i++) {
+    if (!searched(i)) continue;
+    const x = i % width, at = rows ? (i - x) / width : x;
+    if (at < lo) lo = at;
+    if (at > hi) hi = at;
+  }
+  const whole = () => findSmallDefects(input);
+  if (hi < 0) return whole();
+  const pad = 3 * speckLimits(width, height).maxDiameter + 8;
+  const short = rows ? height : width;
+  const start = Math.max(0, lo - pad), end = Math.min(short, hi + pad + 1);
+  if (end - start >= short * 0.85) return whole();
+  const sw = rows ? width : end - start, sh = rows ? end - start : height;
+  const toStrip = (i: number) => {
+    const x = i % sw, y = (i - x) / sw;
+    return rows ? (y + start) * width + x : y * width + x + start;
+  };
+  const cut = (plane: Uint8Array | null) => plane && Uint8Array.from({ length: sw * sh }, (_, i) => plane[toStrip(i)]!);
+  const data = new Uint8Array(sw * sh * 4);
+  for (let i = 0; i < sw * sh; i++) data.set(source.data.subarray(toStrip(i) * 4, toStrip(i) * 4 + 4), i * 4);
+  const found = findSmallDefects({
+    source: { width: sw, height: sh, data }, surface: cut(input.surface), protect: cut(input.protect),
+    within: cut(input.within), polarity: input.polarity, plural: input.plural,
+  });
+  if (found.status === 'none') return found;
+  const core = new Uint8Array(width * height), alpha = new Uint8Array(width * height);
+  for (let i = 0; i < sw * sh; i++) { const j = toStrip(i); core[j] = found.core[i]!; alpha[j] = found.alpha[i]!; }
+  return Object.freeze({ ...found, core, alpha });
+}
+const MIN_NEAR_OVERLAP_FOR_WEAK_MASK = 0.45;
+
+/** What `readFallbackMarkCast` measured; `holdsCast` alone decides. */
+export interface FallbackMarkCastReading {
+  readonly holdsCast: boolean;
+  readonly reason: string;
+  readonly extraPixels: number;
+  readonly shadePixels?: number;
+  readonly offset?: readonly [number, number];
+  readonly castFill?: number;
+  readonly explained?: number;
+  readonly opposite?: number;
+}
+
+/**
+ * Does the fallback mask hold the mark's cast shadow that a weak (0.55-0.79) detector mask left out? Truth-free, on
+ * the working source only. A cast is the mark's own silhouette displaced away from one light and multiplied darker:
+ * - light: some of the fallback's extra area (fallback minus weak, off the mark's anti-aliased edge) is the surround
+ *   multiplied darker with the surround's chromaticity (a product part has its own colour; under 8% darker is not a
+ *   visible cast, past 70% is an opaque object);
+ * - shape: at one offset, most of the weak silhouette that moves off the mark lands on those shaded pixels and most of
+ *   them are that moved silhouette (a stripe or product edge has its own shape), and the opposite offset does clearly
+ *   worse (one light casts to one side; a halo or texture darkens every side).
+ * The fallback must also still hold the weak mask, or it found something else. (q6-castchoice, 2026-12-09)
+ */
+export function readFallbackMarkCast(source: RgbaImage, weak: Uint8Array, fallback: Uint8Array): FallbackMarkCastReading {
+  const { width, height, data } = source;
+  const n = width * height;
+  const inWeak = new Uint8Array(n), extra = new Uint8Array(n), either = new Uint8Array(n);
+  let weakCount = 0, kept = 0, extraCount = 0;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1;
+  for (let i = 0; i < n; i++) {
+    const w = weak[i]! >= 128, f = fallback[i]! >= 128;
+    if (w || f) either[i] = 1;
+    if (w) {
+      inWeak[i] = 1; weakCount++;
+      if (f) kept++;
+      const x = i % width, y = (i - x) / width;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    } else if (f) { extra[i] = 1; extraCount++; }
+  }
+  const refuse = (reason: string, more: Partial<FallbackMarkCastReading> = {}): FallbackMarkCastReading =>
+    ({ holdsCast: false, reason, extraPixels: extraCount, ...more });
+  if (weakCount < 4) return refuse('no weak mask');
+  if (kept < CAST_FALLBACK_KEEPS_MARK * weakCount) return refuse('the fallback drops the mark');
+  if (extraCount < Math.max(16, CAST_MIN_EXTRA_SHARE * weakCount)) return refuse('no extra area');
+
+  // 1. Light: which extra pixels (off the mark's anti-aliased edge) are the surround multiplied darker.
+  const luma = (i: number) => 0.299 * data[i * 4]! + 0.587 * data[i * 4 + 1]! + 0.114 * data[i * 4 + 2]!;
+  const chroma = (i: number) => {
+    const sum = data[i * 4]! + data[i * 4 + 1]! + data[i * 4 + 2]! + 3;
+    return [(data[i * 4]! + 1) / sum, (data[i * 4 + 1]! + 1) / sum] as const;
+  };
+  const median = (v: number[]) => { v.sort((a, b) => a - b); return v.length ? v[v.length >> 1]! : NaN; };
+  const outer = dilate(either, width, height, 1 + CAST_RING_PX);
+  const inner = dilate(either, width, height, 1);
+  const ringL: number[] = [], ringR: number[] = [], ringG: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!outer[i] || inner[i]) continue;
+    const [r, g] = chroma(i);
+    ringL.push(luma(i)); ringR.push(r); ringG.push(g);
+  }
+  if (ringL.length < 8) return refuse('no surround to compare');
+  const surround = { luma: median(ringL), r: median(ringR), g: median(ringG) };
+  if (!(surround.luma > 0)) return refuse('no surround to compare');
+  const markEdge = dilate(inWeak, width, height, 1);
+  const shade = new Uint8Array(n);
+  let shadeCount = 0;
+  for (let i = 0; i < n; i++) {
+    if (!extra[i] || markEdge[i]) continue;
+    const ratio = luma(i) / surround.luma;
+    const [r, g] = chroma(i);
+    const shift = Math.abs(r - surround.r) + Math.abs(g - surround.g) + Math.abs((r + g) - (surround.r + surround.g));
+    if (ratio >= CAST_MIN_LUMA_RATIO && ratio <= CAST_MAX_LUMA_RATIO && shift <= CAST_MAX_CHROMA_SHIFT) { shade[i] = 1; shadeCount++; }
+  }
+  const light = { shadePixels: shadeCount };
+  if (shadeCount < Math.max(16, CAST_MIN_SHADE_SHARE * weakCount)) return refuse('the extra area holds no shadow', light);
+
+  // 2. Shape: the offset at which the weak silhouette, softened, best covers the shaded pixels.
+  const reach = Math.max(2, Math.min(CAST_MAX_OFFSET_PX, Math.round(CAST_OFFSET_SHARE * Math.max(x1 - x0 + 1, y1 - y0 + 1))));
+  const blur = Math.min(CAST_BLUR_MAX_PX, Math.max(CAST_BLUR_PX, Math.round(CAST_BLUR_SHARE * Math.min(x1 - x0 + 1, y1 - y0 + 1))));
+  const shadeNear = dilate(shade, width, height, blur);
+  const pixels: number[] = [];
+  const sample = Math.max(1, Math.ceil(weakCount / 20_000));
+  for (let i = 0, k = 0; i < n; i++) if (inWeak[i] && k++ % sample === 0) pixels.push(i);
+  const fillAt = (dx: number, dy: number) => {
+    let moved = 0, landed = 0;
+    for (const i of pixels) {
+      const x = (i % width) + dx, y = Math.floor(i / width) + dy;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
+      const j = y * width + x;
+      if (inWeak[j]) continue;
+      moved++;
+      if (shadeNear[j]) landed++;
+    }
+    return moved >= CAST_MIN_MOVED_SHARE * pixels.length ? landed / moved : 0;
+  };
+  const stride = Math.max(1, Math.floor(reach / 12));
+  let best = { dx: 0, dy: 0, fill: 0 };
+  const consider = (dx: number, dy: number) => {
+    if ((dx === 0 && dy === 0) || Math.abs(dx) > reach || Math.abs(dy) > reach) return;
+    const fill = fillAt(dx, dy);
+    if (fill > best.fill + 1e-9 || (Math.abs(fill - best.fill) <= 1e-9 && dx * dx + dy * dy < best.dx * best.dx + best.dy * best.dy)) {
+      best = { dx, dy, fill };
+    }
+  };
+  for (let dy = -reach; dy <= reach; dy += stride) for (let dx = -reach; dx <= reach; dx += stride) consider(dx, dy);
+  if (stride > 1) {
+    const coarse = best;
+    for (let dy = coarse.dy - stride + 1; dy < coarse.dy + stride; dy++) {
+      for (let dx = coarse.dx - stride + 1; dx < coarse.dx + stride; dx++) consider(dx, dy);
+    }
+  }
+  const shifted = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!inWeak[i]) continue;
+    const x = (i % width) + best.dx, y = Math.floor(i / width) + best.dy;
+    if (x >= 0 && y >= 0 && x < width && y < height) shifted[y * width + x] = 1;
+  }
+  const castNear = dilate(shifted, width, height, blur);
+  let explainedCount = 0;
+  for (let i = 0; i < n; i++) if (shade[i] && castNear[i]) explainedCount++;
+  const shape = {
+    ...light, offset: [best.dx, best.dy] as const, castFill: best.fill, explained: explainedCount / shadeCount,
+    opposite: fillAt(-best.dx, -best.dy),
+  };
+  if (best.fill < CAST_MIN_FILL || shape.explained < CAST_MIN_EXPLAINED) return refuse('the shadow is not the mark\u2019s shape', shape);
+  if (shape.opposite > CAST_MAX_OPPOSITE_SHARE * best.fill) return refuse('the shadow lies on every side', shape);
+  return { holdsCast: true, reason: 'the extra area holds the mark\u2019s cast', extraPixels: extraCount, ...shape };
+}
+// The fallback keeps at least this much of the weak mask (it found the same mark).
+const CAST_FALLBACK_KEEPS_MARK = 0.6;
+// Extra area below this share of the weak mask changes too little to be worth a different source.
+const CAST_MIN_EXTRA_SHARE = 0.1;
+// A cast lies within half the mark's long extent of it; farther, it is another object.
+const CAST_OFFSET_SHARE = 0.5;
+const CAST_MAX_OFFSET_PX = 64;
+// The shift must move a real part of the silhouette off the mark, or a 1 px offset trivially "explains" a fringe.
+const CAST_MIN_MOVED_SHARE = 0.2;
+// A cast is softened by its blur: tolerance of 15% of the mark's short extent, 2-8 px at working size.
+const CAST_BLUR_PX = 2;
+const CAST_BLUR_SHARE = 0.15;
+const CAST_BLUR_MAX_PX = 8;
+// Any visible uncovered cast leaves a ghost, so the shaded area only has to be a few percent of the mark.
+const CAST_MIN_SHADE_SHARE = 0.02;
+// One light: the opposite offset lands at most two-thirds as well as the cast side (a halo lands about equally).
+const CAST_MAX_OPPOSITE_SHARE = 2 / 3;
+// Most of the moved silhouette lands on the shaded pixels, and most of them are that silhouette.
+const CAST_MIN_FILL = 0.5;
+const CAST_MIN_EXPLAINED = 0.5;
+const CAST_RING_PX = 3;
+// Multiplicative darkening a person reads as a shadow: at least 8% (visible), at most 70% (still lets light through).
+const CAST_MIN_LUMA_RATIO = 0.3;
+const CAST_MAX_LUMA_RATIO = 0.92;
+// Summed chromaticity difference: a multiplied surround keeps its chromaticity; a product part's paint does not.
+const CAST_MAX_CHROMA_SHIFT = 0.06;
+
 // A conjunct that names an effect of the object (its shadow, glow) is measured by the matte steps, never detected alone.
 const EFFECT_CONJUNCT_RE = /\b(?:shadows?|reflections?|halos?|outlines?|glow|fringe|residue|ghosts?)\b/iu;
 
-/** "white charging cable and its plugs" -> ["white charging cable", "plugs"]; null for a single noun. */
+/**
+ * "white charging cable and its plugs" -> ["white charging cable", "plugs"]; "the cable and its shadow" -> ["cable"]
+ * (the detector misses the phrase, live 2026-12-08; the shadow is measured by the matte steps); null for a single noun.
+ */
 export function targetConjuncts(noun: string): readonly string[] | null {
-  const parts = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
+  const named = noun.split(/\s*(?:,\s*(?:and\s+)?|\band\b|&|\bplus\b|\bwith\b)\s*/iu)
     .map(part => part.replace(/^(?:(?:its|their|the|a|an|both|all|any)\s+)+/iu, '').trim())
-    .filter(part => part.length > 0 && !EFFECT_CONJUNCT_RE.test(part));
-  return parts.length >= 2 ? [...new Set(parts)].slice(0, 4) : null;
+    .filter(part => part.length > 0);
+  const parts = named.filter(part => !EFFECT_CONJUNCT_RE.test(part));
+  return parts.length >= 2 || (parts.length === 1 && named.length > 1) ? [...new Set(parts)].slice(0, 4) : null;
 }
 
-/** One mask covering every admitted instance of every conjunct; null unless each conjunct was found. */
+/**
+ * One mask covering every admitted instance of every conjunct. Without a scope each conjunct must be found; inside a
+ * near/within scope a partial union is returned (it can only cover less than the scope, never widen it). The score is
+ * the weakest strong (>= minSamScore) mask; a corroborated weak mask never lowers it below the admission floor.
+ */
 function unionConjunctMasks(
   answers: readonly (readonly SceneRawSegmentMask[] | null)[], label: string,
+  admit: (mask: SceneRawSegmentMask) => boolean, scoped: boolean,
 ): readonly SceneRawSegmentMask[] | null {
-  const found = answers.map(masks => masks?.filter(isAdmittedTextMask).slice(0, 4) ?? []);
-  if (found.some(masks => !masks.length)) return null;
-  const first = found[0]![0]!;
+  const found = answers.map(masks => masks?.filter(admit).slice(0, 4) ?? []);
+  const present = found.filter(masks => masks.length > 0);
+  if (!present.length || (!scoped && present.length < found.length)) return null;
+  const first = present[0]![0]!;
   const alpha = new Uint8Array(first.width * first.height);
   let score = 1;
-  for (const mask of found.flat()) {
+  for (const mask of present.flat()) {
     if (mask.width !== first.width || mask.height !== first.height) return null;
     for (let i = 0; i < alpha.length; i++) if (mask.alpha[i]! > alpha[i]!) alpha[i] = mask.alpha[i]!;
-    score = Math.min(score, mask.score);
+    if (mask.score >= SCENE_MODEL_LIMITS.minSamScore) score = Math.min(score, mask.score);
   }
+  if (score === 1 && !present.flat().some(mask => mask.score === 1)) score = SCENE_MODEL_LIMITS.minSamScore;
   return Object.freeze([Object.freeze({ alpha, width: first.width, height: first.height, score, scoreKind: first.scoreKind, label })]);
 }
 
@@ -540,6 +802,7 @@ function estimateFloorWallPlanes(
 // ── 2. SceneModel implementation ──────────────────────────────────────────
 /** The layer-program grounder also says when a find query is a layer's primary target (not a protection). */
 type FindGroundingContext = PartGroundingContext & { readonly primaryTarget?: true; readonly removalTarget?: true };
+type SamBoxChoice = { readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true };
 
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
@@ -817,6 +1080,16 @@ class SceneModelImpl implements SceneModel {
     near?: SceneNormalizedBox, within?: ScenePart | null, permission?: Uint8Array | null,
   ): MatteWriteScope | undefined {
     if (!near && !within && !permission) return undefined;
+    // A `near` box is a hint (where to look); `within` and `permission` are a containment fence (stay inside). A paid
+    // removal zone may cross the hint but never the fence (paidZoneWriteScope).
+    const scope = this.makeBoundedWriteScope(near, within, permission);
+    return withContainmentFence(scope, near && (within || permission) ? this.makeBoundedWriteScope(undefined, within, permission)
+      : near ? null : scope);
+  }
+
+  private makeBoundedWriteScope(
+    near?: SceneNormalizedBox, within?: ScenePart | null, permission?: Uint8Array | null,
+  ): MatteWriteScope {
     const working = this.workingSize;
     const native = this.nativeSize;
     return (grid, roi, gridSize, softEdges) => {
@@ -897,7 +1170,12 @@ class SceneModelImpl implements SceneModel {
 
   private combineWriteScopes(first?: MatteWriteScope, second?: MatteWriteScope): MatteWriteScope | undefined {
     if (!first || !second) return first ?? second;
-    return (grid, roi, size, softEdges) => limitWriteAlpha(first(grid, roi, size, softEdges), second(grid, roi, size, softEdges));
+    const combined: MatteWriteScope = (grid, roi, size, softEdges) =>
+      limitWriteAlpha(first(grid, roi, size, softEdges), second(grid, roi, size, softEdges));
+    const fences = [containmentFenceOf(first), containmentFenceOf(second)].filter((fence): fence is MatteWriteScope => fence !== null);
+    return withContainmentFence(combined, fences.length === 2
+      ? (grid, roi, size, softEdges) => limitWriteAlpha(fences[0]!(grid, roi, size, softEdges), fences[1]!(grid, roi, size, softEdges))
+      : fences[0] ?? null);
   }
 
   private queryKey(query: ScenePartQuery): string {
@@ -1079,7 +1357,7 @@ class SceneModelImpl implements SceneModel {
         const people = await this.tools.segmentText('person', activeSignal).catch(() => null);
         const admittedPeople = admit(people);
         const faces = forProtection && !admittedPeople.length
-          ? await this.tools.segmentText('face', activeSignal).catch(() => null) : undefined;
+          ? await this.tools.segmentText(PROTECTION_FACE_PROMPT, activeSignal).catch(() => null) : undefined;
         admittedPeople.push(...admit(faces ?? null));
         const checkedPeople = admittedPeople.length > 0
           || (people?.length === 0 && (faces === undefined || faces?.length === 0));
@@ -1355,34 +1633,62 @@ class SceneModelImpl implements SceneModel {
     return union > 0 ? inter / union : 0;
   }
 
+  /** Working-size alpha for a raw detector mask. */
+  private rawToWorkingAlpha(raw: SceneRawSegmentMask): Uint8Array {
+    return raw.width === this.workingSize.width && raw.height === this.workingSize.height
+      ? raw.alpha.slice()
+      : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+  }
+
+  /** A 0.55-0.79 reliable detection whose mask lies mostly inside the person's near box. */
+  private isCorroboratedWeakMask(raw: SceneRawSegmentMask, nearBox: ScenePixelBox | null): boolean {
+    return nearBox !== null && !raw.unreliable && !raw.cleanupGuarded && raw.score >= MIN_SAM_CORROBORATED_SCORE
+      && this.boxOverlapFraction(this.rawToWorkingAlpha(raw), nearBox) >= MIN_NEAR_OVERLAP_FOR_WEAK_MASK;
+  }
+
   /**
    * Resolves an interactive box-seeded segmenter query (`segmentBox`) clipped to `withinMask`.
    * Used both when text segmentation misses and when an ambiguous noun carries a `near` seed box.
+   * Every candidate is ranked by 0.5 * IoU-with-the-box + 0.5 * score; a 0.55-0.79 candidate is admitted only
+   * when most of it lies inside the box it was seeded from. When a 0.55-0.79 candidate wins, `strong` is the
+   * candidate the 0.8 floor would have chosen (if any), for the cast-shadow comparison.
    */
   private async resolveSamBoxMask(
     near: SceneNormalizedBox,
     noun: string,
     withinMask: Uint8Array | null,
     signal: AbortSignal,
-  ): Promise<{ readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true } | null> {
+  ): Promise<SamBoxChoice & { readonly strong?: SamBoxChoice } | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
-    const best = boxMasks?.find(m => !m.unreliable && !m.cleanupGuarded && m.score >= SCENE_MODEL_LIMITS.minSamScore);
-    if (!best) return null;
-    const base = best.width === this.workingSize.width && best.height === this.workingSize.height
-      ? best.alpha.slice()
-      : upsampleAlpha8Bilinear(best.alpha, best.width, best.height, this.workingSize.width, this.workingSize.height);
-    let pixels = 0;
-    if (withinMask) {
+    if (!boxMasks?.length) return null;
+    const nearBox = normalizedBoxToPixelBox(near, this.workingSize);
+    let best: { raw: SceneRawSegmentMask; base: Uint8Array; rank: number } | null = null;
+    let strong = null as { raw: SceneRawSegmentMask; base: Uint8Array; rank: number } | null;
+    for (const raw of boxMasks) {
+      if (raw.unreliable || raw.cleanupGuarded || raw.score < MIN_SAM_CORROBORATED_SCORE) continue;
+      const base = this.rawToWorkingAlpha(raw);
+      let pixels = 0;
       for (let i = 0; i < base.length; i++) {
-        const v = Math.min(base[i]!, withinMask[i]!);
-        base[i] = v;
-        if (v >= 128) pixels++;
+        if (withinMask) base[i] = Math.min(base[i]!, withinMask[i]!);
+        if (base[i]! >= 128) pixels++;
       }
-    } else {
-      for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
+      if (pixels < 4) continue;
+      if (raw.score < SCENE_MODEL_LIMITS.minSamScore
+        && this.boxOverlapFraction(base, nearBox) < MIN_NEAR_OVERLAP_FOR_WEAK_MASK) continue;
+      const rank = 0.5 * this.maskBoxIoU(base, nearBox) + 0.5 * raw.score;
+      if (!best || rank > best.rank) best = { raw, base, rank };
+      if (raw.score >= SCENE_MODEL_LIMITS.minSamScore && (!strong || rank > strong.rank)) strong = { raw, base, rank };
     }
-    return pixels >= 4 ? { alpha: base, score: best.score, scoreKind: best.scoreKind, alreadyGrown: best.alreadyGrown } : null;
+    const choice = (c: { raw: SceneRawSegmentMask; base: Uint8Array }): SamBoxChoice =>
+      ({ alpha: c.base, score: c.raw.score, scoreKind: c.raw.scoreKind, alreadyGrown: c.raw.alreadyGrown });
+    if (!best) return null;
+    return strong && strong.raw !== best.raw ? { ...choice(best), strong: choice(strong) } : choice(best);
+  }
+
+  /** True when `fallback`, the 0.8-floor path's part, holds the cast shadow the weak box part `weak` leaves out. */
+  private castChoice(weak: ScenePart, fallback: ScenePart): boolean {
+    return readFallbackMarkCast(this.source, weak.mask.resolveWorkingMask(), fallback.mask.resolveWorkingMask()).holdsCast;
   }
 
   private matchExistingPartsForNoun(noun: string, confirmation = false): readonly ScenePart[] {
@@ -1625,6 +1931,21 @@ class SceneModelImpl implements SceneModel {
           : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t outline that part.' });
       }
 
+      case 'sam-points': {
+        const result = await this.groundSamPoints(id, query, activeSignal);
+        const removal = Boolean(context?.removalTarget && isRemovalRequest(context.goal ?? context.intent ?? ''));
+        return removal ? this.groundAttachedShadow(id, this.growRemovalFringe(id, result)) : result;
+      }
+
+      case 'scattered-defects':
+        return await this.groundScatteredDefectsQuery(id, query, activeSignal, context);
+
+      case 'attached-shadow':
+        return this.groundAttachedShadowQuery(id, query);
+
+      case 'color-region':
+        return this.groundColorRegion(id, query);
+
       case 'find': {
         const removal = Boolean(context?.nativeMarkRemoval
           || context?.removalTarget && isRemovalRequest(context.goal ?? context.intent ?? ''));
@@ -1633,11 +1954,234 @@ class SceneModelImpl implements SceneModel {
           ? await this.resolveFindFromPersonMask(id, query, activeSignal) : null;
         if (personRemoval) return this.groundAttachedShadow(id, this.growRemovalFringe(id, personRemoval));
         const result = await this.groundFindQuery(id, query, activeSignal, context);
+        // The person pointed at the object and the device outlined it, but the planner's words found nothing (live
+        // 2026-12-08: "white USB charging cable and its shadow"). The outline is then the target, never a fence.
+        // Only on a miss: the device outline can also hold neighbours (carpet beside a sticker, a whole shelf).
+        const seeded = result.status === 'missing' && removal && context?.removalTarget && !query.within
+          && query.count === 'one' ? await this.resolveFindFromRemovalSeed(id, query, activeSignal) : null;
+        if (seeded) return this.groundAttachedShadow(id, this.growRemovalFringe(id, seeded));
         if (removal) return this.groundAttachedShadow(id, this.growRemovalFringe(id, result));
         if (result.status !== 'missing' || !context?.primaryTarget || !this.tools.resolvePersonSelection) return result;
         return await this.resolveFindFromPersonMask(id, query, activeSignal) ?? result;
       }
     }
+  }
+
+  /**
+   * Interactive SAM on the planner's clicks. Of the returned candidates, the highest-scoring one that covers every
+   * foreground click and no background click wins; it is then clipped to `within`, which is also its write fence.
+   */
+  private async groundSamPoints(
+    id: PartId, query: Extract<PartQuery, { kind: 'sam-points' }>, signal: AbortSignal,
+  ): Promise<PartGroundingResult> {
+    if (!this.tools.segmentPoints) return Object.freeze({ status: 'missing', reason: QUERY_COPY.samPointsUnavailable });
+    const withinPart = query.within ? this.resolvePartByRef(query.within) : null;
+    if (query.within && !withinPart) return Object.freeze({ status: 'missing', reason: QUERY_COPY.scopeMissing });
+    const prompt = { foreground: query.foreground, background: query.background, ...(query.box ? { box: query.box } : {}) };
+    const candidates = await this.tools.segmentPoints(prompt, query.label, signal).catch(() => null);
+    signal.throwIfAborted();
+    const { width, height } = this.workingSize;
+    const at = ([x, y]: readonly [number, number]) =>
+      Math.min(height - 1, Math.floor(y * height / SCENE_MODEL_GRID)) * width + Math.min(width - 1, Math.floor(x * width / SCENE_MODEL_GRID));
+    const within = withinPart?.mask.resolveWorkingMask() ?? null;
+    let best = null as { raw: SceneRawSegmentMask; alpha: Uint8Array } | null;
+    for (const raw of candidates ?? []) {
+      if (raw.unreliable || raw.cleanupGuarded || raw.score < MIN_SAM_CORROBORATED_SCORE) continue;
+      if (best && raw.score <= best.raw.score) continue;
+      const alpha = this.rawToWorkingAlpha(raw);
+      // A candidate that misses a click inside the target, or spills onto a click the planner kept out, is wrong.
+      if (query.foreground.some(point => alpha[at(point)]! < 128) || query.background.some(point => alpha[at(point)]! >= 128)) continue;
+      let pixels = 0;
+      for (let i = 0; i < alpha.length; i++) {
+        if (within && within[i]! < alpha[i]!) alpha[i] = within[i]!;
+        if (alpha[i]! >= 128) pixels++;
+      }
+      if (pixels >= 4) best = { raw, alpha };
+    }
+    if (!best) return Object.freeze({ status: 'missing', reason: QUERY_COPY.samPointsMissed });
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: scopedFindKind(withinPart), label: query.label ?? id, tier: 1, alpha: best.alpha,
+      confidence: best.raw.score, scoreKind: best.raw.scoreKind, provenance: 'tier1-sam',
+      ...(best.raw.regionId ? { regionId: best.raw.regionId } : {}),
+      ...(best.raw.alreadyGrown ? { alreadyGrown: best.raw.alreadyGrown } : {}),
+      ...(withinPart || query.box ? { writeScope: this.makeWriteScope(query.box, withinPart) } : {}),
+      ...(withinPart ? { parentName: withinPart.name } : {}),
+    });
+    if (!part) return Object.freeze({ status: 'missing', reason: QUERY_COPY.samPointsMissed });
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+  }
+
+  /**
+   * Many tiny specks on a grounded surface (whole frame when none), optionally inside `near`. The detector runs on a
+   * strip cropped to the searched rows (or columns) and keeps the frame's long edge, so its speck size limits are the
+   * full photo's; only the cost shrinks.
+   */
+  private async groundScatteredDefectsQuery(
+    id: PartId, query: Extract<PartQuery, { kind: 'scattered-defects' }>, signal: AbortSignal, context?: FindGroundingContext,
+  ): Promise<PartGroundingResult> {
+    const surfacePart = query.surface ? this.resolvePartByRef(query.surface) : null;
+    if (query.surface && !surfacePart) return Object.freeze({ status: 'missing', reason: QUERY_COPY.scopeMissing });
+    const { width, height } = this.workingSize;
+    const n = width * height;
+    const surfaceAlpha = surfacePart?.mask.resolveWorkingMask() ?? null;
+    const surface = surfaceAlpha ? Uint8Array.from(surfaceAlpha, v => (v >= 128 ? 1 : 0)) : null;
+    const protect = await this.scatteredProtection(noun => this.askTextUnion(noun, signal), context, surfacePart?.name);
+    if (typeof protect === 'string') return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(protect) });
+    const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
+    const bound = nearBox ? new Uint8Array(n) : null;
+    if (bound && nearBox) {
+      for (let y = nearBox.y; y < nearBox.y + nearBox.height; y++) bound.fill(255, y * width + nearBox.x, y * width + nearBox.x + nearBox.width);
+    }
+    const found = findSmallDefectsInStrip({
+      source: this.source, surface, protect, within: bound, polarity: query.polarity ?? null,
+      // A near box is drawn around what a review saw, often one missed speck; a whole surface needs a scatter of two.
+      plural: !nearBox,
+    });
+    if (found.status === 'none') {
+      return Object.freeze({ status: 'missing', reason: found.why === 'texture' ? QUERY_COPY.specksTexture : QUERY_COPY.specksNone });
+    }
+    const writeScope = this.makeWriteScope(query.near, surfacePart);
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: 'custom', label: 'small specks', tier: 1, alpha: found.alpha, markCore: found.core,
+      confidence: found.confidence, scoreKind: 'classical', provenance: 'tier1-mark-stroke', alreadyGrown: true,
+      metadata: { scatteredSpecks: found.count },
+      ...(writeScope ? { writeScope } : {}),
+      ...(surfacePart ? { parentName: surfacePart.name } : {}),
+    });
+    if (!part) return Object.freeze({ status: 'missing', reason: QUERY_COPY.specksNone });
+    this.partDependencies.set(id, surfacePart ? [surfacePart.name] : []);
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), unconfirmed: true });
+  }
+
+  /**
+   * The cast shadow attached to an already grounded part, as its own part. A removal target's measured shadow is
+   * reused; otherwise it is measured the same way, inside the part's write scope and outside protected parts.
+   */
+  private groundAttachedShadowQuery(id: PartId, query: Extract<PartQuery, { kind: 'attached-shadow' }>): PartGroundingResult {
+    const owner = this.resolvePartByRef(query.of);
+    if (!owner || owner.unreliable) return Object.freeze({ status: 'missing', reason: QUERY_COPY.scopeMissing });
+    const { width, height } = this.workingSize;
+    const measured = this.getAttachedShadow(owner.name);
+    const bound = owner.writeScope ? owner.writeScope('working', { x: 0, y: 0, width, height }, this.workingSize) : null;
+    const mask = measured ?? detectAttachedObjectShadow({
+      source: this.source, core: owner.mask.resolveWorkingMask(), bound, protectedMask: this.removalProtectedMask(owner),
+    })?.mask ?? null;
+    if (!mask) return Object.freeze({ status: 'missing', reason: QUERY_COPY.shadowMissing });
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: 'cast-shadow', label: `shadow of ${owner.label}`, tier: 1, alpha: mask.slice(),
+      confidence: 0.75, scoreKind: 'classical', provenance: 'tier0-classical', parentName: owner.name,
+    });
+    if (!part) return Object.freeze({ status: 'missing', reason: QUERY_COPY.shadowMissing });
+    this.partDependencies.set(id, [owner.name]);
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+  }
+
+  /**
+   * Pixels inside `near` (and `within`) whose colour is within `tolerance` DeltaE00 of the colour at `seed`, as the
+   * one connected region nearest the seed. The match is measured on `near` padded by half its long side, so a stain
+   * boxed tightly is still small against its surround; a match that fills most of that window, or reaches all four of
+   * its sides, is the surface rather than a mark on it and is refused. Writes stay inside `near` (a hard fence).
+   */
+  private groundColorRegion(id: PartId, query: Extract<PartQuery, { kind: 'color-region' }>): PartGroundingResult {
+    const withinPart = query.within ? this.resolvePartByRef(query.within) : null;
+    if (query.within && !withinPart) return Object.freeze({ status: 'missing', reason: QUERY_COPY.scopeMissing });
+    const { width, height, data } = this.source;
+    const box = normalizedBoxToPixelBox(query.near, this.workingSize);
+    const pad = Math.max(COLOR_REGION_MIN_PAD_PX, Math.ceil(Math.max(box.width, box.height) / 2));
+    const wx = Math.max(0, box.x - pad), wy = Math.max(0, box.y - pad);
+    const win = {
+      x: wx, y: wy,
+      width: Math.min(width, box.x + box.width + pad) - wx, height: Math.min(height, box.y + box.height + pad) - wy,
+    };
+    const within = withinPart?.mask.resolveWorkingMask() ?? null;
+    const crop = new Uint8Array(win.width * win.height * 4);
+    const cropWithin = new Uint8Array(win.width * win.height);
+    for (let y = 0; y < win.height; y++) {
+      const row = (win.y + y) * width + win.x;
+      crop.set(data.subarray(row * 4, (row + win.width) * 4), y * win.width * 4);
+      for (let x = 0; x < win.width; x++) cropWithin[y * win.width + x] = !within || within[row + x]! >= 128 ? 1 : 0;
+    }
+    const seedX = Math.min(width - 1, Math.floor(query.seed[0] * width / SCENE_MODEL_GRID)) - win.x;
+    const seedY = Math.min(height - 1, Math.floor(query.seed[1] * height / SCENE_MODEL_GRID)) - win.y;
+    // The colour is read from a 3x3 patch at the seed, so one noisy pixel does not set it.
+    const sampleBox = { x: Math.max(0, seedX - 1), y: Math.max(0, seedY - 1), width: 3, height: 3 };
+    let found: ReturnType<typeof colorRegionQuery> | null;
+    try {
+      found = colorRegionQuery({
+        image: { data: crop, width: win.width, height: win.height }, sampleBox,
+        toleranceDe: query.tolerance ?? COLOR_REGION_DEFAULT_TOLERANCE, within: cropWithin, near: { x: seedX, y: seedY },
+      });
+    } catch {
+      found = null;
+    }
+    if (!found || found.selectedPixels === 0) return Object.freeze({ status: 'missing', reason: QUERY_COPY.colorRegionNone });
+    let x0 = win.width, y0 = win.height, x1 = -1, y1 = -1;
+    for (let i = 0; i < found.matte.length; i++) {
+      if (!found.matte[i]) continue;
+      const x = i % win.width, y = (i - x) / win.width;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    const touchesEverySide = x0 === 0 && y0 === 0 && x1 === win.width - 1 && y1 === win.height - 1;
+    if (found.selectedPixels > COLOR_REGION_MAX_BOX_FRACTION * win.width * win.height || touchesEverySide) {
+      return Object.freeze({ status: 'missing', reason: QUERY_COPY.colorRegionFlood });
+    }
+    // Only the part of the match inside `near` is kept.
+    const alpha = new Uint8Array(width * height);
+    let kept = 0;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let x = box.x; x < box.x + box.width; x++) {
+        const v = found.matte[(y - win.y) * win.width + x - win.x]!;
+        alpha[y * width + x] = v;
+        if (v) kept++;
+      }
+    }
+    if (kept === 0) return Object.freeze({ status: 'missing', reason: QUERY_COPY.colorRegionNone });
+    const fence = new Uint8Array(width * height);
+    for (let y = 0; y < box.height; y++) fence.fill(255, (box.y + y) * width + box.x, (box.y + y) * width + box.x + box.width);
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: scopedFindKind(withinPart), label: 'matching colour', tier: 1, alpha, markCore: alpha,
+      confidence: 0.8, scoreKind: 'classical', provenance: 'tier0-classical',
+      writeScope: this.makeWriteScope(query.near, withinPart, fence),
+      ...(withinPart ? { parentName: withinPart.name } : {}),
+    });
+    if (!part) return Object.freeze({ status: 'missing', reason: QUERY_COPY.colorRegionNone });
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), unconfirmed: true });
+  }
+
+  /**
+   * The removal query the device outline answered; the outline names one object, so no second query takes it.
+   * An ES private field: scene snapshots serialise the builder's own fields, and this is not scene state.
+   */
+  #removalSeedFor: PartId | null = null;
+
+  /**
+   * The device outline as a detector-like removal matte: provenance `tier1-sam` and no write scope, so
+   * `growRemovalFringe` takes the rim and `groundAttachedShadow` the cast shadow outside it. Null (words decide)
+   * when there is no outline, it is empty, or another query already took it.
+   */
+  private async resolveFindFromRemovalSeed(
+    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, signal: AbortSignal,
+  ): Promise<PartGroundingResult | null> {
+    if (!this.tools.resolveRemovalSeed || (this.#removalSeedFor !== null && this.#removalSeedFor !== id)) return null;
+    const raw = await this.tools.resolveRemovalSeed(signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!raw || raw.unreliable) return null;
+    const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
+      ? raw.alpha
+      : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+    let pixels = 0;
+    for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128) pixels++;
+    if (pixels < 4) return null;
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: 'custom', label: query.noun, tier: 1, alpha, confidence: raw.score, scoreKind: raw.scoreKind,
+      provenance: 'tier1-sam', metadata: { deviceOutline: true },
+    });
+    if (!part) return null;
+    this.#removalSeedFor = id;
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
   }
 
   /** A person mask stands in for a target the detectors could not name. It is never refined past its own edge. */
@@ -1720,7 +2264,8 @@ class SceneModelImpl implements SceneModel {
     this.attachedShadows.delete(id);
     if (result.status !== 'resolved' || !result.parts.length) return result;
     const part = result.parts[0]!;
-    if (part.name !== id || part.unreliable) return result;
+    // Scattered specks have no one attached shadow; `growRemovalFringe` leaves them alone too.
+    if (part.name !== id || part.unreliable || part.metadata?.scatteredSpecks !== undefined) return result;
     const { width, height } = this.workingSize;
     const bound = part.writeScope ? part.writeScope('working', { x: 0, y: 0, width, height }, this.workingSize) : null;
     const shadow = detectAttachedObjectShadow({
@@ -1807,6 +2352,9 @@ class SceneModelImpl implements SceneModel {
     const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
 
     const writeScope = this.combineWriteScopes(this.makeWriteScope(query.near, withinPart), withinPart?.writeScope);
+    // Crumbs, dust, specks: many tiny things no text detector outlines as one object (live w10-mug, 2026-12-07).
+    const scattered = scatteredDefectRoute(query.noun);
+    if (scattered) return await this.groundScatteredSpecks(id, query, scattered, withinPart, writeScope, activeSignal, context);
     const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
     const rawByNoun = new Map<string, Promise<readonly SceneRawSegmentMask[] | null>>();
     const askDetector = (noun: string) => {
@@ -1823,15 +2371,18 @@ class SceneModelImpl implements SceneModel {
     const textMasks = async (noun: string) => {
       const whole = await askDetector(noun);
       if (whole?.some(isAdmittedTextMask) || noun !== query.noun) return whole;
+      const admitPart = (mask: SceneRawSegmentMask) => isAdmittedTextMask(mask)
+        || this.isCorroboratedWeakMask(mask, nearBox);
       const conjuncts = targetConjuncts(noun);
       if (!conjuncts) return whole;
       // The detector can miss a plural ("plugs") it finds in the singular ("plug"); live 2026-12-07.
       const askConjunct = async (part: string) => {
         const found = await askDetector(part);
         const singular = part.replace(/(?<=[^s])s$/iu, '');
-        return found?.some(isAdmittedTextMask) || singular === part ? found : await askDetector(singular);
+        return found?.some(admitPart) || singular === part ? found : await askDetector(singular);
       };
-      return unionConjunctMasks(await Promise.all(conjuncts.map(askConjunct)), noun) ?? whole;
+      return unionConjunctMasks(await Promise.all(conjuncts.map(askConjunct)), noun, admitPart,
+        Boolean(nearBox || withinPart)) ?? whole;
     };
     const achromatic = context?.nativeMarkRemoval && !query.within && !query.near
       ? explicitAchromaticCaption(query.noun, context.goal) : null;
@@ -1863,6 +2414,94 @@ class SceneModelImpl implements SceneModel {
     if (query.within || query.near || hasGroundingAttributes(attributes)
       || !isNeutralOverlayQuery(query.noun, context?.goal ?? context?.intent)) return ordinary;
     return await this.recoverNeutralOverlay(id, query.noun, context?.nativeMarkRead, activeSignal) ?? ordinary;
+  }
+
+  /**
+   * Grounds many tiny scattered defects as one union of small compact blobs on the named surface. Protected parts
+   * (objects the goal keeps, people, products, labels) and a margin around them are never searched or written.
+   */
+  private async groundScatteredSpecks(
+    id: PartId, query: Extract<PartQuery, { kind: 'find' }>, route: ScatteredDefectRoute, withinPart: ScenePart | null,
+    writeScope: MatteWriteScope | undefined, signal: AbortSignal, context?: FindGroundingContext,
+  ): Promise<PartGroundingResult> {
+    const { width, height } = this.workingSize;
+    const n = width * height;
+    const ask = (noun: string) => this.askTextUnion(noun, signal);
+    const surface = route.surface ? await ask(route.surface) : null;
+    // Without the surface the search would widen to the whole photo; without a kept noun it would go unprotected.
+    if (surface === NO_DETECTOR_ANSWER) return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(route.surface!) });
+    const within = withinPart?.mask.resolveWorkingMask();
+    const scope = writeScope?.('working', { x: 0, y: 0, width, height }, this.workingSize);
+    const protect = await this.scatteredProtection(ask, context);
+    if (typeof protect === 'string') return Object.freeze({ status: 'missing', reason: QUERY_COPY.detectorSilent(protect) });
+    const bound = within || scope ? new Uint8Array(n) : null;
+    if (bound) for (let i = 0; i < n; i++) bound[i] = (within && within[i]! < 128) || (scope && scope[i]! < 128) ? 0 : 255;
+    const found = findSmallDefects({
+      source: this.source, surface, protect, within: bound, polarity: route.polarity, plural: route.plural,
+    });
+    const where = route.surface ? `on the ${route.surface}` : 'in the photo';
+    if (found.status === 'none') {
+      return Object.freeze({ status: 'missing', reason: found.why === 'texture'
+        ? `The ${route.surface ?? 'surface'}\u2019s own texture looks like ${route.head} here, so I left it alone.`
+        : `Couldn\u2019t see any ${route.head} ${where} to remove.` });
+    }
+    const part = this.makePartFromWorkingAlpha({
+      name: id, kind: scopedFindKind(withinPart), label: query.noun, tier: 1, alpha: found.alpha, markCore: found.core,
+      confidence: found.confidence, scoreKind: 'classical', provenance: 'tier1-mark-stroke', alreadyGrown: true,
+      metadata: { scatteredSpecks: found.count },
+      ...(writeScope ? { writeScope } : {}),
+      ...(withinPart ? { parentName: withinPart.name } : {}),
+    });
+    if (!part) return Object.freeze({ status: 'missing', reason: `Couldn\u2019t see any ${route.head} ${where} to remove.` });
+    this.partDependencies.set(id, withinPart ? [withinPart.name] : []);
+    return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), unconfirmed: true });
+  }
+
+  /**
+   * What a speck search keeps clear: objects the goal says to keep (asked by name), people, products, labels and the
+   * like (0/1). `except` names a part that is the surface being cleaned, never its own protection. A kept noun the
+   * detector gave no answer for is returned by name instead: its pixels cannot be kept clear.
+   */
+  private async scatteredProtection(
+    ask: (noun: string) => Promise<Uint8Array | null | typeof NO_DETECTOR_ANSWER>, context?: FindGroundingContext,
+    except?: ScenePartName,
+  ): Promise<Uint8Array | string> {
+    const n = this.workingSize.width * this.workingSize.height;
+    const protect = new Uint8Array(n);
+    for (const noun of protectedNounsFromGoal(context?.goal ?? context?.intent ?? '')) {
+      const kept = await ask(noun);
+      if (kept === NO_DETECTOR_ANSWER) return noun;
+      if (kept) for (let i = 0; i < n; i++) protect[i] ||= kept[i]!;
+    }
+    for (const part of this.parts.values()) {
+      if (part.name === except || part.unreliable || !SCATTERED_PROTECTED_KINDS.has(part.kind)
+        || (part.kind === 'product' && part.coverage > 0.5)) continue;
+      const alpha = part.mask.resolveWorkingMask();
+      for (let i = 0; i < n; i++) if (alpha[i]! >= 128) protect[i] = 1;
+    }
+    return protect;
+  }
+
+  /**
+   * Text-detector union of one noun's admitted masks on the working grid (0/1), null when the detector answered and
+   * found none, or `NO_DETECTOR_ANSWER` when it gave no answer (no tool, a throw, or a null reply, which is how the
+   * worker reports unavailable, timed-out and failed queries). An abort still throws.
+   */
+  private async askTextUnion(noun: string, signal: AbortSignal): Promise<Uint8Array | null | typeof NO_DETECTOR_ANSWER> {
+    const { width, height } = this.workingSize;
+    const n = width * height;
+    const masks = await this.tools.segmentText?.(noun, signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!masks) return NO_DETECTOR_ANSWER;
+    let union: Uint8Array | null = null;
+    for (const raw of masks) {
+      if (!isAdmittedTextMask(raw)) continue;
+      const alpha = raw.width === width && raw.height === height
+        ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);
+      union ??= new Uint8Array(n);
+      for (let i = 0; i < n; i++) if (alpha[i]! >= 128) union[i] = 1;
+    }
+    return union;
   }
 
   private async recoverNeutralOverlay(
@@ -2102,7 +2741,7 @@ class SceneModelImpl implements SceneModel {
       check = { segmentText, detections: (async () => {
         const people = await segmentText('person', signal).catch(() => null);
         signal.throwIfAborted();
-        const faces = await segmentText('face', signal).catch(() => null);
+        const faces = await segmentText(PROTECTION_FACE_PROMPT, signal).catch(() => null);
         signal.throwIfAborted();
         return [people, faces];
       })() };
@@ -2140,7 +2779,7 @@ class SceneModelImpl implements SceneModel {
   ): Promise<boolean> {
     // The planner can ground the mark before its protection query. Probe without changing the scene on decline.
     const targets = parts.map(part => part.mask.resolveWorkingMask());
-    for (const noun of ['person', 'face']) {
+    for (const noun of ['person', PROTECTION_FACE_PROMPT]) {
       const detections = await textMasks(noun);
       if (!detections) return false;
       for (const raw of detections) {
@@ -2169,9 +2808,12 @@ class SceneModelImpl implements SceneModel {
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
-    context?: PartGroundingContext,
+    context?: FindGroundingContext,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
+    // Same test as the find dispatcher.
+    const removal = Boolean(context?.nativeMarkRemoval
+      || context?.removalTarget && isRemovalRequest(context.goal ?? context.intent ?? ''));
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
       ...options,
       writeScope: options.writeScope ?? writeScope,
@@ -2311,10 +2953,8 @@ class SceneModelImpl implements SceneModel {
           readonly nearIoU: number;
         }[] = [];
         for (const raw of rawMasks) {
-          if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
-          const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
-            ? raw.alpha.slice()
-            : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+          if (raw.unreliable || raw.cleanupGuarded || raw.score < MIN_SAM_CORROBORATED_SCORE) continue;
+          const base = this.rawToWorkingAlpha(raw);
           let pixels = 0;
           if (withinMask) {
             for (let i = 0; i < base.length; i++) {
@@ -2329,6 +2969,8 @@ class SceneModelImpl implements SceneModel {
           const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
           const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
           if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
+          // 0.55-0.79: usable only when it sits inside the person's near box (a low uncorroborated mask is refused).
+          if (raw.score < SCENE_MODEL_LIMITS.minSamScore && !(nearBox && nearOverlap >= MIN_NEAR_OVERLAP_FOR_WEAK_MASK)) continue;
           scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
         }
         if (scored.length > 0) {
@@ -2499,24 +3141,39 @@ class SceneModelImpl implements SceneModel {
     }
 
     // 1b. If `near` is supplied as a detector seed and text segmentation missed, try SAM interactive box seed.
+    // A 0.55-0.79 box mask for a removal can be the letters without their offset cast shadow, which the path the 0.8
+    // floor takes (the strongest box mask, else the classical steps below) holds. That path's mask is computed too and
+    // wins only when its extra area reads as the mark's cast (readFallbackMarkCast); otherwise the weak mask stays.
+    let weakBox = null as ScenePart | null;
     if (query.near && this.tools.segmentBox) {
       const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
       if (boxResolved) {
-        const part = makePart({
+        const boxPart = (choice: SamBoxChoice) => makePart({
           name: id,
           kind: scopedFindKind(withinPart),
           label: query.noun,
           tier: 1,
-          alpha: boxResolved.alpha,
-          confidence: boxResolved.score,
-          scoreKind: boxResolved.scoreKind,
-          markCore: !boxResolved.alreadyGrown ? boxResolved.alpha : undefined,
+          alpha: choice.alpha,
+          confidence: choice.score,
+          scoreKind: choice.scoreKind,
+          markCore: !choice.alreadyGrown ? choice.alpha : undefined,
           provenance: 'tier1-sam',
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
-        if (part) return bind([part]);
+        const part = boxPart(boxResolved);
+        if (part && removal && boxResolved.score < SCENE_MODEL_LIMITS.minSamScore) {
+          const strong = boxResolved.strong && boxPart(boxResolved.strong);
+          if (!strong) weakBox = part;
+          else return bind([this.castChoice(part, strong) ? strong : part]);
+        } else if (part) return bind([part]);
       }
     }
+    // The floor path's own result, or the weak box mask when that path finds nothing or no cast.
+    const settle = (fallback: ScenePart, onFallback?: () => void): PartGroundingResult => {
+      if (weakBox && !this.castChoice(weakBox, fallback)) return bind([weakBox]);
+      onFallback?.();
+      return bind([fallback]);
+    };
 
     // 2. Classical chromatic overlay-text stroke detector when noun specifies a coloured text/badge overlay.
     const overlayColour = inferRequestedTextBadgeColour([query.noun], { isText: true, isBadge: true });
@@ -2553,7 +3210,7 @@ class SceneModelImpl implements SceneModel {
           alreadyGrown: true,
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
-        if (part) return bind([part]);
+        if (part) return settle(part);
       } else if (context?.nativeMarkRead && !withinPart?.unreliable
         && (inferRequestedTextBadgeColour([context.goal], { isText: true, isBadge: true }) === overlayColour
           || context.nativeMarkRead.selectionBounds)) {
@@ -2587,7 +3244,7 @@ class SceneModelImpl implements SceneModel {
             alreadyGrown: true,
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
-          if (part) return bind([part]);
+          if (part) return settle(part);
         }
       }
     }
@@ -2632,7 +3289,7 @@ class SceneModelImpl implements SceneModel {
             metadata: { neutralOverlay: true },
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
-          if (part) return bind([part]);
+          if (part) return settle(part);
         }
       }
     }
@@ -2657,7 +3314,7 @@ class SceneModelImpl implements SceneModel {
           markCore: extracted.core,
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
-        if (part) return bind([part]);
+        if (part) return settle(part);
       }
     }
 
@@ -2682,7 +3339,7 @@ class SceneModelImpl implements SceneModel {
       ? ordinaryMatches : scopedMatches(this.matchExistingPartsForNoun(query.noun, true));
 
     if (existingMatches.length > 0) {
-      if (query.count === 'one' && existingMatches.length > 1 && !nearBox
+      if (query.count === 'one' && existingMatches.length > 1 && !nearBox && !weakBox
         && existingMatches[0]!.part.kind === existingMatches[1]!.part.kind) {
         return Object.freeze({
           status: 'ambiguous',
@@ -2712,11 +3369,12 @@ class SceneModelImpl implements SceneModel {
         parentName: picked[0]!.part.name,
       });
       if (bound) {
-        this.partDependencies.set(id, [...picked.map(entry => entry.part.name), ...(withinPart ? [withinPart.name] : [])]);
-        return bind([bound]);
+        return settle(bound, () => this.partDependencies.set(id,
+          [...picked.map(entry => entry.part.name), ...(withinPart ? [withinPart.name] : [])]));
       }
     }
 
+    if (weakBox) return bind([weakBox]);
     return Object.freeze({ status: 'missing', reason: `Couldn\u2019t find \u201c${query.noun}\u201d in the photo.` });
   }
 
@@ -3157,7 +3815,9 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
 
   if (matte && (sourceAlphaCutout || isPlain)) {
     const border = !sourceAlphaCutout ? cutoutBorderStatistics(analysis.working) : null;
-    const sweep = !sourceAlphaCutout && !refractiveTrimap ? estimateStudioSweepField(analysis.working) : null;
+    // The plain route already measured this raster's sweep; measure only when it did not.
+    const sweep = sourceAlphaCutout || refractiveTrimap ? null
+      : analysis.sweep === undefined ? estimateStudioSweepField(analysis.working) : analysis.sweep;
     backdropRgb = sweep?.borderRgb ?? (border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const : null);
 
     const primary = analysis.workingAlpha

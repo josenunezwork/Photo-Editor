@@ -42,7 +42,7 @@ export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageMod
 }
 
 /** Why a model turn was refused, in terms the person can act on; a closed set, never provider text. */
-export const GENERAL_IMAGE_MODEL_REFUSAL_CAUSES = Object.freeze(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-rate-limited', 'provider-unavailable', 'turn-deadline'] as const);
+export const GENERAL_IMAGE_MODEL_REFUSAL_CAUSES = Object.freeze(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-rate-limited', 'provider-quota', 'provider-unavailable', 'turn-deadline'] as const);
 export type GeneralImageModelRefusalCause = typeof GENERAL_IMAGE_MODEL_REFUSAL_CAUSES[number];
 export const isGeneralImageModelRefusalCause = (value: unknown): value is GeneralImageModelRefusalCause => (GENERAL_IMAGE_MODEL_REFUSAL_CAUSES as readonly unknown[]).includes(value);
 /** The cause a model service's HTTP status names, or null for a status that names none. */

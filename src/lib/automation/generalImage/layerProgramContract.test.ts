@@ -15,7 +15,7 @@ import {
 } from './layerProgramContract';
 import { parseGeneralImageModelRequest, parseGeneralImageProposalForRole } from './protocol';
 import type { Doubt, Layer, LayerProgram, ReframeSpec } from './layerProgramTypes';
-import { nextRepair } from './layerProgramRepair';
+import { applyLayerProgramDiff, nextRepair } from './layerProgramRepair';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 
@@ -94,10 +94,6 @@ describe('layerProgramContract', () => {
     const exceptions = [
       ['crop width 0 with height > 0', plan({ ...crop, height: 500 })],
       ['NormRect left ≥ right', plan({ ...crop, box: { ...box, left: box.right } })],
-      ['corner-inset with a box', plan(null, [{
-        id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
-        source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none', blend: null,
-      }])],
       ['all-zero expansion', plan({ ...expansion, expand: { left: 0, top: 0, right: 0, bottom: 0 } })],
       ['non-ID named subject in the shared matte schema', plan({ ...frame, subject: { part: '' } })],
     ] as const;
@@ -105,6 +101,41 @@ describe('layerProgramContract', () => {
       expect(validate({ proposal }), name).toBe(true);
       expect(parseGeneralImageLayerProgramReply(proposal), name).toBeNull();
     }
+    // corner-inset is its own source variant without finish or box, so the schema now refuses what the parser refuses.
+    const cornerInset = plan(null, [{
+      id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
+      source: { asset: 'logo', fit: 'corner-inset', finish: null, box }, detail: 'none',
+    }]);
+    expect(validate({ proposal: cornerInset })).toBe(false);
+    expect(parseGeneralImageLayerProgramReply(cornerInset)).toBeNull();
+  });
+
+  it('admits and parses a plan reply that uses every shared part ref, rect and colour, and refuses an out-of-range leaf', () => {
+    const rect = { left: 1000, top: 1200, right: 4000, bottom: 5000 };
+    const reply = (fill: unknown, near: unknown, pick: number) => ({
+      kind: 'layer-program-plan', intent: [{ id: 'i1', say: 'Remove the sticker and crop.', layerId: 'fix' }],
+      queries: [{ id: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one', within: { pick }, near } }],
+      pre: [{
+        id: 'fix', kind: 'patch', where: { union: [{ part: 'sticker' }, { pick }] }, protect: { ring: { pick: 2 }, px: 4 }, over: null,
+        source: { fill }, detail: 'none',
+      }],
+      reframe: { kind: 'crop', box: rect, width: 0, height: 0, native: false, margin: 0, padding: [255, 255, 255] },
+      post: [], summary: 'Remove the sticker and crop.',
+    });
+    for (const compact of [true, false]) {
+      const schema = generalImageLayerProgramSchema(planContext, false, compact);
+      expect(Object.keys(schema.$defs as object)).toEqual(['matte', 'layer', 'ref', 'rect', 'rgb']);
+      const validate = new Ajv().compile(schema);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 1) }), JSON.stringify(validate.errors?.[0])).toBe(true);
+      expect(validate({ proposal: reply([256, 239, 236], rect, 1) }), `${compact} rgb`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], { ...rect, right: 10_001 }, 1) }), `${compact} rect`).toBe(false);
+      expect(validate({ proposal: reply([240, 239, 236], rect, 0) }), `${compact} pick`).toBe(false);
+    }
+    expect(parseGeneralImageLayerProgramReply(reply([240, 239, 236], rect, 1))).toMatchObject({
+      queries: [{ id: 'sticker', query: { kind: 'find', within: { pick: 1 }, near: rect } }],
+      pre: [{ id: 'fix', where: { union: [{ part: 'sticker' }, { pick: 1 }] }, protect: { ring: { pick: 2 }, px: 4 }, source: { fill: [240, 239, 236] } }],
+      reframe: { kind: 'crop', box: rect, padding: [255, 255, 255] },
+    });
   });
 
   it('admits an optional print or decal finish on a logo source and still admits one without it', () => {
@@ -113,7 +144,7 @@ describe('layerProgramContract', () => {
     const plan = (source: Record<string, unknown>) => ({
       kind: 'layer-program-plan', intent: [{ id: 'badge', say: 'Add the badge.', layerId: 'logo' }],
       queries: [], post: [], reframe: null, summary: 'Add the badge.',
-      pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', blend: null, source }],
+      pre: [{ id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null, detail: 'none', source }],
     });
     for (const finish of ['decal', 'print', null]) {
       const proposal = plan({ asset: 'logo', fit: 'mark', finish, box: null });
@@ -197,11 +228,12 @@ describe('layerProgramContract', () => {
   });
 
   it('checks a replacement shadow against the retained frame in single and grouped repairs', () => {
-    const tone: Layer = { id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } };
+    // The target is a background layer, so the replacement shadow stays in the family its repair turn offers.
+    const tone: Layer = { ...studioShadow, id: 'tone', source: { op: 'studio-shadow', params: { light: 'front-left', strength: 0.3 } } };
     const currentProgram: LayerProgram = {
       programId: 'studio', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
       pre: [], reframe: studioFrame, post: [tone],
-      intent: [{ id: 'tone', layerId: tone.id, say: 'Brighten the product.' }],
+      intent: [{ id: 'tone', layerId: tone.id, say: 'Ground the product.' }],
     };
     const doubt: Doubt = { layerId: tone.id, primitive: 'surface', about: 'what', box: null,
       from: 'review', gating: false, note: 'The product needs grounding.' };
@@ -738,7 +770,9 @@ describe('layerProgramContract', () => {
     // Strict adjust schema keeps numeric bounds so out-of-range values cannot bypass generation and fail parsing.
     const strictPlanJson = JSON.stringify(generalImageLayerProgramSchema({ ...planContext, scene: fullStrictScene }, true));
     expect(strictPlanJson).toContain('"exposure":{"type":["number","null"],"minimum":-8,"maximum":8}');
-    expect(strictPlanJson).toContain('"levels":{"type":["integer","null"],"minimum":1,"maximum":64}');
+    expect(strictPlanJson).toContain('"midtone":{"type":["number","null"],"minimum":0.25,"maximum":4}');
+    // The artistic ops left the schema (posterize carried an integer levels parameter).
+    expect(strictPlanJson).not.toContain('"posterize"');
     const compact = JSON.stringify(generalImageLayerProgramSchema(planContext, true, true));
     expect(compact).toContain('"additionalProperties":{"anyOf"');
 
@@ -1124,10 +1158,12 @@ describe('layerProgramContract', () => {
     expect(parseGeneralImageLayerProgramContext(badUnknown)).toBeNull();
   });
 
-  it('exposes the five implemented blend operators on the patch wire schema and counts blend changes in repair no-op checks', () => {
+  it('offers no blend operator on the patch wire schema and counts blend changes in repair no-op checks', () => {
+    // tl10-offertrim: blend left the offered schema (undescribed, it switched off the guided patch); saved programs and
+    // replies that carry it still parse, run and are admitted.
     const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false));
-    for (const op of ['matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
-      expect(schema).toContain(`"${op}"`);
+    for (const op of ['blend', 'matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
+      expect(schema).not.toContain(`"${op}"`);
     }
     expect(schema).not.toContain('shadowSpec');
     expect(Buffer.byteLength(schema)).toBeLessThan(60 * 1024);
@@ -1335,5 +1371,106 @@ describe('repair admission rejection reasons', () => {
       .toBe('decisions[1].findingId duplicated');
     expect(describeLayerProgramReplyRejection({ ...groupedReply, decisions: [{ ...cannot, extra: true }, fix] }))
       .toBe('decisions invalid');
+  });
+});
+
+describe('replies the schema accepts but that name a degenerate result', () => {
+  // A 2:1 photo: a 3000-wide upscale keeps its shape only at 1500 high.
+  const wideScene: LayerProgramWireScene = { ...baseScene, native: { width: 2000, height: 1000 }, working: { width: 2000, height: 1000 } };
+  const widePlan: GeneralImageLayerProgramContext = { ...planContext, scene: wideScene };
+  const planWith = (fields: Record<string, unknown>) => ({
+    kind: 'layer-program-plan', intent: [{ id: 'i1', say: 'Edit it.', layerId: 'reframe' }], queries: [], pre: [], reframe: null, post: [],
+    summary: 'Edit it.', ...fields,
+  });
+  const adjustPlan = (layer: Record<string, unknown>) => planWith({ intent: [{ id: 'i1', say: 'Edit it.', layerId: 'a' }], pre: [{ id: 'a', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 } }, ...layer }] });
+  const verdict = (reply: unknown, context: GeneralImageLayerProgramContext) => {
+    const reasons: string[] = [];
+    const admitted = generalImageLayerProgramReplyAllowed(reply as { kind: string }, context, true, reason => reasons.push(reason));
+    return { admitted, reasons };
+  };
+
+  it('refuses an upscale that names one side, so a 2:1 photo is never stretched to 3000 wide at its old height', () => {
+    // On main this reply was admitted and the runner made a 3000 x 2500 photo (the missing side from scale): a stretch.
+    // Now it produces no photo: the planner is told the side that keeps the shape.
+    expect(verdict(planWith({ reframe: { kind: 'upscale', scale: 2.5, width: 3000, height: 0 } }), widePlan)).toEqual({
+      admitted: false, reasons: ['upscale sets width 3000 but height 0, which would stretch the photo; set height 1500 to keep its shape, or set both to 0'],
+    });
+    expect(verdict(planWith({ reframe: { kind: 'upscale', scale: 2.5, width: 0, height: 0 } }), widePlan)).toEqual({ admitted: true, reasons: [] });
+    expect(verdict(planWith({ reframe: { kind: 'upscale', scale: 1.5, width: 3000, height: 1500 } }), widePlan)).toEqual({ admitted: true, reasons: [] });
+  });
+
+  it('says what to send for a one-sided frame, straighten and crop', () => {
+    expect(verdict(planWith({ reframe: { kind: 'straighten', width: 0, height: 600, rotationDegrees: 2 } }), widePlan).reasons).toEqual([
+      'straighten sets height 600 but width 0, which would stretch the photo; set width 1200 to keep its shape, or set both to 0',
+    ]);
+    expect(verdict(planWith({ reframe: { kind: 'frame', width: 900, height: 0, square: false, margin: 0.05, marginPixels: null, padding: 'auto' } }), widePlan).reasons).toEqual([
+      'frame sets width 900 but height 0, which would stretch the photo; set height 450 to keep its shape, or set both to 0',
+    ]);
+    expect(verdict(planWith({ reframe: { ...studioFrame, height: 0 } }), widePlan).reasons).toEqual([
+      'crop sets one of width and height but not the other; set both, or both to 0 to keep the size of the box',
+    ]);
+  });
+
+  it('refuses levels whose black and white points meet, and a matte that subtracts itself', () => {
+    expect(verdict(adjustPlan({ node: { type: 'levels', params: { blackPoint: 0.5, midtone: 1, whitePoint: 0.5 } } }), planContext).reasons).toEqual([
+      'levels blackPoint must be below whitePoint; equal points leave no tonal range',
+    ]);
+    expect(verdict(adjustPlan({ node: { type: 'levels', params: { blackPoint: 0.1, midtone: 1, whitePoint: 0.9 } } }), planContext).admitted).toBe(true);
+    expect(verdict(adjustPlan({ where: { minus: [{ pick: 1 }, { pick: 1 }] } }), planContext).reasons).toEqual([
+      'matte minus subtracts a term from itself and selects nothing; subtract a different part',
+    ]);
+  });
+
+  it('names the cause of a reply that parses to nothing usable', () => {
+    const diffContext: GeneralImageLayerProgramContext = { ...planContext, mode: 'diff', currentProgram: {
+      programId: 'p', sourceSha256: 'c'.repeat(64), steerEpoch: 0, intent: [{ id: 'i0', say: 'Brighten.', layerId: 'a' }], queries: [],
+      pre: [{ id: 'a', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 } } }], reframe: null, post: [], attempts: [],
+    }, steer: { direction: 'Also the spot.', steerEpoch: 1 } };
+    const diffWith = (fields: Record<string, unknown>) => ({
+      kind: 'layer-program-diff', intent: [], queries: [], removeLayerIds: [], upsertPre: [], reframe: null, keepReframe: true, upsertPost: [], summary: 'Edit.', ...fields,
+    });
+    const withQuery = (query: unknown) => diffWith({ queries: [{ id: 'q', query }] });
+    expect(verdict(withQuery({ kind: 'sam-points', foreground: [], background: [], box: null, within: null, label: null }), diffContext).reasons).toEqual([
+      'queries[0]: sam-points needs at least one foreground point or a box',
+    ]);
+    expect(verdict(withQuery({ kind: 'color-region', seed: [100, 100], near: { left: 2000, top: 2000, right: 8000, bottom: 8000 } }), diffContext).reasons).toEqual([
+      'queries[0]: color-region seed must sit inside its near box',
+    ]);
+    expect(verdict(planWith({ reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto', expand: { left: 0, top: 0, right: 0, bottom: 0 } } }), planContext).reasons).toEqual([
+      'reframe.expand adds no pixels; give at least one side a positive width, or drop the reframe',
+    ]);
+    expect(verdict(diffWith({ keepReframe: false, reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: 0.05, marginPixels: null, padding: 'auto', subject: { ring: { pick: 1 }, px: -8 } } }), diffContext).reasons).toEqual([
+      'reframe.subject cannot use an inner ring (negative px); frame the part itself or an outward ring',
+    ]);
+    const perspectiveDiff = { ...diffContext, scene: { ...baseScene, perspective: true as const } };
+    expect(verdict(diffWith({ keepReframe: false, reframe: { kind: 'perspective', width: 0, height: 0 } }), perspectiveDiff).reasons).toEqual([
+      'perspective reframe runs alone here; remove the other layers and queries, or drop the perspective reframe',
+    ]);
+    const pointContext: GeneralImageLayerProgramContext = { ...planContext, mode: 'point', point: {
+      queryId: 'stain', query: { kind: 'find', noun: 'stain', count: 'one' }, candidatePicks: [{ pick: 1, label: 'Locker', box: baseScene.parts[0]!.box }],
+    } };
+    expect(verdict({ kind: 'layer-program-point', queryId: 'stain', selectedPick: null, near: null, summary: 'None.' }, pointContext).reasons).toEqual([
+      'point reply needs selectedPick or near; give the candidate pick, or a box around the part',
+    ]);
+  });
+
+  it('admits an in-place upsert listed before the layer it sits over, and merges to the program the planner meant', () => {
+    const fix: Layer = { id: 'fix', kind: 'patch', where: { pick: 3 }, source: { inpaint: 'lama' }, detail: 'none' };
+    const glaze: Layer = { id: 'glaze', kind: 'patch', where: { pick: 1 }, over: 'fix', source: { fill: 'match-ring' }, detail: 'none' };
+    const current: LayerProgram = { programId: 'p', sourceSha256: 'c'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'i0', say: 'Clean it.', layerId: 'fix' }], queries: [], pre: [fix, glaze], reframe: null, post: [], attempts: [] };
+    const diffContext: GeneralImageLayerProgramContext = { ...planContext, mode: 'diff', currentProgram: current, steer: { direction: 'Softer.', steerEpoch: 1 } };
+    const softer = (layer: Layer): Layer => ({ ...layer, detail: 'match-grain' } as Layer);
+    const reply = { kind: 'layer-program-diff', intent: [], queries: [], removeLayerIds: [], upsertPre: [softer(glaze), softer(fix)],
+      reframe: null, keepReframe: true, upsertPost: [], summary: 'Softer.' };
+    expect(verdict(reply, diffContext)).toEqual({ admitted: true, reasons: [] });
+    // Upserts replace their layer in place, so the merged order is the current one: fix, then glaze over it.
+    const parsed = parseGeneralImageLayerProgramReply(reply);
+    if (parsed?.kind !== 'layer-program-diff') throw new Error('diff did not parse');
+    expect(applyLayerProgramDiff(current, parsed, 1).pre).toEqual([softer(fix), softer(glaze)]);
+    // A glaze over a layer the diff removes still has nothing to sit on.
+    expect(verdict({ ...reply, removeLayerIds: ['fix'], upsertPre: [softer(glaze)] }, diffContext).reasons).toEqual([
+      'layer.over must reference a layer that survives the diff',
+    ]);
   });
 });

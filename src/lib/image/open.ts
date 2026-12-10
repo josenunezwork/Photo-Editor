@@ -11,10 +11,10 @@ import { imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
-import { toBrowserDecodableImageFile } from './foreignImageFormat';
+import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
 export interface OpenedImage {
@@ -101,6 +101,11 @@ export interface OpenImageOptions {
    */
   progressive?: boolean;
   uploadPreviewToLayer?: ScaledLayerUploader;
+  /**
+   * SHA-256 (lowercase hex) of the picked file's bytes when the caller has already hashed them, as bulk
+   * ingest does to find duplicates. The source provenance reuses it instead of hashing the file again.
+   */
+  sourceSha256?: string;
   /** Callers already rendering off-thread can decode in place using the bytes read for import. */
   decodeSurface?: (request: ImageDecodeRequest, bytes: Uint8Array) => Promise<DecodedImageSurface>;
 }
@@ -159,7 +164,10 @@ async function openImageFileInternal(
   options: OpenImageOptions = {},
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
-  // HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
+  // On the page a HEIC is decoded and colour-converted in a worker. A caller decoding in place keeps the PNG route below.
+  const foreign = options.decodeSurface ? null : await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
+  if (foreign) return openedForeignImage(pickedFile, foreign, sourceImportMode);
+  // Otherwise HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
   const file = await toBrowserDecodableImageFile(pickedFile);
   // An admission probe for this exact File already read the natural size through
   // the same `<img>` path, so re-loading it would decode the header twice for one
@@ -177,15 +185,21 @@ async function openImageFileInternal(
   // the resize is already surfaced as its own warning.
   const dpi = extractImageDensityFromBytes(sourceBytes);
   // Provenance names the file the person chose (HEIC), not the PNG it was converted to.
-  const sourceProvenancePromise = pickedFile === file
-    ? createRasterSourceProvenance(file, sourceImportMode, content)
+  const sourceProvenancePromise = pickedFile === file || options.sourceSha256
+    ? createRasterSourceProvenance(pickedFile, sourceImportMode, pickedFile === file ? content : undefined, options.sourceSha256)
     : pickedFile.arrayBuffer().then(original => createRasterSourceProvenance(pickedFile, sourceImportMode, original));
+  // Observed below; this keeps an early decode failure from leaving it unhandled.
+  sourceProvenancePromise.catch(() => undefined);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
   const request = { file, ...target, preview: false };
+  // A worker decode takes over the bytes read above (transferred, not copied) instead of reading the file
+  // again; everything this thread needs from them was taken already, and the fallbacks below run only
+  // when there is no worker, in which case nothing was handed over.
+  // Ordering: provenance (above) starts its digest before the bytes are handed to the worker here.
   const workerSurface = await (options.decodeSurface
     ? options.decodeSurface(request, sourceBytes)
-    : (options.decodeWorker ?? decodeImageInWorker)(request))
+    : (options.decodeWorker ?? decodeImageInWorker)({ ...request, bytes: sourceBytes }))
     // TIFF has no browser decoder below, so without a worker it decodes on this thread.
     ?? (isTiffSignature(sourceBytes) ? await decodeTiffOnThisThread(request, sourceBytes) : null);
   // Without a worker: exact PNG pixels, then the browser decoder, then an `<img>` drawn to a canvas.
@@ -193,13 +207,42 @@ async function openImageFileInternal(
     ?? await decodeExactPng(target, sourceBytes)
     ?? (typeof createImageBitmap === 'function' ? { bitmap: await decodeWithBrowser(file, target, sourceBytes) } : null);
   if (!surface) return loadWithImageElement(file, target, extractedProfile, dpi, await sourceProvenancePromise);
+  let sourceProvenance = null as Awaited<typeof sourceProvenancePromise> | null;
+  try {
+    sourceProvenance = await sourceProvenancePromise;
+  } catch (error) {
+    // The decoded bitmap is not yet owned by a caller; release it.
+    closeBitmap(surface.bitmap);
+    throw error;
+  }
   return {
     ...surface, width: target.width, height: target.height,
     originalWidth: dimensions.width, originalHeight: dimensions.height,
     name: documentNameFromFile(file), resized: target.resized,
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
-    dpi, sourceProvenance: await sourceProvenancePromise,
+    dpi, sourceProvenance,
   };
+}
+
+/** The same `OpenedImage` the PNG route gives for a HEIC that fits the texture limit; the worker did that route's decode. */
+async function openedForeignImage(pickedFile: File, foreign: ForeignImageSurface, sourceImportMode: RasterSourceImportMode): Promise<OpenedImage> {
+  const { foreign: details, ...payload } = foreign;
+  const surface = unpackDecodedImageSurface(payload);
+  try {
+    const header = await (await import('./foreignImageDecode')).standInPngHeader(details.iccProfile);
+    const extractedProfile = extractColorProfileFromBytes(header);
+    const sourceProvenance = await createRasterSourceProvenance(pickedFile, sourceImportMode, await pickedFile.arrayBuffer());
+    return {
+      ...surface, width: details.width, height: details.height,
+      originalWidth: details.width, originalHeight: details.height,
+      name: documentNameFromFile(pickedFile), resized: false,
+      colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
+      dpi: extractImageDensityFromBytes(header), sourceProvenance,
+    };
+  } catch (error) {
+    closeBitmap(surface.bitmap);
+    throw error;
+  }
 }
 
 async function decodeFullResolutionBitmap(
@@ -207,11 +250,13 @@ async function decodeFullResolutionBitmap(
   target: FittedTarget,
   sourceBytes: Uint8Array,
   previewPaint: Promise<void>,
+  decode: ImageWorkerDecoder,
 ): Promise<TexImageSource> {
   // The worker can decode while the preview presents. Even a fast worker must
   // leave time for that preview before handing over the full bitmap or falling
-  // back to decoding and normalizing on the main thread.
-  const workerSurface = await decodeImageInWorker({ file, ...target, preview: false }).finally(() => previewPaint);
+  // back to decoding and normalizing on the main thread. It takes over the bytes
+  // already read for the preview's details rather than reading the file again.
+  const workerSurface = await decode({ file, ...target, preview: false, bytes: sourceBytes }).finally(() => previewPaint);
   if (workerSurface) return workerSurface.bitmap;
   return (await decodeExactPng(target, sourceBytes))?.bitmap ?? decodeWithBrowser(file, target, sourceBytes);
 }
@@ -349,8 +394,8 @@ function progressiveDecoderMime(file: File): string | null {
   return null;
 }
 
-async function decodePreviewSurface(file: File, width: number, height: number): Promise<TexImageSource> {
-  const workerSurface = await decodeImageInWorker({ file, width, height, resized: true, preview: true });
+async function decodePreviewSurface(file: File, width: number, height: number, decode: ImageWorkerDecoder): Promise<TexImageSource> {
+  const workerSurface = await decode({ file, width, height, resized: true, preview: true });
   if (workerSurface) return workerSurface.bitmap;
   const decoded = await createImageBitmap(file, { ...BROWSER_DECODE, resizeWidth: width, resizeHeight: height, resizeQuality: 'low' });
   return normalizeBitmapToSrgbSurface(decoded, width, height);
@@ -412,8 +457,33 @@ async function openWithPreview(
   const scale = PROGRESSIVE_PREVIEW_MAX_EDGE / Math.max(target.width, target.height);
   const previewWidth = Math.max(1, Math.round(target.width * scale));
   const previewHeight = Math.max(1, Math.round(target.height * scale));
+  // One worker serves the preview and then the full-size decode.
+  const session = createImageDecodeSession();
+  try {
+    return await openWithPreviewSession(file, resources, uploadPreview, dimensions, target, preserveExistingResources, {
+      session, previewWidth, previewHeight,
+    });
+  } catch (error) {
+    session.dispose();
+    throw error;
+  }
+}
+
+async function openWithPreviewSession(
+  file: File,
+  resources: ResourceManager,
+  uploadPreview: ScaledLayerUploader,
+  dimensions: { width: number; height: number },
+  target: FittedTarget,
+  preserveExistingResources: boolean | undefined,
+  { session, previewWidth, previewHeight }: {
+    session: ReturnType<typeof createImageDecodeSession>;
+    previewWidth: number;
+    previewHeight: number;
+  },
+): Promise<DecodedDocument> {
   const [preview, read] = await Promise.allSettled([
-    decodePreviewSurface(file, previewWidth, previewHeight),
+    decodePreviewSurface(file, previewWidth, previewHeight, session.decode),
     file.arrayBuffer(),
   ]);
   if (preview.status === 'rejected') throw preview.reason;
@@ -447,7 +517,7 @@ async function openWithPreview(
 
   const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
     try {
-      const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint());
+      const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint(), session.decode);
       return {
         layerId: layer.id,
         bitmap: fullBitmap,
@@ -457,6 +527,8 @@ async function openWithPreview(
       };
     } catch {
       return null;
+    } finally {
+      session.dispose();
     }
   })();
 
@@ -552,7 +624,9 @@ async function decodeUntransformedPng(bytes: Uint8Array): Promise<Rgba8Pixels | 
  * upload or Library snapshot persistence: that premultiplies and loses RGB beneath zero alpha.
  */
 function straightImageData(pixels: Rgba8Pixels): ImageData {
-  return new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height, { colorSpace: 'srgb' });
+  // A view, not a copy: the decoded pixels are read-only from here on, as on the worker path.
+  const { data } = pixels;
+  return new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), pixels.width, pixels.height, { colorSpace: 'srgb' });
 }
 
 async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
@@ -631,7 +705,7 @@ async function loadWithImageElement(
  */
 export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string }>): string | null {
   if (profile.source !== 'embedded' || /\bsRGB\b/i.test(profile.name)) return null;
-  return `This photo’s colours (${profile.name}) were converted to sRGB for editing.`;
+  return `This photo’s colors (${profile.name}) were converted to sRGB for editing.`;
 }
 
 function joinedImageWarnings(opened: OpenedImageDetails): string | null {

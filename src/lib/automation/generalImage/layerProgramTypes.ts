@@ -35,9 +35,17 @@ export type PartRef =
   | Readonly<{ pick: number }>
   | Readonly<{ part: PartId }>;
 
+/** One `[x, y]` click on the normalized `0..10000` grid. */
+export type NormPoint = readonly [number, number];
+
 /**
  * Closed part-grounding queries evaluated on the device or paired local worker.
  * `near` seeds grounding and limits where the grounded matte may write.
+ * - `sam-points`: interactive SAM on clicks inside the wanted thing (`foreground`) and on neighbours to keep out
+ *   (`background`), plus an optional seed `box`; repair and diff turns only.
+ * - `scattered-defects`: many tiny specks, crumbs or dust on a grounded `surface`, optionally inside `near`.
+ * - `attached-shadow`: the cast shadow attached to an already grounded part `of`.
+ * - `color-region`: pixels inside `near` whose colour matches the colour at `seed`; repair and diff turns only.
  */
 export type PartQuery =
   | Readonly<{ kind: 'find'; noun: string; count: 'one' | 'all'; within?: PartRef; near?: NormRect }>
@@ -45,7 +53,14 @@ export type PartQuery =
   | Readonly<{ kind: 'auto-people' }>
   | Readonly<{ kind: 'auto-hardware' | 'interior-holes'; inside: PartRef }>
   | Readonly<{ kind: 'person-selection'; regionKey: string }>
-  | Readonly<{ kind: 'capability-mask'; capabilityId: string }>;
+  | Readonly<{ kind: 'capability-mask'; capabilityId: string }>
+  | Readonly<{
+      kind: 'sam-points'; foreground: readonly NormPoint[]; background: readonly NormPoint[];
+      box?: NormRect; within?: PartRef; label?: string;
+    }>
+  | Readonly<{ kind: 'scattered-defects'; surface?: PartRef; polarity?: 'light' | 'dark'; near?: NormRect }>
+  | Readonly<{ kind: 'attached-shadow'; of: PartRef }>
+  | Readonly<{ kind: 'color-region'; seed: NormPoint; near: NormRect; within?: PartRef; tolerance?: number }>;
 
 /**
  * Set algebra evaluated by `resolveMatte` over grounded parts.
@@ -201,6 +216,8 @@ export type Primitive =
 
 export type DoubtAbout = 'where' | 'what' | 'intent';
 export type DoubtOrigin = 'measured' | 'review';
+/** Critic severity: critical (target unedited/destroyed, protected part damaged), major (visible at normal size), minor (zoom-only nit). */
+export type ReviewSeverity = 'minor' | 'major' | 'critical';
 
 /** Concrete, person-choosable fix carried by every doubt on a `'look'` verdict. */
 export interface DoubtSuggestedFix {
@@ -226,6 +243,10 @@ export interface Doubt {
   readonly gating: boolean;
   /** A failed visual finding can guide repair independently of calibration. */
   readonly repairable?: true;
+  /** Critic severity of a review finding; absent means 'major' (measured doubts and replies without the field). */
+  readonly severity?: ReviewSeverity;
+  /** `false` when the critic says no repair of the layer can fix it; absent means actionable. */
+  readonly actionable?: boolean;
   readonly note: string;
   /** Concrete, person-choosable fix populated on `'look'` verdicts (omitted from worker wire payloads). */
   readonly suggestedFix?: DoubtSuggestedFix;
@@ -398,6 +419,41 @@ export interface FlatAssetReplay {
   readonly insetPx: number;
 }
 
+/**
+ * What Keep needs to heal scattered specks again on the native grid with `componentLocalFill`: the seed the preview used
+ * and the frame-grid source exclusion (protected parts, people, the whole mark) within reach of any collar.
+ */
+export interface ComponentLocalReplay {
+  readonly seed: number;
+  /** Non-zero pixels never enter a source patch. `rect` is on the working frame grid; `mask` is `rect`-sized. */
+  readonly excluded: Readonly<{ rect: PixelRect; mask: Uint8Array }>;
+}
+
+/** What native Keep reported for a guided-patch replay: healed on native pixels, or why it kept the resampled patch. */
+export interface GuidedPatchKeepOutcome {
+  readonly healed: boolean;
+  /** Why the native heal declined (for example the fill's hole or window cap); absent when it healed. */
+  readonly reason?: string;
+  readonly scale: number;
+  /** Native hole pixels the heal was asked to resynthesize. */
+  readonly holePixels: number;
+  readonly milliseconds: number;
+}
+
+/**
+ * What Keep needs to rerun `guidedPatchFill` on the native grid for a guided-patch winner: the working-grid hole it
+ * resynthesized, its seed, and the frame-grid source exclusion within collar reach of the hole.
+ */
+export interface GuidedPatchReplay {
+  readonly seed: number;
+  /** ROI-sized on the working grid; non-zero marks a pixel the preview resynthesized. */
+  readonly hole: Uint8Array;
+  /** Mask value 2 is the mark, 1 any other excluded pixel (protected part, person). `rect` is on the working frame grid. */
+  readonly excluded: Readonly<{ rect: PixelRect; mask: Uint8Array }>;
+  /** Optional observer for each native Keep outcome. */
+  readonly report?: (outcome: GuidedPatchKeepOutcome) => void;
+}
+
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
@@ -409,6 +465,10 @@ export interface RgbCrop extends RgbaImage {
   readonly placedAssetBox?: NormRect;
   readonly matchRingReplay?: true;
   readonly deviceDonorReplay?: true;
+  /** `componentLocalFill` healed these specks; Keep heals them again from native texture. */
+  readonly componentLocalReplay?: ComponentLocalReplay;
+  /** `op:repair-compression` measured and repaired the native pixels under this crop; Keep repeats it on the native grid. */
+  readonly compressionRepairReplay?: true;
   /**
    * Coverage a worker removal grew beyond the requested matte before solving (a thin structure's rim, its attached cast
    * shadow), on this crop's grid. `alpha` is 255 only outside the requested matte; `data` is the worker's RGBA for the
@@ -416,6 +476,11 @@ export interface RgbCrop extends RgbaImage {
    * only inside its write zone.
    */
   readonly grownCoverage?: Readonly<{ alpha: Uint8Array; data: Uint8Array }>;
+  /**
+   * Non-enumerable evidence that a worker's reply was decoded into this crop (`markWorkerAnswered`). Only competition's
+   * outage rule reads it; it is never serialised into a program, replay or receipt, and Keep ignores it.
+   */
+  readonly workerAnswered?: true;
 }
 
 /** Full-frame straight-RGBA raster produced by `render`. */
@@ -471,7 +536,32 @@ export type StandardLayerEdgeReplay =
       kind: 'device-donor';
       limitAlphaByWriteLimit?: boolean;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
-    }>;
+    }>
+  /**
+   * `op:ground-composite` lighting as a per-channel linear-light ratio `(after + eps) / (before + eps)` on the working
+   * crop grid (`width` x `height`, RGB interleaved). Keep multiplies native pixels by the upsampled ratio so native
+   * floor texture survives under the working-grid shadow.
+   */
+  | Readonly<{
+      kind: 'ground-ratio'; ratio: Float32Array; width: number; height: number;
+      /**
+       * `op:repair-glare` adds a linear offset per pixel and channel (same layout as `ratio`), so Keep computes
+       * `(native + eps)·ratio − eps + offset`: the solved veil subtracted from native pixels, not a blurred patch.
+       */
+      offset?: Float32Array;
+    }>
+  /** `op:repair-compression` ran on native pixels for the preview; Keep reruns the same repair on the native grid. */
+  | Readonly<{ kind: 'compression-repair' }>
+  /**
+   * Scattered specks healed per cluster from their own collar; Keep reruns `componentLocalFill` on native pixels.
+   * `declined` is the replay Keep uses when the native heal declines (the matte-edge replay on an edge matte).
+   */
+  | Readonly<{ kind: 'component-local'; declined?: StandardLayerEdgeReplay } & ComponentLocalReplay>
+  /**
+   * A guided-patch winner (LaMa's shading plus surround grain): Keep reruns `guidedPatchFill` against the native
+   * surround inside the native hole, and keeps the resampled patch when the native fill declines.
+   */
+  | Readonly<{ kind: 'guided-patch' } & GuidedPatchReplay>;
 
 export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
   kind: 'studio-shadow';

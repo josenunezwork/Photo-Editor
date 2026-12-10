@@ -117,21 +117,17 @@ export async function decodePngPixels(bytes: Uint8Array): Promise<Rgba8Pixels> {
     throw new PngDecodeError('PNG image data is too short for its dimensions.');
   }
   const data = new Uint8Array(byteLength);
-  // The writer's own format lands here bit-for-bit, so unfilter straight into
-  // the result and skip the expansion copy entirely.
+  // Rows are unfiltered as the inflater hands them over, so no whole-image scanline buffer is held beside
+  // the result. The writer's own format (RGBA8, not interlaced) unfilters straight into the result; any
+  // other format keeps only the current and the previous row and expands each row as it completes.
   const direct = colorType === 6 && bitDepth === 8 && interlace === 0;
-  const raw = direct ? data : new Uint8Array(expected - passes.reduce((total, pass) => total + pass.height, 0));
-  const scanlines = await inflateImageData(bytes, parsed.firstDataOffset, expected);
-
-  let source = 0;
-  let rawOffset = 0;
   const unit = Math.max(1, Math.ceil(channels * bitDepth / 8));
-
-  for (const pass of passes) {
-    source = unfilterPass(scanlines, source, raw, rawOffset, pass, unit);
-    if (!direct) expandPass(raw, rawOffset, pass, header, palette, transparency, data);
-    rawOffset += pass.height * pass.rowBytes;
-  }
+  const keyed = transparency && colorType !== 3 ? readTransparencyKey(transparency, channels) : null;
+  const rows = new ScanlineRows(passes, unit, direct ? data : null, (raw, pass, y) => {
+    expandRow(raw, pass, y, header, palette, transparency, keyed, data);
+  });
+  await inflateImageData(bytes, parsed.firstDataOffset, expected, part => { rows.write(part); });
+  rows.finish();
 
   return { width, height, data };
 }
@@ -263,9 +259,13 @@ function passLayout(width: number, height: number, interlace: number, bitsPerPix
  * chunk. Native streaming decompression validates the zlib checksum and the
  * exact end of stream, so a truncated or tampered payload cannot decode.
  */
-async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expected: number): Promise<Uint8Array> {
+async function inflateImageData(
+  bytes: Uint8Array,
+  firstDataOffset: number,
+  expected: number,
+  consume: (part: Uint8Array) => void,
+): Promise<void> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const scanlines = new Uint8Array(expected);
   let written = 0;
   let dataOffset = firstDataOffset;
   let payloadOffset = 0;
@@ -309,7 +309,7 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
       });
       if (part.done) break;
       if (written + part.value.length > expected) throw new PngDecodeError('PNG decoded data exceeds its dimensions.');
-      scanlines.set(part.value, written);
+      consume(part.value);
       written += part.value.length;
     }
   } finally {
@@ -317,99 +317,158 @@ async function inflateImageData(bytes: Uint8Array, firstDataOffset: number, expe
     reader.releaseLock();
   }
   if (written !== expected) throw new PngDecodeError('PNG decoded data does not match its dimensions.');
-
-  return scanlines;
 }
 
-/** Reverse the per-scanline filters of one pass, returning the next read offset. */
-function unfilterPass(
-  scanlines: Uint8Array,
-  start: number,
-  raw: Uint8Array,
-  rawOffset: number,
-  pass: Pass,
-  unit: number,
-): number {
-  let source = start;
-  const rowBytes = pass.rowBytes;
+/**
+ * Takes the inflated scanline stream in arbitrary pieces and reverses each row's filter as its bytes
+ * arrive. A wrong filter byte or palette index is reported by `finish`, after the compressed stream
+ * itself has been checked, in the order a pass-at-a-time decode reports them: within one pass a bad
+ * filter byte anywhere outranks a bad palette index.
+ */
+class ScanlineRows {
+  private passIndex = 0;
+  private y = 0;
+  /** Bytes of the current row already unfiltered; -1 while the row's filter byte is still to come. */
+  private x = -1;
+  private filter = 0;
+  private current: Uint8Array;
+  private previous: Uint8Array;
+  private failure: PngDecodeError | null = null;
+  private paletteFailure: PngDecodeError | null = null;
 
-  for (let y = 0; y < pass.height; y += 1) {
-    const filter = scanlines[source++]!;
-    if (filter > 4) throw new PngDecodeError('Invalid PNG scanline filter.');
-    const row = rawOffset + y * rowBytes;
-    if (filter === 0) {
-      raw.set(scanlines.subarray(source, source + rowBytes), row);
-      source += rowBytes;
-    } else if (filter === 1) {
-      for (let x = 0; x < unit && x < rowBytes; x += 1) {
-        raw[row + x] = scanlines[source++]!;
-      }
-      for (let x = unit; x < rowBytes; x += 1) {
-        raw[row + x] = scanlines[source++]! + raw[row + x - unit]!;
-      }
-    } else if (filter === 2) {
-      if (y === 0) {
-        raw.set(scanlines.subarray(source, source + rowBytes), row);
-        source += rowBytes;
-      } else {
-        const prev = row - rowBytes;
-        for (let x = 0; x < rowBytes; x += 1) {
-          raw[row + x] = scanlines[source++]! + raw[prev + x]!;
+  constructor(
+    private readonly passes: readonly Pass[],
+    private readonly unit: number,
+    /** The result itself when rows land in it unexpanded; otherwise two row buffers are used. */
+    private readonly direct: Uint8Array | null,
+    private readonly completeRow: (raw: Uint8Array, pass: Pass, y: number) => void,
+  ) {
+    const widest = direct ? 0 : passes.reduce((most, pass) => Math.max(most, pass.rowBytes), 0);
+    this.current = direct ?? new Uint8Array(widest);
+    this.previous = direct ?? new Uint8Array(widest);
+  }
+
+  write(part: Uint8Array): void {
+    const length = part.length;
+    let offset = 0;
+
+    while (offset < length && !this.failure) {
+      const pass = this.passes[this.passIndex];
+      if (!pass) return;
+      if (this.x < 0) {
+        this.filter = part[offset++]!;
+        if (this.filter > 4) {
+          this.failure = new PngDecodeError('Invalid PNG scanline filter.');
+          return;
         }
+        this.x = 0;
+        continue;
       }
-    } else if (filter === 3) {
-      if (y === 0) {
-        for (let x = 0; x < unit && x < rowBytes; x += 1) {
-          raw[row + x] = scanlines[source++]!;
-        }
-        for (let x = unit; x < rowBytes; x += 1) {
-          raw[row + x] = scanlines[source++]! + (raw[row + x - unit]! >>> 1);
-        }
-      } else {
-        const prev = row - rowBytes;
-        for (let x = 0; x < unit && x < rowBytes; x += 1) {
-          raw[row + x] = scanlines[source++]! + (raw[prev + x]! >>> 1);
-        }
-        for (let x = unit; x < rowBytes; x += 1) {
-          raw[row + x] = scanlines[source++]! + ((raw[row + x - unit]! + raw[prev + x]!) >>> 1);
-        }
-      }
-    } else if (y === 0) {
-      for (let x = 0; x < unit && x < rowBytes; x += 1) {
-        raw[row + x] = scanlines[source++]!;
-      }
-      for (let x = unit; x < rowBytes; x += 1) {
-        raw[row + x] = scanlines[source++]! + raw[row + x - unit]!;
-      }
-    } else {
-      const prev = row - rowBytes;
-      for (let x = 0; x < unit && x < rowBytes; x += 1) {
-        raw[row + x] = scanlines[source++]! + raw[prev + x]!;
-      }
-      for (let x = unit; x < rowBytes; x += 1) {
-        const left = raw[row + x - unit]!;
-        const up = raw[prev + x]!;
-        const corner = raw[prev + x - unit]!;
-        const estimate = left + up - corner;
-        const dl = Math.abs(estimate - left);
-        const du = Math.abs(estimate - up);
-        const dc = Math.abs(estimate - corner);
-        raw[row + x] = scanlines[source++]! + (dl <= du && dl <= dc ? left : du <= dc ? up : corner);
-      }
+      const rowBytes = pass.rowBytes;
+      const take = Math.min(length - offset, rowBytes - this.x);
+      const row = this.direct ? this.y * rowBytes : 0;
+      unfilterSpan(
+        this.filter, this.y === 0, part, offset,
+        this.current, row, this.previous, row - (this.direct ? rowBytes : 0),
+        this.x, this.x + take, this.unit,
+      );
+      offset += take;
+      this.x += take;
+      if (this.x === rowBytes) this.endRow(pass);
     }
   }
 
-  return source;
+  finish(): void {
+    const failure = this.failure ?? this.paletteFailure;
+    if (failure) throw failure;
+  }
+
+  private endRow(pass: Pass): void {
+    if (!this.direct) {
+      if (!this.paletteFailure) {
+        try {
+          this.completeRow(this.current, pass, this.y);
+        } catch (error) {
+          if (!(error instanceof PngDecodeError)) throw error;
+          this.paletteFailure = error;
+        }
+      }
+      const finished = this.current;
+      this.current = this.previous;
+      this.previous = finished;
+    }
+    this.x = -1;
+    this.y += 1;
+    if (this.y === pass.height) {
+      this.y = 0;
+      this.passIndex += 1;
+      this.failure = this.paletteFailure;
+    }
+  }
 }
 
-/** Scatter one unfiltered pass into the straight RGBA8 result. */
-function expandPass(
+/**
+ * Reverse one row's filter for bytes `from`..`to` of that row, reading the filtered bytes at
+ * `source[offset]` onward. `first` marks the first row of a pass, which has no row above it.
+ */
+function unfilterSpan(
+  filter: number,
+  first: boolean,
+  source: Uint8Array,
+  offset: number,
   raw: Uint8Array,
-  rawOffset: number,
+  row: number,
+  above: Uint8Array,
+  prev: number,
+  from: number,
+  to: number,
+  unit: number,
+): void {
+  let read = offset;
+  const head = Math.min(to, unit);
+
+  if (filter === 0 || (filter === 2 && first)) {
+    raw.set(source.subarray(read, read + to - from), row + from);
+  } else if (filter === 1 || (filter === 4 && first)) {
+    let x = from;
+    for (; x < head; x += 1) raw[row + x] = source[read++]!;
+    for (; x < to; x += 1) raw[row + x] = source[read++]! + raw[row + x - unit]!;
+  } else if (filter === 2) {
+    for (let x = from; x < to; x += 1) raw[row + x] = source[read++]! + above[prev + x]!;
+  } else if (filter === 3) {
+    let x = from;
+    if (first) {
+      for (; x < head; x += 1) raw[row + x] = source[read++]!;
+      for (; x < to; x += 1) raw[row + x] = source[read++]! + (raw[row + x - unit]! >>> 1);
+    } else {
+      for (; x < head; x += 1) raw[row + x] = source[read++]! + (above[prev + x]! >>> 1);
+      for (; x < to; x += 1) raw[row + x] = source[read++]! + ((raw[row + x - unit]! + above[prev + x]!) >>> 1);
+    }
+  } else {
+    let x = from;
+    for (; x < head; x += 1) raw[row + x] = source[read++]! + above[prev + x]!;
+    for (; x < to; x += 1) {
+      const left = raw[row + x - unit]!;
+      const up = above[prev + x]!;
+      const corner = above[prev + x - unit]!;
+      const estimate = left + up - corner;
+      const dl = Math.abs(estimate - left);
+      const du = Math.abs(estimate - up);
+      const dc = Math.abs(estimate - corner);
+      raw[row + x] = source[read++]! + (dl <= du && dl <= dc ? left : du <= dc ? up : corner);
+    }
+  }
+}
+
+/** Scatter one unfiltered row of a pass into the straight RGBA8 result. */
+function expandRow(
+  raw: Uint8Array,
   pass: Pass,
+  y: number,
   header: PngHeader,
   palette: Uint8Array | null,
   transparency: Uint8Array | null,
+  keyed: number[] | null,
   data: Uint8Array,
 ): void {
   const { width, bitDepth, colorType } = header;
@@ -418,50 +477,57 @@ function expandPass(
   // a `2**bitDepth - 1` maximum onto 255 exactly (x255, x85, x17, x1).
   const maximum = (1 << bitDepth) - 1;
   const scale = 255 / maximum;
-  const keyed = transparency && colorType !== 3
-    ? readTransparencyKey(transparency, channels)
-    : null;
+  const row = 0;
+  const targetRow = (pass.yStart + y * pass.yStep) * width;
 
-  for (let y = 0; y < pass.height; y += 1) {
-    const row = rawOffset + y * pass.rowBytes;
-    const targetRow = (pass.yStart + y * pass.yStep) * width;
-
-    for (let x = 0; x < pass.width; x += 1) {
-      const target = (targetRow + pass.xStart + x * pass.xStep) * 4;
-      const first = x * channels;
-      let red = 0;
-      let green = 0;
-      let blue = 0;
-      let alpha = 255;
-
-      if (colorType === 3) {
-        const index = readSample(raw, row, first, bitDepth);
-        if (!palette || index * 3 + 2 >= palette.length) throw new PngDecodeError('PNG palette index is out of range.');
-        red = palette[index * 3]!;
-        green = palette[index * 3 + 1]!;
-        blue = palette[index * 3 + 2]!;
-        alpha = transparency?.[index] ?? 255;
-      } else if (colorType === 0 || colorType === 4) {
-        const grey = readSample(raw, row, first, bitDepth);
-        red = green = blue = grey * scale;
-        alpha = colorType === 4 ? readSample(raw, row, first + 1, bitDepth) : keyed?.[0] === grey ? 0 : 255;
-      } else {
-        const sourceRed = readSample(raw, row, first, bitDepth);
-        const sourceGreen = readSample(raw, row, first + 1, bitDepth);
-        const sourceBlue = readSample(raw, row, first + 2, bitDepth);
-        red = sourceRed * scale;
-        green = sourceGreen * scale;
-        blue = sourceBlue * scale;
-        alpha = colorType === 6
-          ? readSample(raw, row, first + 3, bitDepth)
-          : keyed && keyed[0] === sourceRed && keyed[1] === sourceGreen && keyed[2] === sourceBlue ? 0 : 255;
-      }
-
-      data[target] = red;
-      data[target + 1] = green;
-      data[target + 2] = blue;
-      data[target + 3] = alpha;
+  // Opaque 8-bit truecolour is what a photograph saved as PNG holds: copy the three samples and set alpha.
+  if (colorType === 2 && bitDepth === 8 && !keyed) {
+    const step = pass.xStep * 4;
+    let target = (targetRow + pass.xStart) * 4;
+    for (let source = 0, end = pass.width * 3; source < end; source += 3, target += step) {
+      data[target] = raw[source]!;
+      data[target + 1] = raw[source + 1]!;
+      data[target + 2] = raw[source + 2]!;
+      data[target + 3] = 255;
     }
+    return;
+  }
+
+  for (let x = 0; x < pass.width; x += 1) {
+    const target = (targetRow + pass.xStart + x * pass.xStep) * 4;
+    const first = x * channels;
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    let alpha = 255;
+
+    if (colorType === 3) {
+      const index = readSample(raw, row, first, bitDepth);
+      if (!palette || index * 3 + 2 >= palette.length) throw new PngDecodeError('PNG palette index is out of range.');
+      red = palette[index * 3]!;
+      green = palette[index * 3 + 1]!;
+      blue = palette[index * 3 + 2]!;
+      alpha = transparency?.[index] ?? 255;
+    } else if (colorType === 0 || colorType === 4) {
+      const grey = readSample(raw, row, first, bitDepth);
+      red = green = blue = grey * scale;
+      alpha = colorType === 4 ? readSample(raw, row, first + 1, bitDepth) : keyed?.[0] === grey ? 0 : 255;
+    } else {
+      const sourceRed = readSample(raw, row, first, bitDepth);
+      const sourceGreen = readSample(raw, row, first + 1, bitDepth);
+      const sourceBlue = readSample(raw, row, first + 2, bitDepth);
+      red = sourceRed * scale;
+      green = sourceGreen * scale;
+      blue = sourceBlue * scale;
+      alpha = colorType === 6
+        ? readSample(raw, row, first + 3, bitDepth)
+        : keyed && keyed[0] === sourceRed && keyed[1] === sourceGreen && keyed[2] === sourceBlue ? 0 : 255;
+    }
+
+    data[target] = red;
+    data[target + 1] = green;
+    data[target + 2] = blue;
+    data[target + 3] = alpha;
   }
 }
 

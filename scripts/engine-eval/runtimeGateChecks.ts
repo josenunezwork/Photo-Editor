@@ -27,27 +27,38 @@ import { srgbLuma709 } from '@/lib/marketplace/color';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarrierResult';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame } from '../generalImageWorker/geminiFrameMapping';
-import { createGeminiFullFrameImageService, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
+import { createGeminiFullFrameImageService, GEMINI_IMAGE_DEFAULT_MODEL, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 import { createImageProviderFallback } from '../generalImageWorker/imageProviderFallback';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImageWorker/openAIImageService';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
+import { loadPaidCarrierCassette, replayPaidCarrierCassette } from './paidCarrierCassette';
 import { collectCoreFlowGuardCounters, CORE_FLOW_GUARD_IDS } from './guardCensusCoreFlow';
 import {
   CENSUS_EXECUTION_TARGETS,
-  guardCounts,
   ratchetCounterIssues,
-  ratchetIssues,
   type GuardCeilings,
   type GuardRatchetFloorSpec,
 } from './guardRatchet';
+import { generateBank, PAID_CARRIER_BANK_DIR, PAID_CARRIER_BANK_MANIFEST, type BankManifestEntry } from './generatePaidCarrierCassetteBank';
 import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
 import { auditPaidNeighbours, paidNeighbourIds } from './paidNeighbourAttacks';
+import { runPaidPipelineDryRun } from './paidPipelineDryRun';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Check ids, results and paths — Check ids, result shapes, subset ids, the development-path guard, Python resolution and timing.
+//   2. Receipt evaluation — Insertion, damage-repair and blocked-verdict receipt checks.
+//   3. Subset and turn-1 checks — Insertion and damage subsets and the turn-1 local-first and crop-hold check.
+//   4. Worker and paid-carrier check — The Python exec driver, boundary measures and the worker plus paid-carrier check.
+//   5. Typecheck, cassette and ratchet checks — Scripts typecheck, cassette replay, the paid dry run and the live guard ratchet.
+//   6. Runner — Runs the selected checks within the budget and summarises them.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Check ids, results and paths ──────────────────────────────────────────
 const exec = promisify(execFile);
 
 export const RUNTIME_GATE_CHECK_IDS = [
@@ -57,6 +68,8 @@ export const RUNTIME_GATE_CHECK_IDS = [
   'worker-and-paid-carrier-entrypoints',
   'typecheck-scripts',
   'guard-ratchet',
+  'paid-carrier-cassette-replay',
+  'paid-pipeline-dry-run',
 ] as const;
 
 export type RuntimeGateCheckId = typeof RUNTIME_GATE_CHECK_IDS[number];
@@ -186,6 +199,7 @@ async function timed(
   }
 }
 
+// ── 2. Receipt evaluation ────────────────────────────────────────────────────
 export interface InsertionReceiptTableRow {
   readonly split: string;
   readonly family: string;
@@ -343,6 +357,7 @@ export function findBlockedVerdictInJson(path: string, rawJson: string): Blocked
   return null;
 }
 
+// ── 3. Subset and turn-1 checks ──────────────────────────────────────────────
 async function runInsertionBlendSubsetCheck(repo: string, workDir: string, python: string): Promise<RuntimeGateCheckResult> {
   return timed('insertion-blend-subset', async () => {
     const env = childEnv(python);
@@ -627,14 +642,14 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
 
     // Gemini crop-hold: high quality above 250_000 maxCostMicros must refuse with dispatch:'notSent'; low quality 1K admits.
     const geminiPrompt = 'Remove the printed mark and continue the adjacent surface.';
-    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', false, cropSource, true);
+    const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', GEMINI_IMAGE_DEFAULT_MODEL, cropSource, true);
     if (!geminiPlan?.focus) {
       return { reason: 'selectGeminiFullFramePlan rejected a valid crop-only region.', executed: { openAiSends }, metrics: {} };
     }
     const geminiCarrier = prepareGeminiFullFrame(cropGeminiFocusWindow(cropSource, geminiPlan.focus), geminiPlan.mapping);
     const geminiReplyJpeg = jpeg.encode({ width: geminiPlan.canvas.width, height: geminiPlan.canvas.height, data: geminiCarrier }, 100).data;
     let geminiPosts = 0;
-    const geminiModel = 'gemini-nano-banana-2.1';
+    const geminiModel = GEMINI_IMAGE_DEFAULT_MODEL;
     const geminiService = createGeminiFullFrameImageService({
       apiKey: 'rtgate-mock-key',
       maxCostMicrosPerCall: 1_500_000,
@@ -684,7 +699,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
     let fallbackAdmittedMaxCost = 0;
     const geminiDescriptor = {
       provider: 'gemini',
-      model: 'gemini-nano-banana-2.1',
+      model: GEMINI_IMAGE_DEFAULT_MODEL,
       maxCostMicrosPerCall: 1_500_000,
       executionRevision: 'rtgate-mock-v1',
     } as const;
@@ -769,6 +784,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
   });
 }
 
+// ── 4. Worker and paid-carrier check ─────────────────────────────────────────
 const PYTHON_EXEC_DRIVER = `
 import base64, json, sys
 import numpy as np
@@ -1217,6 +1233,7 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
   });
 }
 
+// ── 5. Typecheck, cassette and ratchet checks ────────────────────────────────
 async function runTypecheckScriptsCheck(repo: string): Promise<RuntimeGateCheckResult> {
   return timed('typecheck-scripts', async () => {
     try {
@@ -1235,6 +1252,132 @@ async function runTypecheckScriptsCheck(repo: string): Promise<RuntimeGateCheckR
       };
     }
   });
+}
+
+type LiveRatchetRow = Readonly<{ id: string; grid: string; route: string; counts: Readonly<Record<string, number>> }>;
+const ratchetCell = (row: Pick<LiveRatchetRow, 'id' | 'grid'>) => JSON.stringify([row.id, row.grid]);
+
+/**
+ * Measured guard counts from the live fast neighbour rows, compared with the committed ceilings and execution floors.
+ * Only what this check really ran is compared: the failing cells (never above the baseline, no new failing id) and the
+ * removal-competition / worker-retry executions. Cell totals of the full matrix and the worker, census and replay
+ * counts are not measured here, so they are neither reported nor invented.
+ */
+export function evaluateLiveGuardRatchet(
+  rows: readonly LiveRatchetRow[],
+  baseline: Pick<GuardCeilings, 'neighbourFailing'> & { readonly failures: Pick<GuardCeilings['failures'], 'neighbours'> },
+  executionFloors: Readonly<Record<string, number>>,
+): { counts: { neighbourCells: number; neighbourFailing: number; removalCompetition: number; workerRetry: number }; issues: string[] } {
+  const failing = [...new Set(rows.filter(row => ['protected', 'excluded', 'exterior', 'alpha'].some(key => (row.counts[key] ?? 0) > 0)).map(ratchetCell))].sort();
+  const counts = {
+    neighbourCells: new Set(rows.map(ratchetCell)).size,
+    neighbourFailing: failing.length,
+    removalCompetition: new Set(rows.filter(row => row.id.startsWith('competition/')).map(ratchetCell)).size,
+    workerRetry: new Set(rows.filter(row => row.id.startsWith('worker-retry/') && row.route.includes('host:retry-source:')).map(ratchetCell)).size,
+  };
+  const issues: string[] = [];
+  if (counts.neighbourFailing > baseline.neighbourFailing) issues.push(`neighbourFailing rose from ${baseline.neighbourFailing} to ${counts.neighbourFailing}.`);
+  const known = new Set(baseline.failures.neighbours);
+  const added = failing.filter(item => !known.has(item));
+  if (added.length) issues.push(`neighbours added ${added.length} failing cells.`);
+  for (const target of ['removalCompetition', 'workerRetry'] as const) {
+    const floor = executionFloors[target] ?? 1;
+    if (counts[target] < 1) issues.push(`${target} did not execute.`);
+    else if (counts[target] < floor) issues.push(`${target} executions fell from ${floor} to ${counts[target]}.`);
+  }
+  return { counts, issues };
+}
+
+export async function runPaidCarrierCassetteReplayCheck(
+  options: Readonly<{ manifestDir?: string; generate?: typeof generateBank; compose?: Parameters<typeof replayPaidCarrierCassette>[1] extends infer O ? O extends { compose?: infer C } ? C : never : never }> = {},
+): Promise<RuntimeGateCheckResult> {
+  return timed('paid-carrier-cassette-replay', async (): Promise<CheckOutcome> => {
+    const manifestDir = await assertDevelopmentPath(options.manifestDir ?? PAID_CARRIER_BANK_DIR);
+    const manifest = JSON.parse(await readFile(join(manifestDir, PAID_CARRIER_BANK_MANIFEST), 'utf8')) as { cassettes?: BankManifestEntry[] };
+    const entries = manifest.cassettes ?? [];
+    const rerecord = 'Re-record deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts, and review the manifest diff.';
+    if (entries.length < 4) return { reason: `Paid carrier cassette manifest holds ${entries.length} cassettes; at least 4 are required. ${rerecord}`, executed: { cassettes: entries.length }, metrics: {} };
+    // The cassettes are synthetic and generated here, in a temp dir, on every run; no image is committed.
+    const bank = await mkdtemp(join(tmpdir(), 'paid-carrier-bank-'));
+    const changed: string[] = [];
+    let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
+    try {
+      const generated = await (options.generate ?? generateBank)(bank);
+      const pinned = new Set(entries.map(entry => entry.name));
+      for (const item of generated) if (!pinned.has(item.name)) changed.push(`${item.name}: generated but not pinned in the manifest`);
+      for (const entry of entries) {
+        if (!generated.some(item => item.name === entry.name)) { changed.push(`${entry.name}: in the manifest but no longer generated`); continue; }
+        const report = replayPaidCarrierCassette(await loadPaidCarrierCassette(join(bank, entry.name)), options.compose ? { compose: options.compose } : {});
+        networkCalls += report.networkCalls;
+        pixelsChanged += report.pixels?.changedPixels ?? 0;
+        if (entry.verdict === 'accepted') accepted++; else refused++;
+        // Pinned to the manifest, the recording made now by the generator, and the replay on the current code: all must agree.
+        if (report.recorded.verdict !== entry.verdict || report.recorded.rejectedCheck !== entry.rejectedCheck) {
+          changed.push(`${entry.name}: manifest says ${entry.verdict}(${entry.rejectedCheck ?? '-'}) but the generated cassette recorded ${report.recorded.verdict}(${report.recorded.rejectedCheck ?? '-'})`);
+        } else if (report.replay.verdict !== entry.verdict || report.replay.rejectedCheck !== entry.rejectedCheck) {
+          changed.push(`${entry.name}: recorded ${entry.verdict}(${entry.rejectedCheck ?? '-'}) now replays ${report.replay.verdict}(${report.replay.rejectedCheck ?? '-'})`);
+        } else if (entry.verdict === 'accepted' && (report.replay.outsideMaskChangedPixels ?? 0) > 0) {
+          changed.push(`${entry.name}: accepted replay changed ${report.replay.outsideMaskChangedPixels} pixels outside the mask`);
+        }
+      }
+    } finally {
+      await rm(bank, { recursive: true, force: true });
+    }
+    const executed = { cassettes: entries.length, acceptedCassettes: accepted, refusedCassettes: refused };
+    const metrics = { cassetteVerdictChanges: changed.length, replayPixelsChanged: pixelsChanged, networkCalls };
+    if (networkCalls > 0) return { reason: `Paid carrier replay attempted ${networkCalls} network call(s).`, executed, metrics };
+    if (changed.length > 0) return { reason: `Paid carrier verdict changed on ${changed.length} cassette(s): ${changed.join('; ')}. ${rerecord}`, executed, metrics };
+    return { reason: null, executed, metrics };
+  });
+}
+
+/**
+ * $0 end-to-end paid removal dry run (paidPipelineDryRun): the real brief, request, Gemini adapter (stubbed fetcher, captured
+ * POST JSON) and composition on synthetic live-shaped photos. Fails on any live-10 class: the target unnamed or named twice,
+ * a mask image that is not the gate's geometry, a reframed reply composed, a ring, stipple or drift on the written core,
+ * a pixel changed outside the zone, or a call reaching the provider host.
+ */
+export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResult> {
+  return timed('paid-pipeline-dry-run', async (): Promise<CheckOutcome> => {
+    const report = await runPaidPipelineDryRun();
+    const accepted = report.scenarios.filter(item => item.outcome === 'accepted').length;
+    const executed = {
+      scenarios: report.scenarios.length,
+      posts: report.scenarios.reduce((sum, item) => sum + item.posts, 0),
+      acceptedReplies: accepted,
+      refusedReplies: report.scenarios.length - accepted,
+      maskImagesSent: report.scenarios.filter(item => item.sentImages === 2 && item.transport !== 'hard-mask').length,
+      hardMaskCalls: report.scenarios.filter(item => item.transport === 'hard-mask').length,
+    };
+    const metrics = { networkCalls: report.networkCalls, issues: report.issues.length };
+    if (executed.posts !== report.scenarios.length) return { reason: `Paid dry run sent ${executed.posts} POSTs for ${report.scenarios.length} scenarios.`, executed, metrics };
+    if (report.issues.length > 0) return { reason: `Paid pipeline dry run: ${report.issues.join('; ')}.`, executed, metrics };
+    return { reason: null, executed, metrics };
+  });
+}
+
+/**
+ * Engine-eval receipt JSON added or modified by the candidate diff (`baseRef...HEAD`) or by `checkCommit` alone.
+ * A `checkCommit` that does not resolve, or whose diff fails, is refused: reading it as "no receipts" would report
+ * ready for a commit the gate never saw. The `baseRef` path keeps reading a failed diff as no receipts.
+ */
+export async function listTouchedEngineEvalReceipts(
+  repo: string,
+  options: Readonly<{ baseRef: string; checkCommit?: string }>,
+): Promise<{ readonly files: readonly string[] } | { readonly reason: string }> {
+  const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
+  const toJson = (out: string) => out.split('\n').map(s => s.trim()).filter(s => s.endsWith('.json'));
+  const commit = options.checkCommit;
+  if (commit === undefined) {
+    return { files: toJson(await git(['diff', '--name-only', '--diff-filter=AM', `${options.baseRef}...HEAD`, '--', 'scripts/engine-eval']).catch(() => '')) };
+  }
+  const resolved = await git(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).catch(() => '');
+  if (!resolved) return { reason: `--check-commit ${commit} is not a commit in this repository; refusing to check receipts it cannot see.` };
+  try {
+    return { files: toJson(await git(['diff', '--name-only', '--diff-filter=AM', `${resolved}^1`, resolved, '--', 'scripts/engine-eval'])) };
+  } catch {
+    return { reason: `--check-commit ${commit} could not be diffed against its first parent; refusing to check receipts it cannot see.` };
+  }
 }
 
 async function runGuardRatchetCheck(
@@ -1317,63 +1460,35 @@ async function runGuardRatchetCheck(
       readFile(floorsPath, 'utf8').then(raw => JSON.parse(raw) as GuardRatchetFloorSpec),
       collectCoreFlowGuardCounters(),
     ]);
-    const sampleCounts = guardCounts(
-      Array.from({ length: baseline.neighbourCells }, (_, i) => ({
-        id: i === 0 ? 'competition/probe' : i === 1 ? 'worker-retry/probe' : `cell-${i}`,
-        grid: 'preview',
-        route: i === 1 ? 'host:retry-source:donor' : 'ok',
-        counts: { protected: 0, excluded: 0, exterior: 0, alpha: 0, edited: 1 },
-      })),
-      Array.from({ length: baseline.workerCells }, (_, i) => ({
-        id: i === 0 ? 'shadow/probe' : `worker-${i}`,
-        grid: 'preview',
-        route: 'ok',
-        counts: { protected: 0, excluded: 0, exterior: 0, alpha: 0, edited: 1 },
-        ...(i === 0 ? { predicates: { _uot_fit_drop_shadow: { evaluated: 1 } } } : {}),
-      })),
-      {
-        revision: baseline.revision,
-        cases: [
-          ...Array.from({ length: baseline.replayCases }, () => ({ bank: 'replay' })),
-          ...Array.from({ length: baseline.physicsCases }, () => ({ bank: 'physics-v2' })),
-        ],
-        predicates: [],
-        executedCells: Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, floorSpec.executionFloors[target] ?? 1])),
-        guardCounters: liveGuardCounters,
-      },
-    );
+    const liveRatchet = evaluateLiveGuardRatchet(hostRows, baseline, floorSpec.executionFloors);
     const liveCounterIssues = ratchetCounterIssues(liveGuardCounters, floorSpec);
     const brokenCounterIssues = ratchetCounterIssues(
       { ...liveGuardCounters, photoPhysicsProfile: { reached: 1, triggered: 1, adversarialRejected: 0 } },
       floorSpec,
     );
-    const baselineIssues = ratchetIssues(
-      {
-        ...sampleCounts,
-        executed: { ...sampleCounts.executed, ...floorSpec.executionFloors },
-      },
-      baseline,
-      floorSpec,
-    );
-    const regressionIssues = ratchetIssues({ ...sampleCounts, neighbourFailing: baseline.neighbourFailing + 1 }, baseline, floorSpec);
-    if (liveCounterIssues.length > 0 || brokenCounterIssues.length === 0 || baselineIssues.length > 0 || regressionIssues.length === 0) {
+    if (liveCounterIssues.length > 0 || brokenCounterIssues.length === 0 || liveRatchet.issues.length > 0) {
       return {
-        reason: `Guard ratchet contract check failed (liveCounterIssues=${liveCounterIssues.join('; ') || '0'}, baselineIssues=${baselineIssues.length}, regressionIssues=${regressionIssues.length}).`,
+        reason: `Guard ratchet check failed (liveCounterIssues=${liveCounterIssues.join('; ') || '0'}, brokenCounterSelfTest=${brokenCounterIssues.length === 0 ? 'did not fire' : 'ok'}, liveRatchetIssues=${liveRatchet.issues.join('; ') || '0'}).`,
         executed: {
           liveNeighbourCells: liveRows.length,
           matrixRecipesCount: matrixRecipes.length,
           coreFlowGuards: CORE_FLOW_GUARD_IDS.length,
         },
-        metrics: { verdict: 'blocked' },
+        metrics: { verdict: 'blocked', ...liveRatchet.counts },
       };
     }
 
     // Check any engine-eval receipt JSON touched by the candidate diff (or explicit --check-commit) for verdict:"blocked".
     const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
-    const diffSpec = options.checkCommit
-      ? ['diff', '--name-only', '--diff-filter=AM', `${options.checkCommit}^1`, options.checkCommit, '--', 'scripts/engine-eval']
-      : ['diff', '--name-only', '--diff-filter=AM', `${options.baseRef}...HEAD`, '--', 'scripts/engine-eval'];
-    const touchedFiles = (await git(diffSpec).catch(() => '')).split('\n').map(s => s.trim()).filter(s => s.endsWith('.json'));
+    const touched = await listTouchedEngineEvalReceipts(repo, options);
+    if ('reason' in touched) {
+      return {
+        reason: touched.reason,
+        executed: { liveNeighbourCells: liveRows.length, paidNeighbourCells: paidRows.length, packedPrograms: probePrograms.length },
+        metrics: { verdict: 'blocked' },
+      };
+    }
+    const touchedFiles = touched.files;
     const blockedReceipts: BlockedReceiptFinding[] = [];
     for (const relative of touchedFiles) {
       const raw = options.checkCommit
@@ -1414,12 +1529,14 @@ async function runGuardRatchetCheck(
         maxPackedChars,
         packingHeadroom,
         blockedReceipts: 0,
+        ...liveRatchet.counts,
         verdict: 'ready',
       },
     };
   });
 }
 
+// ── 6. Runner ────────────────────────────────────────────────────────────────
 export interface RunRuntimeGateOptions {
   readonly repo: string;
   readonly only?: readonly RuntimeGateCheckId[];
@@ -1461,6 +1578,12 @@ export async function runRuntimeGate(options: RunRuntimeGateOptions): Promise<Ru
     }
     if (selected.has('worker-and-paid-carrier-entrypoints')) {
       tasks.push(runWorkerAndPaidCarrierCheck(python).then(res => { results.set(res.id, res); }));
+    }
+    if (selected.has('paid-carrier-cassette-replay')) {
+      tasks.push(runPaidCarrierCassetteReplayCheck().then(res => { results.set(res.id, res); }));
+    }
+    if (selected.has('paid-pipeline-dry-run')) {
+      tasks.push(runPaidPipelineDryRunCheck().then(res => { results.set(res.id, res); }));
     }
     if (selected.has('guard-ratchet')) {
       tasks.push(runGuardRatchetCheck(repo, { baseRef, checkCommit: options.checkCommit }).then(res => { results.set(res.id, res); }));

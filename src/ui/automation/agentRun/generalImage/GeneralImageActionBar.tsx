@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { ASK_ARIA_KEYS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
-import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -33,9 +33,28 @@ export function canKeepGeneralImageSelection(props: Pick<GeneralImageActionBarPr
   return changed !== null && (changed > 0 || (changed === 0 && (structuralCutout || selected.resize === true)));
 }
 
+/** A draft that cost money, or a run longer than this, asks for a second Esc before it is discarded. */
+export const GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS = 20_000;
+/** How long a first Esc on such a draft waits for the second one. */
+export const GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS = 4_000;
+
+/** Whether Esc on this result first asks "Press Esc again to discard": it cost money or the run took over 20 s. */
+export function discardNeedsSecondEsc(view: Pick<GeneralImageTaskView, 'imageCostMicros' | 'modelCostMicros' | 'startedAt'> | null, now: number): boolean {
+  if (!view) return false;
+  return view.imageCostMicros > 0 || view.modelCostMicros > 0 || (view.startedAt !== null && now - view.startedAt > GENERAL_IMAGE_DISCARD_CONFIRM_AFTER_MS);
+}
+
+/** The first draft that is not among `known` (the drafts that existed when a direction took effect), or null. */
+export function firstDraftWithDirection(known: ReadonlySet<string>, candidates: readonly Pick<GeneralImageCandidate, 'id'>[]): string | null {
+  return candidates.find(candidate => !known.has(candidate.id))?.id ?? null;
+}
+
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
-export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement> }) {
+export function GeneralImageActionBar(props: GeneralImageActionBarProps & ReviewControls & { readonly refiningResult?: boolean; readonly suppressDirection?: boolean; readonly onRequestRetry?: () => void; readonly resultOnPhoto?: boolean; readonly resultSwapPending?: boolean; readonly stopInProgress?: boolean; readonly onDiscard?: () => void; readonly criticWarning?: string | null; readonly keepPrimary?: boolean; readonly checkedAlternative?: GeneralImageCheckedAlternative | null; readonly directionInputRef?: RefObject<HTMLInputElement>; readonly withDirection?: boolean }) {
   const [composing, setComposing] = useState(false);
+  // A first Esc on a costly or long result asks for a second one; the press time it waits until, or null.
+  const [discardArmed, setDiscardArmed] = useState(false);
+  const discardArmedUntil = useRef(0);
   const view = props.view;
   const phase = view?.phase ?? 'idle';
   const held = phase === 'held';
@@ -60,8 +79,15 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
   // Try Again sits beside the sentence that says what it sends, as Start does, and is the primary action after a failure.
   const retry = !providerRefused && view && generalImagePresentedPhase(view) === 'failed' && props.onRetry && props.retryDisclosure ? props.retryDisclosure : null;
   const canKeep = !props.resultSwapPending && canKeepGeneralImageSelection(props);
-  // Keep one accent button in the panel at a time; continuation, stopped, failed, and keepable states keep the input button plain.
-  const directionActionClass = result || continuation || phase === 'failed' || canKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
+  const continuesRequest = continuation && !props.refiningResult;
+  const directionDisabled = held ? fenced || composing : continuesRequest ? !canContinueNow || composing : !canSendDirection;
+  // Keep one accent button in the panel at a time. The box's button takes it only when it is the way forward and can be
+  // pressed: after Stop or the time limit with nothing to keep it continues the request; result, kept, failed and
+  // keepable states leave it plain, and a disabled button never carries the fill (ENGINEPANEL).
+  const directionActionClass = directionDisabled || result || (continuation && !continuesRequest) || phase === 'failed' || canKeep ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
+  // "Remaining" differs from the whole request only when part of it is done; otherwise the box's button already says it.
+  const someRemain = view !== null && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined')
+    && view.requirements.some(requirement => requirement.status === 'met' || requirement.status === 'kept');
   // Keep holds the accent only on a settled draft with no checked alternative (generalImageDraftSettle).
   const keepAccent = (props.keepPrimary ?? true) && !props.criticWarning && !(result && props.checkedAlternative);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
@@ -105,7 +131,16 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         if (current.keepShown && !current.fenced && !canvas?.before && !event.repeat) current.props.onKeep(current.modelAccepted ? undefined : 'human');
       } else if (action === 'discard') {
         if ((!canvas && !current.result) || !current.props.onDiscard) return;
-        if (!current.fenced && !event.repeat) current.props.onDiscard();
+        if (current.fenced || event.repeat) return;
+        const now = Date.now();
+        if (discardNeedsSecondEsc(current.props.view, now) && discardArmedUntil.current <= now) {
+          discardArmedUntil.current = now + GENERAL_IMAGE_DISCARD_CONFIRM_WINDOW_MS;
+          setDiscardArmed(true);
+        } else {
+          discardArmedUntil.current = 0;
+          setDiscardArmed(false);
+          current.props.onDiscard();
+        }
       } else if (action === 'before') {
         if (canvas && !event.repeat) {
           canvas.holdBefore(true);
@@ -139,13 +174,19 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     };
   }, []);
 
+  useEffect(() => {
+    if (!discardArmed) return;
+    const timer = window.setTimeout(() => { discardArmedUntil.current = 0; setDiscardArmed(false); }, Math.max(0, discardArmedUntil.current - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [discardArmed]);
+
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
   };
 
   return <section ref={sectionRef} tabIndex={-1} aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
     {view?.pendingDirection ? <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 border-l-2 border-action-border py-0 pl-2 pr-1 text-[11px] leading-4 text-primary">
-      <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}</span>
+      <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}<span data-general-image-direction-applies="true" className="block text-secondary">{COPY.directionAppliesNext}</span></span>
       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 min-w-11 px-2 py-1`} disabled={fenced} onClick={props.onWithdrawDirection}>{COPY.withdraw}</button>
     </div> : null}
 
@@ -154,6 +195,9 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {props.startDisabledReason ? <p className="text-[11px] leading-4 text-secondary">{props.startDisabledReason}</p> : null}
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={fenced || props.startDisabledReason !== null} onClick={props.onStart}>{COPY.start}</button>
     </div> : null}
+
+    {discardArmed ? <p role="status" data-general-image-discard-confirm="true" className="text-[12px] leading-4 text-primary">{COPY.pressEscAgainToDiscard}</p> : null}
+    {props.withDirection && props.selected ? <p data-general-image-with-direction="true" className="text-[11px] leading-4 text-secondary">{COPY.withYourDirection}</p> : null}
 
     {view?.imageVariantsPending ? <p className="text-[11px] leading-4 text-secondary">{phase === 'stopped' || phase === 'expired' ? ACTION_COPY.variantsDraining : ACTION_COPY.variantsPending}</p> : null}
 
@@ -164,19 +208,19 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     </div> : null}
 
     {continuationBlocked && phase !== 'stopped' ? <p data-general-image-continuation-blocked="true" className="text-[11px] leading-4 text-secondary">{props.continuationDisabledReason}</p> : null}
-    {continuation && view?.canContinue && !continuationBlocked ? <GeneralImagePaidHoldDisclosure entry="continue" summary={props.continueHoldSummary} /> : null}
     {result && !freshTaskRequired && view?.canProceed ? <GeneralImagePaidHoldDisclosure entry="proceed" summary={props.proceedHoldSummary !== undefined ? props.proceedHoldSummary : props.continueHoldSummary} /> : null}
 
     {/* What to check is said before the buttons; the row then reads from the ways out to the primary action, which is last. */}
     {hasDecisionActions && !props.resultOnPhoto && props.criticWarning && canKeep ? <p data-general-image-critic-warning="true" role="status" className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{props.criticWarning}</p> : null}
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
-      {active && !props.selected ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
+      {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
+      {active && !props.selected && !props.stopInProgress ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
       {result && !props.resultOnPhoto ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
         title={askKeyTitle(COPY.discardResult, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button> : null}
       {newTaskAvailable && !result ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || view?.imageVariantsPending} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
-      {result && props.selected && !retry && !providerRefused && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || props.resultSwapPending} onClick={props.onRequestRetry}>{RESULT_COPY.tryAgain}</button> : null}
-      {continuation && view?.canContinue && view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
+      {result && props.selected && !retry && !providerRefused && !props.resultOnPhoto && props.onRequestRetry ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || props.resultSwapPending} onClick={props.onRequestRetry}>{RESULT_COPY.fixSomething}</button> : null}
+      {continuation && view?.canContinue && someRemain ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
       {continuation && props.refiningResult && view?.canContinue ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinueNow} onClick={() => props.onContinue(false)}>{COPY.continueAssignment}</button> : null}
       {result && !freshTaskRequired && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
       {(held || result || active || phase === 'stopped') && canKeep && !props.resultOnPhoto ? <button type="button" aria-describedby={props.keepDescriptionId ?? undefined} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}
@@ -185,13 +229,15 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       {retry ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || props.startDisabledReason !== null} onClick={props.onRetry}>{ACTION_COPY.tryAgain}</button> : null}
     </div> : null}
 
+    {/* The continuation's cost sits directly above the box whose button starts it, once for the whole group. */}
+    {continuation && view?.canContinue && !continuationBlocked ? <GeneralImagePaidHoldDisclosure entry="continue" summary={props.continueHoldSummary} /> : null}
     {inputVisible && !props.suppressDirection && answering ? <GeneralImagePaidHoldDisclosure entry="answer" summary={props.answerHoldSummary !== undefined ? props.answerHoldSummary : (props.sendHoldSummary ?? props.continueHoldSummary)} /> : null}
     {inputVisible && !props.suppressDirection && !answering && !(continuation && !props.refiningResult) && (!followupResult || direction) ? <GeneralImagePaidHoldDisclosure entry="send" summary={followupResult && sendHold ? COPY.possibleFollowupHold(sendHold) : sendHold} /> : null}
     {inputVisible && !props.suppressDirection ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         event.preventDefault();
         if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
         if (held) { if (!fenced && !composing) props.onResume(direction || null); return; }
-        if (continuation && !props.refiningResult) { if (canContinueNow && !composing) props.onContinue(false); return; }
+        if (continuesRequest) { if (canContinueNow && !composing) props.onContinue(false); return; }
         if (canSendDirection) props.onSendDirection();
       }}>
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.direction}</label>
@@ -199,8 +245,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
           placeholder={answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
           onChange={event => props.onDirectionChange(event.target.value)} />
-        <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={held ? fenced || composing : continuation && !props.refiningResult ? !canContinueNow || composing : !canSendDirection}
-          onClick={held ? () => { if (!composing) props.onResume(direction || null); } : undefined}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuation && !props.refiningResult ? COPY.continueAssignment : directionLabel}</button>
+        <button type={held ? 'button' : 'submit'} className={`${directionActionClass} shrink-0`} disabled={directionDisabled}
+          onClick={held ? () => { if (!composing) props.onResume(direction || null); } : undefined}>{held ? direction ? COPY.resumeWithDirection : COPY.resume : answering ? COPY.answer : continuesRequest ? direction ? ACTION_COPY.continueWithDirection : COPY.continueAssignment : directionLabel}</button>
         {answering ? stopAction : null}
       </form> : null}
   </section>;

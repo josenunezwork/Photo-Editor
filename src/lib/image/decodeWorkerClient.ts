@@ -1,3 +1,5 @@
+import { probeImageDimensionsFast } from './fastHeaderProbe';
+
 export interface DecodedImageSurface {
   bitmap: TexImageSource;
   pixels?: { width: number; height: number; data: Uint8Array };
@@ -9,6 +11,11 @@ export interface ImageDecodeRequest {
   height: number;
   resized: boolean;
   preview: boolean;
+  /**
+   * The file's bytes when the caller has already read them. A worker decode takes them over (the buffer is
+   * transferred, not copied, and is empty afterwards) instead of reading the file again.
+   */
+  bytes?: Uint8Array;
 }
 
 export type DecodedImagePayload =
@@ -24,37 +31,121 @@ export function unpackDecodedImageSurface(payload: DecodedImagePayload): Decoded
   };
 }
 
+/**
+ * A HEIC decoded off the page's thread (the decoder is seconds of WebAssembly at phone-photo sizes).
+ * `'surface'` asks for the pixels the open path would end with. `'png'` asks for the lossless PNG
+ * that stands in for the file where a caller needs a browser-decodable `File`. `'pixels'` asks for
+ * the decoded pixels when the file has no colour profile and for the PNG when it has one.
+ */
+export interface ForeignImageDecodeRequest {
+  foreign: 'surface' | 'png' | 'pixels';
+  file: File;
+  /** A `'surface'` request for a larger image is answered with the PNG, which the open path then resizes. */
+  maxTextureSize?: number;
+}
+
+/** What the open path needs besides the pixels: the size, and the profile the stand-in PNG would carry. */
+export interface ForeignImageDetails {
+  width: number;
+  height: number;
+  iccProfile: Uint8Array | null;
+}
+
+export type ForeignImageDecodeReply = { png: File; width: number; height: number } | (DecodedImagePayload & { foreign: ForeignImageDetails });
+
 export type ImageWorkerDecoder = (request: ImageDecodeRequest) => Promise<DecodedImageSurface | null>;
 
-/** Reuses the decoder for sequential batch reads. A corrupt file leaves it available for the next photo. */
-export function createImageDecodeSession(): { decode: ImageWorkerDecoder; dispose: () => void } {
+/**
+ * A decode worker that died without an error event (out of memory, killed by the
+ * browser) never answers. This error settles that wait so the open's busy state
+ * clears; the next decode starts a fresh worker, so trying again can succeed.
+ */
+export class ImageDecodeStalledError extends Error {
+  readonly retryable = true;
+  constructor(readonly fileName: string, readonly waitedMs: number) {
+    super(`Opening ${fileName} stopped responding.`);
+    this.name = 'ImageDecodeStalledError';
+  }
+}
+
+/**
+ * Silence allowed before a decode counts as stalled. Measured 2026-12-07 on an
+ * Apple-silicon Mac: a 100 MP PNG or 85 MB JPEG decodes in the worker in under
+ * 1 s, so 30 s + 1 s per source megapixel (130 s at 100 MP) leaves two orders of
+ * magnitude for a slow machine. Scale on the SOURCE size, never the target: a
+ * preview asks for a small target but the worker still decodes every pixel.
+ */
+export const DECODE_STALL_BASE_MS = 30_000;
+export const DECODE_STALL_PER_MEGAPIXEL_MS = 1_000;
+const DECODE_STALL_MAX_MS = 10 * 60_000;
+/** Without a readable header, a byte count stands in: 0.25 bytes per pixel over-reads every common photo format. */
+const ESTIMATED_BYTES_PER_PIXEL = 0.25;
+
+export function decodeStallTimeoutMs(sourceMegapixels: number): number {
+  return Math.min(DECODE_STALL_MAX_MS, DECODE_STALL_BASE_MS + Math.ceil(Math.max(0, sourceMegapixels)) * DECODE_STALL_PER_MEGAPIXEL_MS);
+}
+
+async function sourceMegapixels(request: { file: File; width: number; height: number }): Promise<number> {
+  const target = (request.width * request.height) / 1e6;
+  const probed = await probeImageDimensionsFast(request.file);
+  if (probed) return Math.max(target, (probed.width * probed.height) / 1e6);
+  return Math.max(target, request.file.size / ESTIMATED_BYTES_PER_PIXEL / 1e6);
+}
+
+interface DecodeExchange {
+  /** Null when this context has no worker to decode in. */
+  post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined): Promise<Reply | null>;
+  dispose(): void;
+}
+
+function createDecodeExchange(): DecodeExchange {
   let worker: Worker | undefined;
   const dispose = () => {
     worker?.terminate();
     worker = undefined;
   };
   return {
-    async decode(request) {
+    async post<Reply>(message: ImageDecodeRequest | ForeignImageDecodeRequest, megapixels: number, read: (data: object) => Reply | undefined) {
       if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+      const stallMs = decodeStallTimeoutMs(megapixels);
       const active = worker ??= new Worker(new URL('./decode.worker.ts', import.meta.url), { type: 'module' });
       if (active.onmessage) throw new Error('The image decoder is busy.');
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
-        return await new Promise<DecodedImageSurface>((resolve, reject) => {
-          active.onmessage = (event: MessageEvent<DecodedImagePayload | { error: string }>) => {
-            const result = event.data;
-            if ('error' in result) reject(new Error(result.error));
-            else if ('pixels' in result || 'bitmap' in result) resolve(unpackDecodedImageSurface(result));
-            else reject(new Error('The image decoder returned no pixels.'));
+        return await new Promise<Reply>((resolve, reject) => {
+          const fail = (error: Error) => {
+            // Terminated, not reused: a silent or garbled worker may still be holding the last file.
+            dispose();
+            reject(error);
           };
+          const arm = () => {
+            clearTimeout(watchdog);
+            watchdog = setTimeout(() => fail(new ImageDecodeStalledError(message.file.name, stallMs)), stallMs);
+          };
+          active.onmessage = (event: MessageEvent<object>) => {
+            arm();
+            const result = event.data;
+            if ('error' in result) { reject(new Error(String(result.error))); return; }
+            const reply = read(result);
+            if (reply === undefined) reject(new Error('The image decoder returned no pixels.'));
+            else resolve(reply);
+          };
+          active.onmessageerror = () => fail(new Error('The image decoder reply could not be read.'));
           active.onerror = (event) => {
             event.preventDefault();
-            dispose();
-            reject(new Error(event.message || 'The image decoder could not start.'));
+            fail(new Error(event.message || 'The image decoder could not start.'));
           };
-          active.postMessage(request);
+          arm();
+          const bytes = 'bytes' in message ? message.bytes : undefined;
+          const handOver = transferableBytes(bytes);
+          // A view into a larger buffer is not handed over: posting it would copy the whole buffer.
+          if (handOver) active.postMessage(message, [handOver]);
+          else active.postMessage(bytes ? { ...message, bytes: undefined } : message);
         });
       } finally {
+        clearTimeout(watchdog);
         active.onmessage = null;
+        active.onmessageerror = null;
         active.onerror = null;
       }
     },
@@ -62,12 +153,65 @@ export function createImageDecodeSession(): { decode: ImageWorkerDecoder; dispos
   };
 }
 
+function hasSurface(data: object): data is DecodedImagePayload {
+  return 'pixels' in data || 'bitmap' in data;
+}
+
+/** Reuses the decoder for sequential batch reads. A corrupt file leaves it available for the next photo; a dead, silent or garbled worker is replaced on the next decode. */
+export function createImageDecodeSession(): { decode: ImageWorkerDecoder; dispose: () => void } {
+  const exchange = createDecodeExchange();
+  return {
+    async decode(request) {
+      if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+      return exchange.post(request, await sourceMegapixels(request), data => hasSurface(data) ? unpackDecodedImageSurface(data) : undefined);
+    },
+    dispose: exchange.dispose,
+  };
+}
+
+/**
+ * A bitmap made in a worker stops being readable shortly after that worker is terminated (measured
+ * 2026-12-08, Chromium: an upload 300 ms after `terminate()` fails, one in the same task succeeds).
+ * A worker that answered with a bitmap (a HEIC's, or a one-shot decode's) therefore outlives the reply by this
+ * long, so the caller's upload does not race it.
+ */
+export const FOREIGN_BITMAP_WORKER_GRACE_MS = 30_000;
+
+/**
+ * Decodes a HEIC in a worker of its own, ended after the reply so the decoder's memory goes with it.
+ * Null means there is no worker here (a test, or code already running in a worker): decode in place.
+ */
+export async function decodeForeignImageInWorker(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply | null> {
+  const exchange = createDecodeExchange();
+  let reply = null as ForeignImageDecodeReply | null;
+  try {
+    // No header probe reads HEIC, so the byte count sets the stall allowance.
+    reply = await exchange.post(request, request.file.size / ESTIMATED_BYTES_PER_PIXEL / 1e6, (data): ForeignImageDecodeReply | undefined => {
+      return ('png' in data && data.png instanceof File) || (hasSurface(data) && 'foreign' in data) ? data as ForeignImageDecodeReply : undefined;
+    });
+    return reply;
+  } finally {
+    if (reply && 'bitmap' in reply) setTimeout(exchange.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
+    else exchange.dispose();
+  }
+}
+
+function transferableBytes(bytes: Uint8Array | undefined): ArrayBuffer | null {
+  if (!bytes || !(bytes.buffer instanceof ArrayBuffer)) return null;
+  return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : null;
+}
+
 /** A worker owns decode and colour normalization; transferable pixels never visit a main-thread canvas. */
 export async function decodeImageInWorker(request: ImageDecodeRequest): Promise<DecodedImageSurface | null> {
   const session = createImageDecodeSession();
+  let surface = null as DecodedImageSurface | null;
   try {
-    return await session.decode(request);
+    surface = await session.decode(request);
+    return surface;
   } finally {
-    session.dispose();
+    // A reply without `pixels` carries a bitmap made in the worker; it dies with the worker, so the
+    // worker outlives the reply long enough for the caller's upload (same rule as a HEIC bitmap).
+    if (surface && !surface.pixels) setTimeout(session.dispose, FOREIGN_BITMAP_WORKER_GRACE_MS);
+    else session.dispose();
   }
 }

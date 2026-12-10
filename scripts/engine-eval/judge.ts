@@ -237,7 +237,7 @@ export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> 
       if (result.receipt.pid !== null) sentPreservationCrops = evidence.crops;
       if (result.receipt.exitCode === 0 && !result.receipt.failure) return result;
       const refusal = codexProcessRefusalCause(result);
-      if (refusal === 'provider-rate-limited') {
+      if (refusal === 'provider-quota' || refusal === 'provider-rate-limited') {
         if (codexQuota) {
           const detail = result.providerHttpStatus === 402 ? 'codex-cli:judge:402' : 'Codex CLI subscription usage limit reached.';
           throw new GeneralImageModelTurnError('provider-refused', null, detail, refusal);

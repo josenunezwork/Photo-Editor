@@ -133,7 +133,7 @@ describe('Codex CLI routing policy', () => {
     ['reconnecting 403', { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: true }, 'provider-unavailable'],
     ['terminal authorization 403', { serverError: 'responseStreamDisconnected', httpStatus: 403, serverWillRetry: false }, 'provider-auth'],
     ['upstream 503', { serverError: 'serverOverloaded', httpStatus: 503 }, 'provider-unavailable'],
-    ['billing 402', { httpStatus: 402 }, 'provider-rate-limited'],
+    ['billing 402', { httpStatus: 402 }, 'provider-quota'],
   ] as const)('carries the closed app-server refusal cause for %s', async (_label, detail, refusalCause) => {
     vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
     vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue(warmFailure({
@@ -420,8 +420,40 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     const failed = (usageLimited: boolean) => ({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, ...(usageLimited ? { usageLimited: true as const } : {}) });
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(true)).mockResolvedValueOnce(failed(false));
     const provider = backend({ onUnavailable: said });
-    for (const refusalCause of ['provider-rate-limited', 'provider-rate-limited', null]) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause });
+    for (const refusalCause of ['provider-quota', 'provider-quota', null]) await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause });
     expect(said.mock.calls).toEqual([[CODEX_CLI_USAGE_LIMIT]]);
+  });
+  it('reports a used-up quota in status without changing readiness, and clears it after a clean turn', async () => {
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, usageLimited: true as const });
+    const provider = backend();
+    expect(await provider.status(signal())).not.toHaveProperty('providerState');
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-quota' });
+    const limited = await provider.status(signal());
+    expect(limited.providerState?.kind).toBe('quota');
+    expect(limited.providerReady).toBe(true);
+    await provider.propose(request, signal());
+    expect(await provider.status(signal())).not.toHaveProperty('providerState');
+  });
+  it('does not pair an earlier quota with a status made unready by a failed executable check', async () => {
+    vi.mocked(runCodexCliProcess)
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, usageLimited: true as const })
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, pid: null, exitCode: 1, failure: 'spawn-error' } });
+    const provider = backend();
+    await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-quota' });
+    await expect(provider.propose(request, signal())).rejects.toThrow();
+    vi.mocked(verifyCodexExecutable).mockRejectedValueOnce(new Error('profile'));
+    const unready = await provider.status(signal());
+    expect(unready.providerReady).toBe(false);
+    expect(unready).not.toHaveProperty('providerState');
+  });
+  it('reports a permanent halt with no end time', async () => {
+    vi.mocked(verifyCodexExecutable).mockRejectedValueOnce(new CodexCliCleanupUncertainError());
+    const before = Date.now();
+    const status = await backend().status(signal());
+    expect(status.providerReady).toBe(false);
+    expect(status.providerState).toMatchObject({ kind: 'halted' });
+    expect(status.providerState).not.toHaveProperty('until');
+    expect(status.providerState!.since).toBeGreaterThanOrEqual(before);
   });
   it('maps a nonzero exit to a provider refusal', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 } });

@@ -14,17 +14,19 @@
 
 </div>
 
-### See it in two minutes
+### See it in ninety seconds
 
 <a href="./docs/readme/showcase.mp4">
-  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then Make These Consistent reviews eight supplier photos on one white look" width="800" />
+  <img src="./docs/readme/showcase-teaser.gif" alt="Showcase teaser: Ask turns a dark headphones photo into a studio cut-out with a soft shadow, then a split wipe takes eight mismatched supplier photos to one white look" width="800" />
 </a>
 
-**[Watch the full showcase video (2:09, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on one
-messy photo, Make These Consistent on an eight-photo catalogue, and the layered editor. It is a real,
-unstaged recording: the image engine planned with Gemini 4 Hydrogen through the Antigravity CLI (`agy`), and
-waits are sped up as labelled. Every photo was generated for the video with paid image generation, so no real
-products or brands appear.
+**[Watch the full showcase video (1:36, MP4)](./docs/readme/showcase.mp4)**: Ask and the image engine on
+single messy photos, pointing at an object and saying what to change, a suggested look run across an eight-photo catalogue, and the layered editor. It is a
+real, unstaged recording: every result is the app's own output from that take. The image engine planned with
+Gemini 4 Hydrogen through the Antigravity CLI (`agy`). Long waits are shortened and labelled on screen. Every
+photo was generated for the video with paid image generation, so no real products or brands appear.
+
+[Full quality (2880×1800, 60 fps, about 57 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
 algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
@@ -50,6 +52,10 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
+<img src="./docs/readme/clip-recolour.gif" alt="A desk lamp photo with Ask open: one Point click on the lampshade outlines the whole lamp, arm and base included, “make it green” is typed, and the whole lamp turns green. Then one brush stroke along a white sneaker outlines the whole shoe, “make this black” is typed, and the shoe turns black with its mesh and laces still visible" width="800" />
+
+*Point at an object and say the colour: one click selects all of it, base included, and [Ask](./docs/manual/ask.md) recolours it on the device. White objects go dark and keep their texture.*
+
 The feature counts below come from the runtime registries:
 
 - **62 operations** — tone, colour, blur, sharpen, noise, pixel, stylize and distort.
@@ -61,7 +67,12 @@ The feature counts below come from the runtime registries:
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
-**File formats.** Open PNG, JPEG and WebP, plus any other image type your browser can decode.
+<img src="./docs/readme/clip-live-slider.gif" alt="A candle photo in the Pro workspace: the pointer drags the Exposure slider in the Inspector's effect stack up and then down, and the photo brightens and darkens live as it moves" width="720" />
+
+*Exposure is one node in the layer's effect stack: drag it and the photo follows.*
+
+**File formats.** Open PNG, JPEG, WebP and HEIC/HEIF (phone photos, decoded on the device with
+their colour profile), plus any other image type your browser can decode.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
 The native `.gimpshop` format keeps layers, masks, effect stacks, text and colour profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
@@ -75,6 +86,8 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
+No photos to hand? **Try with Sample Photos** draws a small product set on the device so you can
+walk the whole flow first.
 
 - **Import** files or a whole folder into a project without opening a tab for each one.
 - **Cull** in a full-screen view with star ratings, pick and reject flags, and keyboard navigation.
@@ -85,21 +98,23 @@ The app opens on the Project Hub. A project is a named collection of photos stor
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds, ready for Make These Consistent" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds. Above the grid the page suggests a white look tried on three sample photos, before and after, with chips for size, background, room and a soft shadow" width="800" />
 </a>
 
 ### Project methods: one edit for a whole catalogue
 
-<a href="./docs/readme/readme-make-consistent.jpg">
-  <img src="./docs/readme/readme-make-consistent.jpg" alt="Make These Consistent reviewing results: before and after pairs on a white background, a sale sticker removed, with Keep and Hold for each photo" width="800" />
-</a>
-
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-- In a project, **Make These Consistent** lets you choose samples and save a *look*: canvas size,
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look for a project of supplier photos: its Before and After sample pairs fill in on one white background, then a tap on the Soft Shadow chip updates the pairs in place" width="800" />
+
+*A look suggested from three sample photos: tap a change and the sample pairs update before anything runs.*
+
+- In a project, **Looks…** in the header lets you open saved looks or choose samples and save a *look*: canvas size,
   background, margin, shadow and logo handling. Run it on a selection or the whole project, review
-  each result, choose **Keep**, and export the kept photos.
+  each result, choose **Keep**, and export the kept photos. While a look runs, the project page is
+  the progress display: each tile shows whether its photo is waiting, working, ready or needs a
+  check, and one status line above the grid names the next step.
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
   from labelled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
@@ -122,13 +137,9 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 ### Ask and the image engine
 
-<a href="./docs/readme/readme-ask-draft.jpg">
-  <img src="./docs/readme/readme-ask-draft.jpg" alt="Ask beside a product photo after the request “Make it warmer”: an on-device draft on the photo with a strength slider, Hold to See Before, Discard and Keep" width="800" />
-</a>
-
 **Ask** opens beside a photo. Type a request such as "too dark" or "noir with a vignette", or
 pick a suggested starting point. Ask shows a draft on the photo. Adjust it with "more" or "less",
-hold **Before** to compare, then choose **Keep** to apply editable operations at full size as one
+hold **Before** or drag the before-and-after divider on the photo to compare, then choose **Keep** to apply editable operations at full size as one
 undo step. By default Ask works on the device and uses no model provider.
 See [Ask](./docs/manual/ask.md).
 
@@ -141,6 +152,14 @@ npm run engine:doctor   # check what the engine needs
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
+
+<img src="./docs/readme/clip-remove.gif" alt="A green mug on a wooden table with a spoon beside it: one Point click on the spoon outlines the whole spoon, “remove this” is typed and sent, and the engine's result shows the table with the spoon and its shadow gone and the crumbs around it still there" width="800" />
+
+*Click the spoon and type “remove this”: the engine plans the edit, one paid image call (Nano Banana 3) fills the gap, and nothing outside it changes (the 88 s wait is cut).*
+
+<img src="./docs/readme/clip-graphic.gif" alt="An amber candle jar on pink faux fur with Ask open: a logo file is attached in the Ask box, “print this logo on the front of the jar” is typed, the box that sends the logo to the image service is ticked on the Send card and Send is clicked, and the result shows the logo, a ring with a leaf beside the word SPRIG, printed on the front of the glass jar" width="800" />
+
+*Attach a logo, tick it for sending, and ask: one paid image call prints it onto the jar, and the engine checks the print against your graphic before showing it. If the print does not match, you get the on-device placement instead (the 36 s wait is cut).*
 
 The engine only works with the separate `agentic` build. The default and hosted builds cannot
 connect to it. See [General image editing](./docs/manual/general-image-editing.md) and the
@@ -241,9 +260,9 @@ version history or files linked from disk. See
 on your machine. Connecting shares nothing. Before the first request, a card names the model
 service and the spending limit, and lets you choose what to send:
 
-- **Send, and Let It See the Photo** sends your words, metadata and photo previews to the named
-  model provider.
-- **Send without the preview** sends your words and metadata only.
+- **Send with photo** sends your words, metadata and photo previews to the named model provider.
+- **Send only words to the planner** sends the planner your words and metadata only; an image service
+  that is on still receives the photo.
 - When paid image editing is on, the named image service may receive the whole photo or a crop.
   This starts enabled when a service is available, with a $2.00 starting allowance. You can turn
   it off in the request setup or in **Preferences**.

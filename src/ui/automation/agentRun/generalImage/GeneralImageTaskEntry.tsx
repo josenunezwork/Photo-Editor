@@ -41,8 +41,11 @@ type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; c
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
 export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
-  /** A follow-up from Ask reuses the kept task only while its History command still owns the photo. */
-  continueRequest?: Readonly<{ id: number; goal: string }> | null;
+  /**
+   * A follow-up from Ask reuses the kept task only while its History command still owns the photo. `send: false` only
+   * fills in the direction, as without a remembered setup (a held continuation the person opened).
+   */
+  continueRequest?: Readonly<{ id: number; goal: string; send?: false }> | null;
   /** Ask's thread already answered a typed Undo of this Keep, so a second "Undone." line here would repeat it. */
   undoAnswered?: boolean;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
@@ -148,14 +151,24 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     if (completion?.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame
       && Host !== null && !opening.current && !scopeChanged && keptUndo.available
       && !needsReconnect && !generalImageConnection.get().needsReconnect) {
-      setContinueGoal({ ...continueRequest, send: setup !== null });
+      setContinueGoal({ id: continueRequest.id, goal: continueRequest.goal, send: continueRequest.send !== false && setup !== null });
       setHostVisible(true);
       onOpenChange?.(true);
-    } else openFreshRequest(`continue-${continueRequest.id}`, continueRequest.goal);
+    } else openFreshRequest(`continue-${continueRequest.id}`, continueRequest.goal, false, continueRequest.send === false);
   // A request id owns one gesture; eligibility is read when that request arrives.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [continueRequest]);
-  function openFreshRequest(key: string, goal: string, replace = false) {
+  useEffect(() => {
+    // A goal parked for reconnect opens its Send review once the pairing returns by any path (setup, another
+    // surface), not only through this entry's Reconnect button; otherwise the words wait behind a retry that has
+    // nothing left to do. The button's own callback serves the goal while `reconnecting` is true.
+    if (pendingConnectionGoal === null || reconnecting || connection.phase !== 'connected' || connection.needsReconnect === true) return;
+    setPendingConnectionGoal(null);
+    open({ key: 'reconnected', goal: pendingConnectionGoal, express: false, confirm: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `open` reads only refs and setters.
+  }, [pendingConnectionGoal, reconnecting, connection.phase, connection.needsReconnect]);
+  /** `review`: open the Send review even with a remembered setup (a request that must not send on its own). */
+  function openFreshRequest(key: string, goal: string, replace = false, review = false) {
     if (generalImageConnection.get().needsReconnect) {
       if (replace) {
         setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null);
@@ -166,7 +179,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     }
     const remembered = generalImageSessionSetup.get() !== null;
     const offered = generalImageSessionSetup.getOffer() !== null;
-    open({ key, goal, express: remembered, confirm: !remembered && offered }, !remembered && !offered, replace);
+    open({ key, goal, express: remembered && !review, confirm: review ? remembered || offered : !remembered && offered }, !remembered && !offered, replace);
   }
   function open(next: TaskRequest | null = null, address = false, replace = false) {
     if (opening.current || !replace && Host && hostVisible && !scopeChanged) return;

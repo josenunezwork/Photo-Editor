@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, rm, unlink } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import { composePaidCarrierResult } from '../generalImageWorker/composePaidCarri
 import { createGeminiFrameMapping, cropGeminiFocusWindow, type GeminiFocusWindow } from '../generalImageWorker/geminiFrameMapping';
 import { paidCarrierDiagnostics, withPaidResponseArchive } from '../generalImageWorker/paidResponseArchive';
 import { findPaidCarrierCassettes, loadPaidCarrierCassette, replayPaidCarrierCassette } from './paidCarrierCassette';
-import { main } from './replayPaidCarrierCassette';
+import { main } from './replayPaidCarrierCassetteCore';
 
 // Synthetic only: a textured surface with a dark mark (the removal target) and, outside the mask, a light "bowl".
 // A fake paid service composes exactly like the Gemini adapter (same plane names and check record), wrapped in the real
@@ -166,3 +167,38 @@ it('the CLI replays an archive root and refuses held-out paths', async () => {
   expect(log.mock.calls.map(args => String(args[0])).join('\n')).toMatch(/full recorded=accepted replay=accepted verdict-same checkDeltas=0 pixelsChanged=0/);
   await expect(main([join(root, 'heldout')])).rejects.toThrow('held-out');
 });
+
+/** Runs a script under plain `vite-node <file>`, the way `npx vite-node` does. */
+function viteNode(script: string, args: readonly string[] = []) {
+  return spawnSync(process.execPath, [join(process.cwd(), 'node_modules/vite-node/vite-node.mjs'), script, ...args], {
+    cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH, HOME: process.env.HOME },
+  });
+}
+
+const CLI_ENTRY = 'scripts/engine-eval/replayPaidCarrierCassette.ts';
+
+it('the documented replay command prints its usage with no arguments and fails on a missing call directory', () => {
+  const usage = viteNode(CLI_ENTRY);
+  expect(usage.stderr).toContain('Usage: replayPaidCarrierCassette.ts');
+  expect(usage.status).toBe(2);
+  expect(viteNode(CLI_ENTRY, ['--fail-on-change', '/nonexistent/calls']).status).not.toBe(0);
+}, 240_000);
+
+it('importing the replay module never runs main(), whatever the command line names', async () => {
+  // vite-node only loads files under the project root; .tmp/ is the ignored scratch folder.
+  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
+  try {
+    const module = join(process.cwd(), 'scripts/engine-eval/replayPaidCarrierCassetteCore.ts');
+    const importer = join(dir, 'importer.ts');
+    await writeFile(importer, `import { main } from '${module}';\nconsole.log(\`imported \${typeof main}\`);\n`);
+    for (const args of [[], [module], ['--fail-on-change', '/nonexistent/calls']]) {
+      const imported = viteNode(relative(process.cwd(), importer), args);
+      expect(imported.stdout.trim()).toBe('imported function');
+      expect(imported.stderr).not.toContain('Usage:');
+      expect(imported.status).toBe(0);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 240_000);

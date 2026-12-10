@@ -126,6 +126,7 @@ export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: F
     },
     ignoredSelection: null,
   };
+  rememberMarkedAskArea();
   emit();
 }
 
@@ -151,6 +152,65 @@ export function clearAskMarkedArea(
     pendingRequest: null,
   };
   emit();
+}
+
+/**
+ * After a Keep, moves an Ask-marked area from the photo it was marked on to the kept photo, so the next request
+ * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`, or the
+ * Keep changed the photo's size, because the mask no longer lines up with the pixels.
+ */
+export function rebindAskMarkedAreaAfterKeep(
+  before: Pick<Document, 'id' | 'revision'> | null,
+  kept: Pick<Document, 'id' | 'revision' | 'width' | 'height'> | null,
+): void {
+  const entry = state.entry;
+  if (
+    entry === null
+    || before === null
+    || kept === null
+    || entry.documentId !== before.id
+    || entry.revision !== before.revision
+    || kept.id !== entry.documentId
+    || kept.width !== entry.width
+    || kept.height !== entry.height
+  ) {
+    clearAskMarkedArea();
+    return;
+  }
+  state = {
+    ...state,
+    entry: { ...entry, revision: kept.revision },
+    toolMode: 'idle',
+    finding: false,
+    pendingRequest: null,
+  };
+  emit();
+}
+
+/**
+ * After an Undo of a Keep, moves the Ask-marked area back onto the restored photo, but only when it is still the
+ * very mask that Keep used (`mask` by identity): a mark cleared or redrawn since says the person moved on. True when
+ * the area now resolves on `restored`.
+ */
+export function rebindAskMarkedAreaAfterUndo(
+  mask: Float32Array,
+  restored: Pick<Document, 'id' | 'revision' | 'width' | 'height'>,
+): boolean {
+  const entry = state.entry;
+  if (
+    entry === null
+    || entry.featheredMask !== mask
+    || entry.documentId !== restored.id
+    || entry.width !== restored.width
+    || entry.height !== restored.height
+  ) {
+    return false;
+  }
+  if (entry.revision !== restored.revision) {
+    state = { ...state, entry: { ...entry, revision: restored.revision } };
+    emit();
+  }
+  return true;
 }
 
 export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
@@ -262,6 +322,7 @@ export function setAskAreaFinding(finding: boolean): void {
 
 export function resetAskAreaState(): void {
   engineOverlayHolders = 0;
+  setAskAreaSurfaceFocused(false);
   state = {
     entry: null,
     ignoredSelection: null,
@@ -380,13 +441,57 @@ export function selectionWashMask(
   return wash;
 }
 
+const MARKED_ONCE_KEY = 'gimpshop.askArea.markedOnce';
+let markedOnceThisSession = false;
+
+/** True once the person has marked an area (remembered on this device, or for the session when storage is unavailable). */
+export function hasMarkedAskAreaBefore(): boolean {
+  if (markedOnceThisSession) return true;
+  try {
+    return globalThis.localStorage?.getItem(MARKED_ONCE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberMarkedAskArea(): void {
+  markedOnceThisSession = true;
+  try {
+    globalThis.localStorage?.setItem(MARKED_ONCE_KEY, '1');
+  } catch {
+    // Session-only is the fallback.
+  }
+}
+
+/** Test seam: forgets that an area was ever marked. */
+export function resetMarkedAskAreaMemory(): void {
+  markedOnceThisSession = false;
+  try {
+    globalThis.localStorage?.removeItem(MARKED_ONCE_KEY);
+  } catch {
+    // Nothing stored.
+  }
+}
+
+/** True when a mark exists for this photo but no longer lines up because the photo's size changed. */
+export function askAreaClearedBySize(
+  document: Pick<Document, 'id' | 'width' | 'height'> | null,
+  rawState: InternalAskAreaState = state,
+): boolean {
+  const entry = rawState.entry;
+  return document !== null
+    && entry !== null
+    && entry.documentId === document.id
+    && (entry.width !== document.width || entry.height !== document.height);
+}
+
 export function isAskMarkedArea(area: ActiveAskArea): boolean {
   return area.source === 'ask';
 }
 
 /**
  * Resolves the live area for Ask and the image engine: an explicit Ask-marked area for the open
- * document revision wins first, followed by a partial editor selection that was not detached.
+ * document (any revision of the same size) wins first, followed by a partial editor selection that was not detached.
  */
 export function resolveActiveAskArea(
   document: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'selection'> | null,
@@ -404,7 +509,6 @@ export function resolveActiveAskArea(
   if (
     entry !== null
     && entry.documentId === document.id
-    && entry.revision === document.revision
     && entry.width === document.width
     && entry.height === document.height
   ) {
@@ -447,4 +551,23 @@ export function useActiveAskArea(
     { toolMode: raw.toolMode, finding: raw.finding, pendingRequest: raw.pendingRequest },
     Object.getOwnPropertyDescriptors(resolved),
   ) as AskAreaSnapshot;
+}
+
+let surfaceFocused = false;
+const surfaceFocusListeners = new Set<() => void>();
+
+/** The marking surface on the photo took or lost keyboard focus; the composer then says the keyboard sentence. */
+export function setAskAreaSurfaceFocused(focused: boolean): void {
+  if (surfaceFocused === focused) return;
+  surfaceFocused = focused;
+  for (const listener of [...surfaceFocusListeners]) listener();
+}
+
+function subscribeSurfaceFocus(listener: () => void): () => void {
+  surfaceFocusListeners.add(listener);
+  return () => surfaceFocusListeners.delete(listener);
+}
+
+export function useAskAreaSurfaceFocused(): boolean {
+  return useSyncExternalStore(subscribeSurfaceFocus, () => surfaceFocused, () => false);
 }
