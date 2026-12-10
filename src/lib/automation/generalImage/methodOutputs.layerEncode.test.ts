@@ -122,7 +122,7 @@ require('node:module').syncBuiltinESMExports();
     };
     clean();
     try {
-      const run = spawnSync('npx', ['vite-node', 'scripts/bench/methodOutputs/measure.ts', 'review3-crash'], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${preload}`.trim() } });
+      const run = spawnSync('npx', ['vite-node', 'scripts/bench/methodOutputs/measure.ts', 'review3-crash'], { encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${preload}"`.trim() } });
       expect(run.status).toBe(9);
       expect(existsSync(record)).toBe(false);
     } finally { clean(); rmSync(preload, { force: true }); }
