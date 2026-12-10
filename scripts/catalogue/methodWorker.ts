@@ -13,10 +13,12 @@ import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTyp
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
-import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
+import {
+  decodeSourceSrgbCached, decodedSourceCacheForkEnv, openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError,
+  type CatalogueSubjectSupport,
+} from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { decodeSourceSrgbCached, decodedSourceCacheForkEnv } from './decodedSourceCache';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';

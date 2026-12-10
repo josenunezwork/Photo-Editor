@@ -7,7 +7,7 @@ import {
 import { APPROVED_MARGIN_MARK_RULES } from '@/lib/marketplace/brandMarks';
 import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { decodeSourceSrgbCached } from './decodedSourceCache';
+import { decodeSourceSrgbCached } from './localMethod';
 import { runOrderedMethodBatch } from './methodBatch';
 import { readRegularMethodFile } from './methodFileIO';
 

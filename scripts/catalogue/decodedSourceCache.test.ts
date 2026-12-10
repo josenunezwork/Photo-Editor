@@ -8,7 +8,7 @@ import * as decode from '../marketplaceBatch/decode';
 import {
   createDecodedSourceCache, decodedSourceKey, decodeSourceSrgbCached, joinDecodedSourceCache, sweepDeadDecodedSourceCaches,
   type DecodedSourceCache,
-} from './decodedSourceCache';
+} from './localMethod';
 
 function exifSegment(orientation: number): Buffer {
   const tiff = Buffer.alloc(26);
