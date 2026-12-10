@@ -30,6 +30,7 @@ import {
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
@@ -322,12 +323,13 @@ export function GeneralImageCanvasProgress({
         <img alt={COPY.partialAlt} src={partialUrl} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ opacity: partialOpacity, transition: reducedMotion ? 'none' : 'opacity 300ms cubic-bezier(0.2, 0, 0, 1)' }} />
       </div>
     </div> : null}
-    {/* One moving thing on the photo: light outside the frame Ask is working in. No colour is laid over the photo. */}
-    {showWait ? <div data-general-image-photo-energy={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} className="absolute" style={photoFrame}>
+    {/* One moving thing on the photo: light outside the frame Ask is working in. No colour is laid over the photo.
+        Mounted at rest too, so the light fades when work ends instead of vanishing with its frame. */}
+    <div data-general-image-photo-energy={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} className="absolute" style={photoFrame}>
       {/* A marked shape gets the light on its own outline; without one the light takes the area's frame or the photo's edge. */}
-      <EnergyEdge view={askEnergyForPhotoStep(photoStep)} tints={energyTones} on={(maskValid && shapeOutline) || (areaPreview.areaEdit && areaPreview.frameStyle) ? 'area' : 'photo'}
+      <EnergyEdge view={showWait ? askEnergyForPhotoStep(photoStep) : ENERGY_REST} tints={energyTones} on={(maskValid && shapeOutline) || (areaPreview.areaEdit && areaPreview.frameStyle) ? 'area' : 'photo'}
         outline={maskValid ? shapeOutline : null} style={areaPreview.areaEdit && areaPreview.frameStyle ? { inset: 'auto', ...areaPreview.frameStyle } : undefined} />
-    </div> : null}
+    </div>
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute rounded-sm border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.65)] animate-fade-in motion-reduce:animate-none" style={region.frame}>
@@ -1008,7 +1010,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
         before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
-      {showKeepProgress ? <EnergyEdge view={askEnergyForKeep(true, keepProgress)} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} /> : null}
+      <EnergyEdge view={askEnergyForKeep(showKeepProgress, keepProgress)} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} />
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
         role="img"
