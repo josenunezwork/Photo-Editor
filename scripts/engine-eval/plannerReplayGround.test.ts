@@ -6,7 +6,7 @@ import {
   type Sam31Request, type Sam31Response,
 } from '@/lib/segmentation/sam31Protocol';
 import { SceneSamMemo } from '../generalImageWorker/sceneModelWorkerAdapter';
-import { classifyPair, countOn, groundReply, maskIoU, pairRepeats, summarize, type RoleMask } from './plannerReplayGround';
+import { classifyPair, countOn, groundReply, maskIoU, pairRepeats, selectReplyLines, summarize, type RoleMask } from './plannerReplayGround';
 
 const mask = (length: number, on: readonly number[]) => {
   const out = new Uint8Array(length);
@@ -116,5 +116,18 @@ describe('groundReply (engine find path over a fake SAM)', () => {
     ], pairs }], { hits: 0, misses: 2, passedThrough: 0, samSeconds: [1, 3] });
     expect([summary.findQueries, summary.zeroMask, summary.zeroMaskRate, summary.pairs.nounsDisagree.different, summary.sam.secondsMedian])
       .toEqual([2, 1, 0.5, 1, 2]);
+  });
+});
+
+describe('selectReplyLines', () => {
+  const line = (arm: string | undefined, repeat: number, outcome = 'admitted', captureId = 'cap-a') => ({ arm, repeat, outcome, captureId });
+  it('keeps one arm of a two-arm replay and refuses to guess between arms', () => {
+    const lines = [line('A', 1), line('B', 1), line('A', 2), line('B', 2, 'rejected'), line('A', 3, 'admitted', 'cap-b')];
+    expect(selectReplyLines(lines, 'A', null).map(entry => entry.repeat)).toEqual([1, 2, 3]);
+    expect(selectReplyLines(lines, 'B', null).map(entry => entry.repeat)).toEqual([1]);
+    expect(selectReplyLines(lines, 'A', new Set(['cap-b'])).map(entry => entry.repeat)).toEqual([3]);
+    expect(() => selectReplyLines(lines, undefined, null)).toThrow(/--arm/u);
+    expect(selectReplyLines([line('A', 1), line('A', 2)], undefined, null)).toHaveLength(2);
+    expect(selectReplyLines([line(undefined, 1)], undefined, null)).toHaveLength(1);
   });
 });

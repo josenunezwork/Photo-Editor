@@ -52,9 +52,11 @@ import {
   isUntouchedImportSnapshot,
   normalizeExactFileName,
   proveDuplicateStoredCopy,
+  reconcileHandleLayerCount,
   reconcileSidewaysRecord,
   SOURCE_BYTE_HASH_PATTERN,
   type ExistingPhotoCandidateIndex,
+  type HandleLayerCountFix,
   type SidewaysRecordFix,
 } from './bulkIngestDuplicates';
 import {
@@ -120,6 +122,8 @@ export interface IngestDeps {
   readConcurrency?: number;
   /** Sets upright a record proven a duplicate but stored sideways; defaults to {@link reconcileSidewaysRecord}. */
   reconcileSidewaysRecord?: (projectId: string, fix: SidewaysRecordFix, thumbnail: string | null) => Promise<void>;
+  /** Records the real layer count on a linked layered-TIFF row proven a duplicate; defaults to {@link reconcileHandleLayerCount}. */
+  reconcileHandleLayerCount?: (projectId: string, fix: HandleLayerCountFix) => Promise<void>;
 }
 
 /**
@@ -142,8 +146,11 @@ export function ingestReadConcurrency(): number {
 export const INGEST_WRITE_BATCH = 25;
 
 export interface IngestOptions {
-  /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
-  onProgress?: (done: number, total: number) => void;
+  /**
+   * Fired after each file (added or skipped) so the caller can drive a progress bar. `added` is false
+   * when that file (the `done`-th, in input order) was skipped or was already in the project.
+   */
+  onProgress?: (done: number, total: number, added: boolean) => void;
   /** Aborts the batch at the next file boundary, so nothing is left half-written. */
   signal?: AbortSignal;
   /**
@@ -232,6 +239,14 @@ export async function ingestFilesToProject(
       recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   };
+  // Likewise: a failed count update leaves the row as it was, and the file is still already in the project.
+  const setLayerCount = async (fix: HandleLayerCountFix): Promise<void> => {
+    try {
+      await (deps.reconcileHandleLayerCount ?? reconcileHandleLayerCount)(projectId, fix);
+    } catch (error) {
+      recordDiagnostic({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
   let added = 0;
   let alreadyInProject = 0;
   let stopped = false;
@@ -313,7 +328,7 @@ export async function ingestFilesToProject(
   const pool = createOrderedReadPool<IngestOutcome>(
     total,
     poolSize,
-    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope, setUpright),
+    (index, lane) => ingestOne(sources[index]!, existingIndex, readCurrentDocuments, sessions[lane]!.decode, hashScope, setUpright, setLayerCount),
     () => opts.signal?.aborted === true,
   );
   let consumed = 0;
@@ -333,6 +348,7 @@ export async function ingestFilesToProject(
         break;
       }
 
+      let kept = false;
       if ('error' in settled) {
         const full = await storageFullSentence(settled.error, deps, source.file.size);
         if (full) {
@@ -349,21 +365,23 @@ export async function ingestFilesToProject(
           alreadyInProject += 1;
         } else {
           // A later file can finish reading before an earlier one. Rows are stored in input order, so
-          // a date stamped by this batch never precedes the row before it; a date the source carries
-          // (a project archive's) is kept as it is.
+          // a date stamped by this batch always follows the row before it, even within one millisecond,
+          // and "newest first" is exactly the reverse of input order; a date the source carries (a
+          // project archive's) is kept as it is.
           let ref = outcome.ref;
           if (source.addedAt === undefined) {
-            if (ref.addedAt < lastStampedAt) ref = { ...ref, addedAt: lastStampedAt };
+            if (ref.addedAt <= lastStampedAt) ref = { ...ref, addedAt: lastStampedAt + 1 };
             lastStampedAt = ref.addedAt;
           }
           pending.push({ name: source.file.name, ref, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) });
+          kept = true;
         }
       }
 
       if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
       pool.release(consumed);
       const done = consumed;
-      notifyCaller(() => opts.onProgress?.(done, total));
+      notifyCaller(() => opts.onProgress?.(done, total, kept));
       if (storageFull) break;
     }
   } finally {
@@ -414,6 +432,7 @@ async function ingestOne(
   decodeWorker: ImageWorkerDecoder,
   hashScope: ProjectSnapshotHashScope,
   setUpright: (fix: SidewaysRecordFix) => Promise<void>,
+  setLayerCount: (fix: HandleLayerCountFix) => Promise<void>,
 ): Promise<IngestOutcome> {
   const kind = classifyFileName(source.file.name);
 
@@ -429,6 +448,7 @@ async function ingestOne(
       const verdict = await proveDuplicateStoredCopy(source, kind, sourceByteHash, candidates, readCurrentDocuments, decodeWorker);
       if (verdict.duplicate) {
         if (verdict.sidewaysRecord) await setUpright(verdict.sidewaysRecord);
+        if (verdict.layerCountFix) await setLayerCount(verdict.layerCountFix);
         return { alreadyInProject: true };
       }
       predecodedMeta = verdict.decodedMeta;

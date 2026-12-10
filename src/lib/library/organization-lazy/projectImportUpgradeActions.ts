@@ -500,6 +500,11 @@ export async function replaceProjectImportUpgrades(
                 },
                 storageBytes: savedPrior.receipt.estimatedBytes,
                 revisionAtAdd: savedPrior.revision,
+                // The archived head is the snapshot just saved, so it records that snapshot's layers. A
+                // linked layered TIFF added before its layers were read kept a count of 1 on its row.
+                layerCount: Number.isInteger(savedPrior.layerCount) && savedPrior.layerCount >= 1
+                  ? savedPrior.layerCount
+                  : liveExisting.layerCount,
                 ...(priorSourceByteHash !== undefined ? { sourceByteHash: priorSourceByteHash } : {}),
               };
               baseProject = {

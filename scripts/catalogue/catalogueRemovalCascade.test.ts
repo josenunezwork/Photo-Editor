@@ -12,13 +12,14 @@ import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import type { SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
-import { removeCatalogueClassCascade, routeCatalogueRemoval } from './catalogueRemovalCascade';
+import { collectCatalogueBatch, removeCatalogueClassCascade, routeCatalogueRemoval } from './catalogueRemovalCascade';
 import * as maskIO from './cohortMaskIO';
 import * as engine from './cohortMaskEngine';
 import * as spend from './generatedCleanPlateSpend';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
 import * as plate from './generatedCleanPlate';
 import * as batchService from '../generalImageWorker/geminiBatchImageService';
+import * as throughInk from './throughInkPrint';
 
 const execute = promisify(execFile);
 const pixel: Raster = { width: 1, height: 1, data: Uint8Array.of(10, 20, 30, 255) };
@@ -135,7 +136,8 @@ it('reaches the native catalogue runner with registered cases and preserves all 
   }
 }, 75_000);
 
-async function routesFixture() {
+/** `opaqueSource` drops the one translucent source pixel, so the photo can take the Nano Banana 3 hard-mask crop. */
+async function routesFixture(opaqueSource = false) {
   await mkdir('.tmp', { recursive: true });
   const base = await mkdtemp(join(process.cwd(), '.tmp', 'class-cascade-routes-'));
   const input = join(base, 'input'), out = join(base, 'out'), census = join(base, 'census.json');
@@ -167,7 +169,7 @@ async function routesFixture() {
       const printed = x >= 55 && x < 113 && y >= 38 && y < 83;
       const knownOpaquePlate = cohort === 'opaque' && x >= 74 && x < 88 && y >= 54 && y < 65;
       const protectedPixel = (x === 63 && y === 47) || knownOpaquePlate;
-      const translucentPixel = x === 64 && y === 47;
+      const translucentPixel = !opaqueSource && x === 64 && y === 47;
       const touchingColour = x >= 121 && x < 126 && y >= 38 && y < 50;
       const alpha = translucentPixel ? 113 : 255;
       const original = [...(printed || touchingColour ? pigment : [153, 153, 153]), alpha];
@@ -271,6 +273,11 @@ it('holds an opaque plate, publishes a native sibling and sends only the remaini
     expect(run.mock.calls.map(([row]) => row.id)).toEqual([localFailure]);
     expect(reserve.mock.calls.map(([id]) => id)).toEqual([localFailure]);
     expect(send).toHaveBeenCalledOnce();
+    // This photo has a translucent pixel beside the mark, so no opaque hard-mask crop exists: the earlier envelope is sent.
+    expect(send.mock.calls[0]![0]).toMatchObject({ model: 'gemini-nano-banana-2.1', imageSize: '1K' });
+    expect(send.mock.calls[0]![0].hardMask).toBeUndefined();
+    expect(report.rows[2].routing.attempts['clean-plate'].plate).toMatchObject({ route: 'envelope', model: 'gemini-nano-banana-2.1',
+      envelopeReason: 'no-hard-mask-window' });
     expect(close).toHaveBeenCalledOnce();
     expect(finish).toHaveBeenCalledOnce();
     const checked = await finish.mock.results[0]!.value;
@@ -320,8 +327,8 @@ const batchRunner = (state: 'succeeded' | 'failed' | 'empty-first') => ({ run: v
   }) };
 }) });
 
-async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, paidBatch = true) {
-  const fixture = await routesFixture();
+async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, paidBatch = true, opaqueSource = false) {
+  const fixture = await routesFixture(opaqueSource);
   const { base, input, out, census, send, reserve, finish } = fixture;
   const ensure = vi.spyOn(batchService, 'createAiKeysBatchRunner');
   try {
@@ -333,12 +340,51 @@ async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, pai
     const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
     const calls = { send: send.mock.calls.length, reserve: reserve.mock.calls.length, runner: runner?.run.mock.calls.length ?? 0,
       defaultRunner: ensure.mock.calls.length, finish: finish.mock.calls.length };
-    return { summary, report, route, calls, out, requests: await readFile(join(out, 'batch-requests.jsonl'), 'utf8').catch(() => '') };
+    return { summary, report, route, calls, out, sent: send.mock.calls.map(([payload]) => payload), requests: await readFile(join(out, 'batch-requests.jsonl'), 'utf8').catch(() => '') };
   } finally {
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
 }
+
+it('refuses every stage\'s draft that changed the product print seen through the ink, and publishes nothing', async () => {
+  const { base, input, out, census, run, send, sibling, localFailure } = await routesFixture();
+  // Any non-null read stands for print found under the ink; every check says it changed. Reverting a stage's guard
+  // lets that stage's draft through unchanged, which this test sees.
+  const read = vi.spyOn(throughInk, 'readThroughInkPrint').mockImplementation(() => ({ printPixels: 64 }) as throughInk.ThroughInkPrint);
+  const check = vi.spyOn(throughInk, 'checkThroughInkPrint').mockReturnValue({ printPixels: 64, keptPixels: 0, keptShare: 0,
+    besidePrintPixels: 0, keptBesideShare: 1, unreadable: false, largestLoss: 64, addedEdgePixels: 0, addedInkUnder: 0,
+    addedInkBeside: 0, kept: false });
+  run.mockImplementation(async () => ({ result: { width: 1, height: 1, data: new Uint8Array(4) },
+    stats: { hardChecks: true, shopReady: { native: { final: { shopReady: true, gates: { scopeAndAlpha: true } } },
+      preview: { final: { shopReady: true, gates: { scopeAndAlpha: true } } } } } }) as never);
+  try {
+    await mkdir(input);
+    await writeFile(census, '[]');
+    await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test', '0.50');
+    const report = JSON.parse(await readFile(join(out, 'cohort-removal.json'), 'utf8'));
+    const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
+    // The refused sibling falls through to the local and paid stages, so both photos send one plate.
+    expect(send).toHaveBeenCalledTimes(2);
+    const refused = { accepted: false, reason: 'product-print-changed' };
+    expect(route.cases[sibling!].attempts).toMatchObject({ sibling: refused, cohort: refused, 'clean-plate': refused });
+    expect(route.cases[localFailure!].attempts).toMatchObject({ cohort: refused, 'clean-plate': refused });
+    expect(route.cases[localFailure!]).toMatchObject({ status: 'review', reason: 'product-print-changed' });
+    expect(check).toHaveBeenCalledTimes(5);
+    for (const row of report.rows) {
+      expect(row.approvedForRelease).toBe(false);
+      expect(await readFile(join(out, row.output))).toEqual(await readFile(join(input, row.path)));
+    }
+    // Only the ink (packed 255) is read through, never the shadow band (packed 128) beside it.
+    for (const [, footprint] of read.mock.calls) {
+      expect(footprint.every(value => value === 0 || value === 1)).toBe(true);
+      expect(footprint.reduce((sum, value) => sum + value, 0)).toBe(58 * 45);
+    }
+  } finally {
+    vi.restoreAllMocks();
+    await rm(base, { recursive: true, force: true });
+  }
+}, 75_000);
 
 it('batches the paid clean plate: one job, half-rate settlement from usage, result composed by the unchanged path, no synchronous call', async () => {
   const runner = batchRunner('succeeded');
@@ -352,6 +398,71 @@ it('batches the paid clean plate: one job, half-rate settlement from usage, resu
   expect(route.cases['v2-catalogue-mask-0002'].candidateSha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(route.paidBatch).toMatchObject({ state: 'succeeded', jobName: 'batches/test' });
   expect(requests.split('\n').filter(Boolean)).toHaveLength(1);
+  // The translucent pixel keeps this photo on the envelope; the reason survives the replan that composes the reply.
+  expect(requests.includes('imageMetadata')).toBe(false);
+  expect(report.rows[2].routing.attempts['clean-plate'].plate).toMatchObject({ route: 'envelope', envelopeReason: 'no-hard-mask-window' });
+}, 75_000);
+
+it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a batch, and composes the native reply', async () => {
+  const sync = await batchRun(batchRunner('succeeded'), '0.50', false, true);
+  expect(sync.calls).toMatchObject({ send: 1, runner: 0, finish: 1 });
+  expect(sync.sent[0]).toMatchObject({ model: 'gemini-nano-banana-3', hardMask: true, imageSize: '1K' });
+  expect(Math.min(sync.sent[0]!.carrierWidth, sync.sent[0]!.carrierHeight)).toBeGreaterThanOrEqual(512);
+  const plate = sync.report.rows[2].routing.attempts['clean-plate'].plate;
+  expect(plate).toMatchObject({ route: 'hard-mask', model: 'gemini-nano-banana-3', sent: { width: sync.sent[0]!.carrierWidth, height: sync.sent[0]!.carrierHeight } });
+  expect(sync.report.rows[2].routing.attempts['clean-plate'].evidence.finish).toMatchObject({ gridsFinished: 2 });
+
+  const inner = batchRunner('succeeded');
+  const models: string[] = [];
+  const runner = { run: vi.fn(async (spec: batchService.BatchJobSpec) => { models.push(spec.model); return inner.run(spec); }) };
+  const batch = await batchRun(runner, '0.50', true, true);
+  expect(batch.calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 1 });
+  expect(models).toEqual(['gemini-nano-banana-3']);
+  // The batch carries the tagged base and mask and no output cap; the reply is composed on the same native crop.
+  expect(batch.requests.includes('"imageMetadata":{"referenceType":"BASE_IMAGE"}')).toBe(true);
+  expect(batch.requests.includes('"imageMetadata":{"referenceType":"MASK"}')).toBe(true);
+  expect(batch.requests.includes('maxOutputTokens')).toBe(false);
+  expect(batch.report.rows[2].routing.attempts['clean-plate']).toMatchObject({ plate: { route: 'hard-mask', sent: plate.sent },
+    evidence: { spend: { jobName: 'batches/test' }, finish: { gridsFinished: 2 } } });
+}, 120_000);
+
+it.each([false, true])('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved (saved request deleted: %s)', async requestsDeleted => {
+  // An opaque photo: today's planner would choose the hard mask, so only the saved request says it was an envelope.
+  const { base, input, out, census } = await routesFixture(true);
+  try {
+    await mkdir(input);
+    await writeFile(census, '[]');
+    const models: string[] = [];
+    const pending = { run: vi.fn(async (spec: batchService.BatchJobSpec, hooks?: batchService.BatchJobHooks): Promise<batchService.BatchJobOutcome> => {
+      models.push(spec.model);
+      await hooks?.onJob('batches/pending');
+      return { state: 'timeout', jobName: 'batches/pending', latencyMs: 1 };
+    }) };
+    const summary = await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test', '0.50',
+      { paidBatch: true, batchRunner: pending, cleanPlateRoute: 'envelope' });
+    expect(summary).toMatchObject({ pendingBatchJob: 'batches/pending' });
+    const requests = await readFile(join(out, 'batch-requests.jsonl'), 'utf8');
+    expect(requests.includes('imageMetadata')).toBe(false);
+    expect(requests.includes('"maxOutputTokens":3072')).toBe(true);
+    expect(models).toEqual(['gemini-nano-banana-2.1']);
+    // Collected with no route option: the saved request, not today's default, decides how the reply is registered.
+    // With that file gone, the reservation in the ledger does: the paid reply is still composed, never dropped.
+    if (requestsDeleted) await rm(join(out, 'batch-requests.jsonl'));
+    const finished = { run: vi.fn(async (spec: batchService.BatchJobSpec): Promise<batchService.BatchJobOutcome> => ({
+      state: 'succeeded', jobName: spec.existingJobName, latencyMs: 2, results: requests.split('\n').filter(Boolean).map(line => {
+        const row = JSON.parse(line);
+        const source = row.request.contents[0].parts.find((part: { inlineData?: unknown }) => part.inlineData).inlineData;
+        return { key: row.key, response: { candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: source }] } }], usageMetadata: batchUsage } };
+      }) })) };
+    const collected = await collectCatalogueBatch(input, out, 'all-pending', { batchRunner: finished });
+    expect(collected).toMatchObject({ collected: 1, stillPending: 0, spend: { settledMicros: 42_908, openReservedMicros: 0 } });
+    const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
+    expect(route.cases['v2-catalogue-mask-0002'].attempts['clean-plate']).toMatchObject({
+      plate: { route: 'envelope', model: 'gemini-nano-banana-2.1', envelopeReason: 'forced' }, evidence: { finish: { gridsFinished: 2 } } });
+  } finally {
+    vi.restoreAllMocks();
+    await rm(base, { recursive: true, force: true });
+  }
 }, 75_000);
 
 it('keeps the on-device result and pays nothing when the batch job fails, never calling the provider synchronously', async () => {

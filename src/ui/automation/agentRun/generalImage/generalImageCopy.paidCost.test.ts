@@ -7,8 +7,16 @@ import {
   generalImageQuestionTimeLeft,
   generalImageServiceHoldCopy,
   generalImageStopNotice,
+  GENERAL_IMAGE_COPY,
 } from './generalImageCopy';
 import { formatSendCardPaidHoldDisclosure, pendingPaidActionSummary } from './generalImagePaidDisclosure';
+
+describe('follow-up hold line', () => {
+  it('joins a capitalised summary in lowercase after the middle dot', () => {
+    expect(GENERAL_IMAGE_COPY.possibleFollowupHold('Never more than $1.50')).toBe('If the image service runs · never more than $1.50');
+    expect(GENERAL_IMAGE_COPY.possibleFollowupHold(generalImagePaidHoldSummary(3, 1_500_000))).toBe('If the image service runs · 3 images · never more than $4.50');
+  });
+});
 
 describe('one paid-cost formatter', () => {
   it('says the usual cost and the most it can cost, in that order', () => {

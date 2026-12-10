@@ -201,14 +201,34 @@ interface FloorEnvironment {
   readonly ambientTint: readonly [number, number, number];
 }
 
-function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>): FloorEnvironment | null {
+type BaseContour = NonNullable<ReturnType<typeof baseContour>>;
+type SubjectCrop = NonNullable<ReturnType<typeof subjectCrop>>;
+
+/**
+ * Floor row for a sample `offset` rows below the traced base of column `x`. An out-of-focus base leaves a wide
+ * coverage ramp below its 50 % row; a sample inside that ramp mixes product into the floor colour. Such a sample
+ * is taken the same offset below the ramp's end, where the matte is clear. A sharp base is already clear there.
+ */
+function floorSampleRow(subject: SubjectCrop, base: BaseContour, x: number, offset: number): number {
+  const { roi, alpha } = subject;
+  const column = base.x + x - roi.x;
+  const covered = (y: number) => column >= 0 && column < roi.width && y >= roi.y && y < roi.y + roi.height
+    && alpha[(y - roi.y) * roi.width + column]! > 0;
+  const y = base.raw[x]! + offset;
+  if (!covered(y)) return y;
+  let clear = base.raw[x]! + 1;
+  while (covered(clear)) clear++;
+  return clear + offset;
+}
+
+function sampleFloorEnvironment(image: Raster, base: BaseContour, subject: SubjectCrop): FloorEnvironment | null {
   const samples: [number[], number[], number[]] = [[], [], []];
   const linSamples: { y: number; r: number; g: number; b: number }[] = [];
   const stride = Math.max(1, Math.floor((base.last - base.first) / 40));
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
     for (const fraction of [0.06, 0.12, 0.18]) {
-      const y = base.raw[x]! + Math.max(3, Math.round(base.scale * fraction));
+      const y = floorSampleRow(subject, base, x, Math.max(3, Math.round(base.scale * fraction)));
       if (y >= image.height) continue;
       const p = (y * image.width + base.x + x) * 4;
       if (image.data[p + 3] !== 255) continue;
@@ -235,7 +255,7 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
   // Light sweeps keep the original admission unchanged. Darker or tinted sweeps must also be bright enough
   // for a shadow to read and free of texture the sparse quartiles can miss.
   if (channels.some(({ low }) => low < LIGHT_FLOOR)
-    && !plainMidToneSweep(image, base, [channels[0]!.median, channels[1]!.median, channels[2]!.median])) return null;
+    && !plainMidToneSweep(image, base, subject, [channels[0]!.median, channels[1]!.median, channels[2]!.median])) return null;
   const [red, green, blue] = channels.map(({ high }) => high) as [number, number, number];
 
   // Sample ambient shadow chromaticity C_sh when existing floor shading provides lit vs shaded contrast.
@@ -263,7 +283,7 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
 }
 
 /** Admits a darker or tinted sweep only when it is bright enough to show a shadow and densely plain. */
-function plainMidToneSweep(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>, median: Rgb): boolean {
+function plainMidToneSweep(image: Raster, base: BaseContour, subject: SubjectCrop, median: Rgb): boolean {
   const luminance = LUMA_R * SRGB8_TO_LINEAR[median[0]]! + LUMA_G * SRGB8_TO_LINEAR[median[1]]!
     + LUMA_B * SRGB8_TO_LINEAR[median[2]]!;
   if (luminance < MIN_SWEEP_LUMINANCE) return false;
@@ -273,7 +293,7 @@ function plainMidToneSweep(image: Raster, base: NonNullable<ReturnType<typeof ba
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
     for (let step = 2; step <= 10; step++) {
-      const y = base.raw[x]! + Math.max(3, Math.round(base.scale * step * 0.02));
+      const y = floorSampleRow(subject, base, x, Math.max(3, Math.round(base.scale * step * 0.02)));
       if (y >= image.height) continue;
       const p = (y * image.width + base.x + x) * 4;
       if (image.data[p + 3] !== 255) continue;
@@ -300,7 +320,7 @@ export function renderStudioShadowPatch(
   if (!subject) throw refuse();
   const base = baseContour(subject.alpha, subject.roi, image.height);
   if (!base) throw refuse();
-  const env = sampleFloorEnvironment(image, base);
+  const env = sampleFloorEnvironment(image, base, subject);
   if (!env) throw refuse();
   const { backdrop, ambientTint } = env;
 

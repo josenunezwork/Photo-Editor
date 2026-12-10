@@ -30,6 +30,7 @@ import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, ty
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
+import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_PROVIDER_STATE_HEADER } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
@@ -51,6 +52,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
+import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
@@ -149,7 +151,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageEditDispatch, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, receiptMatchesRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -229,6 +231,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_LAYER_SOURCES_HEADER,
     GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
+    GENERAL_IMAGE_PROVIDER_STATE_HEADER,
     REQUEST_ID_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
@@ -1557,9 +1560,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
-    if (!digest) return;
+    if (!digest) return null;
     imageCache.set(digest, pixels.rgbaBase64);
     if (!response.headersSent) response.setHeader(IMAGE_PACKET_RASTERS_HEADER, digest);
+    return digest;
   };
 
   const server = createServer((request, response) => {
@@ -1710,7 +1714,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
-          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,...visibleBackendStatus}=backendStatus;
+          const {operationPlan:_backendOperationPlan,localSkills:_backendLocalSkills,enabledTypedFamilies:_backendTypedFamilies,markRemoval:_backendMarkRemoval,glassRelight:_backendGlassRelight,preservationReview:_backendPreservationReview,imageVariants:_backendImageVariants,modelCallCapacity:_backendModelCallCapacity,repairInput:_backendRepairInput,qualityEvidence:_backendQualityEvidence,continuationReview:_backendContinuationReview,localRepairInput:_backendLocalRepairInput,currentRegionInput:_backendCurrentRegionInput,originalReference:_backendOriginalReference,diagnosticCandidate:_backendDiagnosticCandidate,diagnosticRaster:_backendDiagnosticRaster,providerState:backendProviderState,...visibleBackendStatus}=backendStatus;
           const ready = await options.runner.available();
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
@@ -1720,6 +1724,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             response.setHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_GLASS_RELIGHT_FEATURE);
           }
           response.setHeader(GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE);
+          // Advisory provider state (quota, sign-in, halt) rides in a header for the same reason.
+          if (backendProviderState) {
+            try { response.setHeader(GENERAL_IMAGE_PROVIDER_STATE_HEADER, formatGeneralImageProviderStateHeader(backendProviderState)); } catch { /* A malformed advisory state is dropped, never the status. */ }
+          }
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);
@@ -2981,12 +2989,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         response.write(JSON.stringify(line) + '\n');
       };
       let spendReceipt: GeneralImageImageReceipt | null = null;
-      const sendImageOutcome = (statusCode: number, body: unknown): void => {
+      const sendImageOutcome = (statusCode: number, body: unknown, rasters?: readonly string[]): void => {
         if (statusCode !== 200 && spendReceipt) body = { kind: 'invalid', dispatch: 'sent', ...(isRecord(body) ? body : {}), code: 'image-service-failed', receipt: spendReceipt };
 
         if (!ndjsonStarted) { send(response, statusCode, body, origin); return; }
         if (response.destroyed || response.writableEnded) return;
-        writeNdjson(statusCode === 200 ? { kind: 'result', result: body } : { kind: 'error', status: statusCode, body });
+        writeNdjson(statusCode === 200 ? { kind: 'result', result: body, ...(rasters?.length ? { rasters } : {}) } : { kind: 'error', status: statusCode, body });
         response.end();
       };
       const emitPartial: GeneralImagePartialPreviewListener | undefined = acceptsNdjson ? (rawPartial) => {
@@ -2998,6 +3006,30 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         nextPartialIndex = partial.index + 1;
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: blendRepair(masked.pixels) });
       } : undefined;
+      // One display-only 'dispatched' line per call, for a page that asked for it: written when the adapter starts its
+      // upload (after its disclosure record and every not-sent check), under the same grant fence as a partial.
+      // Nothing sent changes. A non-identity frame (rotate, scale, expanded canvas) sends a warped raster in frame
+      // coordinates, not a rectangle of the photo, so it gets no line rather than an untrue rectangle or a false
+      // 'whole-photo'. An identity frame (every marked-area edit) is on the photo grid and keeps its line.
+      // Cost accepted on purpose: the line starts the stream, so a non-streaming provider's result now arrives as a
+      // base64 'result' line instead of a binary packet. It carries the raster cache id the packet header would have.
+      const acceptsDispatch = acceptsNdjson && (!parsed.framedInput || isIdentityGeneralImageFrameTransform(parsed.framedInput.transform)) && /application\/x-ndjson;\s*events=dispatched/.test(String(request.headers.accept));
+      let sentSize: ImageDispatchSize | null = null;
+      let recordedCrop: Readonly<{ x: number; y: number; width: number; height: number }> | null = null;
+      let dispatchWritten = false;
+      const emitDispatched = (): void => {
+        const crop = recordedCrop;
+        if (!acceptsDispatch || dispatchWritten || ndjsonStarted || !sentSize || !crop) return;
+        if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
+        const whole = crop.x === 0 && crop.y === 0 && crop.width === outbound.source.width && crop.height === outbound.source.height;
+        const fact = parseGeneralImageImageEditDispatch({
+          rect: { x: crop.x, y: crop.y, width: crop.width, height: crop.height },
+          sentWidth: sentSize.width, sentHeight: sentSize.height, provider: imageService.provider, scope: whole ? 'whole-photo' : 'area',
+        }, outbound.source);
+        if (!fact) return;
+        dispatchWritten = true;
+        writeNdjson({ kind: 'dispatched', ...fact });
+      };
       const releaseOnEditAbort = () => {
         releaseSlot?.(); releaseSlot = null;
         releaseTask?.(); releaseTask = null;
@@ -3020,20 +3052,24 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withImageEscalationAudit(imageService, async (body, signal) => current() && await reservationLedger.recordImageEscalation({
-              ...body,
-              reservationId,
-              consent: {
-                intentEpoch: parsed.intentEpoch,
-                editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
-                originalReference: referenceCall !== null,
-                approvedReferences: approvedReferencesOf(outbound).length,
-              },
-            }, signal) && current(), () => timeImageWorkerPhase('image-service', () => referenceCall
+            return withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+              const recorded = current() && await reservationLedger.recordImageEscalation({
+                ...body,
+                reservationId,
+                consent: {
+                  intentEpoch: parsed.intentEpoch,
+                  editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
+                  originalReference: referenceCall !== null,
+                  approvedReferences: approvedReferencesOf(outbound).length,
+                },
+              }, signal) && current();
+              if (recorded) recordedCrop = body.crop;
+              return recorded;
+            }, () => timeImageWorkerPhase('image-service', () => referenceCall
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal)));
+                : options.backend.imageEdit(outbound, dispatchSignal))));
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },
@@ -3227,11 +3263,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
         }
         if (!child) grant.successfulImageCalls += 1;
-        cacheOutput(finalResult.pixels, response);
+        const outputDigest = cacheOutput(finalResult.pixels, response);
         if (!ndjsonStarted) {
           await sendPacketOrJson(request, response, 200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
         } else {
-          sendImageOutcome(200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+          // Headers are already sent, so a page that asked for the dispatch fact learns the cached raster id in-band.
+          sendImageOutcome(200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, acceptsDispatch && outputDigest ? [outputDigest] : undefined);
         }
       } catch (error) {
         if (child) child.finish();

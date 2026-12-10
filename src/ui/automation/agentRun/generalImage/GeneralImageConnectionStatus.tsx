@@ -6,7 +6,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import {
   ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, ENGINE_RECHECK_DEBOUNCE_MS, ENGINE_RECHECK_PHASES,
-  engineConnectionState, engineHostMismatch, engineImageServiceOff, type EngineConnectionState,
+  engineConnectionState, engineHostMismatch, engineImageServiceOff, engineProviderStateSentence, type EngineConnectionState,
 } from './generalImageConnectionCopy';
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 
@@ -89,8 +89,10 @@ export function GeneralImageConnectionStatus({
   const phase = checking || methodStatus === 'checking' ? 'checking' : engineConnectionState(state, working || state.working === true);
   const unavailable = (phase === 'connected' || phase === 'runtime-unavailable') && methodStatus === 'unavailable';
   const info = ENGINE_CONNECTION_STATES[phase];
+  // A ready engine whose provider reported a limit (quota, busy) says so; gating stays with the phase.
+  const providerSentence = phase === 'provider-limited' || phase === 'connected' || phase === 'working' ? engineProviderStateSentence(state.worker) : null;
   const sentence = unavailable ? COPY.methodUnavailable
-    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : info.sentence;
+    : methodStatus === 'checking' && state.phase === 'connected' && !checking ? COPY.methodChecking : providerSentence ?? info.sentence;
   const imageServiceOff = phase === 'connected' && methodStatus === undefined && engineImageServiceOff(state);
   const showSetup = !unavailable && (info.next === 'setup' || imageServiceOff);
   const setupVisible = showSetup && (setupOpen || phase === 'origin-refused');
@@ -124,7 +126,7 @@ export function GeneralImageConnectionStatus({
   // An icon close whose tooltip and accessible name are the same words, like Ask's own close.
   const dismissButton = onDismiss ? <Tooltip content={COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary hover:bg-hover hover:text-primary"
     aria-label={COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} aria-hidden="true" /></button></Tooltip> : null;
-  // Three looks for twelve states: ready (success hue, never Ask's orange, which reads as an error at dot size), needs
+  // Three looks for thirteen states: ready (success hue, never Ask's orange, which reads as an error at dot size), needs
   // action (warning hue) and checking (muted, pulsing). Hovering the dot reads the status sentence.
   const tone = engineConnectionTone(phase, unavailable);
   const dotTitle = compact && imageServiceOff ? `${sentence} ${COPY.imageServiceOff}` : sentence;
@@ -133,7 +135,9 @@ export function GeneralImageConnectionStatus({
       className={`h-1.5 w-1.5 rounded-full ${tone === 'ready' ? 'bg-success' : tone === 'action' ? 'bg-warn' : 'bg-muted motion-safe:animate-pulse'}`} />
   </span></Tooltip>;
   // A ready engine is the dot alone; its sentence stays for assistive technology and in the dot's tooltip.
-  const sentenceHidden = phase === 'connected' && sentence === info.sentence;
+  // A working engine is the dot as well: the engine panel's step rail already says what it is doing, so the sentence
+  // would repeat it ("Image engine working…" over "Planning").
+  const sentenceHidden = (phase === 'connected' || (phase === 'working' && variant !== 'project')) && sentence === info.sentence;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"

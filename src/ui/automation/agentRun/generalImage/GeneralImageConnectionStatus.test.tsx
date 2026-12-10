@@ -7,7 +7,7 @@ import { generalImageConnection } from './generalImageConnection';
 import type { EngineConnection } from './generalImageConnection';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { ENGINE_COPY_CONFIRM_MS, GeneralImageConnectionStatus, engineConnectionTone } from './GeneralImageConnectionStatus';
-import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY as COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, ENGINE_RECHECK_AFTER_COPY_MS, engineConnectionState, engineProviderStateSentence, engineSetupCommand, type EngineConnectionState } from './generalImageConnectionCopy';
 
 // The app root supplies the one tooltip provider; a test mounts the component under one too.
 
@@ -155,6 +155,7 @@ const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boole
   ['proof-required', { phase: 'proof-required', worker: null }, false, [COPY.copyRestart]],
   ['found', { phase: 'found', worker: null }, false, [COPY.connect, COPY.copyDoctor]],
   ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.copyDoctor, COPY.showSetup]],
+  ['provider-limited', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false, providerState: { kind: 'signed-out', since: 1 } } }, false, [COPY.copyRestart, COPY.showSetup]],
   ['runtime-unavailable', { phase: 'connected', worker: { ...candidateFixtureStatus, runtime: 'unavailable' } }, false, [COPY.copyDoctor, COPY.showSetup]],
   ['connected', { phase: 'connected', worker: candidateFixtureStatus }, false, []],
   ['working', { phase: 'connected', worker: candidateFixtureStatus }, true, []],
@@ -171,7 +172,9 @@ it.each(STATES)('renders %s honestly', async (state, connection, working, button
   absent.phase = connection.phase; absent.worker = connection.worker;
   const { container } = render(<GeneralImageConnectionStatus active={false} working={working} onConnected={vi.fn()} />);
   expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe(state);
-  expect(screen.getAllByRole('status')[0]!.textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+  // A known provider state says what happened in place of the state's generic sentence.
+  const sentence = engineProviderStateSentence(connection.worker) ?? ENGINE_CONNECTION_STATES[state].sentence;
+  expect(screen.getAllByRole('status')[0]!.textContent).toBe(sentence);
   expect(screen.queryAllByRole('button').filter(button => !button.closest('details:not([open])')).map(button => button.textContent)).toEqual(buttons);
   for (const other of Object.values(ENGINE_CONNECTION_STATES)) if (other.sentence !== ENGINE_CONNECTION_STATES[state].sentence) expect(screen.queryByText(other.sentence)).toBeNull();
   // A ready or working engine never wears Ask's orange or the danger red, which read as an error at dot size.
@@ -182,7 +185,28 @@ it.each(STATES)('renders %s honestly', async (state, connection, working, button
   expect(dot.className).toContain({ ready: 'bg-success', action: 'bg-warn', checking: 'bg-muted' }[tone]);
   // Hovering the dot reads the status sentence.
   expect(dot.parentElement!.getAttribute('title')).toBeNull();
-  expect(await tipOf(dot.parentElement!)).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+  expect(await tipOf(dot.parentElement!)).toBe(sentence);
+});
+
+it('project variant: a ready engine at its quota says so and stays ready with no fix command', () => {
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, provider: 'codex-cli', modelRouting: { ...candidateFixtureStatus.modelRouting, plannerProvider: 'codex-cli' }, providerState: { kind: 'quota', since: 1 } };
+  const { container } = render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
+  expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe('connected');
+  expect(screen.getByRole('status').textContent).toBe('Codex has used up its usage quota. Restart the engine with a different model to carry on now.');
+  expect(screen.getByText(/used up its usage quota/).className).not.toContain('sr-only');
+  expect(container.querySelector('[data-engine-fix]')).toBeNull();
+});
+
+it('project variant: a halted engine says until when and offers exactly one restart command', () => {
+  const until = new Date(2026, 11, 9, 15, 12).getTime();
+  absent.phase = 'connected'; absent.worker = { ...candidateFixtureStatus, provider: 'agy-cli', modelRouting: { ...candidateFixtureStatus.modelRouting, plannerProvider: 'agy-cli' }, providerReady: false, providerState: { kind: 'halted', since: until - 60_000, until } };
+  const { container } = render(<GeneralImageConnectionStatus variant="project" active={false} working={false} />);
+  expect(container.querySelector('[data-engine-connection]')?.getAttribute('data-engine-connection')).toBe('provider-limited');
+  expect(screen.getByRole('status').textContent).toBe(`Antigravity paused after a cleanup problem until ${new Date(until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`);
+  expect(screen.queryByText(COPY.modelMissing)).toBeNull();
+  expect(screen.queryByText(COPY.providerSetup)).toBeNull();
+  expect(screen.getAllByRole('button', { name: COPY.copyRestart })).toHaveLength(1);
+  expect(container.querySelector('[data-engine-fix]')?.getAttribute('data-engine-fix')).toBe('restart');
 });
 
 it('gives the dot three looks for every state and an unusable look-setup engine', () => {
@@ -309,7 +333,7 @@ it.each(STATES)('uses one status line for %s in the project dialog', (state, con
   absent.phase = connection.phase;
   absent.worker = connection.worker;
   render(<GeneralImageConnectionStatus variant="project" active={false} working={working} />);
-  expect(screen.getByRole('status').textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
+  expect(screen.getByRole('status').textContent).toBe(engineProviderStateSentence(connection.worker) ?? ENGINE_CONNECTION_STATES[state].sentence);
   expect(screen.queryAllByRole('button').map(button => button.textContent)).toEqual(buttons);
   expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_STATES[state].label })).toBeNull();
 });

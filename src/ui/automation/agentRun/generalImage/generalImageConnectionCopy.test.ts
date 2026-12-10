@@ -1,6 +1,8 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
-import { ENGINE_CONNECTION_COPY, engineSetupCommand } from './generalImageConnectionCopy';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, ENGINE_FIX_COMMANDS, engineConnectionState, engineProviderStateSentence, engineSetupCommand } from './generalImageConnectionCopy';
+import { plannerDisplayName } from './generalImageDisplayNames';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 it('names the repository folder and quotes spaces and apostrophes for the terminal', () => {
   expect(engineSetupCommand('/tmp/photo editor', 'engine')).toBe("cd '/tmp/photo editor' && npm run engine");
@@ -59,3 +61,70 @@ it('names every planner that can set up a look instead of requiring OpenAI', () 
   expect(sentence).toBe('Setting up your look needs an image engine whose planner is OpenAI, OpenAI via Codex or Google via Antigravity.');
 });
 
+
+describe('provider state', () => {
+  // Only the fields the copy reads; the worker's own policy builders live outside the editor.
+  const routing = (plannerProvider: string, criticProvider?: string) => ({
+    plannerProvider, routine: { model: 'm', maxCostMicrosPerCall: 1 }, critic: { model: 'm', maxCostMicrosPerCall: 1, ...(criticProvider ? { provider: criticProvider } : {}) },
+  }) as unknown as GeneralImageModelRoutingPolicy;
+  const codexPolicy = routing('codex-cli');
+  const agyPolicy = routing('agy-cli');
+  const worker = (overrides: Partial<GeneralImageWorkerStatus>): GeneralImageWorkerStatus => ({
+    version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'codex-cli', model: codexPolicy.routine.model,
+    providerReady: true, modelRouting: codexPolicy, imageService: null, ...overrides,
+  });
+  const connected = (value: GeneralImageWorkerStatus) => ({ phase: 'connected' as const, worker: value });
+
+  it('names a halted or signed-out engine instead of asking for a sign-in', () => {
+    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'halted', since: 1, until: 60_001 } })), false)).toBe('provider-limited');
+    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'signed-out', since: 1 } })), false)).toBe('provider-limited');
+    expect(engineConnectionState(connected(worker({ providerReady: false })), false)).toBe('model-missing');
+    expect(ENGINE_FIX_COMMANDS['provider-limited']).toBe('restart');
+    expect(ENGINE_CONNECTION_STATES['provider-limited']).toMatchObject({ label: 'Model Unavailable', next: 'setup', live: false });
+  });
+
+  it('asks for the doctor, not a restart, when an unready engine carries only an advisory quota or rate limit', () => {
+    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'rate-limited', since: 1 } })), false)).toBe('model-missing');
+    expect(engineConnectionState(connected(worker({ providerReady: false, providerState: { kind: 'quota', since: 1 } })), false)).toBe('model-missing');
+  });
+
+  it('keeps a ready engine connected or working when its provider reports a limit', () => {
+    const quota = worker({ providerState: { kind: 'quota', since: 1 } });
+    expect(engineConnectionState(connected(quota), false)).toBe('connected');
+    expect(engineConnectionState(connected(quota), true)).toBe('working');
+  });
+
+  it('says what happened in plain words, naming the provider', () => {
+    const quota = engineProviderStateSentence(worker({ providerState: { kind: 'quota', since: 1 } }));
+    expect(quota).toBe('Codex has used up its usage quota. Restart the engine with a different model to carry on now.');
+    expect(quota).not.toMatch(/planner/i);
+    expect(engineProviderStateSentence(worker({ provider: 'agy-cli', modelRouting: agyPolicy, providerState: { kind: 'rate-limited', since: 1 } })))
+      .toBe('Antigravity is busy. Try again in a few minutes.');
+    expect(engineProviderStateSentence(worker({ providerState: { kind: 'signed-out', since: 1 } }))).toBe('Codex is signed out. Sign in, then restart the engine.');
+    const until = new Date(2026, 11, 9, 15, 12).getTime();
+    expect(engineProviderStateSentence(worker({ provider: 'agy-cli', modelRouting: agyPolicy, providerState: { kind: 'halted', since: until - 60_000, until } }), 'en-US'))
+      .toBe(`Antigravity paused after a cleanup problem until ${new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`);
+    expect(engineProviderStateSentence(worker({ providerState: { kind: 'halted', since: 1 } }))).toBe('Codex paused after a cleanup problem. Restart the engine to carry on.');
+    expect(engineProviderStateSentence(worker({}))).toBeNull();
+  });
+
+  it.each(['gemini', 'openai', 'anthropic', 'claude-cli', 'codex-cli', 'agy-cli'])('names %s as the display names do', provider => {
+    const sentence = engineProviderStateSentence(worker({ provider, modelRouting: routing(provider), providerState: { kind: 'rate-limited', since: 1 } }));
+    expect(sentence).toBe(`${plannerDisplayName({ provider, model: '' })} is busy. Try again in a few minutes.`);
+  });
+
+  it('does not name one provider for a hybrid engine whose expert critic is another', () => {
+    const expertHybrid = { ...routing('codex-cli', 'codex-cli'), 'expert-critic': { model: 'm', maxCostMicrosPerCall: 1, provider: 'agy-cli' } } as unknown as GeneralImageModelRoutingPolicy;
+    expect(engineProviderStateSentence(worker({ modelRouting: expertHybrid, providerState: { kind: 'quota', since: 1 } })))
+      .toBe('The model has used up its usage quota. Restart the engine with a different model to carry on now.');
+    const expertShared = { ...routing('codex-cli'), 'expert-critic': { model: 'm', maxCostMicrosPerCall: 1, provider: 'codex-cli' } } as unknown as GeneralImageModelRoutingPolicy;
+    expect(engineProviderStateSentence(worker({ modelRouting: expertShared, providerState: { kind: 'quota', since: 1 } })))
+      .toBe('Codex has used up its usage quota. Restart the engine with a different model to carry on now.');
+  });
+
+  it('does not name one provider for a hybrid engine whose critic is another', () => {
+    const hybrid = routing('codex-cli', 'agy-cli');
+    expect(engineProviderStateSentence(worker({ modelRouting: hybrid, providerState: { kind: 'quota', since: 1 } })))
+      .toBe('The model has used up its usage quota. Restart the engine with a different model to carry on now.');
+  });
+});

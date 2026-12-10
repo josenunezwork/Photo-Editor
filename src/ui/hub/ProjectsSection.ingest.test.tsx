@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as libraryDb from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
@@ -134,6 +135,46 @@ describe('Project card import ownership', () => {
       .toEqual([[folderScanDepthNotice(1, 6), 'info']]);
   });
 
+  it('re-reads the project after an import that found photos already in it, so a record set upright shows', async () => {
+    const stored = { ...project('first', 'First project'), updatedAt: 5, documents: [{
+      id: 'd1', title: 'big', width: 1600, height: 2400, layerCount: 1, thumbnail: null, addedAt: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'upright' },
+    }] };
+    const read = vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(stored);
+    getHandle.mockResolvedValue(null);
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [], total: 1, stopped: false, alreadyInProject: 1 });
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'big.jpg', false);
+
+    await waitFor(() => expect(useLibraryStore.getState().projects.find((p) => p.id === 'first')?.documents[0])
+      .toMatchObject({ width: 1600, height: 2400 }));
+    expect(read).toHaveBeenCalledWith('first');
+
+    read.mockClear();
+    ingest.mockResolvedValueOnce(summary());
+    dropFile('second', 'new.png', false);
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
+  it.each([
+    ['stopped', { stopped: true }],
+    ['storage-full', { stopped: true, storageFull: 'Storage is full.' }],
+  ])('re-reads the project after an import that ended %s with no photo counted as already in it', async (_name, extra) => {
+    const read = vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue({ ...project('first', 'First project'), updatedAt: 5 });
+    getHandle.mockResolvedValue(null);
+    ingest.mockResolvedValueOnce({ added: 0, skipped: [], total: 2, ...extra } as IngestSummary);
+    renderProjects({ showToast: vi.fn() } as unknown as CanvasActions);
+
+    dropFile('first', 'big.jpg', false);
+
+    await waitFor(() => expect(read).toHaveBeenCalledWith('first'));
+    read.mockRestore();
+  });
+
   it('adds all 1,200 folder photos dropped on an existing card', async () => {
     let resumeRead!: () => void;
     const reading = new Promise<void>((resolve) => { resumeRead = resolve; });
@@ -253,7 +294,7 @@ describe('Project card import ownership', () => {
     const options = ingest.mock.calls[0]?.[3];
     expect(options?.signal?.aborted).toBe(false);
 
-    act(() => options?.onProgress?.(1, 1));
+    act(() => options?.onProgress?.(1, 1, true));
     expect(progress.getAttribute('aria-valuenow')).toBe('1');
     expect(progress.getAttribute('aria-valuetext')).toBe(projectCardProgressCopy('First project', 1, 1).text);
     await act(async () => write.resolve(summary()));

@@ -3,16 +3,17 @@ import { ArrowUp, ImagePlus, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { askKeyTitle } from '@/lib/shell/askKeys';
+import { askAreaToolChord, askComposerFocusKey, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel, askSendTooltip } from './askCopy';
 import { AskTip } from './AskTip';
-import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
-import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 import { askComposerEnergy } from './askEnergy';
+import { askEmptyBoxHistory } from './askBoxHistory';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
+import { toggleAskAreaToolMode } from './area/askAreaState';
 import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
 
 export interface AskComposerProps {
@@ -57,6 +58,57 @@ function firstImageFile(transfer: Pick<DataTransfer, 'files' | 'items'> | null |
   return null;
 }
 
+/**
+ * Whether a drag carries an image file. While dragging, browsers expose each item's kind and type but not the file,
+ * so this reads only those; a drag of text, a link or another kind of file lights nothing.
+ */
+function dragCarriesImage(transfer: Pick<DataTransfer, 'items'> | null | undefined): boolean {
+  return Array.from(transfer?.items ?? []).some(item => item.kind === 'file' && item.type.startsWith('image/'));
+}
+
+/** A photo opened from nothing takes the caret only this soon after it arrives, so a late focus never surprises. */
+export const ASK_OPEN_FOCUS_MS = 2000;
+
+/**
+ * The photo most recently opened from nothing (no photo open before it), and when. Watching starts with the first
+ * composer; a composer that mounts just after the photo that brought it in counts that photo as just opened, since
+ * Ask's column loads after the photo arrives. Switching between open photos is not an opening.
+ */
+let openedPhoto: { readonly id: string; readonly at: number } | null = null;
+let watchedPhoto: string | null | undefined;
+let unwatchPhoto: (() => void) | null = null;
+function watchOpenedPhoto(): void {
+  if (watchedPhoto !== undefined) return;
+  watchedPhoto = useEditorStore.getState().document?.id ?? null;
+  if (watchedPhoto !== null) openedPhoto = { id: watchedPhoto, at: Date.now() };
+  unwatchPhoto = useEditorStore.subscribe(state => {
+    const id = state.document?.id ?? null;
+    if (id === watchedPhoto) return;
+    openedPhoto = watchedPhoto === null && id !== null ? { id, at: Date.now() } : null;
+    watchedPhoto = id;
+  });
+}
+
+/** Test cleanup: forgets the opened photo and stops watching. */
+export function resetAskComposerOpenFocus(): void {
+  unwatchPhoto?.();
+  unwatchPhoto = null;
+  watchedPhoto = undefined;
+  openedPhoto = null;
+}
+
+/** A preview of the staged reference image, made on the device from the file itself and released when it goes. */
+function useObjectUrl(file: File | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file || typeof URL.createObjectURL !== 'function') { setUrl(null); return; }
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => { URL.revokeObjectURL(next); setUrl(null); };
+  }, [file]);
+  return url;
+}
+
 /** A held send expires so a late recovery never sends words the person has moved on from. */
 export const ASK_HELD_SEND_MS = 5000;
 
@@ -67,11 +119,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const energy = askComposerEnergy({ working: useEnergyLive(), draft: useCanvasDraftPresent() });
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const openDocumentId = useEditorStore(state => state.document?.id ?? null);
+  const hubOpen = useEditorStore(state => state.hubOpen);
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
   const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
   const attached = useStagedAskReference(attachDocumentId);
+  const attachedPreview = useObjectUrl(attached?.file ?? null);
+  const [dropReady, setDropReady] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Reading an image's size is asynchronous; a send, a removal or another photo in the meantime wins over it.
   const attachSequence = useRef(0);
@@ -108,17 +164,89 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     attachImage(file);
   };
   // Over the composer a drop is an attachment, never a new document and never a link to fetch.
+  // Entering a child of the form is another enter before the matching leave, so the light follows the depth.
+  const dragDepth = useRef(0);
+  const dragEnter = (event: DragEvent<HTMLFormElement>) => {
+    dragDepth.current += 1;
+    dragOver(event);
+  };
   const dragOver = (event: DragEvent<HTMLFormElement>) => {
     if (attachDocumentId === null) return;
     event.preventDefault();
     event.stopPropagation();
+    const ready = !compositionActive && dragCarriesImage(event.dataTransfer);
+    if (ready !== dropReady) setDropReady(ready);
+  };
+  const dragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropReady(false);
   };
   const dropImage = (event: DragEvent<HTMLFormElement>) => {
+    dragDepth.current = 0;
+    setDropReady(false);
     if (attachDocumentId === null) return;
     event.preventDefault();
     event.stopPropagation();
     attachImage(firstImageFile(event.dataTransfer));
   };
+  /**
+   * Point and Brush by chord, exactly as a press of their buttons: only while this composer shows them and they are
+   * enabled (a photo is open, nothing is being found, no input-method composition).
+   */
+  const toggleAreaToolByChord = (event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'keyCode' | 'target'>): boolean => {
+    const tool = askAreaToolChord(event);
+    if (!tool || composing.current || compositionActive) return false;
+    const button = formRef.current?.querySelector<HTMLButtonElement>(`[data-ask-area-tool="${tool}"]`);
+    if (!button || button.disabled) return false;
+    toggleAskAreaToolMode(tool);
+    return true;
+  };
+  const toggleAreaToolRef = useRef(toggleAreaToolByChord);
+  toggleAreaToolRef.current = toggleAreaToolByChord;
+  // `/` reaches the field from anywhere that takes no typing; the chords also work anywhere inside the Ask panel.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const field = fieldRef.current;
+      if (!field || !field.isConnected || field.closest('[inert], [hidden]') || field.getClientRects().length === 0) return;
+      const target = event.target;
+      const panel = field.closest('[data-ask-experience]') ?? formRef.current;
+      if (target instanceof Node && panel?.contains(target) && toggleAreaToolRef.current(event)) {
+        event.preventDefault();
+        return;
+      }
+      if (useEditorStore.getState().hubOpen || !askComposerFocusKey(event, field)) return;
+      event.preventDefault();
+      field.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+  /**
+   * A photo opened from nothing (the hub, Open, a drop) puts the caret here once, so the first thing typed is the
+   * request. It waits for the hub to close and gives way to anything the person focused, a draft or a dialog.
+   */
+  useEffect(() => {
+    watchOpenedPhoto();
+    const pending = openedPhoto;
+    if (!pending || pending.id !== openDocumentId || hubOpen) return;
+    const frame = requestAnimationFrame(() => {
+      if (openedPhoto !== pending) return;
+      openedPhoto = null;
+      const field = fieldRef.current;
+      if (!field || Date.now() - pending.at > ASK_OPEN_FOCUS_MS || canvasDraftPresent()) return;
+      if (field.closest('[inert], [hidden]') || field.getClientRects().length === 0) return;
+      // The canvas workspace is where the editor rests focus when a photo opens; anything else was chosen.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement && active.id !== 'canvas-workspace' && active.isConnected) return;
+      if (!askComposerFocusKey({ key: '/', metaKey: false, ctrlKey: false, altKey: false, target: null }, field)) return;
+      // Opening focus is navigation, as in the workspace shell: Ask must not take it as a request to prepare pixels.
+      field.setAttribute('data-workspace-opening-focus', 'true');
+      try { field.focus({ preventScroll: true }); }
+      finally { field.removeAttribute('data-workspace-opening-focus'); }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openDocumentId, hubOpen]);
   const recalled = useRef<{ index: number; text: string } | null>(null);
   const requestCount = requestHistory.length;
   const latestRequest = requestHistory[requestCount - 1];
@@ -165,21 +293,29 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const sendClass = `focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
     !sendable || compositionActive ? 'bg-transparent text-muted' : primary ? 'bg-ask-action text-on-ask-action hover:bg-ask-action-hover' : 'bg-active text-primary hover:bg-hover'}`;
   const ghostClass = 'focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-  return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
-    onSubmit={(event) => { event.preventDefault(); submit(); }} onDragOver={dragOver} onDrop={dropImage}>
+  return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
+    onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
     {/* The question is the field's placeholder; the label keeps naming the field for assistive technology. The
         textarea also carries the SAME sentence as its own `aria-label` (one constant, two readers): a `<label for>`
         pointing at a textarea is honoured by browsers but not by every name resolver that reads this surface, and
         the field may never be the anonymous control. */}
     <label className="sr-only" htmlFor={id}>{askComposerLabel(continuation)}</label>
-    {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. */}
-    <div data-ask-composer-surface="true" data-ask-composer-energy={energy}
-      className="grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised transition-shadow duration-150 ease-pro [&:has(textarea:focus)]:shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)]">
+    {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
+        dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
+    <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel transition-shadow duration-150 ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_var(--ask),0_0_24px_var(--ask-glow)] ${
+        dropReady ? 'bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] outline-dashed outline-[1.5px] outline-ask -outline-offset-4 [&>div]:opacity-30' : 'bg-panel-raised'}`}>
+    {dropReady ? <p data-ask-composer-drop-label="true" aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 flex justify-center"><span className="rounded bg-panel-raised px-2 py-0.5 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.dropHere}</span></p> : null}
     {areaControls ? <div className="min-w-0 px-3 pt-2 empty:hidden">{areaControls}</div> : null}
-    {attached ? <div className="flex min-w-0 px-2 pt-2" data-ask-reference-pill-row="true">
-      <span data-ask-reference-pill="true" className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border bg-panel py-0.5 pl-2.5 pr-1 text-[12px] leading-4 text-primary">
-        <span className="min-w-0 truncate font-medium" title={attached.name}>{attached.name}</span>
-        {attached.width > 0 && attached.height > 0 ? <span className="numeric shrink-0 text-[11px] text-secondary">{dimensionText(attached.width, attached.height)}</span> : null}
+    {attached ? <div className="flex min-w-0 px-3 pt-2" data-ask-reference-pill-row="true">
+      {/* The attached image itself, small; its name is the tooltip and the image's accessible name. */}
+      <span data-ask-reference-pill="true" className="inline-flex min-w-0 items-center gap-1 rounded-[10px] border border-border bg-panel p-0.5 pr-1">
+        {/* Inner radius = outer 10px minus the 2px padding; the inset hairline keeps a dark photo's edge on the panel. */}
+        <span data-ask-reference-thumbnail="true" title={attached.name} className="relative block h-9 w-9 shrink-0 overflow-hidden rounded-[8px] bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded-[8px] after:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)] after:content-['']">
+          {attachedPreview ? <img src={attachedPreview} alt={attached.name} draggable={false} className="h-full w-full object-cover" />
+            : <span className="sr-only">{attached.name}</span>}
+        </span>
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)}><button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)}
           disabled={compositionActive} onClick={() => { if (!composing.current) removeAttachment(); }}
           className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} aria-hidden="true" /></button></AskTip>
@@ -187,7 +323,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </div> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
-      className="block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted"
+      className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${text.length === 0 ? 'pr-9' : 'pr-3'}`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={areaQuestion ?? askComposerLabel(continuation)}
@@ -200,7 +336,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           return;
         }
         if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey) return;
+        // Point and Brush toggle while typing; the words and the caret stay where they are.
+        const toggledAreaTool = toggleAreaToolByChord(event.nativeEvent);
+        if (toggledAreaTool) event.preventDefault();
+        // Undo or redo in an empty box with no words of its own to take back goes up to Ask, which gives it to the photo.
+        else if (askEmptyBoxHistory(event, event.currentTarget)) return;
         event.stopPropagation();
+        if (toggledAreaTool) return;
         if (!event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey
           && event.key === 'ArrowUp' && requestCount > 0
           && (text.length === 0 || recalled.current?.text === text)) {
@@ -221,6 +363,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           submit();
         }
       }} />
+    {/* While the field is empty and not focused, a key chip says '/' reaches it from anywhere. */}
+    {text.length === 0 ? <kbd data-ask-composer-slash-hint="true" aria-hidden="true"
+      className="pointer-events-none absolute right-2.5 top-2.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-border px-1 font-sans text-[11px] leading-none text-muted peer-focus:hidden">/</kbd> : null}
     </div>
     <div className="flex h-9 min-w-0 items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
       {areaTools ?? null}

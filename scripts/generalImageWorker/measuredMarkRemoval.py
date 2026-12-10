@@ -840,12 +840,15 @@ def edit(images, context):
         opaque = False
         measurements["translucentInkEvidence"] = 1
     if not opaque:
-        evidence = {}
-        unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
-                                     report_opacity_evidence=True, _measured_evidence=evidence, _require_measured_fit=True)
-        fit = unmixed["measurements"]
-        if (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
-                and fit["fitMae"] <= 3 and fit["changedPixels"] > 0):
+        def apply_unmixed(thin_strokes):
+            evidence = {}
+            unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
+                                         report_opacity_evidence=True, _measured_evidence=evidence,
+                                         _require_measured_fit=True, _thin_stroke_fit=thin_strokes)
+            fit = unmixed["measurements"]
+            if not (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
+                    and fit["fitMae"] <= 3 and fit["changedPixels"] > 0):
+                return evidence
             # Always run residue refinement after unmixing so residual edge ghosts, drop shadows,
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
@@ -857,6 +860,12 @@ def edit(images, context):
             writable = mask & ~opaque_ink
             output[writable, :3] = recovered[writable, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
+            if fit.get("thinStrokeFit"):
+                measurements["measuredThinStrokeFit"] = 1
+            return None
+
+        evidence = apply_unmixed(False)
+        if evidence is None:
             return finish("Recovered detail from the fitted translucent overlay.")
 
         fallback = recover_refused_overlay(source, mask, _measured_evidence=evidence)
@@ -864,6 +873,11 @@ def edit(images, context):
             recovered, fit = fallback
             output[mask, :3] = recovered[mask, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
+            return finish("Recovered detail from the fitted translucent overlay.")
+
+        # Last unmix attempt, only after every established fit refused: thin strokes paired with flat nearby surface.
+        # Fresh evidence, so the refinement reads the thin fit that was admitted.
+        if apply_unmixed(True) is None:
             return finish("Recovered detail from the fitted translucent overlay.")
 
         if span > 12:

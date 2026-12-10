@@ -2,13 +2,13 @@ import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageRemovalSeed, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
@@ -28,8 +28,9 @@ import {
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
-import { askEnergyForKeep, askEnergyForPhotoStep, askEnergyOutlineUrl, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
+import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
@@ -102,6 +103,10 @@ export interface GeneralImageCanvasResultProps {
   readonly keepLabel: string | null;
   /** False while the draft's check or a repair round is running, or the check flagged it: Keep stays, without the accent. */
   readonly keepPrimary?: boolean;
+  /** The draft's 1-based number, named on Keep while the engine is still improving it ("Keep draft 1 now"). */
+  readonly draftNumber?: number | null;
+  /** False when the run ended by Stop (or never finished), so Keep's one ready cue does not claim a finished run. */
+  readonly readyCue?: boolean;
   /** Another draft that passed its check, offered as the accent action when the one in view has not. */
   readonly checkedAlternative?: GeneralImageCheckedAlternative | null;
   readonly keepDescriptionId?: string;
@@ -139,7 +144,20 @@ export interface GeneralImageCanvasResultProps {
   readonly onPresentedChange?: (candidateId: string | null) => void;
   readonly onSwapPendingChange?: (pending: boolean) => void;
   readonly onDraftDecodeFailed?: (requestedId: string, paintedId: string | null) => void;
+  /** Reports the view-only state (Compare, split, loupe) whenever it changes, so a host can restore it after a remount. */
+  readonly onViewChange?: (view: GeneralImageCanvasView) => void;
+  /** A view to start from; used only when its candidate is the one shown, and then the arrival wipe does not replay. */
+  readonly initialView?: GeneralImageCanvasView | null;
 }
+
+export type LoupeViewMode = 'before' | 'after' | 'local' | 'enhanced';
+
+/** What the person was looking at on the photo: everything Undo of a Discard brings back. */
+export type GeneralImageCanvasView = Readonly<{ candidateId: string; comparing: boolean; split: number; loupeOpen: boolean; loupeMode: LoupeViewMode }>;
+
+type LoupeState = Readonly<{ open: boolean; mode: LoupeViewMode }>;
+const CLOSED_LOUPE: LoupeState = { open: false, mode: 'after' };
+const defaultCanvasView = (candidateId: string): GeneralImageCanvasView => ({ candidateId, comparing: false, split: 0, loupeOpen: false, loupeMode: 'after' });
 
 /** Where a document rectangle sits in the canvas area: the editor viewport's own projection. */
 export function generalImageCanvasResultFrame(viewport: Readonly<{ zoom: number; panX: number; panY: number }>, size: Readonly<{ width: number; height: number }>) {
@@ -169,14 +187,135 @@ function resultMatchesDocument(openDocument: Readonly<{ id: string; width: numbe
 
 export type GeneralImageCanvasProgressStep = 'planning' | 'editing' | 'checking' | 'working';
 
+// The progress layer and the result layer are siblings over the photo, and share three facts here rather than through
+// the panel: whether the engine is still at work (the result's Keep and its ready cue read it), when a partial or an
+// attempt was last on the photo (the result then arrives without the iris, so the edit never seems to undo itself before
+// its reveal), and how many times a result has painted (the progress layer lets its last frame go only then).
+let liveWorkActive = false;
+let liveFrameSeen: Readonly<{ documentId: string; at: number }> | null = null;
+let liveResultPaints = 0;
+const liveWorkListeners = new Set<() => void>();
+const notifyLiveWork = () => { for (const listener of liveWorkListeners) listener(); };
+const subscribeLiveWork = (listener: () => void) => { liveWorkListeners.add(listener); return () => { liveWorkListeners.delete(listener); }; };
+function publishLiveWorkActive(active: boolean): void {
+  if (liveWorkActive === active) return;
+  liveWorkActive = active;
+  notifyLiveWork();
+}
+function publishResultPainted(): void {
+  liveResultPaints += 1;
+  notifyLiveWork();
+}
+const useLiveWorkActive = () => useSyncExternalStore(subscribeLiveWork, () => liveWorkActive, () => false);
+const useResultPaints = () => useSyncExternalStore(subscribeLiveWork, () => liveResultPaints, () => 0);
+/** A result arriving within this long of a partial or attempt on the photo continues from it instead of opening the iris. */
+const REVEAL_FROM_WINDOW_MS = 2_000;
+const revealFromLiveFrame = (documentId: string) => liveFrameSeen !== null && liveFrameSeen.documentId === documentId && Date.now() - liveFrameSeen.at < REVEAL_FROM_WINDOW_MS;
+
+/** An outgoing frame waits this long at most for the next one to load before it fades anyway. */
+const CROSSFADE_HOLD_MS = 1_500;
+/** Removal timer for a fading frame; the fade itself runs on --motion-slow. */
+const CROSSFADE_REMOVE_MS = 300;
+const CROSSFADE_STYLE = 'opacity var(--motion-slow) var(--ease-out)';
+
+/** A token's value for the Web Animations API, which cannot read custom properties itself. */
+function motionToken(name: string, fallback: string): string {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+const motionMs = (name: string, fallback: number) => Number.parseFloat(motionToken(name, `${String(fallback)}ms`)) || fallback;
+
+interface ProgressFrame {
+  /** Changes whenever the picture does; a new key starts a crossfade from the previous one. */
+  readonly key: string;
+  readonly render: (onLoad: () => void) => ReactNode;
+}
+
+/**
+ * One picture slot with two layers. The incoming frame mounts underneath; the outgoing one keeps its own element (so its
+ * decoded image survives its URL being released) at full strength on top until the incoming one has loaded, or a
+ * result has painted when nothing follows it, then fades out. The photo underneath never shows between two frames.
+ */
+function CrossfadeSlot({ frame, reducedMotion }: Readonly<{ frame: ProgressFrame | null; reducedMotion: boolean }>) {
+  const renders = useRef(new Map<string, ProgressFrame['render']>());
+  const paints = useResultPaints();
+  const [slot, setSlot] = useState<Readonly<{ current: string | null; outgoing: string | null; paintsAt: number; fading: boolean }>>(
+    () => ({ current: frame?.key ?? null, outgoing: null, paintsAt: paints, fading: false }));
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const key = frame?.key ?? null;
+  if (frame) renders.current.set(frame.key, frame.render);
+  if (slot.current !== key) {
+    const outgoing = reducedMotion ? null : slot.current ?? slot.outgoing;
+    setSlot({ current: key, outgoing, paintsAt: paints, fading: false });
+  }
+  for (const known of [...renders.current.keys()]) if (known !== slot.current && known !== slot.outgoing && known !== key) renders.current.delete(known);
+  const release = slot.outgoing !== null && !slot.fading && ((key !== null && loaded === key) || paints !== slot.paintsAt);
+  useEffect(() => {
+    if (release) setSlot(previous => ({ ...previous, fading: true }));
+  }, [release]);
+  useEffect(() => {
+    if (slot.outgoing === null || slot.fading) return undefined;
+    const timer = window.setTimeout(() => setSlot(previous => ({ ...previous, fading: true })), CROSSFADE_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [slot.outgoing, slot.fading]);
+  useEffect(() => {
+    if (!slot.fading) return undefined;
+    const timer = window.setTimeout(() => setSlot(previous => ({ ...previous, outgoing: null, fading: false })), CROSSFADE_REMOVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [slot.fading]);
+  const outgoing = slot.outgoing !== null && slot.outgoing !== key ? renders.current.get(slot.outgoing) ?? null : null;
+  return <>
+    {frame ? <div key={frame.key} className="absolute inset-0">{frame.render(() => setLoaded(frame.key))}</div> : null}
+    {outgoing && slot.outgoing ? <div key={slot.outgoing} aria-hidden="true" data-general-image-crossfade-out={slot.fading ? 'fading' : 'holding'} className="absolute inset-0"
+      style={{ opacity: slot.fading ? 0 : 1, transition: CROSSFADE_STYLE }}>{outgoing(() => undefined)}</div> : null}
+  </>;
+}
+
+/** A found region's outline draws itself on, one after another, instead of every box fading in at once. */
+function DrawnOutline({ order, reducedMotion }: Readonly<{ order: number; reducedMotion: boolean }>) {
+  const group = useRef<SVGGElement>(null);
+  useLayoutEffect(() => {
+    const element = group.current;
+    if (reducedMotion || !element) return undefined;
+    const duration = motionMs('--motion-slow', 240) * 1.5;
+    const easing = motionToken('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)');
+    const animations = [...element.querySelectorAll('rect')].flatMap(rect => typeof rect.animate === 'function'
+      ? [rect.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration, delay: order * 60, easing, fill: 'backwards' })] : []);
+    return () => { for (const animation of animations) animation.cancel(); };
+  }, [order, reducedMotion]);
+  return <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+    <g ref={group} fill="none">
+      <rect x="0" y="0" width="100%" height="100%" rx="2" pathLength={1} strokeDasharray="1" stroke="rgba(0,0,0,0.65)" strokeWidth={4} vectorEffect="non-scaling-stroke" />
+      <rect x="0" y="0" width="100%" height="100%" rx="2" pathLength={1} strokeDasharray="1" stroke="white" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+    </g>
+  </svg>;
+}
+
+/** A removal seed's coverage as the alpha of an RGBA mask, the form the light's outline reads. */
+function seedRgba(seed: GeneralImageRemovalSeed): Uint8ClampedArray {
+  const rgba = new Uint8ClampedArray(seed.width * seed.height * 4);
+  for (let index = 0; index < seed.alpha.length; index++) rgba[index * 4 + 3] = seed.alpha[index]!;
+  return rgba;
+}
+
+/** Partials soften by arrival (ADR 0118): the first is the softest, the third and later are sharp. */
+const PARTIAL_BLUR_PX = [8, 4, 0] as const;
+
 export interface GeneralImageCanvasProgressProps {
   readonly step: GeneralImageCanvasProgressStep;
   readonly photoStep?: GeneralImagePhotoWorkStep | null;
   readonly timingLabel?: string | null;
   readonly partialPreview?: GeneralImagePartialPreview | null;
   readonly editableMask?: GeneralImagePixels | null;
-  /** Steps aside the wait treatment once a keepable result is already shown on the photo. */
+  /** A Point mark's object outline at the photo's size: the capture ignores the selection then, so this is the mark. */
+  readonly markSeed?: GeneralImageRemovalSeed | null;
+  /**
+   * A keepable draft is already shown on the photo: the attempt and partial layers step aside. While the engine still
+   * reports a step, the light stays on the mark at a low level and the pill says the draft is still improving.
+   */
   readonly suppressWaitTreatment?: boolean;
+  /** The number of the draft on the photo while the engine keeps improving it. */
+  readonly draftNumber?: number | null;
   /** The newest attempt, shown over the photo while work continues. */
   readonly latest: Readonly<{ id: string; number: number; pixels: GeneralImagePixels }> | null;
   readonly documentId: string;
@@ -203,6 +342,11 @@ export function generalImageRegionFrame(bounds: Readonly<{ x: number; y: number;
   return right > left && bottom > top ? { left: `${String(left)}%`, top: `${String(top)}%`, width: `${String(right - left)}%`, height: `${String(bottom - top)}%` } : null;
 }
 
+const PILL_FALLBACK_SIZE = { width: 240, height: 28 };
+type HostBox = Readonly<{ left: number; top: number; width: number; height: number }>;
+const sameBox = (a: HostBox | null, b: HostBox | null) => a === b || (a !== null && b !== null && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
+const percent = (value: string) => Number.parseFloat(value) / 100;
+
 /**
  * The working treatment, emerging partial previews, latest draft and reported regions stay over the source photo
  * while the panel owns the working controls. This layer changes no document pixels or History.
@@ -213,7 +357,9 @@ export function GeneralImageCanvasProgress({
   timingLabel = null,
   partialPreview = null,
   editableMask = null,
+  markSeed = null,
   suppressWaitTreatment = false,
+  draftNumber = null,
   latest,
   documentId,
   sourceCapture = null,
@@ -229,6 +375,9 @@ export function GeneralImageCanvasProgress({
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
+  const [pillSize, setPillSize] = useState(PILL_FALLBACK_SIZE);
+  const [toolbar, setToolbar] = useState<readonly HostBox[]>([]);
   const areaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null);
   const nativePreview = useGeneralImageNativePreview(sourceCapture, !suppressWaitTreatment ? latest?.pixels ?? null : null, viewport, { width: host?.clientWidth ?? 0, height: host?.clientHeight ?? 0 });
   const partialAreaPreview = useGeneralImageAreaPreview(sourceCapture, !suppressWaitTreatment && partialPreview ? partialPreview.pixels : null);
@@ -238,44 +387,111 @@ export function GeneralImageCanvasProgress({
   const fullPartialUrl = useResultUrl(!suppressWaitTreatment && !partialAreaPreview.areaEdit && partialPreview ? partialPreview.pixels : null);
   const fallbackAreaPartialUrl = useResultUrl(!suppressWaitTreatment && partialAreaPreview.areaEdit && !partialAreaPreview.patchUrl && partialPreview ? partialPreview.pixels : null);
   const partialUrl = partialAreaPreview.areaEdit ? (partialAreaPreview.patchUrl ?? fallbackAreaPartialUrl) : fullPartialUrl;
-  const maskUrl = useResultUrl(!suppressWaitTreatment && editableMask ? editableMask : null);
   const changedMask = useMemo(() => generalImagePartialMask(sourceCapture?.asset ?? null, !suppressWaitTreatment ? partialPreview?.pixels ?? null : null, sourceCapture?.selectionMask ?? editableMask), [sourceCapture, suppressWaitTreatment, partialPreview, editableMask]);
   const changedMaskUrl = useResultUrl(changedMask);
   useEffect(() => { setHost(document.getElementById('canvas-workspace')); }, []);
-  // The light takes its tones from the captured photo: sampled once per capture, never per frame.
-  const waiting = !suppressWaitTreatment && photoStep !== null;
-  const energyTones = useMemo(() => waiting ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [waiting, sourceCapture]);
+  // The light runs while the engine reports a step, behind a draft too; the light takes its tones from the captured
+  // photo, sampled once per capture, never per frame.
+  const showWait = photoStep !== null;
+  const behindDraft = showWait && suppressWaitTreatment;
+  const energyTones = useMemo(() => showWait ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [showWait, sourceCapture]);
   useEffect(() => publishEnergyPhotoTone(energyTones?.a || null), [energyTones]);
-  const shapeOutline = useMemo(() => waiting && editableMask ? askEnergyOutlineUrl(editableMask, decodeGeneralImagePixels(editableMask)) : null, [waiting, editableMask]);
+  // The person's own mark, from the first second: the capture's selection, else the request's editable mask. Read once
+  // per mask, synchronously, so the light never starts on the photo's frame while an image encodes.
+  // A Point mark is not a selection (the engine outlines the object on the whole photo), so its seed is the mark.
+  const pixelMask = sourceCapture?.selectionMask ?? editableMask;
+  const outlineMask: Readonly<{ width: number; height: number }> | null = pixelMask ?? markSeed;
+  const outlineRgba = useMemo(() => !showWait ? null : pixelMask ? decodeGeneralImagePixels(pixelMask) : markSeed ? seedRgba(markSeed) : null, [showWait, pixelMask, markSeed]);
+  const shapeOutline = useMemo(() => outlineMask && outlineRgba ? askEnergyOutlineUrl(outlineMask, outlineRgba) : null, [outlineMask, outlineRgba]);
+  const markBounds = useMemo(() => outlineMask && outlineRgba ? askEnergyMaskBounds(outlineMask, outlineRgba) : null, [outlineMask, outlineRgba]);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
   const presented = host !== null && openDocument !== null && openDocument.id === documentId;
   useDraftPresence(presented);
-  if (!host || openDocument === null || openDocument.id !== documentId) return null;
-  const photoFrame = generalImageCanvasResultFrame(viewport, openDocument);
+  useLayoutEffect(() => {
+    publishLiveWorkActive(presented && showWait);
+  }, [presented, showWait]);
+  useLayoutEffect(() => () => publishLiveWorkActive(false), []);
+  // Measured whenever the pill's words or the view change (the clock does so each second) and whenever a result paints,
+  // once now and once after the result's toolbar has placed itself: the pill's size and the toolbar's place.
+  const resultPaints = useResultPaints();
+  useLayoutEffect(() => {
+    const measure = () => {
+      const pill = pillRef.current;
+      if (pill && pill.offsetWidth > 0) setPillSize(previous => previous.width === pill.offsetWidth && previous.height === pill.offsetHeight ? previous : { width: pill.offsetWidth, height: pill.offsetHeight });
+      // The result toolbar and the chips that hang off it.
+      const hostRect = host?.getBoundingClientRect();
+      const next = host && hostRect ? [...host.querySelectorAll('[data-general-image-canvas-result-bar="true"], [data-general-image-draft-meta="true"], [data-general-image-pill-avoid="true"]')].flatMap(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 ? [{ left: rect.left - hostRect.left, top: rect.top - hostRect.top, width: rect.width, height: rect.height }] : [];
+      }) : [];
+      setToolbar(previous => previous.length === next.length && previous.every((box, index) => sameBox(box, next[index]!)) ? previous : next);
+    };
+    measure();
+    const frame = window.requestAnimationFrame(measure);
+    return () => window.cancelAnimationFrame(frame);
+  }, [host, timingLabel, photoStep, suppressWaitTreatment, draftNumber, viewport, latest, resultPaints, groundingHoldSummary, groundingPicks.length]);
+  const photoFrame = presented && openDocument ? generalImageCanvasResultFrame(viewport, openDocument) : null;
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
-  const matchesWholeOrScaled = (candidatePixels: Readonly<{ width: number; height: number }>) => (
+  const matchesWholeOrScaled = (candidatePixels: Readonly<{ width: number; height: number }>) => openDocument !== null && (
     (scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPhoto, candidatePixels))
     || resultMatchesDocument(openDocument, documentId, candidatePixels)
   );
-  const matches = latest !== null && (areaPreview.areaEdit
+  const areaFrame = areaPreview.areaEdit ? areaPreview.frameStyle : null;
+  const matches = presented && latest !== null && (areaPreview.areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, latest.pixels) && areaPreview.frameStyle !== null
     : matchesWholeOrScaled(latest.pixels));
   const drawn = !suppressWaitTreatment && latest !== null && url !== null && matches;
-  const partialMatches = partialPreview !== null && (partialAreaPreview.areaEdit
+  const partialMatches = presented && partialPreview !== null && (partialAreaPreview.areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, partialAreaPreview.areaEdit, partialPreview.pixels) && partialAreaPreview.frameStyle !== null
     : matchesWholeOrScaled(partialPreview.pixels));
   const partialDrawn = !suppressWaitTreatment && partialPreview !== null && partialUrl !== null && partialMatches;
-  const showWait = !suppressWaitTreatment && photoStep !== null;
+  // Marked each render a frame is on the photo, so a result arriving next continues from it (see revealFromLiveFrame).
+  useLayoutEffect(() => { if (drawn || partialDrawn) liveFrameSeen = { documentId, at: Date.now() }; });
   const partialOpacity = partialPreview ? (partialPreview.index === 0 ? 0.84 : partialPreview.index === 1 ? 0.91 : 0.96) : 0;
-  const maskValid = editableMask !== null && maskUrl !== null && (areaPreview.areaEdit
-    ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaPreview.areaEdit, editableMask) && areaPreview.frameStyle !== null
-    : matchesWholeOrScaled(editableMask));
+  const partialBlur = partialPreview ? PARTIAL_BLUR_PX[Math.min(PARTIAL_BLUR_PX.length - 1, Math.max(0, partialPreview.index))] : 0;
+  const maskValid = presented && outlineMask !== null && shapeOutline !== null && (sourceCapture?.areaEdit
+    ? generalImageResultMatchesAreaDocument(openDocument, documentId, sourceCapture.areaEdit, outlineMask) && areaFrame !== null
+    : matchesWholeOrScaled(outlineMask));
+  const latestFrame: ProgressFrame | null = drawn ? {
+    key: `latest:${latest.id}:${url}`,
+    render: onLoad => <>
+      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} onLoad={onLoad} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
+      {nativePreview.url && nativePreview.rect && openDocument ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={generalImageAreaCropFrame(nativePreview.rect, openDocument) ?? undefined} /> : null}
+    </>,
+  } : null;
+  const partialFrame: ProgressFrame | null = partialDrawn ? {
+    key: `partial:${String(partialPreview.index)}:${partialUrl}:${changedMaskUrl ?? ''}`,
+    render: onLoad => <div data-general-image-partial-preview={String(partialPreview.index)} className="absolute inset-0 overflow-hidden">
+      <div data-general-image-partial-support={changedMaskUrl ? 'changed' : 'sharp'} className={partialAreaPreview.areaEdit ? 'absolute overflow-hidden' : 'absolute inset-0 overflow-hidden'} style={{
+        ...(partialAreaPreview.areaEdit ? partialAreaPreview.frameStyle : {}),
+        ...(changedMaskUrl ? { maskImage: `url(${changedMaskUrl})`, WebkitMaskImage: `url(${changedMaskUrl})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' } : {}),
+      }}>
+        <img alt={COPY.partialAlt} src={partialUrl} draggable={false} onLoad={onLoad} data-general-image-partial-blur={String(partialBlur)} className="absolute inset-0 h-full w-full select-none"
+          style={{ opacity: partialOpacity, ...(partialBlur > 0 ? { filter: `blur(${String(partialBlur)}px)` } : {}) }} />
+      </div>
+    </div>,
+  } : null;
+  if (!presented || !photoFrame || !host || !openDocument) return null;
   const hostW = host.clientWidth;
   const hostH = host.clientHeight;
-  const rawPillX = photoFrame.left + photoFrame.width / 2;
-  const rawPillBottom = photoFrame.top + photoFrame.height - 12;
-  const pillX = hostW > 0 ? Math.min(Math.max(rawPillX, 120), Math.max(120, hostW - 120)) : rawPillX;
-  const pillY = hostH > 0 ? Math.min(Math.max(rawPillBottom, 64), Math.max(64, hostH - 60)) : rawPillBottom;
+  // The pill sits on the photo's edge farthest from the mark, inside the part of the photo in view, never on the toolbar.
+  const visible = hostW > 0 && hostH > 0 ? (() => {
+    const left = Math.max(0, photoFrame.left), top = Math.max(0, photoFrame.top);
+    const right = Math.min(hostW, photoFrame.left + photoFrame.width), bottom = Math.min(hostH, photoFrame.top + photoFrame.height);
+    return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : photoFrame;
+  })() : photoFrame;
+  const markBox = maskValid && markBounds ? (() => {
+    const base = sourceCapture?.areaEdit && areaFrame ? { left: percent(areaFrame.left), top: percent(areaFrame.top), width: percent(areaFrame.width), height: percent(areaFrame.height) } : { left: 0, top: 0, width: 1, height: 1 };
+    const left = photoFrame.left + (base.left + markBounds.left * base.width) * photoFrame.width;
+    const top = photoFrame.top + (base.top + markBounds.top * base.height) * photoFrame.height;
+    return { left, top, width: (markBounds.right - markBounds.left) * base.width * photoFrame.width, height: (markBounds.bottom - markBounds.top) * base.height * photoFrame.height };
+  })() : null;
+  const pillPlace = askEnergyPillPlace(markBox, visible, pillSize, toolbar, hostW > 0 && hostH > 0
+    ? { minTop: 56, maxTop: hostH - 60 - pillSize.height, minCentre: pillSize.width / 2 + 8, maxCentre: hostW - pillSize.width / 2 - 8 } : null);
+  const clock = timingLabel ? timingLabel.split(' · ')[0] ?? null : null;
+  const pillLabel = behindDraft
+    ? draftNumber !== null ? COPY.attemptLabel(draftNumber) : COPY.photoStepRefining
+    : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? COPY.photoStep[photoStep] : null;
   const projectRegion = (bounds: Parameters<typeof generalImageRegionFrame>[0]) => areaPreview.areaEdit
     ? generalImageAreaRegionFrame(bounds, areaPreview.areaEdit)
     : scaledPhoto !== null
@@ -295,29 +511,26 @@ export function GeneralImageCanvasProgress({
     });
     return frame ? [{ pick, label, frame }] : [];
   }) : [];
-  return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
-    {drawn ? <div className="absolute" style={photoFrame}>
-      <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
-      {nativePreview.url && nativePreview.rect ? <img data-general-image-native-detail="true" alt="" src={nativePreview.url} draggable={false} className="absolute select-none" style={generalImageAreaCropFrame(nativePreview.rect, openDocument!) ?? undefined} /> : null}
-      <span aria-hidden="true" className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
+  // z-[9]: over a draft already on the photo (z-[8]), so its light and pill stay in view; under the result toolbar.
+  return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[9] overflow-hidden">
+    {/* Two slots, each crossfading its own pictures: the attempt, and the partial over it. */}
+    <div data-general-image-latest-slot="true" className="absolute" style={photoFrame}><CrossfadeSlot frame={latestFrame} reducedMotion={reducedMotion} /></div>
+    {/* The attempt's own badge only when the pill is not already naming the draft's state. */}
+    {drawn && !(showWait && pillLabel) ? <div aria-hidden="true" className="absolute" style={photoFrame}>
+      <span data-general-image-pill-avoid="true" className="floating-material absolute bottom-2 left-2 rounded-full border border-border px-2 py-1 text-[11px] font-medium text-primary">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
-    {partialDrawn ? <div data-general-image-partial-preview={String(partialPreview.index)} className="absolute overflow-hidden" style={photoFrame}>
-      <div data-general-image-partial-support={changedMaskUrl ? 'changed' : 'sharp'} className={partialAreaPreview.areaEdit ? 'absolute overflow-hidden' : 'absolute inset-0 overflow-hidden'} style={{
-        ...(partialAreaPreview.areaEdit ? partialAreaPreview.frameStyle : {}),
-        ...(changedMaskUrl ? { maskImage: `url(${changedMaskUrl})`, WebkitMaskImage: `url(${changedMaskUrl})`, maskSize: '100% 100%', WebkitMaskSize: '100% 100%' } : {}),
-      }}>
-        <img alt={COPY.partialAlt} src={partialUrl} draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ opacity: partialOpacity, transition: reducedMotion ? 'none' : 'opacity 300ms cubic-bezier(0.2, 0, 0, 1)' }} />
-      </div>
-    </div> : null}
-    {/* One moving thing on the photo: light outside the frame Ask is working in. No colour is laid over the photo. */}
-    {showWait ? <div data-general-image-photo-energy={areaPreview.areaEdit && areaPreview.frameStyle ? 'area' : 'photo'} className="absolute" style={photoFrame}>
-      {/* A marked shape gets the light on its own outline; without one the light takes the area's frame or the photo's edge. */}
-      <EnergyEdge view={askEnergyForPhotoStep(photoStep)} tints={energyTones} on={(maskValid && shapeOutline) || (areaPreview.areaEdit && areaPreview.frameStyle) ? 'area' : 'photo'}
-        outline={maskValid ? shapeOutline : null} style={areaPreview.areaEdit && areaPreview.frameStyle ? { inset: 'auto', ...areaPreview.frameStyle } : undefined} />
-    </div> : null}
+    <div data-general-image-partial-slot="true" className="absolute overflow-hidden" style={photoFrame}><CrossfadeSlot frame={partialFrame} reducedMotion={reducedMotion} /></div>
+    {/* One moving thing on the photo: light on the person's mark, else on the area Ask is working in, else on the photo's
+        edge. No colour is laid over the photo. Behind a draft it stays, held low, until the run settles. Mounted at rest
+        too, so the light fades when work ends instead of vanishing with its frame. */}
+    <div data-general-image-photo-energy={maskValid ? 'mark' : areaFrame ? 'area' : 'photo'} data-general-image-photo-energy-behind={showWait && behindDraft ? 'draft' : undefined} className="absolute" style={photoFrame}>
+      <EnergyEdge view={!showWait ? ENERGY_REST : behindDraft ? askEnergyBehindDraft(photoStep) : askEnergyForPhotoStep(photoStep)} tints={energyTones} on={maskValid || areaFrame ? 'area' : 'photo'}
+        outline={maskValid ? shapeOutline : null} style={sourceCapture?.areaEdit && areaFrame ? { inset: 'auto', ...areaFrame } : undefined} />
+    </div>
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
-      {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute rounded-sm border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.65)] animate-fade-in motion-reduce:animate-none" style={region.frame}>
+      {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute" style={region.frame}>
+        <DrawnOutline order={region.number - 1} reducedMotion={reducedMotion} />
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
     </div> : null}
@@ -330,13 +543,16 @@ export function GeneralImageCanvasProgress({
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-panel-raised px-1.5 text-[12px] font-medium leading-5 text-primary">{String(pick)}</span>
       </button>)}
     </div> : null}
-    {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
+    {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} data-general-image-pill-avoid="true" className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
-    {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
+    {showWait && pillLabel ? <div ref={pillRef} data-general-image-photo-pill={photoStep} data-general-image-photo-pill-edge={pillPlace.edge} data-general-image-photo-pill-behind={behindDraft ? 'draft' : undefined}
+      className="floating-material pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30"
+      style={{ left: pillPlace.centre, top: pillPlace.top, transform: 'translateX(-50%)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
-      <span className="font-medium">{COPY.photoStep[photoStep]}</span>
-      {timingLabel ? <span className="numeric text-secondary">{timingLabel}</span> : null}
+      <span className="font-medium">{pillLabel}</span>
+      {behindDraft ? clock ? <span className="numeric text-secondary">{clock}</span> : null
+        : timingLabel ? <span className="numeric text-secondary">{timingLabel}</span> : null}
     </div> : null}
   </section>, host);
 }
@@ -382,9 +598,11 @@ interface ResultPicture {
   readonly slot: 0 | 1;
 }
 
-function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, documentSize, onDecoded, onDecodeFailed }: {
+function CanvasResultPicture({ picture, shown, muted, before, split, viewport, bounds, documentSize, onDecoded, onDecodeFailed }: {
   picture: ResultPicture;
   shown: boolean;
+  /** Drawn at reduced emphasis while its keep check is still pending. */
+  muted: boolean;
   before: boolean;
   split: number;
   viewport: { zoom: number; panX: number; panY: number };
@@ -425,10 +643,29 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
   return <>
     <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={url} draggable={false}
       className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled ? '' : ' checkerboard'}`}
-      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden' }} />
+      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden', opacity: muted ? DRAFT_PENDING_OPACITY : undefined, transition: 'opacity var(--motion-slow) var(--ease-out)' }} />
     {shown && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
   </>;
 }
+
+/** A slow scan line inside the doubt box: transform only, so it costs no layout or paint of the photo. */
+function DoubtScan() {
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = line.current;
+    if (!element || typeof element.animate !== 'function') return undefined;
+    const animation = element.animate([{ transform: 'translateY(-100%)' }, { transform: 'translateY(0%)' }], { duration: DOUBT_SCAN_MS, iterations: Infinity, easing: 'linear' });
+    return () => animation.cancel();
+  }, []);
+  return <div ref={line} aria-hidden="true" data-general-image-doubt-scan="true" className="absolute inset-0"
+    style={{ background: 'linear-gradient(to bottom, transparent 80%, color-mix(in srgb, var(--warn) 45%, transparent) 99%, var(--warn) 100%)' }} />;
+}
+const DOUBT_SCAN_MS = 2_400;
+
+/** How strongly a draft shows while its keep check is pending: present, but not yet the answer. */
+const DRAFT_PENDING_OPACITY = 0.82;
+/** The one cue on Keep when a run settles and its draft becomes the one to keep. */
+const READY_CUE_MS = 600;
 
 const LOUPE_MAX_SIDE_PX = 192;
 
@@ -535,8 +772,6 @@ function buildCanvasLoupeUrls(
   };
 }
 
-type LoupeViewMode = 'before' | 'after' | 'local' | 'enhanced';
-
 function GeneralImageCanvasLoupe({
   source,
   candidate,
@@ -545,6 +780,9 @@ function GeneralImageCanvasLoupe({
   beforeHeld,
   popoverPositionClass,
   closeRef,
+  open,
+  mode,
+  onChange,
 }: Readonly<{
   source: GeneralImagePixels;
   candidate: GeneralImagePixels;
@@ -553,24 +791,39 @@ function GeneralImageCanvasLoupe({
   beforeHeld: boolean;
   popoverPositionClass: string;
   closeRef: MutableRefObject<(() => boolean) | null>;
+  /** The owner holds open and mode, so the view it snapshots for Undo is never behind what is on screen. */
+  open: boolean;
+  mode: LoupeViewMode;
+  /** Called inside the event that changes the loupe, never from an effect: a second key may discard before effects run. */
+  onChange: (state: LoupeState) => void;
 }>) {
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  // Refs, so two events in one tick each see the change the first one made.
   const openRef = useRef(open);
   openRef.current = open;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const change = (next: LoupeState) => {
+    openRef.current = next.open;
+    modeRef.current = next.mode;
+    changeRef.current(next);
+  };
+  const setOpen = (next: boolean) => change({ open: next, mode: modeRef.current });
+  const setMode = (next: LoupeViewMode) => change({ open: openRef.current, mode: next });
   // The review keys read this when Escape arrives from anywhere in Ask, so the loupe closes before the draft is discarded.
   useEffect(() => {
     const close = () => {
       if (!openRef.current) return false;
       openRef.current = false;
-      setOpen(false);
+      changeRef.current({ open: false, mode: modeRef.current });
       return true;
     };
     closeRef.current = close;
     return () => { if (closeRef.current === close) closeRef.current = null; };
   }, [closeRef]);
-  const [mode, setMode] = useState<LoupeViewMode>('after');
   const [snapshot, setSnapshot] = useState<CanvasLoupeUrls | null>(null);
   const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
   useEffect(() => {
@@ -621,10 +874,10 @@ function GeneralImageCanvasLoupe({
       aria-label={COPY.loupeOpen}
       aria-pressed={open}
       aria-controls={id}
-      onClick={() => setOpen(value => !value)}
+      onClick={() => setOpen(!openRef.current)}
       onKeyDown={event => {
         // A click leaves focus here, so Escape from the button belongs to the open loupe, never to Discard.
-        if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (!openRef.current || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
@@ -705,13 +958,17 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, draftNumber = null, readyCue = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
+  // Read once: a seed is for the draft this layer mounts with, never a later one.
+  const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
+  const seededFor = useRef(seed?.candidateId ?? null);
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const barRowRef = useRef<HTMLDivElement>(null);
   const closeLoupeRef = useRef<(() => boolean) | null>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const discardButtonRef = useRef<HTMLButtonElement>(null);
   const keepHoverRef = useRef(false);
   const keepFocusRef = useRef(false);
   const keepInteractionCallbackRef = useRef(onKeepInteractionChange);
@@ -733,7 +990,12 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
-  const keepTones = useMemo(() => showKeepProgress ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [showKeepProgress, sourceCapture]);
+  const workActive = useLiveWorkActive();
+  // The keep check runs after the draft is on the photo: the light proves on the draft's frame until it answers.
+  const keepCheckPending = keepBlockedReason === COPY.checkingKeep;
+  const provingDraft = keepCheckPending && !workActive && !keeping;
+  const keepTones = useMemo(() => showKeepProgress || provingDraft ? askEnergyTints(sourceCapture?.asset ?? null, Boolean(sourceCapture?.areaEdit)) : null, [showKeepProgress, provingDraft, sourceCapture]);
+  const keepButtonRef = useRef<HTMLButtonElement>(null);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
   const [failed, setFailed] = useState<ResultPicture | null>(null);
   const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
@@ -747,8 +1009,42 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
-  const [split, setSplit] = useState(0);
-  const [comparing, setComparing] = useState(false);
+  const [split, setSplit] = useState(seed?.split ?? 0);
+  const [comparing, setComparing] = useState(seed?.comparing ?? false);
+  // A live loupe stays open across drafts (the local-to-enhanced upgrade, the filmstrip), as it always did. A loupe restored
+  // by Undo is tagged with its seed's draft until that draft paints, so it is never drawn open over another one.
+  const [loupe, setLoupe] = useState<LoupeState & Readonly<{ seedFor: string | null }>>(() => seed
+    ? { seedFor: seed.candidateId, open: seed.loupeOpen, mode: seed.loupeMode }
+    : { seedFor: null, ...CLOSED_LOUPE });
+  // The one record of what is on the photo (Compare, split, loupe, and the draft they belong to). Every change writes it
+  // inside the event or layout pass that makes it and tells the host at once, so a Discard in the next event snapshots
+  // the view as shown. Before the first paint it is the seed's or the defaults.
+  // While a new picture decodes over a shown one, the host is told what is visible instead: the incoming draft (the one
+  // an Undo remounts), Compare off (its split is hidden, and the paint resets it), and the loupe, which stays on screen.
+  const viewChange = useRef(onViewChange);
+  viewChange.current = onViewChange;
+  const viewRef = useRef<GeneralImageCanvasView>(seed ?? defaultCanvasView(candidateId));
+  const swapIncomingRef = useRef<string | null>(null);
+  const reportedRef = useRef<GeneralImageCanvasView>(viewRef.current);
+  // Kept in a ref: it reads refs only, so the first closure is the only one any effect needs.
+  const reportViewRef = useRef(() => {
+    const incoming = swapIncomingRef.current;
+    const next = incoming === null ? viewRef.current : { ...viewRef.current, candidateId: incoming, comparing: false, split: 0 };
+    const previous = reportedRef.current;
+    if (next.candidateId === previous.candidateId && next.comparing === previous.comparing && next.split === previous.split
+      && next.loupeOpen === previous.loupeOpen && next.loupeMode === previous.loupeMode) return;
+    reportedRef.current = next;
+    viewChange.current?.(next);
+  });
+  const updateView = (patch: Partial<GeneralImageCanvasView>) => {
+    viewRef.current = { ...viewRef.current, ...patch };
+    reportViewRef.current();
+  };
+  useLayoutEffect(() => { viewChange.current?.(reportedRef.current); }, []);
+  const changeLoupe = (next: LoupeState) => {
+    setLoupe(previous => previous.open === next.open && previous.mode === next.mode ? previous : { seedFor: previous.seedFor, ...next });
+    updateView({ loupeOpen: next.open, loupeMode: next.mode });
+  };
   const [beforeHold, setBeforeHold] = useState<'button' | 'shortcut' | null>(null);
   const before = beforeHold !== null;
   // The button can lose focus while H is still held, so only the input that started Before can release it.
@@ -761,8 +1057,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     }
   };
   const [choosingReason, setChoosingReason] = useState(false);
-  const [revealState, setRevealState] = useState<'waiting-return' | 'wiping' | 'settled'>(() => holdReveal ? 'waiting-return' : reducedMotion ? 'settled' : 'wiping');
-  const revealedId = useRef<string | null>(null);
+  // A partial or an attempt that was just on the photo is where the draft continues from: no iris, so the edit never
+  // seems to undo itself before its reveal; the progress layer crossfades its last frame away over the draft.
+  const [revealFrom] = useState(() => !seed && !holdReveal && revealFromLiveFrame(documentId) ? 'live' : null);
+  const [revealState, setRevealState] = useState<'waiting-return' | 'wiping' | 'settled'>(() => seed ? 'settled' : holdReveal ? 'waiting-return' : reducedMotion || revealFrom ? 'settled' : 'wiping');
+  const revealedId = useRef<string | null>(seed?.candidateId ?? null);
   const [controlsOnPhoto, setControlsOnPhoto] = useState(() => typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -781,10 +1080,31 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     return () => window.clearTimeout(timer);
   }, [keeping]);
   useLayoutEffect(() => {
+    if (!displayed) return;
+    // A seeded view survives the seeded draft's first decode; any other picture starts clean, as before.
+    const seedPending = seededFor.current;
+    seededFor.current = null;
+    if (seedPending === displayed.candidateId) {
+      // The seed is used: from here on its loupe is a live one.
+      setLoupe(previous => previous.seedFor === null ? previous : { ...previous, seedFor: null });
+      return;
+    }
     setSplit(0);
     setComparing(false);
     setBeforeHold(null);
     setChoosingReason(false);
+    if (displayed.candidateId === viewRef.current.candidateId) {
+      updateView({ comparing: false, split: 0 });
+      return;
+    }
+    if (seedPending !== null) {
+      // Another draft painted before the restored one: the restored view, loupe included, never carries onto it.
+      setLoupe({ seedFor: null, ...CLOSED_LOUPE });
+      updateView(defaultCanvasView(displayed.candidateId));
+      return;
+    }
+    // A live switch: Compare starts off on the new draft, and an open loupe stays open on it.
+    updateView({ candidateId: displayed.candidateId, comparing: false, split: 0 });
   }, [displayed]);
   useLayoutEffect(() => {
     if (!displayed) return undefined;
@@ -818,6 +1138,20 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const swapPending = (canPrepare || presented) && shown !== requested;
   // One accent at a time: a checked alternative takes it, and an unsettled or flagged draft never holds it.
   const keepAccent = keepPrimary && !criticWarning && !checkedAlternative;
+  const shownId = shown?.candidateId ?? null;
+  useLayoutEffect(() => { if (shownId !== null) publishResultPainted(); }, [shownId]);
+  // While the engine still improves this draft, Keep says what it would keep, and stays secondary.
+  const keepNow = workActive && !keepAccent && !keepBlockedReason && !criticWarning && !checkedAlternative;
+  // One cue when the run settles and this draft becomes the one to keep; never under reduced motion.
+  const workWasActive = useRef(workActive);
+  useEffect(() => {
+    const settled = workWasActive.current && !workActive;
+    workWasActive.current = workActive;
+    const button = keepButtonRef.current;
+    if (!settled || !readyCue || !keepAccent || reducedMotion || !button || typeof button.animate !== 'function') return undefined;
+    const animation = button.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: READY_CUE_MS, easing: motionToken('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)') });
+    return () => animation.cancel();
+  }, [workActive, keepAccent, readyCue, reducedMotion]);
   const decodeFailure = useRef(onDraftDecodeFailed);
   decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
@@ -826,8 +1160,31 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   useLayoutEffect(() => {
     if (presented && swapPending) setRevealState('settled');
   }, [presented, swapPending]);
+  // Declared after the paint effect above, so a finished swap reports the reset view, not the masked one, last.
+  const swapIncoming = presented && swapPending ? requested.candidateId : null;
+  useLayoutEffect(() => {
+    swapIncomingRef.current = swapIncoming;
+    reportViewRef.current();
+  }, [swapIncoming]);
   const showControls = presented && controlsOnPhoto;
   const canReview = showControls && !swapPending;
+  // A loupe taken off the photo (narrow window, no source) is forgotten, as it always was: it comes back closed.
+  const loupeMounted = showControls && loupeSource !== null;
+  const loupeOnShown = loupe.seedFor === null || loupe.seedFor === shown?.candidateId;
+  const loupeWasMounted = useRef(loupeMounted);
+  const closeUnmountedLoupe = useRef(changeLoupe);
+  closeUnmountedLoupe.current = changeLoupe;
+  useLayoutEffect(() => {
+    if (loupeWasMounted.current && !loupeMounted) closeUnmountedLoupe.current(CLOSED_LOUPE);
+    loupeWasMounted.current = loupeMounted;
+  }, [loupeMounted]);
+  // The same rule for a restored loupe: if it is not on the photo when its draft is first presented, it is forgotten.
+  const seedLoupeUnshown = useRef(seed?.loupeOpen === true);
+  useLayoutEffect(() => {
+    if (!seedLoupeUnshown.current || !presented) return;
+    seedLoupeUnshown.current = false;
+    if (!loupeMounted) closeUnmountedLoupe.current(CLOSED_LOUPE);
+  }, [presented, loupeMounted]);
   useImperativeHandle(reviewRef, () => showControls && layerRef.current
     ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held), closeLoupe: () => closeLoupeRef.current?.() ?? false }
     : null);
@@ -869,35 +1226,55 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   // What to check, most pressing first: why Keep is held, the engine's own warning, the checked draft, the review's
   // advice, then the draft-resolution label. Only the first two are shown (the panel's budget).
   const checks: { key: string; node: ReactNode }[] = [];
-  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
+  if (keepBlockedReason) checks.push({ key: 'blocked', node: <p id={`${id}-keep-blocked`} role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{keepBlockedReason}</p> });
   if (criticWarning) checks.push({ key: 'critic', node: <p data-general-image-critic-warning="true" role="status" className="max-w-xl rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{criticWarning}</p> });
   if (checkedAlternative) checks.push({ key: 'alternative', node: <p className="max-w-xl text-[12px] leading-4 text-secondary">{checkedAlternative.note}</p> });
   if (advice) checks.push({ key: 'advice', node: <p data-general-image-review-advice="true" role="status" className="max-w-xl text-[12px] leading-4 text-secondary">{advice}</p> });
   if (viewport.zoom >= 1 && isDownscaledDraft) checks.push({ key: 'resolution', node: <p data-general-image-draft-resolution="true" className="text-[11px] leading-4 text-secondary">{COPY.draftResolution}</p> });
+  // Discard has no tooltip: an open (or still animating out) Radix tooltip spends the first Escape on closing itself,
+  // which is the very key its hint names. The key is shown beside the button instead, and described for a screen reader.
+  // The key sits next to the button, not in it, so the button's text stays exactly its label for anything that reads it.
+  // A click on the key is a click on Discard: it keeps focus on the button (inside the result) and never lands on nothing.
+  const discardButton = <span className="inline-flex items-center gap-1">
+    <button ref={discardButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
+      aria-keyshortcuts={ASK_ARIA_KEYS.discard} aria-describedby={`${id}-discard-hint`}>{COPY.discard}</button>
+    <kbd aria-hidden="true" data-general-image-discard-key="true" className={`rounded border border-border px-1 font-sans text-[10px] leading-3 text-muted ${busy ? '' : 'cursor-pointer'}`}
+      onMouseDown={event => { event.preventDefault(); if (!busy) discardButtonRef.current?.focus(); }}
+      onClick={() => { if (!busy) discardButtonRef.current?.click(); }}>Esc</kbd></span>;
+  // Shown, the held reason is the first check line, so Keep's description points at it as well as the draft's own line.
+  const keepDescribedBy = [keepDescriptionId, keepBlockedReason ? `${id}-keep-blocked` : null].filter(Boolean).join(' ') || undefined;
+  const keepButton = keepLabel ? <button ref={keepButtonRef} type="button" aria-describedby={keepDescribedBy} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} data-keep-now={keepNow ? 'true' : undefined} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+    onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
+    onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
+    onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
+    onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
+    aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepNow ? draftNumber !== null ? COPY.keepDraftNow(draftNumber) : COPY.keepThisDraftNow : keepLabel}</button> : null;
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
-    <div data-general-image-reveal={shown ? activeReveal : undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
-      {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
+    <div data-general-image-reveal={shown ? activeReveal : undefined} data-general-image-reveal-from={revealFrom ?? undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
+      {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown} muted={keepCheckPending && !before}
         before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
-      {showKeepProgress ? <EnergyEdge view={askEnergyForKeep(true, keepProgress)} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} /> : null}
+      {/* Mounted at rest too, so the keep or checking light fades out instead of vanishing. */}
+      <EnergyEdge view={showKeepProgress ? askEnergyForKeep(true, keepProgress) : provingDraft && shown && !before ? askEnergyForPhotoStep('checking') : askEnergyForKeep(false, keepProgress)}
+        tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} />
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
         role="img"
         aria-label={focusedDoubt.note}
-            className="pointer-events-none absolute rounded-sm border-2 border-warn shadow-[0_0_0_2px_rgba(0,0,0,0.75)]"
+        className="pointer-events-none absolute overflow-hidden rounded-sm border-2 border-dashed border-warn shadow-[0_0_0_2px_rgba(0,0,0,0.75)]"
         style={{
           left: `${String(Math.max(0, Math.min(100, focusedDoubt.box.left / 100)))}%`,
           top: `${String(Math.max(0, Math.min(100, focusedDoubt.box.top / 100)))}%`,
           width: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.right - focusedDoubt.box.left) / 100)))}%`,
           height: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.bottom - focusedDoubt.box.top) / 100)))}%`,
         }}
-      /> : null}
+      >{reducedMotion ? null : <DoubtScan />}</div> : null}
       {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>
-      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => setSplit(Number(event.target.value))} /></> : null}
+      <input aria-label={COPY.slider} id={`${id}-split`} type="range" min={0} max={100} step={1} value={split} className="pointer-events-auto absolute inset-x-0 bottom-0 min-h-11 w-full" onChange={event => { const next = Number(event.target.value); setSplit(next); updateView({ split: next }); }} /></> : null}
     </div>
-    {showKeepProgress ? <div data-general-image-keep-progress="true" className="pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
+    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
@@ -908,11 +1285,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     </div> : null}
     {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" data-general-image-result-grow={placement.grow}
       style={placement.grow === 'down' ? { left: placement.left, top: placement.top } : { left: placement.left, bottom: Math.max(0, bounds.height - placement.top - bounds.barHeight) }}
-      className={`pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl flex-col`}>
+      className="floating-material pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] flex-col gap-1 rounded-floating border border-border p-1 shadow-xl shadow-black/30">
       {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
         <div
           data-general-image-draft-meta="true"
-          className={`absolute left-1/2 z-[13] flex w-max max-w-[min(calc(100vw-2rem),42rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-md ${placement.top < 56 ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}
+          className={`absolute left-1/2 z-[13] flex w-max max-w-[min(calc(100vw-2rem),42rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border floating-material px-2 py-1 text-[11px] leading-4 text-primary shadow-md shadow-black/30 ${placement.top < 56 ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}
         >
           {draftComparison ? (
             <div
@@ -961,8 +1338,10 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           {outsidePreservedVerified ? (
             <Tooltip content={outsidePreservedTitle} side="top"><span
               data-general-image-zero-outside-badge="true"
-              className="whitespace-nowrap rounded-full border border-ask bg-ask-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-primary"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary"
             >
+              {/* A verified zero is reassurance, not a warning: a neutral chip with a check. */}
+              <svg aria-hidden="true" data-general-image-zero-outside-check="true" viewBox="0 0 12 12" className="h-3 w-3 shrink-0 text-primary" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.2 5 8.6 9.5 3.6" /></svg>
               {COPY.zeroOutsideBadge}
             </span></Tooltip>
           ) : null}
@@ -980,7 +1359,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button></Tooltip>
-        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
+        <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { const next = !viewRef.current.comparing; setRevealState('settled'); setComparing(next); setSplit(0); updateView({ comparing: next, split: 0 }); }}>{COPY.compare}</button>
         {loupeSource ? <GeneralImageCanvasLoupe
           source={loupeSource}
           candidate={pixels}
@@ -989,18 +1368,19 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           beforeHeld={before}
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
           closeRef={closeLoupeRef}
+          open={loupe.open && loupeOnShown}
+          mode={loupeOnShown ? loupe.mode : CLOSED_LOUPE.mode}
+          onChange={changeLoupe}
         /> : null}
         {options}
         {/* The row reads from the ways out to the primary action, which is last. */}
-        <Tooltip content={askKeyTitle(COPY.discard, 'Esc')} side="top"><button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}
-          aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discard}</button></Tooltip>
-        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
-        {keepLabel ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><button type="button" aria-describedby={keepDescriptionId} data-keep-emphasis={keepAccent ? 'primary' : 'plain'} className={compactResultClass(keepAccent ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
-          onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
-          onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
-          onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
-          onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
-          aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button></Tooltip> : null}
+        {/* A disabled button takes no pointer or focus, so a span carries Keep's tooltip and the button never remounts when
+            it greys out; the reason Keep is held also rides its description (the check line under the row). The span is
+            inline-flex, not display: contents, so it has a box the tooltip can be placed against. Discard shows its key
+            beside itself, and a hidden line describes it. */}
+        {discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span>
+        <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.fixSomething}</button>
+        {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
       {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {

@@ -540,10 +540,46 @@ export function measureAskStarterDifference(
 /** Looks that remove colour: at most one leads the row, and each counts for less when ranked. */
 const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Colour pop']);
 
-/** Strongest useful member of each family first; at most one background tile enters the leading three. */
-export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[]): T[] {
+/** What the photo measurably needs: a dark photo wants light first, a product on a light backdrop wants true colour. */
+export interface AskStarterNeed {
+  /** Alpha-weighted mean Rec. 709 luma of the plain thumbnail, 0..1. */
+  readonly meanLuma: number;
+  /** A light, even backdrop was found behind the subject (a product shot). */
+  readonly productLike: boolean;
+}
+/** Below this mean luma a photo reads as underexposed. */
+export const ASK_STARTER_DARK_MEAN_LUMA = 0.35;
+const LIGHT_STARTER_TEXTS: ReadonlySet<string> = new Set(['enhance', 'Make it brighter']);
+const TINTED_STARTER_TEXTS: ReadonlySet<string> = new Set(['sepia', 'pastel']);
+
+export function measureAskStarterNeed(plain: ReadbackPixels, productLike: boolean): AskStarterNeed | null {
+  let weighted = 0;
+  let coverage = 0;
+  for (let offset = 0; offset + 3 < plain.data.length; offset += 4) {
+    const alpha = plain.data[offset + 3]! / 255;
+    weighted += alpha * (0.2126 * plain.data[offset]! + 0.7152 * plain.data[offset + 1]! + 0.0722 * plain.data[offset + 2]!) / 255;
+    coverage += alpha;
+  }
+  return coverage > 0 ? { meanLuma: weighted / coverage, productLike } : null;
+}
+
+function askStarterNeedWeight(text: string, need: AskStarterNeed | null | undefined): number {
+  if (!need) return 1;
+  // Up to twice the weight for light on a dark photo, growing with how far below the threshold it sits.
+  const dark = LIGHT_STARTER_TEXTS.has(text) && need.meanLuma < ASK_STARTER_DARK_MEAN_LUMA
+    ? 1 + (ASK_STARTER_DARK_MEAN_LUMA - need.meanLuma) / ASK_STARTER_DARK_MEAN_LUMA
+    : 1;
+  const tinted = need.productLike && TINTED_STARTER_TEXTS.has(text) ? 0.5 : 1;
+  return dark * tinted;
+}
+
+/**
+ * Strongest useful member of each family first; at most one background tile enters the leading three. With a measured
+ * need, light leads on a dark photo and tints step back on a product shot; without one the order is by change alone.
+ */
+export function rankAskStarterLooks<T extends AskStarterThumbnailItemV1 & AskStarterDifference>(candidates: readonly T[], need?: AskStarterNeed | null): T[] {
   // Removing colour is always the largest raw change, so unweighted it would win every photo's row.
-  const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1);
+  const weight = (item: T) => item.score * (MONOCHROME_STARTER_TEXTS.has(item.text) ? 0.4 : 1) * askStarterNeedWeight(item.text, need);
   const sorted = candidates.filter(item => item.score >= 2).sort((a, b) => weight(b) - weight(a) || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
   const rawMagnitude = (item: T) => item.rawScore ?? item.score;
   const coverageRatio = (item: T) => item.score > 0 ? Math.min(1, Math.max(0.05, rawMagnitude(item) / item.score)) : 1;
@@ -780,8 +816,9 @@ export async function renderAskStarterThumbnailsBatchV1(
   const looks: SampledLook[] = [];
   let cachedCutoutHandled = false;
   const onNullLook = (text: string) => input.onLook(text, null);
+  let need: AskStarterNeed | null = null;
   const publishRanked = (items: readonly SampledLook[]) => {
-    const ranked = rankAskStarterLooks(items);
+    const ranked = rankAskStarterLooks(items, need);
     input.onRanked?.(ranked.map(item => item.text));
     for (const look of items) {
       if (!stillCurrent()) return;
@@ -848,6 +885,7 @@ export async function renderAskStarterThumbnailsBatchV1(
       const lightReference = analyseLightBackground(plainPixels);
       lightMask = lightReference ? lightBackgroundSubjectMask(plainPixels, lightReference, input.peekSubjectCutout?.()) : null;
     }
+    need = measureAskStarterNeed(plainPixels, lightMask !== null);
 
     sliceStart = performance.now();
     let lookAnalysed = false;

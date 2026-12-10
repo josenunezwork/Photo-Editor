@@ -11,7 +11,7 @@
  * stamped `imageServicesAllowed` from its receipt when the receipt settles it (see `liveImageServices`). `check` only counts what `add` would take and what has no capture.
  * `list` prints counts by task family, by split and by age in landings. `--bank` falls back to ENGINE_CAPTURE_BANK.
  *
- * Captures are photo-derived, so the bank must sit outside any repository. Every path is refused when it, or what
+ * Captures are photo-derived, so the bank must sit outside any repository, or inside a path that repository git-ignores. Every path is refused when it, or what
  * it resolves to through symlinks, names held-out data. Receipt directories are named by the caller; the tool reads
  * the receipts in each one's own `runs/` folder and never searches for receipts or photos.
  */
@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from '../generalImageWorker/pythonToolContext';
@@ -60,15 +60,47 @@ const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value
 const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
 const RUN_KEY = /^[a-z0-9-]+(?:__r[1-9][0-9]*)?(?:__p[0-9]{2})?$/i;
 
-/** A bank directory: development-only, and never inside a repository work tree. */
+/** `path` with symlinks resolved in its deepest existing part; the rest (not yet created) is kept as written. */
+async function resolveThroughSymlinks(path: string): Promise<string> {
+  let existing = path;
+  const rest: string[] = [];
+  for (;;) {
+    try { return join(await realpath(existing), ...rest.reverse()); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(existing) === existing) throw error;
+      rest.push(basename(existing));
+      existing = dirname(existing);
+    }
+  }
+}
+
+/** True when the repository at `repo` ignores `file` (git check-ignore; a tracked or unignored path is not ignored). */
+async function repositoryIgnores(repo: string, file: string): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', repo, 'check-ignore', '-q', '--', relative(repo, file)]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A bank directory: development-only, and never inside a repository work tree unless every repository around it
+ * git-ignores the bank (so nothing in it can be committed). Symlinks are resolved first, so a link into a repository
+ * is judged by where it lands.
+ */
 async function bankDirectory(bank: string): Promise<string> {
   const absolute = await assertCaptureDevelopmentPath(bank);
-  for (let at = absolute; ; at = dirname(at)) {
+  const real = await resolveThroughSymlinks(absolute);
+  await assertCaptureDevelopmentPath(real);
+  for (let at = real; ; at = dirname(at)) {
     const marker = await lstat(join(at, '.git')).catch(() => null);
-    if (marker) throw new Error('The capture bank holds photo-derived files: keep it outside any repository.');
+    if (marker && !await repositoryIgnores(at, join(real, 'manifest.json'))) {
+      throw new Error('The capture bank holds photo-derived files: keep it outside any repository, or in a path that repository git-ignores.');
+    }
     if (dirname(at) === at) break;
   }
-  return absolute;
+  return real;
 }
 
 /** An ordinary file inside `root`, named by a receipt-relative path; never a symlink, never held-out. */

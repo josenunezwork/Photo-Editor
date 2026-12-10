@@ -349,7 +349,7 @@ describe('sequencing and summary', () => {
     expect(summary.added).toBe(2);
     expect(summary.skipped).toEqual([{ name: 'bad.png', reason: 'boom' }]);
     expect(summary.added + summary.skipped.length).toBe(sources.length);
-    expect(progress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]]);
+    expect(progress.mock.calls).toEqual([[1, 3, true], [2, 3, false], [3, 3, true]]);
   });
 
   it('stops the import at a snapshot capacity error, with the writer\'s own space sentence', async () => {
@@ -2010,6 +2010,8 @@ describe('pooled snapshot reads', () => {
     expect(normalised(pooled.refs)).toEqual(normalised(serial.refs));
     const titles = pooled.refs.map((ref) => ref.title);
     expect(titles).toEqual(rasterSources(30).map((source) => source.file.name.replace('.jpg', '')).filter((name) => name !== 's004'));
+    // Stamped dates strictly rise in input order, even within one millisecond, so "newest first" is its exact reverse.
+    for (const [index, ref] of pooled.refs.entries()) if (index > 0) expect(ref.addedAt).toBeGreaterThan(pooled.refs[index - 1]!.addedAt);
   });
 
   it('reports progress in order and writes the original batches', async () => {

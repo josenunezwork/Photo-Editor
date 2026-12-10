@@ -234,12 +234,14 @@ describe('LayerProgram operations offer', () => {
 // repair with no tone target offers and declares the five tone adjust ops (schema -131 B, declarations -1799 B).
 // tl11-personselgate (2026-12-08, main 88a6443f5: plan 20735, plan-narrow 18645): a scene without the person's mark
 // (this fixture has none) leaves the person-selection query out of the plan schema, -177 B; every other turn unchanged.
+// q4-reframepad (2026-12-09, main 90e67c7d18: plan 20558, plan-narrow 18468, diff 22758): the crop hint tells the planner
+// to pad with the backdrop when the whole subject and its margin must stay, instead of refusing by default, +199 B.
 const PINNED = {
-  plan: { total: 20558, schema: 12322, declarations: 2522, metadata: 2830 },
-  'plan-narrow': { total: 18468, schema: 12191, declarations: 723, metadata: 2830 },
+  plan: { total: 20757, schema: 12322, declarations: 2522, metadata: 2830 },
+  'plan-narrow': { total: 18667, schema: 12191, declarations: 723, metadata: 2830 },
   repair: { total: 12145, schema: 7434, declarations: 723, metadata: 2013 },
   'repair-findings': { total: 12812, schema: 7622, declarations: 723, metadata: 2188 },
-  diff: { total: 22758, schema: 14177, declarations: 2522, metadata: 3328 },
+  diff: { total: 22957, schema: 14177, declarations: 2522, metadata: 3328 },
   point: { total: 2685, schema: 814, declarations: 0, metadata: 1228 },
   review: { total: 2670, schema: 994, declarations: 0, metadata: 100 },
 };
@@ -277,4 +279,4 @@ const FAMILY_PINNED = { removal: 12145, tone: 11732, mark: 13138, background: 11
 // existing repair-compression menu entry, its schema enum value and the one-sentence hint; the scene key itself is never
 // sent: +856 B over `plan` (schema +228, operations menu metadata +379, hint +249). Undetected photos are byte-identical
 // (every pin above unchanged).
-const COMPRESSION_MEASURED_PINNED = { total: 21414, schema: 12550, declarations: 2522, metadata: 3209 };
+const COMPRESSION_MEASURED_PINNED = { total: 21613, schema: 12550, declarations: 2522, metadata: 3209 };

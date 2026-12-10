@@ -1,5 +1,5 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { ingestFilesToProject } from './bulkIngest';
@@ -101,7 +101,16 @@ describe('a record main wrote for an XMP-only-oriented JPEG', () => {
 describe('setting a sideways record upright', () => {
   const OLD_THUMB = 'data:image/png;base64,b2xk';
   const NEW_THUMB = 'data:image/png;base64,bmV3';
-  const hash = 'a'.repeat(64);
+  const file = new File([jpeg(xmp(6))], 'big.jpg', { type: 'image/jpeg' });
+  let hash = '';
+  let fix: SidewaysRecordFix;
+  beforeEach(async () => {
+    hash = await sha256Blob(file);
+    fix = {
+      docId: 'd1', sourceByteHash: hash, storedWidth: 2400, storedHeight: 1600, file,
+      meta: { title: 'big', width: 1600, height: 2400, layerCount: 1, thumbnailSource: null },
+    };
+  });
 
   function project(width: number, height: number, sourceByteHash = hash): LibraryProject {
     const handle = { kind: 'file', name: 'big.jpg' } as unknown as FileSystemFileHandle;
@@ -109,10 +118,6 @@ describe('setting a sideways record upright', () => {
     const doc: LibraryDocumentRef = { id: 'd1', title: 'big', width, height, layerCount: 1, thumbnail: OLD_THUMB, source: { kind: 'handle', handle }, addedAt: 1, sourceByteHash };
     return { id: 'p1', name: 'Shop', createdAt: 1, updatedAt: 2, documents: [doc, other] };
   }
-  const fix: SidewaysRecordFix = {
-    docId: 'd1', sourceByteHash: hash, storedWidth: 2400, storedHeight: 1600,
-    meta: { title: 'big', width: 1600, height: 2400, layerCount: 1, thumbnailSource: null },
-  };
   async function stored(): Promise<LibraryProject> {
     const loaded = await loadProject('p1');
     if (!loaded) throw new Error('project missing');
@@ -160,11 +165,11 @@ describe('setting a sideways record upright', () => {
     expect({ w: doc.width, h: doc.height, t: doc.thumbnail }).toEqual({ w: 2400, h: 1600, t: OLD_THUMB });
   });
 
-  it('keeps the stored thumbnail when no new one could be made, and still fixes the size', async () => {
+  it('writes nothing when no new thumbnail could be made, so the next add finishes it', async () => {
     stubDb();
     await saveProject(project(2400, 1600));
     await reconcileSidewaysRecord('p1', fix, null);
     const doc = (await stored()).documents.find((d) => d.id === 'd1')!;
-    expect({ w: doc.width, h: doc.height, t: doc.thumbnail }).toEqual({ w: 1600, h: 2400, t: OLD_THUMB });
+    expect({ w: doc.width, h: doc.height, t: doc.thumbnail }).toEqual({ w: 2400, h: 1600, t: OLD_THUMB });
   });
 });

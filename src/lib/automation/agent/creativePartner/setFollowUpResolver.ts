@@ -24,7 +24,8 @@ export interface AskSetTileDescriptor {
 
 export type SetFollowUpAction =
   | { readonly type: 'adjust'; readonly words: string }
-  | { readonly type: 'undo' }
+  /** `last`: "undo that" / "undo" — the newest change; otherwise the named photos' newest words. */
+  | { readonly type: 'undo'; readonly last?: boolean }
   | { readonly type: 'skip'; readonly reasonNote?: string }
   | { readonly type: 'include' };
 
@@ -40,12 +41,20 @@ export interface SetFollowUpConversationState {
   readonly pendingClarification: PendingSetClarification | null;
 }
 
+export type SetFollowUpTarget = 'ordinal' | 'focus' | 'clarification' | 'attribute' | 'subset' | 'last-changed';
+
 export type SetFollowUpResolution =
   | {
       readonly kind: 'resolved';
       readonly ordinals: readonly number[];
       readonly action: SetFollowUpAction;
       readonly focusOrdinals: readonly number[];
+      /**
+       * What picked the photos. Only 'ordinal' (explicit numbers: "#2", "the third one", "the last two") reads
+       * nothing but the text; 'focus' ("that one", "it") and 'clarification' read the conversation state, and
+       * 'attribute', 'subset' and 'last-changed' read the photos, all of which a message still queued may change.
+       */
+      readonly targetedBy: SetFollowUpTarget;
     }
   | {
       readonly kind: 'whole-set-adjust';
@@ -353,6 +362,7 @@ export function resolveSetFollowUp(
         ordinals: reply.ordinals,
         action: state.pendingClarification.pendingAction,
         focusOrdinals: reply.ordinals,
+        targetedBy: 'clarification',
       };
     }
   }
@@ -361,7 +371,7 @@ export function resolveSetFollowUp(
   if (follow?.kind === 'undo' && !/^undo it$/u.test(text)) {
     const eligible = tiles.filter(tile => !tile.skipped);
     const ordinals = eligible.filter(tile => state.lastChangedOrdinals?.includes(tile.ordinal) ?? !tile.kept).map(tile => tile.ordinal);
-    return { kind: 'resolved', ordinals, action: { type: 'undo' }, focusOrdinals: ordinals };
+    return { kind: 'resolved', ordinals, action: { type: 'undo', last: true }, focusOrdinals: ordinals, targetedBy: 'last-changed' };
   }
   if (follow && follow.kind !== 'first' && follow.kind !== 'reset' && follow.kind !== 'undo') return { kind: 'whole-set-adjust', words: text };
   if (readDraftScopeFollowUpV1(text, 'local') !== null) return { kind: 'photo-area' };
@@ -377,6 +387,7 @@ export function resolveSetFollowUp(
       ordinals: blurry,
       action: { type: 'skip', reasonNote: 'Skipped — blurry' },
       focusOrdinals: blurry,
+      targetedBy: 'subset',
     };
   }
 
@@ -390,6 +401,7 @@ export function resolveSetFollowUp(
       ordinals: uncertain,
       action: { type: 'skip', reasonNote: 'Skipped — low-confidence matte' },
       focusOrdinals: uncertain,
+      targetedBy: 'subset',
     };
   }
 
@@ -406,6 +418,7 @@ export function resolveSetFollowUp(
         ordinals: state.lastFocusedOrdinals,
         action: { type: 'undo' },
         focusOrdinals: state.lastFocusedOrdinals,
+        targetedBy: 'focus',
       };
     }
     const ord = extractExplicitOrdinals(targetPhrase, maxOrdinal);
@@ -418,6 +431,7 @@ export function resolveSetFollowUp(
         ordinals: ord.ordinals,
         action: { type: 'undo' },
         focusOrdinals: ord.ordinals,
+        targetedBy: 'ordinal',
       };
     }
     const attr = resolveAttributeTarget(targetPhrase, tiles);
@@ -427,6 +441,7 @@ export function resolveSetFollowUp(
         ordinals: attr.ordinals,
         action: { type: 'undo' },
         focusOrdinals: attr.ordinals,
+        targetedBy: 'attribute',
       };
     }
     if (attr?.status === 'ambiguous') {
@@ -456,6 +471,7 @@ export function resolveSetFollowUp(
         ordinals: state.lastFocusedOrdinals,
         action,
         focusOrdinals: state.lastFocusedOrdinals,
+        targetedBy: 'focus',
       };
     }
     const ord = extractExplicitOrdinals(targetPhrase, maxOrdinal);
@@ -463,11 +479,11 @@ export function resolveSetFollowUp(
       if (ord.outOfRange !== undefined) {
         return { kind: 'out-of-range', requestedOrdinal: ord.outOfRange, maxOrdinal };
       }
-      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals };
+      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals, targetedBy: 'ordinal' };
     }
     const attr = resolveAttributeTarget(targetPhrase, tiles);
     if (attr?.status === 'unique') {
-      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals };
+      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals, targetedBy: 'attribute' };
     }
     if (attr?.status === 'ambiguous') {
       const pending: PendingSetClarification = {
@@ -534,6 +550,7 @@ export function resolveSetFollowUp(
         ordinals: state.lastFocusedOrdinals,
         action,
         focusOrdinals: state.lastFocusedOrdinals,
+        targetedBy: 'focus',
       };
     }
 
@@ -542,12 +559,12 @@ export function resolveSetFollowUp(
       if (ord.outOfRange !== undefined) {
         return { kind: 'out-of-range', requestedOrdinal: ord.outOfRange, maxOrdinal };
       }
-      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals };
+      return { kind: 'resolved', ordinals: ord.ordinals, action, focusOrdinals: ord.ordinals, targetedBy: 'ordinal' };
     }
 
     const attr = resolveAttributeTarget(targetPhrase, tiles);
     if (attr?.status === 'unique') {
-      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals };
+      return { kind: 'resolved', ordinals: attr.ordinals, action, focusOrdinals: attr.ordinals, targetedBy: 'attribute' };
     }
     if (attr?.status === 'ambiguous') {
       const pending: PendingSetClarification = {
@@ -567,6 +584,7 @@ export function resolveSetFollowUp(
       ordinals: bareAttr.ordinals,
       action: { type: 'include' },
       focusOrdinals: bareAttr.ordinals,
+      targetedBy: 'attribute',
     };
   }
   if (bareAttr?.status === 'ambiguous') {
@@ -585,4 +603,111 @@ export function resolveSetFollowUp(
   }
 
   return null;
+}
+
+/**
+ * One follow-up instruction on a set review's append-only log: words for every photo (`'all'`) or for numbered
+ * photos. Entries are never removed or reordered; Undo only marks them.
+ */
+export interface SetFollowUpLogEntry {
+  readonly seq: number;
+  readonly target: 'all' | readonly number[];
+  readonly words: string;
+  /** The whole entry no longer applies ("undo that", or words that changed no photo). */
+  undone: boolean;
+  /** Photos the entry does not apply to: photos already kept when it was given, and "undo #N" for that photo alone. */
+  readonly excluded: number[];
+}
+
+/** The set review's follow-up words: the only record of which words are in effect on which photo. */
+export interface SetFollowUpLog {
+  nextSeq: number;
+  readonly entries: SetFollowUpLogEntry[];
+}
+
+export const emptySetFollowUpLog = (): SetFollowUpLog => ({ nextSeq: 0, entries: [] });
+
+function entryAppliesTo(entry: SetFollowUpLogEntry, ordinal: number): boolean {
+  return !entry.undone && !entry.excluded.includes(ordinal) && (entry.target === 'all' || entry.target.includes(ordinal));
+}
+
+/**
+ * The entry still applies to some photo. With `count` (the set's photos) a whole-set entry every photo of which was
+ * excluded ("undo #N" on each) is no longer in effect; without it a whole-set entry counts as live.
+ */
+function entryIsLive(entry: SetFollowUpLogEntry, count?: number): boolean {
+  if (entry.undone) return false;
+  if (entry.target !== 'all') return entry.target.some(ordinal => !entry.excluded.includes(ordinal));
+  return count === undefined || Array.from({ length: count }, (_, i) => i + 1).some(ordinal => !entry.excluded.includes(ordinal));
+}
+
+/** The words in effect on photo `ordinal`: every live entry that applies to it, in the order given. */
+export function wordsFor(ordinal: number, log: SetFollowUpLog): string[] {
+  return log.entries.filter(entry => entryAppliesTo(entry, ordinal)).sort((a, b) => a.seq - b.seq).map(entry => entry.words);
+}
+
+/** Appends words for every photo or for the numbered photos; `excluded` names photos they never apply to. */
+export function appendSetFollowUpWords(
+  log: SetFollowUpLog,
+  target: 'all' | readonly number[],
+  words: string,
+  excluded: readonly number[] = [],
+): SetFollowUpLogEntry {
+  const entry: SetFollowUpLogEntry = {
+    seq: log.nextSeq++,
+    target: target === 'all' ? 'all' : [...target],
+    words,
+    undone: false,
+    excluded: [...excluded],
+  };
+  log.entries.push(entry);
+  return entry;
+}
+
+/** Words that changed no photo leave effect, as if never given. */
+export function withdrawSetFollowUpWords(entry: SetFollowUpLogEntry): void {
+  entry.undone = true;
+}
+
+/**
+ * The newest words in effect on any of `count` photos, read from the log as it stands, never from a snapshot taken
+ * when the words were given: their place in the log's order (`seq`) and the photos they apply to. Null when no
+ * words are in effect.
+ */
+export function newestLiveSetFollowUp(log: SetFollowUpLog, count: number): { readonly seq: number; readonly ordinals: number[] } | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryIsLive(entry, count)) ?? null;
+  if (!newest) return null;
+  return { seq: newest.seq, ordinals: Array.from({ length: count }, (_, i) => i + 1).filter(ordinal => entryAppliesTo(newest, ordinal)) };
+}
+
+/** The photos "undo that" would take words back from now (see newestLiveSetFollowUp). Null when no words are in effect. */
+export function newestLiveSetFollowUpOrdinals(log: SetFollowUpLog, count: number): number[] | null {
+  return newestLiveSetFollowUp(log, count)?.ordinals ?? null;
+}
+
+/**
+ * A change made outside the log (a Keep) takes the next place in the log's order, so "undo that" can tell which
+ * of the newest words and the newest Keep came last.
+ */
+export function reserveSetFollowUpSeq(log: SetFollowUpLog): number {
+  return log.nextSeq++;
+}
+
+/** "undo that": marks the newest live entry undone. Returns it, or null when no words are in effect. */
+export function undoNewestSetFollowUp(log: SetFollowUpLog, count?: number): SetFollowUpLogEntry | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryIsLive(entry, count)) ?? null;
+  if (newest) newest.undone = true;
+  return newest;
+}
+
+/**
+ * "undo #N": the newest entry in effect on photo N, compared by `seq` across whole-set and numbered words, stops
+ * applying to N. Other photos keep it. Returns the entry, or null when N has no words in effect.
+ */
+export function undoNewestSetFollowUpFor(log: SetFollowUpLog, ordinal: number, count?: number): SetFollowUpLogEntry | null {
+  const newest = [...log.entries].sort((a, b) => b.seq - a.seq).find(entry => entryAppliesTo(entry, ordinal)) ?? null;
+  if (!newest) return null;
+  newest.excluded.push(ordinal);
+  if (!entryIsLive(newest, count)) newest.undone = true;
+  return newest;
 }

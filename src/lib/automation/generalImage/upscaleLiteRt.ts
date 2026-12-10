@@ -29,6 +29,9 @@ export function createLiteRtGeneralImageUpscaler<Input extends Disposable>(
           if (outputs.length !== 1) throw new Error('Unexpected upscale tensor count.');
           const values = await outputs[0]!.data();
           if (!(values instanceof Float32Array)) throw new Error('Unexpected upscale tensor type.');
+          if (!values.every(Number.isFinite)) throw new Error('Invalid upscale model output.');
+          // The WASM backend can fail silently with an all-zero tile; a non-zero input never upscales to exact zeros.
+          if (values.every(value => value === 0) && data.some(value => value !== 0)) throw new Error('The upscale model returned an empty tile.');
           return values.slice();
         } finally {
           outputs.forEach(output => output.delete());

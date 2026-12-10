@@ -34,11 +34,12 @@ export function endAskAreaSelectorDownload(token: object): void {
 
 export function readAskAreaSelectorDownload(): AskAreaSelectorDownload | null { return current; }
 
-function subscribe(listener: () => void): () => void {
+/** Calls `listener` when a download starts, moves or ends; the editor's status bar mirrors it. */
+export function subscribeAskAreaSelectorDownload(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
 export function useAskAreaSelectorDownload(): AskAreaSelectorDownload | null {
-  return useSyncExternalStore(subscribe, readAskAreaSelectorDownload, () => null);
+  return useSyncExternalStore(subscribeAskAreaSelectorDownload, readAskAreaSelectorDownload, () => null);
 }

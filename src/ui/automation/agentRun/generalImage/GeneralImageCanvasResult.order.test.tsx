@@ -41,9 +41,39 @@ describe('the result controls over the photo read what to check, then the action
     // Only the draft-size label is left to read here, and it is read before the row.
     expect(part(bar, 'check')!.querySelectorAll('[data-general-image-check-line="true"]')).toHaveLength(1);
     expect(before(part(bar, 'check')!, row)).toBe(true);
-    const labels = [...row.querySelectorAll(':scope > button')].map(button => button.textContent);
-    expect(labels).toEqual([COPY.before, COPY.compare, 'Option 2', COPY.discard, COPY.tryAgain, KEEP]);
+    const labels = [...row.querySelectorAll(':scope > button, :scope > span > button')].map(button => button.textContent);
+    expect(labels).toEqual([COPY.before, COPY.compare, 'Option 2', COPY.discard, COPY.fixSomething, KEEP]);
     expect(within(row).getByRole('button', { name: KEEP }).getAttribute('data-keep-emphasis')).toBe('primary');
+  });
+
+  it('shows Discard\'s Esc key beside the button, so the button\'s text and name stay exactly its label', () => {
+    const row = part(show(), 'actions')!;
+    const discard = within(row).getByRole('button', { name: COPY.discard });
+    expect(discard.textContent).toBe(COPY.discard);
+    const key = row.querySelector<HTMLElement>('[data-general-image-discard-key="true"]')!;
+    expect(key.textContent).toBe('Esc');
+    expect(key.getAttribute('aria-hidden')).toBe('true');
+    expect(discard.contains(key)).toBe(false);
+    expect(key.parentElement).toBe(discard.parentElement);
+  });
+
+  it('treats a click on Discard\'s Esc key as a click on Discard, keeping focus on the button', () => {
+    const onDiscard = vi.fn();
+    const row = part(show({ onDiscard }), 'actions')!;
+    const discard = within(row).getByRole('button', { name: COPY.discard });
+    const key = row.querySelector<HTMLElement>('[data-general-image-discard-key="true"]')!;
+    const down = fireEvent.mouseDown(key);
+    expect(down).toBe(false);
+    fireEvent.click(key);
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(discard);
+  });
+
+  it('ignores a click on Discard\'s Esc key while Discard is unavailable', () => {
+    const onDiscard = vi.fn();
+    const row = part(show({ onDiscard, busy: true }), 'actions')!;
+    fireEvent.click(row.querySelector<HTMLElement>('[data-general-image-discard-key="true"]')!);
+    expect(onDiscard).not.toHaveBeenCalled();
   });
 
   it('says at most two things to check before any button, the reason Keep is held first', () => {
@@ -61,12 +91,12 @@ describe('the result controls over the photo read what to check, then the action
     const alternative = row.querySelector('[data-general-image-checked-alternative="true"]')!;
     expect(keep.getAttribute('data-keep-emphasis')).toBe('plain');
     expect(before(keep, alternative)).toBe(true);
-    expect([...row.querySelectorAll(':scope > button')].at(-1)).toBe(alternative);
+    expect([...row.querySelectorAll(':scope > button, :scope > span > button')].at(-1)).toBe(alternative);
   });
 
   it('opens the Try Again reasons after the button row', () => {
     const bar = show({ advice: 'Look at the lower edge.' });
-    fireEvent.click(within(bar).getByRole('button', { name: COPY.tryAgain }));
+    fireEvent.click(within(bar).getByRole('button', { name: COPY.fixSomething }));
     const reasons = within(bar).getByRole('group', { name: COPY.reasons });
     expect(before(part(bar, 'check')!, part(bar, 'actions')!)).toBe(true);
     expect(before(part(bar, 'actions')!, reasons)).toBe(true);

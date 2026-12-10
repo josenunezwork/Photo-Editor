@@ -16,7 +16,6 @@ import {
   mutateProject,
   mutateProjectTileReferences,
   readCurrentProjectDocuments,
-  replaceProjectDocumentThumbnail,
   type ProjectMutationResult,
 } from './libraryDb';
 import {
@@ -28,6 +27,7 @@ import {
 } from './projectDocuments';
 import { isValidImportedSnapshotProvenance } from './projectPhotoHead';
 import { isProjectPhotoOpenInThisTab, withProjectPhotoWrite } from './projectPhotoOpenLock';
+import { isBoundedLocalLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryDocumentRef } from './types';
 
 /** Maximum stored candidates (handles and untouched snapshots combined) read per dropped file before importing. */
@@ -313,6 +313,10 @@ export interface SidewaysRecordFix {
   readonly storedWidth: number;
   readonly storedHeight: number;
   readonly meta: HandleMeta;
+  /** Handle records: the row's revisionAtAdd when it was proven (null when it had none); a row whose value changed is not rewritten. */
+  readonly revisionAtAdd?: number | null;
+  /** The dropped file (handle records): the correction re-reads its hash, SOF frame and XMP quarter turn. */
+  readonly file?: File;
   /** Set when the record is a stored snapshot: its proven untouched import head and the file to decode upright. */
   readonly snapshot?: SidewaysSnapshotHead;
   /** The snapshot candidate that proved the record, so a correction can hand later copies the upright row. */
@@ -348,6 +352,8 @@ async function isStoredSidewaysFrame(
   stored: { readonly width: number; readonly height: number },
   decoded: { readonly width: number; readonly height: number },
 ): Promise<boolean> {
+  // A square frame turned a quarter is the same size, so a square record is never the sideways one.
+  if (stored.width === stored.height) return false;
   if (decoded.width !== stored.height || decoded.height !== stored.width) return false;
   const frame = await xmpQuarterTurnFrame(file);
   return frame !== null && frame.width === stored.width && frame.height === stored.height;
@@ -379,32 +385,81 @@ function rememberReconciledCandidate(
   }
 }
 
+export type PhotoRecordReconciledListener = (projectId: string, documentId: string) => void | Promise<void>;
+const reconciledListeners = new Set<PhotoRecordReconciledListener>();
+
 /**
- * Sets a sideways handle record upright: the thumbnail first, then the size, each only while the
- * stored row still holds the same file at the sideways size. Thumbnail first, because a record whose
- * size is already upright is proven a duplicate without this step, so a sideways thumbnail left behind
- * by a stop between the two writes would never be corrected; the other way round, the next add of the
- * file finds the size still sideways and finishes. A null thumbnail leaves the stored one.
+ * Calls `listener` after a sideways record's upright correction commits, so an in-memory library view
+ * can reload that photo's row. Returns the unsubscribe. A listener that throws or rejects is ignored.
  */
+export function onPhotoRecordReconciled(listener: PhotoRecordReconciledListener): () => void {
+  reconciledListeners.add(listener);
+  return () => { reconciledListeners.delete(listener); };
+}
+
+function notifyPhotoRecordReconciled(projectId: string, documentId: string): void {
+  for (const listener of [...reconciledListeners]) {
+    try {
+      Promise.resolve(listener(projectId, documentId)).catch(() => undefined);
+    } catch {
+      // A view's refresh never changes the correction's outcome.
+    }
+  }
+}
+
+/** Sets a sideways record (handle or untouched import snapshot) upright; see each path for when it refuses. */
 export async function reconcileSidewaysRecord(
   projectId: string,
   fix: SidewaysRecordFix,
   thumbnail: string | null,
 ): Promise<void> {
+  // Only a bounded local image is written: an empty canvas ('data:,'), a stored-thumbnail reference or
+  // any other string would leave an upright row with no thumbnail, or with the sideways one.
+  if (!isBoundedLocalLibraryThumbnail(thumbnail)) return;
   if (fix.snapshot) {
     await reconcileSidewaysSnapshot(projectId, fix, fix.snapshot, thumbnail);
     return;
   }
+  await reconcileSidewaysHandle(projectId, fix, thumbnail);
+}
+
+/**
+ * Sets a sideways handle record upright: size and thumbnail in ONE row write, only while the stored
+ * row still holds the same file at the sideways size, so a stop leaves the row wholly sideways and the
+ * next add of the file proves it again and finishes.
+ *
+ * Refused (the row stays sideways for a later add) when: no thumbnail could be made, so the record
+ * never turns upright with a sideways thumbnail; the photo is open in an editor in this or another tab
+ * (the row write runs under the photo write gate every head writer takes); the project is in Recently
+ * deleted; the row gained versions, a replaced source, an original handle or a new revisionAtAdd since
+ * the proof; or the dropped file is not the stored bytes with the stored size as its own sideways frame.
+ */
+async function reconcileSidewaysHandle(
+  projectId: string,
+  fix: SidewaysRecordFix,
+  thumbnail: string | null,
+): Promise<void> {
+  if (!thumbnail || !fix.file) return;
+  if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return;
+  const stored = { width: fix.storedWidth, height: fix.storedHeight };
+  if (!await isStoredSidewaysFrame(fix.file, stored, fix.meta)) return;
+  if (await computeSourceByteHash(fix.file) !== fix.sourceByteHash) return;
   const stillSideways = (doc: LibraryDocumentRef): boolean => (
     doc.id === fix.docId
     && doc.source.kind === 'handle'
     && doc.sourceByteHash === fix.sourceByteHash
     && doc.width === fix.storedWidth
     && doc.height === fix.storedHeight
+    // The unedited-row lineage the proof required (buildExistingPhotoCandidateIndex, isProvingCandidateStillCurrent).
+    && (doc.revisionAtAdd ?? null) === (fix.revisionAtAdd ?? null)
+    && (doc.versions === undefined || doc.versions.length === 0)
+    && doc.replacedSource === undefined
+    && doc.originalHandle === undefined
   );
-  if (thumbnail) await replaceProjectDocumentThumbnail(projectId, fix.docId, stillSideways, thumbnail);
   const now = Date.now();
-  await mutateProject(projectId, (project) => {
+  const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
+    if (project.deletedAt !== undefined) return null;
+    if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return null;
     const matches = project.documents.filter((doc) => doc.id === fix.docId);
     if (matches.length !== 1 || !stillSideways(matches[0]!)) return null;
     return {
@@ -412,10 +467,11 @@ export async function reconcileSidewaysRecord(
       // Like every project write, so sync and expected-updatedAt fences read before it see the change.
       updatedAt: Math.max(now, project.updatedAt + 1),
       documents: project.documents.map((doc) => (doc.id === fix.docId
-        ? { ...doc, width: fix.meta.width, height: fix.meta.height }
+        ? { ...doc, width: fix.meta.width, height: fix.meta.height, thumbnail }
         : doc)),
     };
-  });
+  }));
+  if (typeof gated !== 'string' && gated.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
 }
 
 /** True while the stored row is still exactly the sideways untouched import snapshot that was proven. */
@@ -514,6 +570,7 @@ async function reconcileSidewaysSnapshot(
     // A refused or failed row write must not keep the snapshot; a referenced one is never discarded.
     if (result?.status !== 'changed') await discardFreshProjectDocumentSnapshotV1(saved).catch(() => undefined);
   }
+  if (result?.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
   if (result?.status === 'changed' && fix.proven) {
     rememberReconciledCandidate(fix.proven, {
       ...fix.proven,
@@ -524,6 +581,95 @@ async function reconcileSidewaysSnapshot(
       compositeHash,
     });
   }
+}
+
+/**
+ * The file read once: its SHA-256 and a Blob of those same bytes, so a caller that hashes and then
+ * parses cannot see two versions of a file that changes between reads. Null when the read fails or
+ * WebCrypto is unavailable (an undefined hash is never a match). The read buffer is not kept: only
+ * the Blob holds the bytes once this returns.
+ */
+async function readHashedOnce(file: Blob): Promise<{ readonly hash: string; readonly bytes: Blob } | null> {
+  try {
+    const buffer = await file.arrayBuffer();
+    const hash = await sha256Bytes(new Uint8Array(buffer));
+    if (!SOURCE_BYTE_HASH_PATTERN.test(hash)) return null;
+    return { hash, bytes: new Blob([buffer]) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A linked (handle) row main wrote with one layer for a TIFF whose Photoshop layers the editor now opens
+ * as layers. Carries the row as proven; the count itself is read again from `file` when written.
+ */
+export interface HandleLayerCountFix {
+  readonly docId: string;
+  readonly sourceByteHash: string;
+  readonly width: number;
+  readonly height: number;
+  /** The row's revisionAtAdd when it was proven (null when it had none); a row whose value changed is not rewritten. */
+  readonly revisionAtAdd: number | null;
+  /** The dropped file: read once, and those bytes are hashed again and their layers counted through the shared layered-TIFF gate. */
+  readonly file: File;
+}
+
+/**
+ * Records the real layer count on an unedited linked layered-TIFF row that still says 1, in ONE row
+ * write (layerCount and updatedAt), so a stop leaves the old row whole and the next add finishes it.
+ * The count comes only from readTiffPhotoshopLayersFromFile, the gate every layered surface shares, so
+ * a file it doubts (lossy, composite mismatch, broken ancestor chain, too large) leaves the row alone.
+ *
+ * Refused (the row keeps its count) when: the dropped file is not the stored bytes; the gate reads it
+ * flat or at another size; the photo is open in an editor in this or another tab; the project is in
+ * Recently deleted; or the row no longer holds the proven file unedited with one layer.
+ */
+export async function reconcileHandleLayerCount(projectId: string, fix: HandleLayerCountFix): Promise<void> {
+  if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return;
+  // An unhashed fix or row never matches: undefined === undefined is not proof of the same bytes.
+  if (typeof fix.sourceByteHash !== 'string' || !SOURCE_BYTE_HASH_PATTERN.test(fix.sourceByteHash)) return;
+  const { MAX_LAYERED_TIFF_FILE_BYTES, readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
+  // The file is read ONCE; the hash and the count both come from these bytes, so a file whose bytes
+  // change between reads cannot pass the hash with one version and give its layers from another.
+  // Above the gate's own cap the gate would refuse anyway, so the file is never loaded whole.
+  if (fix.file.size > MAX_LAYERED_TIFF_FILE_BYTES) return;
+  const read = await readHashedOnce(fix.file);
+  if (read === null || read.hash !== fix.sourceByteHash) return;
+  const layered = await readTiffPhotoshopLayersFromFile(read.bytes, baseName(fix.file.name));
+  if (!layered) return;
+  const layerCount = layered.parsed.document.layers.length;
+  if (!Number.isSafeInteger(layerCount) || layerCount <= 1) return;
+  if (layered.composite.width !== fix.width || layered.composite.height !== fix.height) return;
+  const stillOneLayer = (doc: LibraryDocumentRef): boolean => (
+    doc.id === fix.docId
+    && doc.source.kind === 'handle'
+    && typeof doc.sourceByteHash === 'string'
+    && SOURCE_BYTE_HASH_PATTERN.test(doc.sourceByteHash)
+    && doc.sourceByteHash === fix.sourceByteHash
+    && doc.width === fix.width
+    && doc.height === fix.height
+    && doc.layerCount === 1
+    // The unedited-row lineage the proof required (buildExistingPhotoCandidateIndex, isProvingCandidateStillCurrent).
+    && (doc.revisionAtAdd ?? null) === fix.revisionAtAdd
+    && (doc.versions === undefined || doc.versions.length === 0)
+    && doc.replacedSource === undefined
+    && doc.originalHandle === undefined
+  );
+  const now = Date.now();
+  const gated = await withProjectPhotoWrite(projectId, fix.docId, () => mutateProject(projectId, (project) => {
+    if (project.deletedAt !== undefined) return null;
+    if (isProjectPhotoOpenInThisTab(projectId, fix.docId)) return null;
+    const matches = project.documents.filter((doc) => doc.id === fix.docId);
+    if (matches.length !== 1 || !stillOneLayer(matches[0]!)) return null;
+    return {
+      ...project,
+      // Like every project write, so sync and expected-updatedAt fences read before it see the change.
+      updatedAt: Math.max(now, project.updatedAt + 1),
+      documents: project.documents.map((doc) => (doc.id === fix.docId ? { ...doc, layerCount } : doc)),
+    };
+  }));
+  if (typeof gated !== 'string' && gated.status === 'changed') notifyPhotoRecordReconciled(projectId, fix.docId);
 }
 
 /** Identity of a candidate as proven: the row's head (snapshot) or handle record size and revision. */
@@ -566,6 +712,8 @@ export async function proveDuplicateStoredCopy(
   readonly decodedMeta?: HandleMeta;
   /** Set when the proven record (handle or untouched snapshot) was stored sideways for an XMP-only-oriented JPEG. */
   readonly sidewaysRecord?: SidewaysRecordFix;
+  /** Set when the proven handle row records one layer for a TIFF whose layers the shared gate reads. */
+  readonly layerCountFix?: HandleLayerCountFix;
 }> {
   let decodedMeta: HandleMeta | undefined;
   let readsAttempted = 0;
@@ -589,6 +737,21 @@ export async function proveDuplicateStoredCopy(
         if (sameSize || sideways) {
           const currentDocuments = await readCurrentDocuments();
           if (await isProvingCandidateStillCurrent(currentDocuments, candidate, source.file.name)) {
+            // decodedMeta counted the file's layers through readTiffPhotoshopLayersFromFile (readHandleMeta).
+            const row = currentDocuments?.find((doc) => doc.id === candidate.docId);
+            if (!sideways && kind === 'raster' && decodedMeta.layerCount > 1 && row?.layerCount === 1) {
+              return {
+                duplicate: true,
+                layerCountFix: {
+                  docId: candidate.docId,
+                  sourceByteHash: candidate.hintHash,
+                  width: candidate.width,
+                  height: candidate.height,
+                  revisionAtAdd: candidate.revisionAtAdd,
+                  file: source.file,
+                },
+              };
+            }
             return sideways
               ? {
                   duplicate: true,
@@ -597,7 +760,9 @@ export async function proveDuplicateStoredCopy(
                     sourceByteHash: candidate.hintHash,
                     storedWidth: candidate.width,
                     storedHeight: candidate.height,
+                    revisionAtAdd: candidate.revisionAtAdd,
                     meta: decodedMeta,
+                    file: source.file,
                   },
                 }
               : { duplicate: true };

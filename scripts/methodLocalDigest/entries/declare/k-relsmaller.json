@@ -1,6 +1,0 @@
-{
-  "lane": "k-relsmaller",
-  "files": ["scripts/catalogue/localMethod.ts"],
-  "kind": "equivalent",
-  "reason": "prepareCatalogueMethod gains an optional catalogueRelease input that only narrows the existing allowSmaller fallback (a smaller frame under 1000 px on its shorter edge is not tried). Saved Looks run without allowSmaller and without catalogueRelease (Project Methods and Keep use their own fallback path), so no saved-Look output, hold or proof can change; first-pass results are returned untouched. localMethod.releaseMinimum.test.ts and localMethod.test.ts cover both settings."
-}
