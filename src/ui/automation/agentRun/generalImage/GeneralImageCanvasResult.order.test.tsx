@@ -42,7 +42,7 @@ describe('the result controls over the photo read what to check, then the action
     expect(part(bar, 'check')!.querySelectorAll('[data-general-image-check-line="true"]')).toHaveLength(1);
     expect(before(part(bar, 'check')!, row)).toBe(true);
     const labels = [...row.querySelectorAll(':scope > button, :scope > span > button')].map(button => button.textContent);
-    expect(labels).toEqual([COPY.before, COPY.compare, 'Option 2', COPY.discard, COPY.tryAgain, KEEP]);
+    expect(labels).toEqual([COPY.before, COPY.compare, 'Option 2', COPY.discard, COPY.fixSomething, KEEP]);
     expect(within(row).getByRole('button', { name: KEEP }).getAttribute('data-keep-emphasis')).toBe('primary');
   });
 
@@ -96,7 +96,7 @@ describe('the result controls over the photo read what to check, then the action
 
   it('opens the Try Again reasons after the button row', () => {
     const bar = show({ advice: 'Look at the lower edge.' });
-    fireEvent.click(within(bar).getByRole('button', { name: COPY.tryAgain }));
+    fireEvent.click(within(bar).getByRole('button', { name: COPY.fixSomething }));
     const reasons = within(bar).getByRole('group', { name: COPY.reasons });
     expect(before(part(bar, 'check')!, part(bar, 'actions')!)).toBe(true);
     expect(before(part(bar, 'actions')!, reasons)).toBe(true);

@@ -476,9 +476,11 @@ def _uot_estimate_overlay_at_scale(rgb, stroke_seed, stroke_fringe, full_min_dim
                 pc.append(rgb[y, x])
     if len(pu) < 6:
         return None
+    return _uot_fit_overlay_pairs(np.asarray(pu, dtype=np.float64), np.asarray(pc, dtype=np.float64), rgb, core)
 
-    pu_arr = np.asarray(pu, dtype=np.float64)
-    pc_arr = np.asarray(pc, dtype=np.float64)
+
+def _uot_fit_overlay_pairs(pu_arr, pc_arr, rgb, core):
+    # Fit overlay colour O and opacity alpha to (surface, observed) pairs; core supplies the dark anchor on one tone.
     u_span = float((pu_arr.max(axis=0) - pu_arr.min(axis=0)).max())
     has_opacity_anchor = u_span >= 25.0
     if u_span >= 25.0:
@@ -547,6 +549,49 @@ def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=
     if est is None or (scaled["isTranslucent"] and (not est["isTranslucent"] or scaled["fitMae"] < est["fitMae"])):
         return scaled
     return est
+
+
+def _uot_estimate_overlay_thin(rgb, stroke_seed, stroke_fringe, shadow):
+    # Thin strokes yield no uniform 7x7 core. Pair each ridge peak (the fullest-coverage pixel next to a ridge sample)
+    # with the median of clean pixels in an 11x11 window. Only flat windows (1.4826*MAD < 6) give a pair.
+    h, w, _ = rgb.shape
+    inside = ndimage.distance_transform_edt(stroke_fringe)
+    ridge = stroke_seed & (inside >= 1.0) & (inside >= ndimage.maximum_filter(inside, size=3) - 1e-6)
+    clean_mask = ~ndimage.binary_dilation(stroke_fringe, iterations=2)
+    if shadow is not None:
+        clean_mask &= shadow < np.float32(0.01)
+    ys, xs = np.nonzero(ridge)
+    if len(ys) < 12:
+        return None
+    step = max(1, len(ys) // 3000)
+    pu, pc = [], []
+    for y, x in zip(ys[::step], xs[::step]):
+        y0, y1 = max(0, y - 5), min(h, y + 6)
+        x0, x1 = max(0, x - 5), min(w, x + 6)
+        cm = clean_mask[y0:y1, x0:x1]
+        if int(cm.sum()) < 12:
+            continue
+        patch = rgb[y0:y1, x0:x1][cm]
+        med = np.median(patch, axis=0)
+        if float((1.4826 * np.median(np.abs(patch - med), axis=0)).max()) >= 6.0:
+            continue
+        sy0, sy1 = max(0, y - 1), min(h, y + 2)
+        sx0, sx1 = max(0, x - 1), min(w, x + 2)
+        dev = np.abs(rgb[sy0:sy1, sx0:sx1] - med).sum(axis=-1)
+        dev[~stroke_seed[sy0:sy1, sx0:sx1]] = -1.0
+        k = int(np.argmax(dev))
+        pu.append(med)
+        pc.append(rgb[sy0 + k // (sx1 - sx0), sx0 + k % (sx1 - sx0)])
+    if len(pu) < 12:
+        return None
+    est = _uot_fit_overlay_pairs(np.asarray(pu, dtype=np.float64), np.asarray(pc, dtype=np.float64), rgb, stroke_seed)
+    est["thinFit"] = True
+    return est
+
+
+def _uot_corroborated_fit(est, fit_limit=3.0):
+    return (est is not None and est["isTranslucent"] and est["pairs"] >= 12
+            and round(est["pairedSurfaceSpan"], 3) >= 25 and round(float(est["fitMae"]), 3) <= fit_limit)
 
 
 def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
@@ -2079,6 +2124,7 @@ def unmix_overlay_text(
     allow_boundary_recovery=False,
     _measured_evidence=None,
     _require_measured_fit=False,
+    _thin_stroke_fit=False,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
@@ -2162,8 +2208,15 @@ def unmix_overlay_text(
     if report_opacity_evidence and shadow is None:
         est = _uot_cached_fit(fits, "across_strokes", lambda: _uot_fit_overlay_across_strokes(rgb, stroke_seed, stroke_fringe))
     if est is None and int(stroke_seed.sum()) >= 16:
-        est = _uot_cached_fit(fits, "with_shadow" if shadow is not None else "without_shadow",
-                              lambda: _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow))
+        def _estimate():
+            fit = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow)
+            if fit is None and _thin_stroke_fit and _require_measured_fit:
+                # Measured removal's last unmix attempt: a thin-stroke fit is kept only if corroborated.
+                thin = _uot_estimate_overlay_thin(rgb, stroke_seed, stroke_fringe, shadow)
+                fit = thin if _uot_corroborated_fit(thin) else None
+            return fit
+
+        est = _uot_cached_fit(fits, "with_shadow" if shadow is not None else "without_shadow", _estimate)
         if (report_opacity_evidence and allow_boundary_recovery
                 and (est is None or est["pairs"] < 32 or est["fitMae"] > 3.5
                      or est["pairedSurfaceSpan"] < 25 or not est["isTranslucent"])):
@@ -2177,8 +2230,7 @@ def unmix_overlay_text(
 
     if _require_measured_fit:
         fit_limit = 3.5 if allow_boundary_recovery and est.get("boundaryFit") else 3.0
-        if (not est["isTranslucent"] or est["pairs"] < 12 or round(est["pairedSurfaceSpan"], 3) < 25
-                or round(float(est["fitMae"]), 3) > fit_limit):
+        if not _uot_corroborated_fit(est, fit_limit):
             # Measured removal falls back on this fit regardless of the rendered pixels.
             return _empty_result(stroke_px)
 
@@ -2458,6 +2510,8 @@ def unmix_overlay_text(
         measurements["pairedSurfaceSpan"] = round(est["pairedSurfaceSpan"], 3)
         if est.get("boundaryFit"):
             measurements["boundaryFit"] = 1
+        if est.get("thinFit"):
+            measurements["thinStrokeFit"] = 1
     plates_out = []
     plate_rects = []
     for idx_b, box in enumerate(plate_boxes, 1):

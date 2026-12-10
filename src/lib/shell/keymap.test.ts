@@ -458,7 +458,9 @@ describe('shortcut search helpers', () => {
       { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
+    // Ask's own Brush toggle is found alongside the paint brush.
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'brush').map((section) => section.title)).toEqual([
+      'Ask',
       'Tools',
       'Brush and Color',
     ]);

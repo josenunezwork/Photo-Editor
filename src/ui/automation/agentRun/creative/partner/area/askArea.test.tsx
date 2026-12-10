@@ -190,7 +190,7 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(second[10 * w + 180]).toBe(0);
   });
 
-  it('shows This area chip for editor selection or Point/Brush gestures, paints --ask wash, and writes zero History', async () => {
+  it('shows This area chip for editor selection or Point/Brush gestures, marks it with light, and writes zero History', async () => {
     const w = 160;
     const h = 120;
     const fixture = makePortraitOrProductBuffer(w, h);
@@ -230,16 +230,18 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
       </>,
     );
 
-    // Editor selection surfaces "This area" chip and paints --ask coral wash
+    // Editor selection surfaces "This area" chip and marks it with light: inside keeps its own colour under a faint
+    // lift (no coral paint), outside is dimmed.
     expect(screen.getByText(ASK_AREA_COPY.thisArea)).toBeTruthy();
     expect(workspace.querySelector('[data-ask-area-wash="true"]')).not.toBeNull();
     expect(putImageData).toHaveBeenCalled();
     const firstPainted = putImageData.mock.calls[0]![0] as { data: Uint8ClampedArray; width: number };
     const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
-    expect(firstPainted.data[paintedInsideIdx]).toBe(255);
-    expect(firstPainted.data[paintedInsideIdx + 1]).toBe(182);
-    expect(firstPainted.data[paintedInsideIdx + 2]).toBe(159);
+    expect([...firstPainted.data.slice(paintedInsideIdx, paintedInsideIdx + 3)]).toEqual([255, 255, 255]);
     expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
+    expect(firstPainted.data[paintedInsideIdx + 3]).toBeLessThanOrEqual(12); // at most ~5 %
+    const paintedOutsideIdx = (100 * firstPainted.width + 140) * 4;
+    expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25 % dim
 
     // Removing the chip detaches the selection from Ask without writing History
     fireEvent.click(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }));
@@ -486,6 +488,26 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(control.getAttribute('aria-pressed')).toBe('false');
     expect(document.activeElement).toBe(workspace);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each([
+    [ASK_AREA_COPY.pointToolLabel, 'Meta+Shift+O Control+Shift+O'],
+    [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
+  ])('%s names its chord and takes the stronger accent when on', async (name, keys) => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+    render(<AskAreaComposerBar includeTools />);
+    const control = screen.getByRole('button', { name });
+    expect(control.getAttribute('aria-keyshortcuts')).toBe(keys);
+    // The chord is named in the tool's own tooltip (no native title as well, which would show a second one).
+    expect(control.getAttribute('title')).toBeNull();
+    fireEvent.focus(control);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/\((⌘⇧|Ctrl\+Shift\+)[OB]\)$/);
+    fireEvent.blur(control);
+    expect(control.className).not.toContain('bg-accent-surface-strong');
+    fireEvent.click(control);
+    expect(control.getAttribute('aria-pressed')).toBe('true');
+    expect(control.className).toContain('bg-accent-surface-strong');
+    fireEvent.click(control);
   });
 
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {

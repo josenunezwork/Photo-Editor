@@ -10,6 +10,8 @@ import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useActiveAskArea } from './area/askAreaState';
 import { AskTip } from './AskTip';
+import { ASK_SET_HEADER_COPY } from './askSetCopy';
+import { AskMark } from '@/ui/primitives/AskMark';
 
 /**
  * The involvement control renders its own prose, and that is the single biggest band
@@ -87,12 +89,18 @@ export function AskHeader({ view, selectedArea, onInput, onShowEditorPanels, onR
   }
 
   // The name is always present: the host's photo name when it supplies one, the scope sentence otherwise. The scope
-  // stays in the accessibility tree beside a name. Each is one truncated Meta line; the full name is the tooltip.
-  const metaLine = 'min-w-0 truncate text-[11px] leading-4 text-secondary';
+  // stays in the accessibility tree beside a name. Each is one truncated Meta line; the full line is the tooltip. A
+  // set's line is already short ("8 photos · Project"), so its tooltip is the set-aware sentence.
+  const metaLine = 'min-w-0 truncate text-[12px] leading-4 text-secondary';
+  const scopeTitle = projectScopeLabel ? ASK_SET_HEADER_COPY.title(projectScopeLabel) : undefined;
   return <header data-ask-header="true" className="relative flex h-11 shrink-0 items-center gap-2 border-b border-border bg-panel px-3">
-    <h2 id={titleId} className="shrink-0 text-[15px] font-semibold leading-5 text-primary">{ASK_COPY.title}</h2>
+    {/* Ask's one mark, the same spark as the top-bar entry; the heading text stays exactly "Ask". */}
+    <span className="flex shrink-0 items-center gap-1.5">
+      <AskMark size={16} />
+      <h2 id={titleId} className="text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{ASK_COPY.title}</h2>
+    </span>
     <div className="flex min-w-0 flex-1 items-baseline">
-      <p className={sourceLabel ? 'sr-only' : metaLine}>{scopeLabel}</p>
+      <p className={sourceLabel ? 'sr-only' : metaLine} title={sourceLabel ? undefined : scopeTitle}>{scopeLabel}</p>
       {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
           1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
       {sourceLabel ? <p className={metaLine} aria-label={ASK_COPY.source} role="group" title={sourceLabel}>{shortenName(sourceLabel, 28)}</p> : null}

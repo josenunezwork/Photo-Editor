@@ -192,7 +192,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Ask',
     // Sourced from `ASK_SHORTCUT_HINTS` (src/lib/shell/askKeys.ts), the rows Ask's own handlers and Keys list read.
     // They act only with focus in Ask, its draft bar or the engine's result review, so `[`, `]` and `H` there are
-    // not the brush and Hand keys.
+    // not the brush and Hand keys. `/` reaches the request box from anywhere that takes no typing, and the Point and
+    // Brush chords work from inside it.
     rows: ASK_SHORTCUT_HINTS.map((hint) => ({ action: hint.action, shortcut: shortcutDisplayLabel(hint.shortcut) })),
   },
   {

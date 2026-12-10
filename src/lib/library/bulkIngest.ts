@@ -146,8 +146,11 @@ export function ingestReadConcurrency(): number {
 export const INGEST_WRITE_BATCH = 25;
 
 export interface IngestOptions {
-  /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
-  onProgress?: (done: number, total: number) => void;
+  /**
+   * Fired after each file (added or skipped) so the caller can drive a progress bar. `added` is false
+   * when that file (the `done`-th, in input order) was skipped or was already in the project.
+   */
+  onProgress?: (done: number, total: number, added: boolean) => void;
   /** Aborts the batch at the next file boundary, so nothing is left half-written. */
   signal?: AbortSignal;
   /**
@@ -345,6 +348,7 @@ export async function ingestFilesToProject(
         break;
       }
 
+      let kept = false;
       if ('error' in settled) {
         const full = await storageFullSentence(settled.error, deps, source.file.size);
         if (full) {
@@ -361,21 +365,23 @@ export async function ingestFilesToProject(
           alreadyInProject += 1;
         } else {
           // A later file can finish reading before an earlier one. Rows are stored in input order, so
-          // a date stamped by this batch never precedes the row before it; a date the source carries
-          // (a project archive's) is kept as it is.
+          // a date stamped by this batch always follows the row before it, even within one millisecond,
+          // and "newest first" is exactly the reverse of input order; a date the source carries (a
+          // project archive's) is kept as it is.
           let ref = outcome.ref;
           if (source.addedAt === undefined) {
-            if (ref.addedAt < lastStampedAt) ref = { ...ref, addedAt: lastStampedAt };
+            if (ref.addedAt <= lastStampedAt) ref = { ...ref, addedAt: lastStampedAt + 1 };
             lastStampedAt = ref.addedAt;
           }
           pending.push({ name: source.file.name, ref, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) });
+          kept = true;
         }
       }
 
       if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
       pool.release(consumed);
       const done = consumed;
-      notifyCaller(() => opts.onProgress?.(done, total));
+      notifyCaller(() => opts.onProgress?.(done, total, kept));
       if (storageFull) break;
     }
   } finally {

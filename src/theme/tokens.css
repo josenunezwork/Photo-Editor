@@ -32,13 +32,23 @@
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
   --energy-veil: rgba(0, 0, 0, 0.6);
-  --energy-width: 3px;
-  --energy-bloom: 12px;
+  --energy-width: 2px;
+  --energy-bloom: 8px;
   --energy-drain: 560ms;
   --energy-reach: 22px;
-  --energy-turn: 3200ms;
+  --energy-turn: 2400ms;
   --energy-settle: 240ms;
   --energy-reveal: 520ms;
+  /* How long the light takes to lengthen or shorten when the engine reports a new step. */
+  --energy-step: 600ms;
+  /* AI states, one name per meaning: working is the Ask hue, ready a neutral check, advisory primary text on the
+     warn surface, error the danger hue (and a lighter one that clears 4.5:1 on raised and floating surfaces). */
+  --ai-working: var(--ask);
+  --ai-ready: var(--text-secondary);
+  --ai-advisory: var(--text-primary);
+  --ai-advisory-surface: var(--warn-surface);
+  --ai-error: var(--danger);
+  --ai-error-raised: #ff8279;
   /* Primary actions stay contrast-safe even when the personalized accent changes. */
   --action: #0071e3;
   --action-hover: #0072e4;
@@ -76,8 +86,11 @@
   --radius: 8px;
   --radius-panel: 12px;
   --radius-floating: 10px;
-  --bg-floating: color-mix(in srgb, var(--bg-canvas) 85%, transparent);
-  --material-blur: 20px;
+  /* Glass over the photo. 80% keeps secondary text at 4.5:1 even over pure white (the canvas mix is #414141). */
+  --bg-floating: color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+  --material-blur: 24px;
+  --material-saturate: 180%;
+  --material-highlight: rgba(255, 255, 255, 0.08);
   --shadow-raised: rgba(0, 0, 0, 0.2);
   --shadow-floating: rgba(0, 0, 0, 0.3);
   --shadow-modal: rgba(0, 0, 0, 0.5);
@@ -94,6 +107,13 @@
   --motion-glide: 140ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* AI motion: things Ask brings in (a draft bar, a reveal, a marked region) move slower and settle softer than
+     chrome, so the answer reads as arriving rather than snapping. */
+  --motion-ai-enter: 320ms;
+  --motion-ai-reveal: 480ms;
+  --motion-ai-region: 420ms;
+  --ease-ai: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-ai-settle: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-distance: 6px;
   --motion-scale: 0.96;
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
@@ -163,6 +183,8 @@
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
+  --material-highlight: rgba(255, 255, 255, 0.6);
+  --ai-error-raised: var(--danger);
   --shadow-raised: rgba(0, 0, 0, 0.08);
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
@@ -178,7 +200,11 @@
     --motion-glide: 0ms;
     --energy-settle: 1ms;
     --energy-reveal: 1ms;
+    --energy-step: 1ms;
     --energy-drain: 500ms;
+    --motion-ai-enter: 1ms;
+    --motion-ai-reveal: 1ms;
+    --motion-ai-region: 1ms;
     --motion-distance: 0px;
     --motion-scale: 1;
   }

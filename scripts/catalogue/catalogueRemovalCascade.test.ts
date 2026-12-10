@@ -19,6 +19,7 @@ import * as spend from './generatedCleanPlateSpend';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
 import * as plate from './generatedCleanPlate';
 import * as batchService from '../generalImageWorker/geminiBatchImageService';
+import * as throughInk from './throughInkPrint';
 
 const execute = promisify(execFile);
 const pixel: Raster = { width: 1, height: 1, data: Uint8Array.of(10, 20, 30, 255) };
@@ -345,6 +346,45 @@ async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, pai
     await rm(base, { recursive: true, force: true });
   }
 }
+
+it('refuses every stage\'s draft that changed the product print seen through the ink, and publishes nothing', async () => {
+  const { base, input, out, census, run, send, sibling, localFailure } = await routesFixture();
+  // Any non-null read stands for print found under the ink; every check says it changed. Reverting a stage's guard
+  // lets that stage's draft through unchanged, which this test sees.
+  const read = vi.spyOn(throughInk, 'readThroughInkPrint').mockImplementation(() => ({ printPixels: 64 }) as throughInk.ThroughInkPrint);
+  const check = vi.spyOn(throughInk, 'checkThroughInkPrint').mockReturnValue({ printPixels: 64, keptPixels: 0, keptShare: 0,
+    besidePrintPixels: 0, keptBesideShare: 1, unreadable: false, largestLoss: 64, addedEdgePixels: 0, addedInkUnder: 0,
+    addedInkBeside: 0, kept: false });
+  run.mockImplementation(async () => ({ result: { width: 1, height: 1, data: new Uint8Array(4) },
+    stats: { hardChecks: true, shopReady: { native: { final: { shopReady: true, gates: { scopeAndAlpha: true } } },
+      preview: { final: { shopReady: true, gates: { scopeAndAlpha: true } } } } } }) as never);
+  try {
+    await mkdir(input);
+    await writeFile(census, '[]');
+    await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test', '0.50');
+    const report = JSON.parse(await readFile(join(out, 'cohort-removal.json'), 'utf8'));
+    const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
+    // The refused sibling falls through to the local and paid stages, so both photos send one plate.
+    expect(send).toHaveBeenCalledTimes(2);
+    const refused = { accepted: false, reason: 'product-print-changed' };
+    expect(route.cases[sibling!].attempts).toMatchObject({ sibling: refused, cohort: refused, 'clean-plate': refused });
+    expect(route.cases[localFailure!].attempts).toMatchObject({ cohort: refused, 'clean-plate': refused });
+    expect(route.cases[localFailure!]).toMatchObject({ status: 'review', reason: 'product-print-changed' });
+    expect(check).toHaveBeenCalledTimes(5);
+    for (const row of report.rows) {
+      expect(row.approvedForRelease).toBe(false);
+      expect(await readFile(join(out, row.output))).toEqual(await readFile(join(input, row.path)));
+    }
+    // Only the ink (packed 255) is read through, never the shadow band (packed 128) beside it.
+    for (const [, footprint] of read.mock.calls) {
+      expect(footprint.every(value => value === 0 || value === 1)).toBe(true);
+      expect(footprint.reduce((sum, value) => sum + value, 0)).toBe(58 * 45);
+    }
+  } finally {
+    vi.restoreAllMocks();
+    await rm(base, { recursive: true, force: true });
+  }
+}, 75_000);
 
 it('batches the paid clean plate: one job, half-rate settlement from usage, result composed by the unchanged path, no synchronous call', async () => {
   const runner = batchRunner('succeeded');

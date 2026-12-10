@@ -32,6 +32,23 @@ export const ASK_SET_COPY = {
   summary: (applied: number, skipped: number) => `${countNoun(applied, 'photo')} changed; ${countNoun(skipped, 'photo')} skipped.`,
 };
 
+/** Count first, then the project name; a blank name drops the separator instead of leaving a dangling dot. */
+function withProject(count: string, projectName: string): string {
+  const name = projectName.trim();
+  return name ? `${count} · ${name}` : count;
+}
+
+/**
+ * The Ask header's scope line for a set: count first, then the project, so the part that matters survives the
+ * truncation at 1280 px. `title` is the hover line, which names the whole set as "your photos".
+ */
+export const ASK_SET_HEADER_COPY = {
+  project: (projectName: string, count: number) => withProject(countNoun(count, 'photo'), projectName),
+  selection: (projectName: string, count: number) => withProject(countNoun(count, 'selected photo'), projectName),
+  openTabs: (count: number) => countNoun(count, 'open photo'),
+  title: (scope: string) => `${scope.replace(/[.!?…]+$/u, '')}. Ask for an edit across your photos.`,
+};
+
 function keepAllOutcome(count: number): string {
   return count ? `Keep All initially included ${countNoun(count, 'photo')}.` : 'No drafts were initially checked for Keep All.';
 }
