@@ -55,9 +55,21 @@ export interface RawHalfColorTextureSnapshot extends RawTextureSnapshotBase {
   data: Uint16Array;
 }
 
-/** What a context checkpoint holds per texture: every plain snapshot form, plus half-bit colour. */
-export type CheckpointTextureSnapshot = RawTextureSnapshot | RawHalfColorTextureSnapshot;
-export type CheckpointTextureStorage = RawTextureSnapshotStorage | 'rgba16f-half';
+/**
+ * RGBA16F colour whose every half value is exactly the binary16 an 8-bit code
+ * b becomes (round to nearest even of b/255), held as those codes (4 B/px).
+ * Context-checkpoint only, chosen per texture after readback; restore expands
+ * the codes through {@link HALF_BITS_OF_BYTE}, which is the identity on the
+ * texture's own bits. Any other half value keeps the texture in `rgba16f-half`.
+ */
+export interface RawByteColorTextureSnapshot extends RawTextureSnapshotBase {
+  storage: 'rgba16f-u8';
+  data: Uint8Array;
+}
+
+/** What a context checkpoint holds per texture: every plain snapshot form, plus half-bit and exact 8-bit colour. */
+export type CheckpointTextureSnapshot = RawTextureSnapshot | RawHalfColorTextureSnapshot | RawByteColorTextureSnapshot;
+export type CheckpointTextureStorage = RawTextureSnapshotStorage | 'rgba16f-half' | 'rgba16f-u8';
 
 /** The mutation witness is optional so plain test doubles stay valid; without it async capture never yields mid-submission. */
 type SnapshotTexture = Pick<Texture, 'format' | 'handle' | 'height' | 'internalFormat' | 'type' | 'width'>
@@ -231,6 +243,10 @@ function assertValidSnapshotShape(
     if (!allowHalfColor) throw new Error('Half-bit RGBA16F snapshots are only valid inside a context checkpoint.');
     if (snapshot.role !== 'resource-color') throw new Error('Half-bit RGBA16F snapshots must hold layer colour.');
     if (!(snapshot.data instanceof Uint16Array)) throw new Error('Half-bit RGBA16F snapshots require Uint16Array data.');
+  } else if (storage === 'rgba16f-u8') {
+    if (!allowHalfColor) throw new Error('8-bit RGBA16F snapshots are only valid inside a context checkpoint.');
+    if (snapshot.role !== 'resource-color') throw new Error('8-bit RGBA16F snapshots must hold layer colour.');
+    if (!(snapshot.data instanceof Uint8Array)) throw new Error('8-bit RGBA16F snapshots require Uint8Array data.');
   } else if (storage === 'r16f-half') {
     if (!(snapshot.data instanceof Uint16Array)) throw new Error('R16F recovery snapshots require Uint16Array data.');
   } else if (storage === 'rgba8' || storage === 'r8') {
@@ -374,6 +390,91 @@ export function writeFloat32AsHalfBits(source: Float32Array, target: Uint16Array
   }
 }
 
+/** binary16 bits -> the number they encode (exact). */
+function halfBitsToNumber(bits: number): number {
+  const sign = (bits & 0x8000) === 0 ? 1 : -1;
+  const exponent = (bits >>> 10) & 0x1f;
+  const mantissa = bits & 0x3ff;
+  if (exponent === 0) return sign * mantissa * 2 ** -24;
+  if (exponent === 0x1f) return mantissa === 0 ? sign * Infinity : Number.NaN;
+  return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
+/**
+ * The binary16 bits of `b / 255` for every 8-bit code b, rounded to nearest
+ * (ties cannot occur: b/255 is never a half midpoint). Chosen as the nearest of
+ * the neighbouring patterns in double precision, so no float32 double rounding.
+ */
+export const HALF_BITS_OF_BYTE: Uint16Array = Uint16Array.from({ length: 256 }, (_, code) => {
+  const value = code / 255;
+  const guess = float32BitsToHalfBits(new Uint32Array(new Float32Array([value]).buffer)[0]!);
+  let best = guess;
+  for (const candidate of [guess - 1, guess + 1]) {
+    if (candidate < 0 || candidate > 0x7bff) continue;
+    if (Math.abs(halfBitsToNumber(candidate) - value) < Math.abs(halfBitsToNumber(best) - value)) best = candidate;
+  }
+  return best;
+});
+
+let byteOfHalfBits: Int16Array | null = null;
+
+/** Inverse of {@link HALF_BITS_OF_BYTE}: the code for a half pattern, or -1 when no code maps to it. */
+function byteOfHalfBitsTable(): Int16Array {
+  if (!byteOfHalfBits) {
+    const table = new Int16Array(65_536).fill(-1);
+    for (let code = 0; code < 256; code += 1) table[HALF_BITS_OF_BYTE[code]!] = code;
+    byteOfHalfBits = table;
+  }
+  return byteOfHalfBits;
+}
+
+/**
+ * Writes `source[start..end)` as 8-bit codes into `target` at the same indices.
+ * Returns false at the first half value that is not exactly some code's half
+ * (then `target` holds a partial write the caller must discard).
+ */
+function writeExactHalfAsBytes(source: Uint16Array, target: Uint8Array, start: number, end: number): boolean {
+  const table = byteOfHalfBitsTable();
+  for (let index = start; index < end; index += 1) {
+    const code = table[source[index]!]!;
+    if (code < 0) return false;
+    target[index] = code;
+  }
+  return true;
+}
+
+/** The 8-bit codes of `halfBits` when every value is exactly a code's half; otherwise null. */
+export function exactHalfColorAsBytes(halfBits: Uint16Array): Uint8Array | null {
+  const bytes = new Uint8Array(halfBits.length);
+  return writeExactHalfAsBytes(halfBits, bytes, 0, halfBits.length) ? bytes : null;
+}
+
+/** Values scanned between clock checks in the async downgrade (about 1 ms of work). */
+const DOWNGRADE_CHUNK_VALUES = 1 << 20;
+
+/** As {@link exactHalfColorAsBytes}, yielding to the event loop every few milliseconds. */
+async function exactHalfColorAsBytesAsync(halfBits: Uint16Array, signal?: AbortSignal): Promise<Uint8Array | null> {
+  const bytes = new Uint8Array(halfBits.length);
+  let sliceStart = performance.now();
+  for (let start = 0; start < halfBits.length; start += DOWNGRADE_CHUNK_VALUES) {
+    const end = Math.min(halfBits.length, start + DOWNGRADE_CHUNK_VALUES);
+    if (!writeExactHalfAsBytes(halfBits, bytes, start, end)) return null;
+    if (end < halfBits.length && performance.now() - sliceStart >= 3.5) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (signal?.aborted) throw new Error('Raw texture capture aborted.');
+      sliceStart = performance.now();
+    }
+  }
+  return bytes;
+}
+
+/** 8-bit codes -> their exact half bits (the inverse of the downgrade). */
+export function expandBytesToHalfBits(bytes: Uint8Array): Uint16Array {
+  const halfBits = new Uint16Array(bytes.length);
+  for (let index = 0; index < bytes.length; index += 1) halfBits[index] = HALF_BITS_OF_BYTE[bytes[index]!]!;
+  return halfBits;
+}
+
 /** Rows per Float32 conversion strip: bounds the scratch to 8 MiB whatever the texture size. */
 const CONVERSION_STRIP_BYTES = 8_388_608;
 
@@ -444,7 +545,8 @@ export function captureRawTextureSnapshot(
 
 /**
  * Context-checkpoint capture: as {@link captureRawTextureSnapshot}, except an
- * RGBA16F colour texture is kept as its native half bits (8 B/px, exact).
+ * RGBA16F colour texture is kept as its native half bits (8 B/px, exact), or as
+ * 8-bit codes (4 B/px, `rgba16f-u8`) when every half value is exactly one.
  */
 export function captureCheckpointTextureSnapshot(
   gl: WebGL2RenderingContext,
@@ -510,7 +612,10 @@ function captureTextureSnapshot(
     gl.deleteFramebuffer(framebuffer);
   }
 
-  return capturedSnapshot(texture, role, storage, data, maxBytes);
+  const bytes = storage === 'rgba16f-half' ? exactHalfColorAsBytes(data as Uint16Array) : null;
+  return bytes
+    ? capturedSnapshot(texture, role, 'rgba16f-u8', bytes, maxBytes)
+    : capturedSnapshot(texture, role, storage, data, maxBytes);
 }
 
 /**
@@ -559,7 +664,11 @@ async function captureTextureSnapshotAsync(
   checkedRawTextureSnapshotByteLength(texture.width, texture.height, storage, maxBytes);
   const transfer = transferStorageFor(gl, texture, storage);
   const data = await readRawTextureRectAsync(gl, texture, storage, transfer, 0, 0, texture.width, texture.height, signal);
-  return capturedSnapshot(texture, role, storage, data, maxBytes);
+  // The scan runs on bytes already read: the texture may change meanwhile without affecting what was captured.
+  const bytes = storage === 'rgba16f-half' ? await exactHalfColorAsBytesAsync(data as Uint16Array, signal) : null;
+  return bytes
+    ? capturedSnapshot(texture, role, 'rgba16f-u8', bytes, maxBytes)
+    : capturedSnapshot(texture, role, storage, data, maxBytes);
 }
 
 /**
@@ -582,8 +691,9 @@ export async function refreshRawTextureSnapshotRegionAsync(
     throw new Error('Raw texture capture aborted.');
   }
   throwIfContextLost(gl, 'capture a raw texture snapshot');
-  const storage = captureStorageFor(gl, texture, role, snapshot.storage === 'rgba16f-half');
-  if (snapshot.role !== role || snapshot.storage !== storage
+  const heldAsBytes = snapshot.storage === 'rgba16f-u8';
+  const storage = captureStorageFor(gl, texture, role, snapshot.storage === 'rgba16f-half' || heldAsBytes);
+  if (snapshot.role !== role || (heldAsBytes ? storage !== 'rgba16f-half' : snapshot.storage !== storage)
     || snapshot.width !== texture.width || snapshot.height !== texture.height) {
     throw new Error('Raw texture snapshot does not match the texture being refreshed.');
   }
@@ -602,6 +712,22 @@ export async function refreshRawTextureSnapshotRegionAsync(
   } else {
     region = await readRawTextureRectAsync(gl, texture, storage, transfer, left, glY, width, height, signal);
   }
+  const readBytes = region.byteLength;
+  // A half snapshot whose edit left only 8-bit codes may now be exact as a whole (paint, then
+  // undo by region): rescanned after the patch, so it stays equal to a full capture.
+  const rescanForBytes = snapshot.storage === 'rgba16f-half' && role === 'resource-color'
+    && exactHalfColorAsBytes(region as Uint16Array) !== null;
+  if (heldAsBytes) {
+    const regionBytes = exactHalfColorAsBytes(region as Uint16Array);
+    if (regionBytes) {
+      region = regionBytes;
+    } else {
+      // The edit left a value no 8-bit code holds: the snapshot goes back to half bits, exactly.
+      const upgraded = snapshot as unknown as { storage: CheckpointTextureStorage; data: Uint8Array | Uint16Array };
+      upgraded.data = expandBytesToHalfBits(upgraded.data as Uint8Array);
+      upgraded.storage = 'rgba16f-half';
+    }
+  }
   const channels = rawStorageChannels(storage);
   const rowValues = width * channels;
   const target = snapshot.data as Float32Array | Uint16Array | Uint8Array;
@@ -611,7 +737,17 @@ export async function refreshRawTextureSnapshotRegionAsync(
       ((glY + row) * texture.width + left) * channels,
     );
   }
-  return region.byteLength;
+  if (rescanForBytes) {
+    // No signal: the patch is already in, so this scan must not end the call with a throw.
+    // A non-exact layer stops at its first non-code value; only a nearly exact one scans far.
+    const bytes = await exactHalfColorAsBytesAsync(snapshot.data as Uint16Array);
+    if (bytes) {
+      const downgraded = snapshot as unknown as { storage: CheckpointTextureStorage; data: Uint8Array | Uint16Array };
+      downgraded.data = bytes;
+      downgraded.storage = 'rgba16f-u8';
+    }
+  }
+  return readBytes;
 }
 
 /** Blocking rectangle read for contexts without fence sync; `y` is WebGL lower-left. */
@@ -871,7 +1007,12 @@ export function restoreRawTextureSnapshot(
   try {
     throwOnGlError(gl, 'Preparing raw texture restore');
     if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    texture.uploadPixels(snapshot.data, rawStorageReadFormat(gl, snapshot.storage), rawStoragePixelType(gl, snapshot.storage));
+    if (snapshot.storage === 'rgba16f-u8') {
+      // RGBA16F cannot take UNSIGNED_BYTE uploads; the codes expand to the texture's exact half bits.
+      texture.uploadPixels(expandBytesToHalfBits(snapshot.data), gl.RGBA, gl.HALF_FLOAT);
+    } else {
+      texture.uploadPixels(snapshot.data, rawStorageReadFormat(gl, snapshot.storage), rawStoragePixelType(gl, snapshot.storage));
+    }
     throwOnGlError(gl, 'Raw texture upload');
   } finally {
     if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
@@ -882,7 +1023,8 @@ export function restoreRawTextureSnapshot(
 
 /** A snapshot restores only into its own native class; half-bit colour is RGBA16F's native class. */
 export function snapshotStorageFitsTarget(snapshot: CheckpointTextureStorage, target: RawTextureSnapshotStorage): boolean {
-  return snapshot === target || (snapshot === 'rgba16f-half' && target === 'rgba16f-float32');
+  return snapshot === target
+    || ((snapshot === 'rgba16f-half' || snapshot === 'rgba16f-u8') && target === 'rgba16f-float32');
 }
 
 /** Compare every native texel using one bounded readback buffer. */

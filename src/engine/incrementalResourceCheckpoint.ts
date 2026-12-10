@@ -39,7 +39,11 @@ export interface CheckpointRect {
 }
 
 export interface ResidentCheckpointTargets {
-  /** Bytes a full snapshot of these textures holds; already checked against the caller's limit. */
+  /**
+   * The fewest bytes a full snapshot of these textures can hold (RGBA16F colour
+   * at its exact 8-bit size); already checked against the caller's limit. The
+   * capture checks the actual stored total, known only after readback.
+   */
   readonly byteLength: number;
   readonly resources: ReadonlyArray<{
     readonly id: string;
@@ -76,6 +80,17 @@ interface CachedResource {
   readonly mask: CachedTexture<RawTextureSnapshot> | null;
 }
 
+/**
+ * What a capture learned about one resource's stored size, kept after a refusal
+ * (which keeps no pixels) so an unchanged document is refused before readback.
+ */
+interface KnownSize {
+  readonly revision: number;
+  readonly source: TextureWitness;
+  readonly mask: TextureWitness | null;
+  readonly bytes: number;
+}
+
 /** A run of region-only revision bumps: `count` bumps starting at `baseRevision`, with their union per kind. */
 interface RegionRun {
   baseRevision: number;
@@ -105,6 +120,7 @@ function witnessHolds(witness: TextureWitness, texture: CheckpointTexture | unde
 export class IncrementalResourceCheckpoint {
   private cached = new Map<string, CachedResource>();
   private readonly regionRuns = new Map<string, RegionRun>();
+  private readonly knownSizes = new Map<string, KnownSize>();
 
   /**
    * Records a revision bump that changed only `rect` (top-down source pixels)
@@ -132,11 +148,13 @@ export class IncrementalResourceCheckpoint {
   forget(id: string): void {
     this.regionRuns.delete(id);
     this.cached.delete(id);
+    this.knownSizes.delete(id);
   }
 
   clear(): void {
     this.regionRuns.clear();
     this.cached.clear();
+    this.knownSizes.clear();
   }
 
   /** Regions covering every change between `sinceRevision` and `currentRevision`, or null when one of them had no region. */
@@ -174,6 +192,9 @@ export class IncrementalResourceCheckpoint {
     }
     for (const id of [...this.regionRuns.keys()]) {
       if (!liveIds.has(id)) this.regionRuns.delete(id);
+    }
+    for (const id of [...this.knownSizes.keys()]) {
+      if (!liveIds.has(id)) this.knownSizes.delete(id);
     }
 
     const started = targets.resources.map((resource) => ({
@@ -230,6 +251,43 @@ export class IncrementalResourceCheckpoint {
       return { witness, snapshot };
     };
 
+    const overLimit = (bytes: number) => new Error(
+      'GPU resource snapshot requires at least '
+        + bytes.toLocaleString('en-US')
+        + ' bytes; the configured limit is '
+        + maxBytes.toLocaleString('en-US')
+        + ' bytes.',
+    );
+    // Before any readback: the stored sizes an earlier capture saw for resources that have not
+    // changed since are a lower bound on this total, so a document an earlier capture refused
+    // after readback, and that is still over, is refused here with no readback at all.
+    let knownBytes = 0;
+    for (let index = 0; index < started.length; index += 1) {
+      const before = started[index]!;
+      const target = targets.resources[index]!;
+      const known = this.knownSizes.get(before.id);
+      if (known && known.revision === before.revision && witnessHolds(known.source, target.texture)
+        && (known.mask ? witnessHolds(known.mask, target.mask) : target.mask === undefined)) {
+        knownBytes += known.bytes;
+      } else {
+        this.knownSizes.delete(before.id);
+      }
+    }
+    if (knownBytes > maxBytes) {
+      this.cached.clear();
+      throw overLimit(knownBytes);
+    }
+
+    // Actual stored bytes, checked as each texture lands: a colour texture that is not
+    // exact 8-bit holds twice its floor, so the floor check alone does not bound the total.
+    let byteLength = 0;
+    const hold = (bytes: number) => {
+      byteLength += bytes;
+      if (byteLength > maxBytes) {
+        this.cached.clear();
+        throw overLimit(byteLength);
+      }
+    };
     const next = new Map<string, CachedResource>();
     const resources: CheckpointLayerResourceSnapshot[] = [];
     for (let index = 0; index < started.length; index += 1) {
@@ -249,6 +307,14 @@ export class IncrementalResourceCheckpoint {
         ? await refresh(targetMask, 'resource-mask', previous?.mask, revisionUnchanged, regions, 'mask',
           () => captureRawTextureSnapshotAsync(gl, targetMask, 'resource-mask', maxBytes, signal))
         : null;
+      const resourceBytes = source.snapshot.data.byteLength + (mask?.snapshot.data.byteLength ?? 0);
+      this.knownSizes.set(before.id, {
+        revision: before.revision,
+        source: source.witness,
+        mask: mask?.witness ?? null,
+        bytes: resourceBytes,
+      });
+      hold(resourceBytes);
       assertUnchanged();
       next.set(before.id, { revision: before.revision, source, mask });
       resources.push({ id: before.id, source: source.snapshot, mask: mask?.snapshot ?? null });
@@ -261,6 +327,7 @@ export class IncrementalResourceCheckpoint {
     if (selection) {
       bytesRead += selection.data.byteLength;
       texturesRead += 1;
+      hold(selection.data.byteLength);
     }
     assertUnchanged();
 
@@ -268,7 +335,7 @@ export class IncrementalResourceCheckpoint {
     // Every captured resource now matches its revision, so earlier runs are spent.
     this.regionRuns.clear();
     return {
-      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength: targets.byteLength, resources, selection },
+      snapshot: { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection },
       stats: { bytesRead, texturesKept, texturesPatched, texturesRead },
     };
   }

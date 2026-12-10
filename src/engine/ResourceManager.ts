@@ -17,6 +17,7 @@ import {
   snapshotStorageFitsTarget,
   validateRawSnapshotByteLimit,
   type CheckpointTextureSnapshot,
+  type CheckpointTextureStorage,
   type RawTextureSnapshot,
   type RawTextureSnapshotRole,
 } from './gl/rawTextureSnapshot';
@@ -96,7 +97,10 @@ interface ResidentContentIdentity {
   readonly maskLifecycle: number;
 }
 
-/** 2: RGBA16F colour is held as native half bits ('rgba16f-half', 8 B/px) instead of Float32. */
+/**
+ * 2: RGBA16F colour is held as native half bits ('rgba16f-half', 8 B/px) instead of Float32, or as exact
+ * 8-bit codes ('rgba16f-u8', 4 B/px) when every half value is one.
+ */
 export const RESOURCE_MANAGER_SNAPSHOT_VERSION = 2 as const;
 
 export interface LayerResourceSnapshot {
@@ -116,7 +120,8 @@ export interface CheckpointLayerResourceSnapshot {
  * A structured-clone-friendly recovery image of every retained GPU resource.
  * `resources` includes both live layer ids and ephemeral history/undo ids;
  * ResourceManager intentionally does not guess which ids are document layers.
- * `byteLength` counts stored bytes, so RGBA16F colour costs 8 B/px.
+ * `byteLength` counts stored bytes, so RGBA16F colour costs 8 B/px, or 4 B/px
+ * when it was held as exact 8-bit codes.
  */
 export interface ResourceManagerSnapshot {
   version: typeof RESOURCE_MANAGER_SNAPSHOT_VERSION;
@@ -908,30 +913,36 @@ export class ResourceManager {
   }
 
   /**
-   * Captures the complete retained resource map. The aggregate byte budget is
-   * calculated before the first typed array is allocated, so an oversized
-   * document/history checkpoint fails without temporarily retaining a partial
-   * multi-hundred-megabyte snapshot.
+   * Captures the complete retained resource map. Two checks bound the bytes:
+   * before the first typed array is allocated, the floor (every RGBA16F colour
+   * texture at its 4 B/px 8-bit form) must fit, so a document that cannot fit
+   * however it reads back fails without any readback; then the actual stored
+   * total is checked after every texture, because whether colour downgrades to
+   * 8-bit is only known once its bits are read. Either throws; nothing partial
+   * is returned. The transient peak is the held total plus one texture's half
+   * bits and their 8-bit copy.
    */
   captureSnapshot(maxBytes: number, options: { readonly residentOnly?: boolean } = {}): ResourceManagerSnapshot {
     if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-    const byteLength = this.residentSnapshotByteLength(checkedLimit);
+    this.residentSnapshotByteLength(checkedLimit);
     const resources: CheckpointLayerResourceSnapshot[] = [];
+    let byteLength = 0;
 
     for (const [id, resource] of this.resources) {
-      resources.push({
-        id,
-        source: captureCheckpointTextureSnapshot(this.gl, resource.texture, 'resource-color', checkedLimit),
-        mask: resource.mask
-          ? captureRawTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit)
-          : null,
-      });
+      const source = captureCheckpointTextureSnapshot(this.gl, resource.texture, 'resource-color', checkedLimit);
+      byteLength = addSnapshotByteLength(byteLength, source.data.byteLength, checkedLimit);
+      const mask = resource.mask
+        ? captureRawTextureSnapshot(this.gl, resource.mask, 'resource-mask', checkedLimit)
+        : null;
+      if (mask) byteLength = addSnapshotByteLength(byteLength, mask.data.byteLength, checkedLimit);
+      resources.push({ id, source, mask });
     }
 
     const selection = this.selection
       ? captureRawTextureSnapshot(this.gl, this.selection, 'selection-mask', checkedLimit)
       : null;
+    if (selection) byteLength = addSnapshotByteLength(byteLength, selection.data.byteLength, checkedLimit);
 
     return {
       version: RESOURCE_MANAGER_SNAPSHOT_VERSION,
@@ -952,7 +963,9 @@ export class ResourceManager {
   ): Promise<ResourceManagerSnapshot> {
     if (this.pagedResources.size && !options.residentOnly) throw new Error('A resident-only checkpoint cannot cover paged photos.');
     const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-    const byteLength = this.residentSnapshotByteLength(checkedLimit);
+    // Floor first, actual total per texture after (see captureSnapshot).
+    this.residentSnapshotByteLength(checkedLimit);
+    let byteLength = 0;
 
     const initialEntries: Array<{
       readonly id: string;
@@ -991,10 +1004,12 @@ export class ResourceManager {
     for (const entry of initialEntries) {
       if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
       const source = await captureCheckpointTextureSnapshotAsync(this.gl, entry.texture, 'resource-color', checkedLimit, options.signal);
+      byteLength = addSnapshotByteLength(byteLength, source.data.byteLength, checkedLimit);
       if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
       const mask = entry.mask
         ? await captureRawTextureSnapshotAsync(this.gl, entry.mask, 'resource-mask', checkedLimit, options.signal)
         : null;
+      if (mask) byteLength = addSnapshotByteLength(byteLength, mask.data.byteLength, checkedLimit);
       if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
       resources.push({ id: entry.id, source, mask });
     }
@@ -1002,14 +1017,16 @@ export class ResourceManager {
     const selection = initialSelection
       ? await captureRawTextureSnapshotAsync(this.gl, initialSelection, 'selection-mask', checkedLimit, options.signal)
       : null;
+    if (selection) byteLength = addSnapshotByteLength(byteLength, selection.data.byteLength, checkedLimit);
     if (!stillMatches()) throw new Error('Resource map changed during async checkpoint capture.');
     return { version: RESOURCE_MANAGER_SNAPSHOT_VERSION, byteLength, resources, selection };
   }
 
   /**
    * The resident textures a context checkpoint must hold, in snapshot order,
-   * with the byte length a full snapshot of them has. Throws like
-   * {@link captureSnapshot} when that exceeds `maxBytes`.
+   * with the floor of the bytes a full snapshot of them holds (RGBA16F colour
+   * at its 8-bit size). Throws like {@link captureSnapshot} when even the floor
+   * exceeds `maxBytes`; the capture must check the actual total itself.
    */
   residentCheckpointTargets(maxBytes: number): ResidentCheckpointTargets {
     const byteLength = this.residentSnapshotByteLength(validateRawSnapshotByteLimit(maxBytes));
@@ -1133,8 +1150,10 @@ export class ResourceManager {
   }
 
   /**
-   * Bytes a checkpoint of every resident texture and the selection would hold.
-   * Refuses an aggregate over the limit here, before the first readback allocates.
+   * The fewest bytes a checkpoint of every resident texture and the selection
+   * can hold: RGBA16F colour counted at its 4 B/px exact 8-bit form, everything
+   * else at its stored size. Refuses a floor over the limit here, before the
+   * first readback allocates; the capture checks the actual total as it reads.
    */
   private residentSnapshotByteLength(checkedLimit: number): number {
     let byteLength = 0;
@@ -1332,11 +1351,16 @@ function textureSnapshotByteLength(
     texture.width,
     texture.height,
     checkpoint
-      ? checkpointTextureStorageForInternalFormat(gl, texture.internalFormat)
+      ? checkpointTextureFloorStorage(checkpointTextureStorageForInternalFormat(gl, texture.internalFormat))
       : rawTextureStorageForInternalFormat(gl, texture.internalFormat),
     maxBytes,
     label,
   );
+}
+
+/** The smallest checkpoint storage a texture can end up in: half colour may downgrade to exact 8-bit codes. */
+function checkpointTextureFloorStorage(storage: CheckpointTextureStorage): CheckpointTextureStorage {
+  return storage === 'rgba16f-half' ? 'rgba16f-u8' : storage;
 }
 
 function assertAggregateSnapshotByteLength(byteLength: number, maxBytes: number): void {
