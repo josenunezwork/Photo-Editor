@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0cb55df268898cd0bbf003882f2a6892b2a63bad",
-  "editorRevision": "0cb55df268898cd0bbf003882f2a6892b2a63bad",
+  "qualifiedBase": "91af2b8a75bb52eda94387d1e9d6a23d506871b2",
+  "editorRevision": "91af2b8a75bb52eda94387d1e9d6a23d506871b2",
   "files": [
     {
       "path": "index.html",
@@ -17700,6 +17700,11 @@
       "bytes": 4106
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/ProjectContextWhyLine.tsx",
+      "sha256": "b75bdcd2121ce7c09353d0335ea2384e4c47174bc3caef5e4d8f5c9c454ed779",
+      "bytes": 1127
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodBrandKitBar.tsx",
       "sha256": "551de7105e040342e4b6da2df25e8b56a8aa9eaeb304a7f8dd7900b6690b8c72",
       "bytes": 2739
@@ -17776,8 +17781,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "48603c07ec6bf0079ad9e8e1a040493d40647d5f59945ee6586335b2e5a63773",
-      "bytes": 84442
+      "sha256": "ab15adea9cca52d24a1f4fb9bb28829fa067c5f7fda10b8fce09f44c58045c46",
+      "bytes": 84924
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -17893,6 +17898,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectContextSources.ts",
       "sha256": "78bdb5d782cf994c3128f5e954cee80d656956c564712ae2a03b26610aa9ac2d",
       "bytes": 8298
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/projectContextWhyCopy.ts",
+      "sha256": "2ea9e6de1d8ef20337903e032560b2385aca8de383f79d716a38353f478933c1",
+      "bytes": 1236
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodAffectedScope.ts",
@@ -18218,6 +18228,11 @@
       "path": "src/ui/projects/project-methods-lazy/projectRoleMethodCopy.ts",
       "sha256": "a21ff4a69156dcc194d095a1b880fb76900058b2447f7b8f73f92b3aa499883e",
       "bytes": 3583
+    },
+    {
+      "path": "src/ui/projects/project-methods-lazy/useProjectContextNotes.ts",
+      "sha256": "eeff350d0580d4003199583d24c80eb9f6cf462c475136dd44c279aeffbc80bb",
+      "bytes": 1287
     },
     {
       "path": "src/ui/projects/project-methods-lazy/useProjectMethodRunControls.ts",
