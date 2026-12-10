@@ -1891,6 +1891,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             setView('teach-step');
           } : undefined}
           onTryGroupAgain={!newPhotos ? tryGroupWithOtherSettings : undefined}
+          onRunRest={!fixedScope && !newPhotos && !reviewedPlan?.projectMethod?.offlineOnly && reviewedVersion && !reviewedVersion.stale ? ids => {
+            pendingAutoNewScope.current = false; setRunTarget({ ...reviewedVersion, browserOnly: reviewedPlan?.projectMethod?.browserOnly, newPhotoIds: ids });
+            setMessage(null); setView('run'); onReviewJob?.(null);
+          } : undefined}
           onChangeSettings={!newPhotos && !scopedRunIds && (!scoped || reviewedVersion?.version.provenance.model === 'on-device') && reviewedVersion && handBuiltSettingsOf(reviewedVersion.version) ? editReviewedSettings : undefined} />
       </div> : null}
 

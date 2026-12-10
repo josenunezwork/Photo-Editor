@@ -6,6 +6,7 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
+import { projectMethodRunRestIds } from './projectMethodRunRest';
 import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './ProjectMethodInspector';
 import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
 import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
@@ -125,6 +126,8 @@ interface ProjectMethodReviewProps {
   readonly onExportReviewed?: ExportReviewedSelection;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
+  /** Opens Run for the photos a stopped run never reached. */
+  readonly onRunRest?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
   readonly savedMethod?: SavedProjectMethod | null;
   readonly onLookSaved?: () => void;
@@ -274,7 +277,7 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
@@ -1362,6 +1365,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     };
   };
   const leftToProcess = stopped ? unfinished.filter(row => refs.has(row.documentRefId)).length : 0;
+  const runRestIds = onRunRest ? projectMethodRunRestIds({ terminal, stopped: Boolean(stopped), resumable: resumeStopped, allowRerun, staleLook,
+    checkingLook: checkingLookVersion, unfinishedRefIds: unfinished.map(row => row.documentRefId), inProject: id => refs.has(id) }) : [];
   const checkOrdinals = keepSummary ? new Set(checks.filter(row => row.state === 'needs-check').map(row => row.ordinal)) : null;
   const movedToChecks = keepSummary?.notKept.filter(({ ordinal, outcome }) =>
     outcome === 'full-size-check-failed' && checkOrdinals?.has(ordinal)).length ?? 0;
@@ -1710,6 +1715,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       hook: { 'data-project-method-keep-again': 'true' }, onSelect: () => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, undefined) }] : []),
     ...(showingHeld || showingUnusual || showingUnseen ? [{ key: 'show-all', label: COPY.undoAllShowAll, disabled: busy,
       hook: { 'data-project-method-show-all': 'true' }, onSelect: () => setShowOnly(null) }] : []),
+    ...(runRestIds.length ? [{ key: 'run-rest', label: REVIEW_COPY.runRest(runRestIds.length), help: REVIEW_COPY.runRestHelp, disabled: busy,
+      hook: { 'data-project-method-run-rest-item': 'true' }, onSelect: () => onRunRest?.(runRestIds) }] : []),
     ...(allowRerun && terminal && !staleLook && onChangeSettings ? [{ key: 'rerun', label: COPY.changeSettings, help: COPY.changeSettingsHelp, disabled: busy,
       hook: { 'data-project-method-change-settings': 'true' }, onSelect: onChangeSettings }] : []),
   ];
@@ -1738,6 +1745,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {!showSmallerToggleInBanner ? smallerResultsToggle : null}
       {runStatus ? <p className={`focus-ring rounded text-[12px] ${runBanner ? 'text-primary' : 'text-secondary'}`} ref={bindRunStatus} role="status" tabIndex={-1}>{runStatus}</p> : null}
       {storageRelease.message ? <p className="text-[12px] text-secondary" data-project-method-storage-release-status="true" role="status">{storageRelease.message}</p> : null}
+      {runRestIds.length ? <button className={BUTTON} data-project-method-run-rest="true" disabled={busy} onClick={() => onRunRest?.(runRestIds)}
+        title={REVIEW_COPY.runRestHelp} type="button">{REVIEW_COPY.runRest(runRestIds.length)}</button> : null}
       {runBanner ? <div className="ml-auto flex flex-wrap items-center gap-2">
         {storageHeld && storageRelease.offer ? <button className={BUTTON} data-project-method-free-stopped-runs="true"
           disabled={busy || storageRelease.offer.pending} onClick={storageRelease.offer.onFree} title={RELEASE_COPY.freeHelp} type="button">

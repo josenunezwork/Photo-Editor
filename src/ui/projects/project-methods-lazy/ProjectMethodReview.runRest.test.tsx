@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { LibraryProject } from '@/lib/library/types';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import * as snapshots from '@/lib/library/projectDocuments';
+import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
+  useAutomationJobCoordinator: () => ({ requestJobControl: vi.fn() }),
+}));
+const items = vi.hoisted(() => ({ value: [] as unknown[] }));
+vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
+  listItems: async () => ({ items: items.value, corruptCount: 0 }),
+  readMethodCandidate: async () => null,
+  readProjectMethodMarkSetJson: async () => null,
+} }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+  get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
+} }));
+const { ProjectMethodReview } = await import('./ProjectMethodReview');
+
+const IDS = ['a', 'b', 'c', 'd', 'e'];
+const project = (ids: readonly string[]) => ({ id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
+  layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `t-${id}` } })) } as LibraryProject);
+const row = (ordinal: number, status: 'succeeded' | 'pending') => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: IDS[ordinal],
+  status, startedAt: 1, endedAt: status === 'pending' ? null : 2, exportCount: 0, skipReason: null, methodResult: status === 'pending' ? null : {} });
+let versionJson = '';
+const setJob = (job: object) => useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'interrupted', lease: null, updatedAt: 1, attempts: [],
+  plan: { kind: 'project-method-v1', projectMethod: { versionJson, targets: IDS.map(documentRefId => ({ documentRefId })) } }, ...job } as unknown as AutomationJobRecord] });
+function renderReview(onRunRest: ((ids: readonly string[]) => void) | undefined, ids: readonly string[] = IDS) {
+  const footer = document.createElement('footer');
+  document.body.append(footer);
+  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onRunRest={onRunRest} project={project(ids)} />);
+}
+
+beforeEach(async () => {
+  versionJson = JSON.stringify(await sampleTestVersion());
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  items.value = [row(0, 'succeeded'), row(1, 'succeeded'), row(2, 'pending'), row(3, 'pending'), row(4, 'pending')];
+});
+afterEach(() => { cleanup(); document.querySelectorAll('footer').forEach(footer => footer.remove()); vi.restoreAllMocks(); useAutomationJobsStore.setState({ jobs: [] }); });
+
+it('offers Run the 3 Left for a stopped run that cannot resume and hands over exactly those photos', async () => {
+  setJob({});
+  const onRunRest = vi.fn();
+  renderReview(onRunRest);
+  const button = await screen.findByRole('button', { name: REVIEW_COPY.runRest(3) });
+  expect(button.textContent).toBe('Run the 3 Left');
+  fireEvent.click(button);
+  expect(onRunRest).toHaveBeenCalledTimes(1);
+  expect(onRunRest).toHaveBeenCalledWith(['c', 'd', 'e']);
+});
+
+it('offers the same action in the More menu', async () => {
+  setJob({});
+  const onRunRest = vi.fn();
+  renderReview(onRunRest);
+  await screen.findByRole('button', { name: REVIEW_COPY.runRest(3) });
+  fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(REVIEW_COPY.runRest(3)) }));
+  expect(onRunRest).toHaveBeenCalledWith(['c', 'd', 'e']);
+});
+
+it('leaves out photos removed from the project and hides the action at zero', async () => {
+  setJob({});
+  const onRunRest = vi.fn();
+  renderReview(onRunRest, ['a', 'b', 'c']);
+  fireEvent.click(await screen.findByRole('button', { name: REVIEW_COPY.runRest(1) }));
+  expect(onRunRest).toHaveBeenCalledWith(['c']);
+  cleanup();
+  renderReview(onRunRest, ['a', 'b']);
+  await screen.findByText(/The run stopped after/);
+  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
+});
+
+it('shows nothing when Resume is offered, the run finished, or the host gives no handler', async () => {
+  setJob({ batchSummary: { resumeSafety: 'safe', activeOrdinal: null, completed: 2 } });
+  renderReview(vi.fn());
+  await screen.findByText(/The run stopped|stopped/i);
+  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
+  cleanup();
+  setJob({});
+  renderReview(undefined);
+  await screen.findByText(/The run stopped after/);
+  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
+  cleanup();
+  setJob({ status: 'succeeded' });
+  items.value = IDS.map((_, ordinal) => row(ordinal, 'succeeded'));
+  renderReview(vi.fn());
+  await screen.findByRole('heading', { name: REVIEW_COPY.title });
+  expect(screen.queryByRole('button', { name: /Left$/ })).toBeNull();
+  expect(within(document.body).queryByText(/The run stopped/)).toBeNull();
+});
