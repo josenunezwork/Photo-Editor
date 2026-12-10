@@ -350,3 +350,18 @@ it('retains the native branding crop for a marked variant held after the first e
     check.mockRestore();
   }
 });
+
+it('holds a photo whose render reports an outline hold, naming the size', async () => {
+  const { run } = await fixture('png');
+  editor.renderCandidate.mockImplementation(async input => {
+    const rendered = await frame(input);
+    return { ...rendered, sizes: rendered.sizes.map(size => (size.name === 'wide' ? { ...size, renderHolds: ['outline-speck-sets-framing'] } : size)) };
+  });
+  const manifest = (await run())!;
+  for (const row of manifest.rows) {
+    expect(row.status).toBe('held');
+    expect(row.exceptions.filter(entry => entry.reason.startsWith('render:'))).toEqual([
+      expect.objectContaining({ stage: 'qc', reason: 'render:outline-speck-sets-framing', blocking: true, evidence: { size: 'wide' } }),
+    ]);
+  }
+});

@@ -1,3 +1,4 @@
+import { cornerGraphicRendered } from '@/lib/marketplace/cornerGraphic';
 import { supportReachLimits, traceAlphaBaseSupports } from '@/lib/selection/groundedContactShadow';
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
@@ -201,6 +202,8 @@ export const LOCAL_METHOD_DEFERRED_CHECK = 'full-size-check-at-keep';
 
 export interface LocalMethodDeferredRaster {
   readonly removedMarkCorner?: ValidatedLocalMethodMark['corner'];
+  /** The Look removes logos (or is the release's retry of one), so a corner badge still drawn in the frame holds the photo. */
+  readonly logosRemoved?: true;
   readonly cleanedRgba?: Uint8Array;
   readonly margin: number;
   readonly clippedEdges?: ReturnType<typeof localMethodClippedEdges>;
@@ -711,7 +714,7 @@ async function renderLocalMethodProgram(input: {
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
           filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
-      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate);
+      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate, currentSource);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
     },
@@ -984,9 +987,10 @@ function renderLocalMethodReview(frame: LocalMethodRasterCandidate, cleanSource:
   return { ...rendered, rgba, ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
 }
 
-function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRaster, candidate: LocalMethodRasterCandidate) {
+function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRaster, candidate: LocalMethodRasterCandidate,
+  cleanSource: Pick<LocalMethodSource, 'width' | 'height' | 'rgba'>) {
   const { background, logo } = candidate;
-  const { margin, clippedEdges, framingOptions, requiresSubject, maxMainPieces } = plan;
+  const { margin, clippedEdges, framingOptions, requiresSubject, maxMainPieces, logosRemoved } = plan;
   const values = new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
   const overlapsLogo = logo && (renderedSubjectOverlapsLogo(rendered.alpha, rendered.width, rendered.height, logo)
     || framingOptions?.useFullBand && measureLocalMethodLogoClearance(logo, rendered,
@@ -994,7 +998,9 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
   const failure = overlapsLogo ? 'mark-overlap'
     // The render repainted part of the product's body: never release that, whatever caused it.
     : requiresSubject && rendered.bodyAltered ? 'product-body-altered'
-    : requiresSubject && rendered.shadowStrokeDetected ? 'adjacent-text-or-marks'
+    // A vendor badge still in the cleaned source and drawn in the frame would be released as part of the product;
+    // only a Look that removes logos is checked.
+    : requiresSubject && (rendered.shadowStrokeDetected || logosRemoved && cornerGraphicRendered(cleanSource, candidate.transform, rendered, background)) ? 'adjacent-text-or-marks'
     : requiresSubject && findRenderedDetachedIslands(rendered.rgba, rendered.alpha, rendered.width, rendered.height, background, maxMainPieces)
       ? 'detached-ink-islands' : null;
   if (failure) return { values, failure, count: 0, localMax: 0 };
@@ -1063,7 +1069,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
         value: null, reason: 'logo-residual' })) } };
   }
-  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full);
+  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full, cleanSource);
   if (inspection.failure) {
     return { status: 'needs-check', receipt: { ...baseReceipt, failures: [inspection.failure],
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
@@ -1779,6 +1785,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const rasterPlan: LocalMethodDeferredRaster = {
       ...(logosPolicy === 'remove' && verifiedPlainMark
         ? { removedMarkCorner: projectedLocalMethodMarkCorner(verifiedPlainMark.box, preflight.transform, target) } : {}),
+      ...(logosPolicy === 'remove' || options?.releaseRetryOfRemoveLook ? { logosRemoved: true as const } : {}),
       ...(cleanedPixels ? { cleanedRgba: cleanedPixels } : {}),
       margin, requiresSubject, maxMainPieces,
       ...(clippedEdges ? { clippedEdges } : {}),
@@ -1804,7 +1811,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
       if (cornerResidual > 0.015) return refuse('logo-residual');
     }
-    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight));
+    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight, cleanSource));
     if (inspection?.failure) return refuse(inspection.failure);
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();

@@ -165,6 +165,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/tools/select/fuzzy.ts',
   'src/lib/marketplace/layout.ts',
   'src/lib/marketplace/brandMarks.ts',
+  'src/lib/marketplace/cornerGraphic.ts',
   'src/lib/marketplace/maskSanity.ts',
   'src/lib/marketplace/plainBackgroundCutout.ts',
   'src/lib/marketplace/smoothBackdropCutout.ts',

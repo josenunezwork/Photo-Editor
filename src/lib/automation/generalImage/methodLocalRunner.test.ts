@@ -1329,6 +1329,52 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   });
 
+  it('holds a remove Look, and the release retry of one, when a corner badge the outline kept is drawn in the frame', async () => {
+    const baseMethod = await whiteMethod();
+    const look = (background: string, logos?: { policy: 'remove' }) => ({
+      ...baseMethod,
+      artifact: {
+        ...baseMethod.artifact, ...(logos ? { logos } : {}),
+        targetProfile: { ...baseMethod.artifact.targetProfile, width: 240, height: 240, background }, maxEnlargement: 1.25,
+      },
+    });
+    // A reconstruction, with no photo: a flat red badge in the bottom-right corner that the outline joined to the
+    // product through its foot, as a shadow under both does.
+    const w = 320, h = 320;
+    const photo = async (badge: boolean, outlined = true): Promise<LocalMethodSource> => {
+      const rgba = new Uint8Array(w * h * 4), alpha = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const product = x >= 88 && x < 232 && y >= 56 && y < 252 || x >= 232 && x < 262 && y >= 244 && y < 252;
+        const onBadge = x >= 262 && x < 290 && y >= 244 && y < 270;
+        rgba.set(onBadge && badge ? [200, 30, 40, 255] : product || onBadge && outlined ? [76, 108, 142, 255] : [248, 248, 248, 255], i * 4);
+        if (product || onBadge && outlined) alpha[i] = 255;
+      }
+      const pixelDigest = await sha256Bytes(rgba);
+      return {
+        width: w, height: h, rgba, identity: `corner-badge-${badge}-${outlined}`, revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb',
+        evidence: { width: w, height: h, pixelDigest, alpha, confidence: 0.99, route: 'admitted-matte' },
+        // The set learned a logo, and this photo matches none: the badge is not a learned mark.
+        markEvidence: { width: w, height: h, pixelDigest, setLearnedLogos: true },
+      };
+    };
+    const badged = await photo(true), plain = await photo(false);
+    for (const background of ['#ffffff', '#009688']) {
+      const remove = await runLocalMethod(look(background, { policy: 'remove' }), badged);
+      expect(remove.status, background).toBe('needs-check');
+      expect(remove.receipt.failures, background).toEqual(['adjacent-text-or-marks']);
+      const retry = await runLocalMethod(look(background), badged, {}, undefined, { releaseRetryOfRemoveLook: true });
+      expect(retry.status, background).toBe('needs-check');
+      expect(retry.receipt.failures, background).toEqual(['adjacent-text-or-marks']);
+      // A Look that keeps logos is not checked, and the same shape without the badge passes a remove Look on any backdrop.
+      expect((await runLocalMethod(look(background), badged)).status, background).toBe('checks-passed');
+      expect((await runLocalMethod(look(background, { policy: 'remove' }), plain)).status, background).toBe('checks-passed');
+      // A badge the outline left out is not drawn: a saturated backdrop filling its place is not the badge.
+      const leftOut = await runLocalMethod(look(background), await photo(true, false), {}, undefined, { releaseRetryOfRemoveLook: true });
+      expect(leftOut.receipt.failures ?? [], background).not.toContain('adjacent-text-or-marks');
+    }
+  }, 30_000);
+
   it('refuses photos carrying a set-level repeated non-crimson overlay as overlay-text and never erases it', async () => {
     const baseMethod = await whiteMethod();
     const method = {

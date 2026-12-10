@@ -1,3 +1,4 @@
+import { proposeCornerGraphics } from '@/lib/marketplace/cornerGraphic';
 import {
   analyzePhotoForBrandMarks, buildLocalMethodMarkEvidence, createBrandMarkLearner, deserializeBrandMarkSet, detectOverlayText,
   downscaleForBrandMarkLearning, serializeBrandMarkSet, type BrandMarkSet,
@@ -10,7 +11,7 @@ import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder } from '../mar
 import { hash } from './identity';
 
 // Bound into the render fingerprint of every row prepared from a cleaned source.
-export const PREPARE_MARK_CLEAN_REVISION = 'prepare-mark-clean-v2';
+export const PREPARE_MARK_CLEAN_REVISION = 'prepare-mark-clean-v3';
 // The mark boxes are the ink bounds; the padding takes in the antialiased edge.
 const MARK_MASK_PADDING_PX = 2;
 
@@ -144,11 +145,14 @@ function detect(photo: BrandMarkRaster, marks: BrandMarkSet | null) {
   const overlay = analysis ? analysis.overlayText : detectOverlayText(photo);
   const learned = analysis?.mark ?? null;
   const detached = marks ? proposeDetachedCornerMarks(photo) : [];
+  // A badge the product's shadow reaches is neither detached nor always a learned match; it is still a badge.
+  const attached = !marks || learned || detached.length ? [] : proposeCornerGraphics(photo);
   const markEvidence = {
     ...(learned ? { learned: { box: learned.box, corner: learned.corner, templateId: learned.template } } : {}),
     ...(detached.length ? { detached } : {}),
+    ...(attached.length ? { attached } : {}),
   };
-  const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box)];
+  const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box), ...attached.map(item => item.box)];
   return { overlay, learned, detached, boxes, markEvidence };
 }
 

@@ -563,6 +563,7 @@ async function processRow(
           if (baselineMarkBlocked && !reviewVariantsSeparately && !relativePlan) continue;
         }
         try {
+          for (const reason of renderedSize.renderHolds ?? []) exception(row, 'qc', 'render:' + reason, { size: renderedSize.name }, true);
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
