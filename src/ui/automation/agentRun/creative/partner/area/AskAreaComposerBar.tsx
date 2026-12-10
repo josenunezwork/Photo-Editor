@@ -29,7 +29,7 @@ export interface AskAreaComposerBarProps {
  * never coral: the area it marks on the photo is drawn in the accent too.
  */
 function toggleButtonClass(active: boolean): string {
-  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
+  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
       ? 'bg-accent-surface-strong text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
       : 'text-secondary hover:bg-hover hover:text-primary'
@@ -44,6 +44,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
   if (!openDocument) return null;
+  const unavailableReason = area.finding ? ASK_AREA_COPY.toolsWaitForFinder : disabled ? ASK_AREA_COPY.toolsWaitForTyping : null;
 
   return (
     <div
@@ -52,43 +53,53 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       data-ask-area-tools="true"
       className="inline-flex shrink-0 items-center gap-0.5"
     >
-      {/* A tool that is on says what to do in the hint below; its tooltip (which names its chord) stays shut so Esc
-          reaches the marking. */}
-      <Tooltip content={askKeyTitle(ASK_AREA_COPY.pointToolTooltip, shortcutDisplayLabel(ASK_AREA_TOOL_CHORDS.point))} side="top" {...(area.toolMode === 'point' ? { open: false } : {})}>
-        <button
-          type="button"
-          data-ask-area-tool="point"
-          aria-label={ASK_AREA_COPY.pointToolLabel}
-          aria-pressed={area.toolMode === 'point'}
-          aria-keyshortcuts={areaToolAriaKeys(ASK_AREA_TOOL_CHORDS.point)}
-          disabled={disabled || area.finding}
-          className={toggleButtonClass(area.toolMode === 'point')}
-          onPointerEnter={warmSelector}
-          onFocus={warmSelector}
-          onClick={(event) => { toggleAskAreaToolMode('point'); if (event.detail === 0) focusAskAreaSurface(); }}
-        >
-          <MousePointerClick size={14} aria-hidden="true" />
-          <span>{ASK_AREA_COPY.pointToolShort}</span>
-        </button>
-      </Tooltip>
-      <Tooltip content={askKeyTitle(ASK_AREA_COPY.brushToolTooltip, shortcutDisplayLabel(ASK_AREA_TOOL_CHORDS.brush))} side="top" {...(area.toolMode === 'brush' ? { open: false } : {})}>
-        <button
-          type="button"
-          data-ask-area-tool="brush"
-          aria-label={ASK_AREA_COPY.brushToolLabel}
-          aria-pressed={area.toolMode === 'brush'}
-          aria-keyshortcuts={areaToolAriaKeys(ASK_AREA_TOOL_CHORDS.brush)}
-          disabled={disabled || area.finding}
-          className={toggleButtonClass(area.toolMode === 'brush')}
-          onPointerEnter={warmSelector}
-          onFocus={warmSelector}
-          onClick={(event) => { toggleAskAreaToolMode('brush'); if (event.detail === 0) focusAskAreaSurface(); }}
-        >
-          <Brush size={14} aria-hidden="true" />
-          <span>{ASK_AREA_COPY.brushToolShort}</span>
-        </button>
-      </Tooltip>
+      <AreaToolButton tool="point" active={area.toolMode === 'point'} unavailableReason={unavailableReason} />
+      <AreaToolButton tool="brush" active={area.toolMode === 'brush'} unavailableReason={unavailableReason} />
     </div>
+  );
+}
+
+const AREA_TOOLS = {
+  point: { Icon: MousePointerClick, label: ASK_AREA_COPY.pointToolLabel, short: ASK_AREA_COPY.pointToolShort, tooltip: ASK_AREA_COPY.pointToolTooltip },
+  brush: { Icon: Brush, label: ASK_AREA_COPY.brushToolLabel, short: ASK_AREA_COPY.brushToolShort, tooltip: ASK_AREA_COPY.brushToolTooltip },
+} as const;
+
+/**
+ * One area tool. While it cannot be used (an object is being found, or an input method is composing) it stays a
+ * focusable button with `aria-disabled`, so its tooltip and accessible name can say why; a native `disabled` button
+ * takes no pointer or focus and Radix would never open the reason. A tool that is on says what to do in the hint below;
+ * its tooltip (which names its chord) stays shut so Esc reaches the marking.
+ */
+function AreaToolButton({ tool, active, unavailableReason }: {
+  readonly tool: 'point' | 'brush';
+  readonly active: boolean;
+  readonly unavailableReason: string | null;
+}) {
+  const { Icon, label, short, tooltip } = AREA_TOOLS[tool];
+  const chord = ASK_AREA_TOOL_CHORDS[tool];
+  const content = unavailableReason ?? askKeyTitle(tooltip, shortcutDisplayLabel(chord));
+  return (
+    <Tooltip content={content} side="top" {...(active && unavailableReason === null ? { open: false } : {})}>
+      <button
+        type="button"
+        data-ask-area-tool={tool}
+        aria-label={unavailableReason === null ? label : `${label}. ${unavailableReason}`}
+        aria-pressed={active}
+        aria-disabled={unavailableReason !== null || undefined}
+        aria-keyshortcuts={areaToolAriaKeys(chord)}
+        className={toggleButtonClass(active)}
+        onPointerEnter={warmSelector}
+        onFocus={warmSelector}
+        onClick={(event) => {
+          if (unavailableReason !== null) return;
+          toggleAskAreaToolMode(tool);
+          if (event.detail === 0) focusAskAreaSurface();
+        }}
+      >
+        <Icon size={14} aria-hidden="true" />
+        <span>{short}</span>
+      </button>
+    </Tooltip>
   );
 }
 

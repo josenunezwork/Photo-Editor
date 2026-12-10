@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { AskAreaCanvasOverlay, parseCssColorRgb } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
-import { AskAreaComposerBar } from './AskAreaComposerBar';
+import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
 import {
@@ -509,6 +509,22 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(control.className).toContain('bg-accent-surface-strong');
     fireEvent.click(control);
   });
+
+  it.each([ASK_AREA_COPY.pointToolLabel, ASK_AREA_COPY.brushToolLabel])(
+    '%s says why it is unavailable while typing, by tooltip and by name, and does not toggle',
+    async (label) => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+      render(<AskAreaComposerTools disabled />);
+      const control = screen.getByRole('button', { name: `${label}. ${ASK_AREA_COPY.toolsWaitForTyping}` });
+      // Focusable and aria-disabled, not native disabled: a native disabled button never opens its tooltip.
+      expect(control.hasAttribute('disabled')).toBe(false);
+      expect(control.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.focus(control);
+      expect((await screen.findByRole('tooltip')).textContent).toContain(ASK_AREA_COPY.toolsWaitForTyping);
+      fireEvent.click(control);
+      expect(getAskAreaRawState().toolMode).toBe('idle');
+    },
+  );
 
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
     const w = 200;

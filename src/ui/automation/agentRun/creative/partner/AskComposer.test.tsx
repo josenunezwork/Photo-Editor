@@ -719,6 +719,10 @@ describe('AskComposer keys', () => {
     mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" disabled>Point</button> })} /></section>);
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
     expect(getAskAreaRawState().toolMode).toBe('brush');
+    // The real tools are aria-disabled (so their tooltip can say why), never native disabled.
+    mounted.rerender(<section data-ask-experience="true"><AskComposer {...props({ areaTools: <button type="button" data-ask-area-tool="point" aria-disabled="true">Point</button> })} /></section>);
+    fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
+    expect(getAskAreaRawState().toolMode).toBe('brush');
     mounted.rerender(<section data-ask-experience="true"><AskComposer {...props()} /></section>);
     fireEvent.keyDown(field(), { key: 'O', code: 'KeyO', metaKey: true, shiftKey: true });
     expect(getAskAreaRawState().toolMode).toBe('brush');

@@ -197,7 +197,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     const tool = askAreaToolChord(event);
     if (!tool || composing.current || compositionActive) return false;
     const button = formRef.current?.querySelector<HTMLButtonElement>(`[data-ask-area-tool="${tool}"]`);
-    if (!button || button.disabled) return false;
+    if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true') return false;
     toggleAskAreaToolMode(tool);
     return true;
   };
