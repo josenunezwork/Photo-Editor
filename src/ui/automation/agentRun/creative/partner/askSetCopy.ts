@@ -61,9 +61,10 @@ export const ASK_SET_REVIEW_COPY = {
   openTabsScopeHint: (count: number) => `Ready for ${countNoun(count, 'open photo')}.`,
   photoCount: (total: number) => countNoun(total, 'photo'),
   preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
-  outcomeCounts: (counts: AskSetReviewCounts) => [
+  outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) => [
     countNoun(counts.drafts, 'draft'),
     `${counts.eligible} in Keep All`,
+    ...(counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
     ...(counts.subjectChoices ? [`${counts.subjectChoices} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
     ...(counts.scenes ? [countNoun(counts.scenes, 'scene photo')] : []),
