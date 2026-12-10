@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8c7c1ef43f4c6452ad210686be23c5e77a5befb7",
-  "editorRevision": "8c7c1ef43f4c6452ad210686be23c5e77a5befb7",
+  "qualifiedBase": "f57cd2522e8ff4c4026f1fdb704cdd5bc9791421",
+  "editorRevision": "f57cd2522e8ff4c4026f1fdb704cdd5bc9791421",
   "files": [
     {
       "path": "index.html",
@@ -2986,8 +2986,8 @@
     },
     {
       "path": "src/engine/ResourceManager.ts",
-      "sha256": "6f223965c8330d83eba5f81eebf6880cf73432908bb952e2162e97e94d1db797",
-      "bytes": 66549
+      "sha256": "6cc04a0cd838d89878ab3ce1ab7465e8099421d203ad27bc40a177c66b6eb6a2",
+      "bytes": 68293
     },
     {
       "path": "src/engine/TextureUploadVerifier.ts",
@@ -3121,8 +3121,8 @@
     },
     {
       "path": "src/engine/gl/rawTextureSnapshot.ts",
-      "sha256": "4ce930627d4ce5da5d8aabae9ac68c1ee51ae71c7052e5a94ba6d97bd7e3622c",
-      "bytes": 41181
+      "sha256": "8a0e734cee8927d74a12e646eb03808cb92cf376879fd6996c9214878cb10eaa",
+      "bytes": 48217
     },
     {
       "path": "src/engine/gl/rawTextureTileSnapshot.ts",
@@ -3171,8 +3171,8 @@
     },
     {
       "path": "src/engine/incrementalResourceCheckpoint.ts",
-      "sha256": "03da2c760500ca36f1de7e26babf00617697892cad20b61012ca7bd3246fce47",
-      "bytes": 10930
+      "sha256": "ee9baa8cdb3b48d27618ec2d699c7b4e50d3149661f8beba9650ac773929e459",
+      "bytes": 13515
     },
     {
       "path": "src/engine/layerStylePresets.ts",
@@ -14561,8 +14561,8 @@
     },
     {
       "path": "src/ui/canvas/snapshot/snapshotEncode.ts",
-      "sha256": "97d6e246b656d27ae73dd0aff51bdf896f080cc818f679fb65e601b4d10c2799",
-      "bytes": 6867
+      "sha256": "76eb2c2b2d8411f3d38224eb902ec3b05c38eb52ecefeeae930b8b0663332467",
+      "bytes": 7014
     },
     {
       "path": "src/ui/canvas/snapshot/snapshotLayerHydration.ts",
