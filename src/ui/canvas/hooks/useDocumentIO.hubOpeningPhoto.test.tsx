@@ -80,6 +80,27 @@ describe('a single photo dropped on the Hub', () => {
     expect(live.size).toBe(0);
   });
 
+  it('does the same for a photo chosen in the native file picker, and hands it to the stage on success', async () => {
+    const picked = png();
+    const handle = { kind: 'file', name: picked.name, getFile: () => Promise.resolve(picked) };
+    Object.assign(window, { showOpenFilePicker: vi.fn().mockResolvedValue([handle]) });
+    try {
+      let seen: string | null = null;
+      const opened = documentIO(async () => { seen = getHubOpeningPhoto()?.url ?? null; useEditorStore.setState({ hubOpen: false }); });
+      await opened.current.openFilePicker();
+      expect(seen).toMatch(/^blob:/);
+      expect(getHubOpenTransitionFrame()).toMatchObject({ src: seen, revokeOnClear: true });
+      clearHubOpenTransitionFrame();
+      useEditorStore.setState({ hubOpen: true });
+      const failed = documentIO(async () => { throw new Error('decode failed'); });
+      await failed.current.openFilePicker();
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
+      expect(live.size).toBe(0);
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
+  });
+
   it('is not used for several photos, a format an <img> cannot show, or a drop onto the open editor', async () => {
     const io = documentIO(async () => undefined);
     await io.current.handleCanvasDrop([png('a.png'), png('b.png')], []);

@@ -1,9 +1,10 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
 import {
   abandonHubOpeningPhoto,
+  getEditorCanvasEdges,
   hubOpeningPhotoBox,
   type HubOpeningPhotoBox,
   type HubOpeningPhotoState,
@@ -12,6 +13,8 @@ import { HUB_OPENING_PHOTO_COPY } from './hubOpeningPhotoCopy';
 
 /** Reading a file is not Ask's work, so the light does not count toward the Ask button (`ask={false}`). */
 const OPENING_ENERGY = energyView('reading');
+/** A photo still decoding after this long (a large JPEG) shows its line alone, so the open never looks stalled. */
+const SLOW_DECODE_MS = 200;
 
 function useWindowSize(): readonly [number, number] {
   const read = () => [window.innerWidth, window.innerHeight] as const;
@@ -34,21 +37,56 @@ function containedRect(box: HubOpeningPhotoBox, width: number, height: number): 
 
 /**
  * The person's own photo from the first frame of an open, where the editor will fit it, with the light running
- * round it while the real decode runs. It is drawn in window coordinates (the editor's canvas box is), on the app
- * background so the Hub does not show through, and it takes pointer input so nothing under it can be clicked.
- * The editor's stage then shows the same picture in the same place until its first painted frame.
+ * round it while the real decode runs. It is drawn in window coordinates (the editor's canvas box is), on the
+ * editor's own canvas colour inside that box, so when the editor takes over only its chrome arrives round a photo
+ * that has not moved. It takes pointer input, and the rest of the Hub is inert while it shows, so neither a click
+ * nor the keyboard can start a second open. The editor's stage then shows the same picture in the same place until
+ * its first painted frame.
+ *
+ * The layer stays transparent (the Hub visible) until the photo has decoded, then fades in: going opaque first
+ * showed one blank frame. A decode slower than `SLOW_DECODE_MS` shows the status line alone instead.
  */
 export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoState }>) {
   const [windowWidth, windowHeight] = useWindowSize();
   const [natural, setNatural] = useState<readonly [number, number] | null>(null);
-  const box = hubOpeningPhotoBox(windowWidth, windowHeight);
+  const [slow, setSlow] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const edges = getEditorCanvasEdges();
+  const box = hubOpeningPhotoBox(windowWidth, windowHeight, edges);
   const fitted = natural ? containedRect(box, natural[0], natural[1]) : null;
+  const shown = fitted !== null || slow;
   const rect: CSSProperties = fitted ?? { left: box.left, top: box.top, width: box.width, height: box.height, visibility: 'hidden' };
-  // Under the photo. Until its size is known (a few frames of decode) the line is transparent rather than hidden,
-  // so assistive tech still hears it and it does not jump from a guessed place to the real one.
-  const lineTop = fitted ? fitted.top + fitted.height + 14 : box.top + box.height;
+  // Under the photo; centred in the box while a slow decode shows the line alone.
+  const lineTop = fitted ? fitted.top + fitted.height + 14 : box.top + box.height / 2 - 8;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setSlow(true); }, SLOW_DECODE_MS);
+    return () => { window.clearTimeout(timer); };
+  }, []);
+
+  // The Hub's own controls keep keyboard focus otherwise: Enter on the button that opened the picker started a
+  // second open over this one. Only siblings this layer made inert are restored.
+  useEffect(() => {
+    const root = rootRef.current;
+    const siblings = root?.parentElement ? [...root.parentElement.children].filter((node) => node !== root && !node.hasAttribute('inert')) : [];
+    for (const node of siblings) node.setAttribute('inert', '');
+    return () => { for (const node of siblings) node.removeAttribute('inert'); };
+  }, []);
+
   return (
-    <div className="absolute inset-0 z-40 bg-app" data-hub-opening-photo="true">
+    <div
+      className="absolute inset-0 z-40 bg-app transition-opacity duration-150 ease-out motion-reduce:transition-none"
+      data-hub-opening-photo="true"
+      data-hub-opening-shown={shown ? 'true' : 'false'}
+      ref={rootRef}
+      style={{ opacity: shown ? 1 : 0 }}
+    >
+      <div
+        aria-hidden="true"
+        className="fixed bg-canvas"
+        data-hub-opening-canvas="true"
+        style={{ left: edges.left, top: edges.top, right: edges.right, bottom: edges.bottom }}
+      />
       <div className="fixed" data-hub-opening-frame={natural ? 'fitted' : 'loading'} style={rect}>
         <img
           alt=""
@@ -73,7 +111,7 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
         {natural ? <EnergyEdge ask={false} view={OPENING_ENERGY} /> : null}
       </div>
       <p
-        className={fitted ? 'fixed truncate text-center text-[12px] text-secondary' : 'fixed truncate text-center text-[12px] text-secondary opacity-0'}
+        className="fixed truncate text-center text-[12px] text-secondary"
         role="status"
         style={{ left: box.left, width: box.width, top: lineTop }}
       >

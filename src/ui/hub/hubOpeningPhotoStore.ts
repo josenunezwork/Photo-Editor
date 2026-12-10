@@ -39,7 +39,8 @@ export interface HubOpeningPhotoBox {
 /**
  * The editor's canvas box on a desktop window with the default layout: the 52 px tool rail, the 41 px menu bar
  * plus the 72 px options bar and tab strip, the 360 px Ask column (with its 4 px gap) and the 52 px panel rail,
- * and the 27 px status bar. Measured at 1440×900 and 1280×720; replaced by the measured box after any open.
+ * and the 27 px status bar. Measured at 1440×900 and 1280×720; replaced by the measured box after any open, which is
+ * stored (`EDGES_STORAGE_KEY`) so the next session's first open lands in a Pro rail or resized Ask layout too.
  */
 export const DEFAULT_EDITOR_CANVAS_EDGES: EditorCanvasEdges = Object.freeze({ left: 52, top: 113, right: 416, bottom: 27 });
 
@@ -50,8 +51,11 @@ export const EDITOR_FIT_MARGIN = 56;
 const PREVIEWABLE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
 const PREVIEWABLE_EXTENSION = /\.(?:jpe?g|png|webp|gif|avif|bmp)$/i;
 
+/** The last measured canvas box, kept on this device so a session's first open uses the person's own layout. */
+const EDGES_STORAGE_KEY = 'gimpshop:hubOpeningCanvasEdges';
+
 let current: HubOpeningPhotoState | null = null;
-let editorEdges: EditorCanvasEdges = DEFAULT_EDITOR_CANVAS_EDGES;
+let editorEdges: EditorCanvasEdges | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: HubOpeningPhotoState | null): void {
@@ -133,7 +137,7 @@ export function useHubOpeningPhoto(): HubOpeningPhotoState | null {
  * Where the editor will fit the photo: its canvas box less the initial fit margin. An <img> with object-fit:
  * contain in this box lands on the same pixels as the editor's first fitted frame, without knowing the photo's size.
  */
-export function hubOpeningPhotoBox(windowWidth: number, windowHeight: number, edges: EditorCanvasEdges = editorEdges): HubOpeningPhotoBox {
+export function hubOpeningPhotoBox(windowWidth: number, windowHeight: number, edges: EditorCanvasEdges = getEditorCanvasEdges()): HubOpeningPhotoBox {
   const left = edges.left + EDITOR_FIT_MARGIN;
   const top = edges.top + EDITOR_FIT_MARGIN;
   return {
@@ -144,15 +148,36 @@ export function hubOpeningPhotoBox(windowWidth: number, windowHeight: number, ed
   };
 }
 
+function validEdges(value: unknown): value is EditorCanvasEdges {
+  if (!value || typeof value !== 'object') return false;
+  const edges = value as Record<string, unknown>;
+  return (['left', 'top', 'right', 'bottom'] as const).every((side) => typeof edges[side] === 'number' && Number.isFinite(edges[side]) && edges[side] >= 0);
+}
+
+function storedEdges(): EditorCanvasEdges | null {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(EDGES_STORAGE_KEY) ?? 'null');
+    return validEdges(parsed) ? Object.freeze({ left: parsed.left, top: parsed.top, right: parsed.right, bottom: parsed.bottom }) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getEditorCanvasEdges(): EditorCanvasEdges {
+  editorEdges ??= storedEdges() ?? DEFAULT_EDITOR_CANVAS_EDGES;
   return editorEdges;
 }
 
 /** Records the editor's real canvas box, so the next Hub open lands where this layout (Pro rail, Ask width) puts it. */
 export function rememberEditorCanvasEdges(rect: Readonly<{ left: number; top: number; right: number; bottom: number }>, windowWidth: number, windowHeight: number): void {
   const edges = { left: rect.left, top: rect.top, right: windowWidth - rect.right, bottom: windowHeight - rect.bottom };
-  if (Object.values(edges).every((edge) => Number.isFinite(edge) && edge >= 0) && rect.right - rect.left > 2 * EDITOR_FIT_MARGIN && rect.bottom - rect.top > 2 * EDITOR_FIT_MARGIN) {
+  if (validEdges(edges) && rect.right - rect.left > 2 * EDITOR_FIT_MARGIN && rect.bottom - rect.top > 2 * EDITOR_FIT_MARGIN) {
     editorEdges = Object.freeze(edges);
+    try {
+      globalThis.localStorage?.setItem(EDGES_STORAGE_KEY, JSON.stringify(edges));
+    } catch {
+      // Storage full or blocked: this session still uses the measured box.
+    }
   }
 }
 
@@ -168,6 +193,7 @@ function rememberEditorCanvasBoxSoon(): void {
 /** Test seam: forget the photo and the measured layout without revoking anything. */
 export function resetHubOpeningPhotoForTests(): void {
   current = null;
-  editorEdges = DEFAULT_EDITOR_CANVAS_EDGES;
+  editorEdges = null;
+  try { globalThis.localStorage?.removeItem(EDGES_STORAGE_KEY); } catch { /* no storage in this environment */ }
   listeners.clear();
 }

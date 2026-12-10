@@ -81,6 +81,35 @@ describe('the photo on the Hub while it opens', () => {
     expect(document.getElementById('project-hub')?.getAttribute('aria-busy')).toBe('true');
   });
 
+  it('leaves the Hub visible until the photo can be drawn, on the canvas colour, with the rest of the Hub inert', () => {
+    vi.useFakeTimers();
+    try {
+      act(() => { beginHubOpeningPhoto(new File(['png'], 'mug.png', { type: 'image/png' })); });
+      const mounted = renderHub(true);
+      const layer = document.querySelector<HTMLElement>('[data-hub-opening-photo]')!;
+      expect(layer.style.opacity).toBe('0');
+      const header = document.querySelector('#project-hub > header')!;
+      expect(header.hasAttribute('inert')).toBe(true);
+      // The editor's canvas box at the default layout, in the editor's canvas colour.
+      const canvas = document.querySelector<HTMLElement>('[data-hub-opening-canvas]')!;
+      expect(canvas.className).toContain('bg-canvas');
+      expect([canvas.style.left, canvas.style.top, canvas.style.right, canvas.style.bottom]).toEqual(['52px', '113px', '416px', '27px']);
+      // A slow decode shows the line alone rather than nothing.
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(layer.style.opacity).toBe('1');
+      expect(screen.getByText(HUB_OPENING_PHOTO_COPY.opening('mug.png')).getAttribute('role')).toBe('status');
+      mounted.unmount();
+      expect(header.hasAttribute('inert')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names the photo without its extension', () => {
+    expect(HUB_OPENING_PHOTO_COPY.opening('mug.png')).toBe('Opening mug…');
+    expect(HUB_OPENING_PHOTO_COPY.opening('  ')).toBe('Opening your photo…');
+  });
+
   it('keeps the status toast while busy when the browser cannot show the file', () => {
     act(() => { beginHubOpeningPhoto(new File(['x'], 'shot.heic', { type: 'image/heic' })); });
     renderHub(true);

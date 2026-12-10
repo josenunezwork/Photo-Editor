@@ -131,4 +131,15 @@ describe('where the opening photo sits', () => {
     resetHubOpeningPhotoForTests();
     expect(getEditorCanvasEdges()).toBe(DEFAULT_EDITOR_CANVAS_EDGES);
   });
+
+  it("uses the last session's measured layout for the first open, and the default when the stored box is unreadable", () => {
+    rememberEditorCanvasEdges({ left: 88, top: 113, right: 1000, bottom: 873 }, 1440, 900);
+    const stored = localStorage.getItem('gimpshop:hubOpeningCanvasEdges');
+    resetHubOpeningPhotoForTests();
+    localStorage.setItem('gimpshop:hubOpeningCanvasEdges', stored!);
+    expect(getEditorCanvasEdges()).toEqual({ left: 88, top: 113, right: 440, bottom: 27 });
+    resetHubOpeningPhotoForTests();
+    localStorage.setItem('gimpshop:hubOpeningCanvasEdges', '{"left":-4,"top":113}');
+    expect(getEditorCanvasEdges()).toBe(DEFAULT_EDITOR_CANVAS_EDGES);
+  });
 });
