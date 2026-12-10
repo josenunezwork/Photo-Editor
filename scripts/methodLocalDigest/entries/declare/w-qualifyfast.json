@@ -1,0 +1,6 @@
+{
+  "lane": "w-qualifyfast",
+  "files": ["src/lib/marketplace/qualification.ts", "src/lib/marketplace/morphology.ts"],
+  "kind": "equivalent",
+  "reason": "Speed only. qualifyEncodedProductImage reuses its any-alpha distance for the border band (<= 4 is what dilate(anyAlpha, 2) computed), builds u8Alpha in a plain loop, reads the integer border p99 from 256 counts with the same nearest-rank rule, and sorts the three float sample sets natively (no NaN or -0 in them). nearestSiteIndex seeds its search with boundary sites only, in scan order, which gives the same index for every pixel. Evidence: qualification.equivalence.test.ts deep-equals the full result object captured on main for 10 synthetic canvases and checks percentileFromCounts against percentileSorted on 1,000 arrays; morphology.exact.test.ts compares nearestSiteIndex element-wise with the all-sites seed over 202 masks at 4 step limits. Method output and holds do not change."
+}

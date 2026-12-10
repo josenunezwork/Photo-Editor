@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dilate, erode, siteBounds, squaredDistanceTransform } from './morphology';
+import { dilate, erode, nearestSiteIndex, siteBounds, squaredDistanceTransform } from './morphology';
 
 // Private copies of the transform, `dilate` and `erode` as they were before the two-sweep column pass and the cropped
 // erosion (main at cfb25a7e1ed1). The new code must reproduce them exactly, element for element.
@@ -70,6 +70,29 @@ function referenceErode(mask: Uint8Array, width: number, height: number, radius:
     }
   }
   return out;
+}
+
+// `nearestSiteIndex` as it was before the boundary-only seed (main at b5d78ff435): every site starts the frontier.
+function referenceNearestSiteIndex(sites: Uint8Array, width: number, height: number, maxSteps: number): Int32Array {
+  const nearest = new Int32Array(sites.length).fill(-1);
+  let frontier: number[] = [];
+  for (let i = 0; i < sites.length; i += 1) if (sites[i]) { nearest[i] = i; frontier.push(i); }
+  for (let step = 0; step < maxSteps && frontier.length; step += 1) {
+    const next: number[] = [];
+    for (const i of frontier) {
+      const x = i % width, y = (i - x) / width;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
+          if (nearest[j] === -1) { nearest[j] = nearest[i]!; next.push(j); }
+        }
+      }
+    }
+    frontier = next;
+  }
+  return nearest;
 }
 
 /** Seeded LCG in [0, 1). */
@@ -150,4 +173,35 @@ describe('morphology exactness against the pre-sweep implementation', () => {
     expect(firstDifference(got, referenceTransform(mask, width, height))).toBe(-1);
     expect(got[0]).toBe(4 + 150 * 150);
   });
+
+  it('nearestSiteIndex gives the same index for every pixel as the all-sites seed on 200 seeded masks', () => {
+    const seen = new Map<string, number>();
+    let elements = 0, claimed = 0, tieSensitive = 0;
+    const check = (mask: Uint8Array, width: number, height: number, label: string): void => {
+      for (const steps of [0, 1, 3, 16]) {
+        const got = nearestSiteIndex(mask, width, height, steps), want = referenceNearestSiteIndex(mask, width, height, steps);
+        expect(firstDifference(got, want), `${label} ${width}x${height} steps ${steps}`).toBe(-1);
+        elements += got.length;
+        for (let i = 0; i < got.length; i += 1) if (got[i]! >= 0 && got[i] !== i) claimed += 1;
+      }
+    };
+    for (let index = 0; index < 200; index += 1) {
+      const { mask, width, height, kind } = makeMask(index);
+      seen.set(kind, (seen.get(kind) ?? 0) + 1);
+      check(mask, width, height, `${kind} case ${index}`);
+    }
+    // Hand-built traps: one-pixel holes inside a solid block touching three frame edges, and a checkerboard where
+    // every non-site pixel has several equidistant sites (ties broken by scan order).
+    const width = 40, height = 30, holes = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < 30; x += 1) holes[y * width + x] = 1;
+    for (const [x, y] of [[5, 5], [12, 20], [0, 14], [29, 0], [17, 29]] as const) holes[y * width + x] = 0;
+    check(holes, width, height, 'holes');
+    const board = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) board[y * width + x] = (x + y) % 2;
+    check(board, width, height, 'checkerboard');
+    for (let i = 0; i < board.length; i += 1) if (!board[i]) tieSensitive += 1;
+    expect(claimed).toBeGreaterThan(0);
+    expect([...seen.keys()].sort()).toEqual([...KINDS].sort());
+    console.info(`nearestSiteIndex exact: 202 masks x 4 step limits, ${elements} elements, ${claimed} claimed by a neighbour, ${tieSensitive} tie pixels`);
+  }, 120_000);
 });
