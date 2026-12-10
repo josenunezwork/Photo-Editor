@@ -4,13 +4,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { confidentExclusions, withCorroboratedPeople, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
-import { METHOD_SAM_VERSION, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { batchRead } from './batchJournal';
+import type { SharedMethodSamPort } from './methodWorker';
 import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 type Frame = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
@@ -138,15 +139,16 @@ export async function runReleasePersonPool(sources: readonly string[], workers: 
 
 /**
  * The person check in this process. Models load on first need: the object model only for a photo with a person mask,
- * SAM 3.1 only for a mask lying on the product.
+ * SAM 3.1 only for a mask lying on the product. With `sharedSegmenter` (a worker's line to the parent's shared SAM 3.1 child)
+ * no child of its own is started.
  */
-export function openReleasePersonReader(input: string, method: unknown): ReleasePersonReader {
+export function openReleasePersonReader(input: string, method: unknown, sharedSegmenter?: MethodSamPort): ReleasePersonReader {
   let opened: Promise<{ ports: ReleasePersonPorts; close(): Promise<void> }> | undefined;
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const open = async () => {
     const [{ openLocalPersonModel }, { openCatalogueSubjectSupport }] = await Promise.all([import('./localPersonEvidence'), import('./localMethod')]);
     const person = openLocalPersonModel();
-    const { support, close } = await openCatalogueSubjectSupport({ method });
+    const { support, close } = await openCatalogueSubjectSupport({ method, ...(sharedSegmenter ? { segmenter: sharedSegmenter } : {}) });
     const segmenter = support.segmenter;
     const ports: ReleasePersonPorts = {
       segmentPeople: frame => person.segmentPeople(frame),
@@ -174,7 +176,20 @@ export function openReleasePersonReader(input: string, method: unknown): Release
   };
 }
 
-type WorkerRequest = { readonly type: 'read'; readonly input: string; readonly method: unknown; readonly source: string };
+/**
+ * Parent to worker: a photo to read (`sharedSam`: SAM 3.1 is asked of the parent, not a child of the worker's own), or
+ * the answer to a SAM 3.1 request the worker made while reading. Worker to parent: the reading, or a SAM 3.1 request
+ * (`segment`) and its withdrawal (`segment-cancel`). A reading carries no `kind`.
+ */
+export type WorkerRequest =
+  | { readonly type: 'read'; readonly input: string; readonly method: unknown; readonly source: string; readonly sharedSam?: true }
+  | { readonly type: 'segmented'; readonly id: number; readonly response: MethodSamResponse }
+  | { readonly type: 'segment-failed'; readonly id: number; readonly reason: string };
+export type WorkerSegment =
+  | { readonly kind: 'segment'; readonly id: number; readonly request: MethodSamRequest }
+  | { readonly kind: 'segment-cancel'; readonly id: number };
+export type WorkerMessage = ReleasePersonReading | WorkerSegment;
+const isSegment = (message: WorkerMessage): message is WorkerSegment => 'kind' in message;
 
 const forkPersonWorker = () => fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
   [fileURLToPath(import.meta.url), '--release-person-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
@@ -185,13 +200,35 @@ export const RELEASE_PERSON_WORKER_EXITS = 2;
 /**
  * The same reader in a child process, started on first read and started again if it exits. After
  * `RELEASE_PERSON_WORKER_EXITS` exits in a row with no answer between them, every later photo is `unavailable` at once.
+ * With `segmenter` the worker asks this process for SAM 3.1 instead of starting a child of its own; a request the
+ * worker leaves behind (it exited, or withdrew it) is aborted here, so it never holds the shared queue.
  */
-export function forkReleasePersonReader(input: string, method: unknown, start: () => ChildProcess = forkPersonWorker): ReleasePersonReader {
+export function forkReleasePersonReader(input: string, method: unknown, start: () => ChildProcess = forkPersonWorker,
+  segmenter?: SharedMethodSamPort): ReleasePersonReader {
   let child: ChildProcess | undefined;
   let exited: Promise<void> = Promise.resolve();
   let exits = 0;
+  /** The photo being read, as the shared port's budget key: one fresh object per read, never the photo's bytes. */
+  let job: object = {};
+  const serve = (started: ChildProcess, port: SharedMethodSamPort) => {
+    const segments = new Map<number, AbortController>();
+    const reply = (message: WorkerRequest) => { if (started.connected) started.send(message, () => undefined); };
+    const drop = () => { for (const controller of segments.values()) controller.abort(); segments.clear(); };
+    started.once('disconnect', drop); started.once('exit', drop); started.once('error', drop);
+    started.on('message', (message: WorkerMessage) => {
+      if (!isSegment(message)) return;
+      if (message.kind === 'segment-cancel') { segments.get(message.id)?.abort(); segments.delete(message.id); return; }
+      const { id } = message;
+      const controller = new AbortController();
+      segments.set(id, controller);
+      port.segment(message.request, controller.signal, job).then(
+        response => { if (segments.delete(id)) reply({ type: 'segmented', id, response }); },
+        (error: unknown) => { if (segments.delete(id)) reply({ type: 'segment-failed', id, reason: error instanceof Error ? error.message : String(error) }); });
+    });
+  };
   const launch = () => {
     const started = start();
+    if (segmenter) serve(started, segmenter);
     exited = new Promise<void>(resolve => {
       started.once('exit', () => resolve());
       if (started.pid === undefined) started.once('error', () => resolve());
@@ -206,13 +243,15 @@ export function forkReleasePersonReader(input: string, method: unknown, start: (
         child = launch();
       }
       const worker = child;
+      job = {};
       return new Promise<ReleasePersonReading>(resolve => {
         const cleanup = () => { worker.off('message', message); worker.off('disconnect', gone); worker.off('error', failed); };
-        const message = (reading: ReleasePersonReading) => { exits = 0; cleanup(); resolve(reading); };
+        const message = (reading: WorkerMessage) => { if (isSegment(reading)) return; exits = 0; cleanup(); resolve(reading); };
         const gone = () => { exits++; cleanup(); resolve(unavailable(new Error('person-check-worker-exited'))); };
         const failed = (cause: Error) => { exits++; cleanup(); resolve(unavailable(cause)); };
-        worker.once('message', message); worker.once('disconnect', gone); worker.once('error', failed);
-        worker.send({ type: 'read', input, method, source } satisfies WorkerRequest, cause => { if (cause) failed(cause); });
+        worker.on('message', message); worker.once('disconnect', gone); worker.once('error', failed);
+        worker.send({ type: 'read', input, method, source, ...(segmenter ? { sharedSam: true as const } : {}) } satisfies WorkerRequest,
+          cause => { if (cause) failed(cause); });
       });
     },
     async close() {
@@ -224,44 +263,114 @@ export function forkReleasePersonReader(input: string, method: unknown, start: (
 
 /** Past 4 workers the check gains little: 165 photos took 221 s on 4 and 203 s on 8. */
 export const RELEASE_PERSON_MAX_WORKERS = 4;
-/** One worker's own person model, object model and SAM 3.1 child: 10,600 MB peak across 4 workers, rounded up. */
-const RELEASE_PERSON_WORKER_BYTES = 2.75 * 1024 ** 3;
+/**
+ * One worker's person model and object model: 1,682 MB peak running both on a 4:5 1K photo, rounded up. Its SAM 3.1
+ * is the run's shared child (`RELEASE_PERSON_SAM_BYTES`). Measured 2026-12-10 (`ps` RSS every 100 ms).
+ */
+const RELEASE_PERSON_WORKER_BYTES = 1.75 * 1024 ** 3;
+/**
+ * The run's one SAM 3.1 child, shared by every worker: 6,908 MB peak at load, rounded up. When each worker started its
+ * own, 4 workers peaked at 24,928-29,646 MB; sharing one, at 9,947-10,124 MB (20 photos, 3 runs each, 2026-12-10).
+ */
+const RELEASE_PERSON_SAM_BYTES = 7 * 1024 ** 3;
 
 /**
  * Person-check workers for `count` photos: the release's --jobs, at most `RELEASE_PERSON_MAX_WORKERS`, and no more than
- * fit the memory free now after 1 GiB of headroom. --jobs is sized for Method's workers, which are smaller.
+ * fit the memory free now after 1 GiB of headroom and the shared SAM 3.1 child. --jobs is sized for Method's workers.
  */
 export function releasePersonWorkerCount(jobs: number, count: number, available = process.availableMemory?.() ?? freemem()): number {
-  const fit = Math.floor((available - 1024 ** 3) / RELEASE_PERSON_WORKER_BYTES);
+  const fit = Math.floor((available - 1024 ** 3 - RELEASE_PERSON_SAM_BYTES) / RELEASE_PERSON_WORKER_BYTES);
   return Math.max(1, Math.min(jobs, count, RELEASE_PERSON_MAX_WORKERS, fit));
+}
+
+type SubjectSupport = { readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> };
+export interface ReleasePersonCheckOptions {
+  /** Opens this process's subject support (`openCatalogueSubjectSupport`); tests substitute a fake SAM 3.1. */
+  readonly openSupport?: (method: unknown) => Promise<SubjectSupport>;
+  readonly fork?: () => ChildProcess;
+  readonly workers?: number;
 }
 
 /**
  * The release's person check over the originals about to be released, on `releasePersonWorkerCount` worker processes.
- * One worker, or one photo, reads in this process.
+ * One worker, or one photo, reads in this process. On several workers this process keeps the one SAM 3.1 child they
+ * all ask (`shareMethodSegmenters`, as Method's workers share theirs), started on the first request; without an
+ * installed SAM 3.1 each worker reads as it always has.
  */
-export function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1) {
-  const workers = releasePersonWorkerCount(jobs, sources.length);
-  return runReleasePersonPool(sources, workers, workers === 1
-    ? () => openReleasePersonReader(input, method) : () => forkReleasePersonReader(input, method));
+export async function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1,
+  options: ReleasePersonCheckOptions = {}) {
+  const workers = options.workers ?? releasePersonWorkerCount(jobs, sources.length);
+  if (workers === 1) return runReleasePersonPool(sources, workers, () => openReleasePersonReader(input, method));
+  const openSupport = options.openSupport ?? (async (method: unknown) => (await import('./localMethod')).openCatalogueSubjectSupport({ method }));
+  const subject = await openSupport(method).catch(() => undefined);
+  const port = subject?.support.segmenter;
+  const segmenters = port ? (await import('./methodWorker')).shareMethodSegmenters(port, () => openSupport(method)) : undefined;
+  let opened = 0;
+  try {
+    return await runReleasePersonPool(sources, workers,
+      () => forkReleasePersonReader(input, method, options.fork, segmenters?.forWorker(opened++)));
+  } finally {
+    await segmenters?.close();
+    await subject?.close();
+  }
+}
+
+/** A worker's end of the IPC channel: `process` in a forked worker; tests pass an in-process pair. */
+export interface ReleasePersonWorkerChannel {
+  readonly connected: boolean;
+  send(message: WorkerMessage, callback?: (error: Error | null) => void): unknown;
+  disconnect(): void;
+  on(event: 'message', listener: (request: WorkerRequest) => void): unknown;
+}
+
+/**
+ * The worker loop: reads each photo the parent sends, one at a time. A read marked `sharedSam` asks the parent for
+ * SAM 3.1 over the channel (`segment`, answered by `segmented` or `segment-failed`); a request the reader aborts is
+ * withdrawn (`segment-cancel`), and a refused one fails, which `samSeesPersonOrAnimal` reads as "cannot say".
+ */
+export function serveReleasePersonWorker(channel: ReleasePersonWorkerChannel,
+  open: (input: string, method: unknown, segmenter?: MethodSamPort) => ReleasePersonReader = openReleasePersonReader) {
+  let reader: ReleasePersonReader | undefined;
+  const segments = new Map<number, { resolve(response: MethodSamResponse): void; reject(error: Error): void }>();
+  let nextSegment = 0;
+  const parentSam: MethodSamPort = {
+    segment(request, signal) {
+      if (signal.aborted || !channel.connected) return Promise.reject(new Error('sam31-cancelled'));
+      const id = nextSegment++;
+      return new Promise<MethodSamResponse>((resolve, reject) => {
+        const settle = <T>(done: (value: T) => void) => (value: T) => { signal.removeEventListener('abort', abort); segments.delete(id); done(value); };
+        const abort = () => {
+          segments.delete(id);
+          if (channel.connected) channel.send({ kind: 'segment-cancel', id });
+          reject(new Error('sam31-cancelled'));
+        };
+        segments.set(id, { resolve: settle(resolve), reject: settle(reject) });
+        signal.addEventListener('abort', abort, { once: true });
+        channel.send({ kind: 'segment', id, request }, error => { if (error) segments.get(id)?.reject(error); });
+      });
+    },
+  };
+  channel.on('message', request => {
+    if (request.type === 'segmented') { segments.get(request.id)?.resolve(request.response); return; }
+    if (request.type === 'segment-failed') { segments.get(request.id)?.reject(new Error(request.reason)); return; }
+    reader ??= open(request.input, request.method, request.sharedSam ? parentSam : undefined);
+    void reader.read(request.source).then(reading => {
+      if (channel.connected) channel.send(reading, error => { if (error && channel.connected) channel.disconnect(); });
+    });
+  });
+  return { close: async () => { await reader?.close().catch(() => undefined); } };
 }
 
 if (process.argv.includes('--release-person-worker')) {
-  let reader: ReleasePersonReader | undefined;
+  const worker = serveReleasePersonWorker(process as unknown as ReleasePersonWorkerChannel);
   let closing = false;
   const close = async () => {
     if (closing) return;
     closing = true;
-    await reader?.close().catch(() => undefined);
+    await worker.close();
     process.exit();
   };
   process.once('disconnect', () => { void close(); });
   process.once('SIGTERM', () => { void close(); });
   process.once('SIGINT', () => { void close(); });
-  process.on('message', (request: WorkerRequest) => {
-    reader ??= openReleasePersonReader(request.input, request.method);
-    void reader.read(request.source).then(reading => {
-      if (process.connected) process.send?.(reading, error => { if (error && process.connected) process.disconnect?.(); });
-    });
-  });
 }

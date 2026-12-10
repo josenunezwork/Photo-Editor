@@ -82,7 +82,9 @@ describe('release person check pool', () => {
     expect(releasePersonWorkerCount(8, 165, 64 * GIB)).toBe(RELEASE_PERSON_MAX_WORKERS);
     expect(releasePersonWorkerCount(2, 165, 64 * GIB)).toBe(2);
     expect(releasePersonWorkerCount(8, 3, 64 * GIB)).toBe(3);
-    expect(releasePersonWorkerCount(8, 165, 8 * GIB)).toBe(2);
+    expect(releasePersonWorkerCount(8, 165, 16 * GIB)).toBe(4);
+    expect(releasePersonWorkerCount(8, 165, 12 * GIB)).toBe(2);
+    expect(releasePersonWorkerCount(8, 165, 8 * GIB)).toBe(1);
     expect(releasePersonWorkerCount(8, 165, 1 * GIB)).toBe(1);
     expect(releasePersonWorkerCount(8, 0, 64 * GIB)).toBe(1);
   });
