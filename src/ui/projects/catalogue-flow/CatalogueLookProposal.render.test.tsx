@@ -56,6 +56,30 @@ it('shows the soft shadow toggle as pressed with a check, and plain when off', (
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
 });
 
+it('shows a colour picked in the dialog as a chosen Custom chip carrying that colour', () => {
+  setup({ settings: { ...settings, background: '#FFEEDD' } });
+  renderPanel();
+  const items = () => [...document.querySelectorAll<HTMLElement>('[data-catalogue-look-chip-group="background"] [data-state]')];
+  const custom = items().find(el => el.getAttribute('aria-label') === COPY.customBackgroundLabel('#ffeedd'))!;
+  expect(custom.dataset.state).toBe('on');
+  expect(custom.textContent).toBe(COPY.customBackgroundChip);
+  expect(custom.querySelector<HTMLElement>('[data-catalogue-look-custom-swatch]')!.style.backgroundColor).toBe('rgb(255, 238, 221)');
+  expect(items().map(el => el.dataset.state)).toEqual(['off', 'off', 'on']);
+  cleanup();
+  // White or Light grey alone: no Custom chip.
+  setup();
+  renderPanel();
+  expect(items().map(el => el.dataset.state)).toEqual(['on', 'off']);
+});
+
+it('shows the margin between Less Room and More Room, as the dialog does', () => {
+  setup({ settings: { ...settings, margin: 0.125 } });
+  renderPanel();
+  const room = document.querySelector('[data-catalogue-look-chip-group="room"]')!;
+  const parts = [...room.querySelectorAll('[data-catalogue-look-chip], [data-catalogue-look-room-value]')];
+  expect(parts.map(el => el.textContent)).toEqual([COPY.lessRoom, '12.5%', COPY.moreRoom]);
+});
+
 it('reads the look summary\'s size from the same value as the Size chip', () => {
   // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
   const { unmount } = renderPanel();

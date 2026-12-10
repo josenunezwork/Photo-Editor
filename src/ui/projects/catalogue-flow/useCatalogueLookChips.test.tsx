@@ -209,3 +209,27 @@ it('a typed change goes the chips\' way: coalesced with a click, one undo step, 
   act(() => tries[2]!.finish());
   await waitFor(() => expect(result.current.chips.busy).toBe(false));
 });
+
+it('a shadow the dialog removed stays removed through Soft Shadow on and off, and Undo Change brings back its colour', async () => {
+  const { result, tries } = renderChips();
+  act(() => { result.current.chips.adopt({ ...initial, shadow: 'remove', background: '#ffeedd' }); });
+  expect(result.current.chips.view).toMatchObject({ shadow: false, background: '#ffeedd', customBackground: '#ffeedd' });
+  // The dialog's change is tried as its own step, so Undo Change later returns to it.
+  await waitFor(() => expect(tries).toHaveLength(1));
+  act(() => tries[0]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+  act(() => { result.current.chips.choose({ kind: 'shadow', on: true }); });
+  expect(result.current.settings.shadow).toBe('add');
+  act(() => { result.current.chips.choose({ kind: 'background', value: '#ffffff' }); });
+  act(() => { result.current.chips.choose({ kind: 'shadow', on: false }); });
+  expect(result.current.settings).toMatchObject({ shadow: 'remove', background: '#ffffff' });
+  await waitFor(() => expect(tries).toHaveLength(2));
+  act(() => tries[1]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+  act(() => result.current.chips.undo());
+  expect(result.current.settings).toMatchObject({ shadow: 'remove', background: '#ffeedd' });
+  expect(result.current.chips.view.customBackground).toBe('#ffeedd');
+  await waitFor(() => expect(tries).toHaveLength(3));
+  act(() => tries[2]!.finish());
+  await waitFor(() => expect(result.current.chips.busy).toBe(false));
+});

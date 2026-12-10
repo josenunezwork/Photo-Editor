@@ -1,12 +1,14 @@
 import type { Size } from '@/lib/marketplace/types';
-import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES,
+import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_MARGIN, HAND_BUILT_MIN_MARGIN, HAND_BUILT_SIZES, validHandBuiltBackground,
   type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { sameProjectMethodSize } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 
 /**
  * One-click changes to the suggested look, limited to settings the on-device look has today: the two backgrounds
  * the dialog offers (a hex colour must be six digits, so there is no transparent background), margin, the soft
- * shadow, and the dialog's size presets. Every change is made through the same two calls the dialog's settings form
+ * shadow, and the dialog's size presets. What the dialog sets beyond them still reads here: a colour picked there is a
+ * third, chosen "Custom" chip; the margin shows as the dialog's percentage; a removed shadow is kept through a soft
+ * shadow on and off. Every change is made through the same two calls the dialog's settings form
  * makes (`updateSettings`, `usePhotoSize`), so a look adjusted here saves exactly as one adjusted in the dialog.
  */
 export const LOOK_BACKGROUNDS = ['#ffffff', '#f2f2f2'] as const;
@@ -24,10 +26,17 @@ export type LookChip =
   | { readonly kind: 'shadow'; readonly on: boolean }
   | { readonly kind: 'size'; readonly value: LookSizeChoice };
 
+export type LookShadowOff = Exclude<HandBuiltMethodSettings['shadow'], 'add'>;
+
 /** The hook functions the dialog's settings form calls; `photoSize` is the size its "photos" choice resolves to. */
 export interface LookSettingsForm {
   readonly settings: HandBuiltMethodSettings;
   readonly photoSize: Size | undefined;
+  /**
+   * What Soft Shadow off goes back to: the shadow the look had before it was turned on (Keep or the dialog's Remove).
+   * Omitted only when the look has had a soft shadow all along; off then keeps the photo's own shadow.
+   */
+  readonly shadowOff?: LookShadowOff;
   readonly updateSettings: (next: HandBuiltMethodSettings) => void;
   readonly usePhotoSize: () => void;
 }
@@ -39,12 +48,17 @@ export interface LookSnapshot {
 }
 
 export interface LookChipView {
+  /** The chosen background chip: one of `LOOK_BACKGROUNDS`, or the dialog's own colour (then `customBackground` too). */
   readonly background: string | null;
+  /** A valid colour picked in the dialog that is neither chip's; it shows as a third, chosen "Custom" chip. */
+  readonly customBackground: string | null;
   readonly size: LookSizeChoice | null;
   readonly sizes: readonly LookSizeChoice[];
   readonly shadow: boolean;
   readonly moreRoom: boolean;
   readonly lessRoom: boolean;
+  /** The margin as the dialog's slider shows it: percent of each side, to one decimal. */
+  readonly marginPercent: number;
 }
 
 const lookSize = (settings: HandBuiltMethodSettings) => settings.size ?? HAND_BUILT_DEFAULTS.size;
@@ -63,13 +77,17 @@ export function lookChipView(settings: HandBuiltMethodSettings, photoSize: Size 
   const sizes: LookSizeChoice[] = [...(photoSize ? ['photos' as const] : []),
     ...LOOK_SIZE_PRESETS.filter(id => !photoSize || !sameProjectMethodSize(photoSize, HAND_BUILT_SIZES[id]))];
   const background = settings.background.toLowerCase();
+  const chip = (LOOK_BACKGROUNDS as readonly string[]).includes(background);
+  const custom = !chip && validHandBuiltBackground(settings.background);
   return {
-    background: (LOOK_BACKGROUNDS as readonly string[]).includes(background) ? background : null,
+    background: chip || custom ? background : null,
+    customBackground: custom ? background : null,
     size: followsPhotos(settings, photoSize) ? 'photos' : LOOK_SIZE_PRESETS.find(id => sameProjectMethodSize(HAND_BUILT_SIZES[id], size)) ?? null,
     sizes,
     shadow: settings.shadow === 'add',
     moreRoom: steppedMargin(settings.margin, 1) !== null,
     lessRoom: steppedMargin(settings.margin, -1) !== null,
+    marginPercent: Math.round(settings.margin * 1000) / 10,
   };
 }
 
@@ -94,7 +112,8 @@ export function applyLookChip(form: LookSettingsForm, chip: LookChip): boolean {
     }
     case 'shadow':
       if (view.shadow === chip.on) return false;
-      form.updateSettings({ ...settings, shadow: chip.on ? 'add' : HAND_BUILT_DEFAULTS.shadow });
+      // Off puts back what the look had before (a removed shadow stays removed), never the defaults' value.
+      form.updateSettings({ ...settings, shadow: chip.on ? 'add' : form.shadowOff ?? 'keep' });
       return true;
     case 'size':
       if (view.size === chip.value) return false;
