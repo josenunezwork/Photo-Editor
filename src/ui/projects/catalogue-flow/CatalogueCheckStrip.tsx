@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
+import { canRetryNeedCheckCutout, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { downscaleRgba, RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
@@ -147,6 +148,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
 
   const photo = entry ? project.documents.find(ref => ref.id === entry.row.documentRefId) : undefined;
   const draft = useCheckDraft(jobId, entry);
+  // Review fixes these with a click on the product; the strip points there instead of offering a picker.
+  const clickFixable = entry ? canRetryNeedCheckCutout(entry.row, needCheckPlainBackground(photo)) : false;
   const name = entry ? title(entry.row.documentRefId) : '';
   const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string, describedBy?: string) => <li>
     <button type="button" aria-describedby={describedBy} aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
@@ -182,7 +185,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       <div className="flex min-w-0 flex-col gap-1 py-1 text-[12px]">
         <p className="truncate text-[13px] font-medium text-primary" title={name}>{name}</p>
         {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
-        <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk))}</p>
+        <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk), clickFixable)}</p>
         {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
         <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
@@ -220,7 +223,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         </h3>
         {entry ? <p className="min-w-0 flex-1 truncate text-[13px] text-secondary" data-catalogue-check-reason="true" title={entry.group.title}>{entry.group.title}</p>
           : <span className="flex-1" />}
-        <button type="button" className={GHOST} data-catalogue-check-full-review="true" onClick={onOpenFullReview}>{COPY.fullReview}</button>
+        <button type="button" className={clickFixable ? SECONDARY_LIFTED : GHOST} data-catalogue-check-full-review={clickFixable ? 'suggested' : 'true'}
+          onClick={onOpenFullReview}>{clickFixable ? COPY.fullReviewClickFix : COPY.fullReview}</button>
         <button type="button" aria-label={COPY.closeLabel} className={ICON_GHOST} data-catalogue-check-close="true" onClick={() => onClose('closed')}>
           <X aria-hidden="true" className="size-4" />
         </button>

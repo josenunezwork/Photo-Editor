@@ -16,3 +16,20 @@ describe('catalogueCheckAdvice: one true line per check reason', () => {
     }
   });
 });
+
+describe('catalogueCheckAdvice: click-the-product line', () => {
+  it('is distinct from the plain line for every reason and names the full review', () => {
+    for (const kind of kinds) {
+      const plain = catalogueCheckAdvice(kind, true);
+      const click = catalogueCheckAdvice(kind, true, true);
+      expect(click).not.toBe(plain);
+      expect(click).toContain('click the product');
+      expect(click).not.toMatch(/editor|set aside/i);
+    }
+  });
+  it('keeps one-argument callers unchanged and words the person flag as a possibility', () => {
+    expect(catalogueCheckAdvice('person-or-animal', false)).toMatch(/^This may show a person or animal\./);
+    expect(catalogueCheckAdvice('person-or-animal', false, false)).toBe(catalogueCheckAdvice('person-or-animal', false));
+    expect(new Set(kinds.map(kind => catalogueCheckAdvice(kind, false))).size).toBeGreaterThan(5);
+  });
+});

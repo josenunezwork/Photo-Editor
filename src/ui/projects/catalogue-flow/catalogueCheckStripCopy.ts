@@ -8,7 +8,12 @@ const WITH_ASK = (what: string) => `${what}, ${PROJECT_METHOD_FIX_COPY.original}
  * One line per check reason, naming only what the strip itself offers (its decisions, Fix with Ask, Open Full
  * Review, and the Looks button on the page). Review's own lines say "open in the editor", which has no button here.
  */
-export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askOffered: boolean): string {
+export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askOffered: boolean, clickFixable = false): string {
+  // A photo the full review can fix by a click on the product says so first; the strip has no picker of its own.
+  if (clickFixable) {
+    const lead = kind === 'person-or-animal' ? 'This may show a person or animal. ' : '';
+    return `${lead}Open the full review and click the product to fix this photo. Or ${KEEP_OR_OUT.replace(/^./, c => c.toLowerCase())}.`;
+  }
   // Without Ask the line still says what each choice means for this reason, so two reasons never read the same.
   const ask = (what: string, plain: string) => askOffered ? WITH_ASK(what) : plain;
   const O = PROJECT_METHOD_FIX_COPY.original;
@@ -22,7 +27,7 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
     case 'overlay-text': case 'possible-overlay-text': case 'edge-text-or-marks': case 'adjacent-text-or-marks':
       return ask('Clean it up with Ask', `${O} keeps the text and marks as they are, or ${L}.`);
     case 'person-or-animal':
-      return `${KEEP_OR_OUT}, or leave out lifestyle photos like this one.`;
+      return `This may show a person or animal. ${KEEP_OR_OUT}, or leave out lifestyle photos like this one.`;
     case 'margin-text':
       return `${KEEP_OR_OUT}. To choose which text to leave out, open the full review.`;
     case 'would-enlarge': case 'cropped-at-edge': case 'framing-check': case 'background-check': case 'tone-check':
@@ -61,6 +66,7 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   previous: 'Previous photo',
   next: 'Next photo',
   fullReview: 'Open Full Review',
+  fullReviewClickFix: 'Open Full Review to click the product',
   originalLabel: 'Original',
   beforeLabel: 'Before',
   draftLabel: 'Result so far',
