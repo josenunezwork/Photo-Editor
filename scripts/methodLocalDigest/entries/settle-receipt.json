@@ -1,15 +1,14 @@
 {
-  "base": "67f137af0f29189f5a6653b7b930f4b70993cafbe0fb9b1a9db727d4e2cde3b2",
-  "accepted": "30a5870a234711237df9bbc7a7aa80f830557b5fa94577adc8cc2f530294fbe8",
+  "base": "30a5870a234711237df9bbc7a7aa80f830557b5fa94577adc8cc2f530294fbe8",
+  "accepted": "ff5d39e9706ca47356a9f23bdf7c241664c2840960e13763b832041a6a591ed0",
   "declarations": [
     {
-      "lane": "w-alphaedge",
+      "lane": "w-methodzip",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts"
+        "src/lib/automation/generalImage/methodOutputs.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A transparent source-alpha cut-out whose matte touches all four frame edges and leaves at least two frame corners clear (trimmed to its own outline) is now admitted past the border-contact and cropped-at-source-frame refusals, carries trimmedCutout on its evidence, and is framed as a whole product with the Look margin (not anchored, not source-clipped, also on an anchor-flush Look). A source-alpha matte supplied as admitted evidence on a real cut-out is now judged by the same classical cut-out rules. Saved Looks that held such cut-outs can now pass them."
+      "kind": "equivalent",
+      "reason": "result.png bytes and every unzipped result.gimpshop entry are byte-identical to main (pinned sha256 in methodOutputs.encode.test.ts); only the zip container's compression method for PNG entries changes (stored instead of deflated). Nothing recomputes a .gimpshop and compares it with a saved hash: methodRun.ts resume compares files on disk with their own journal hashes, so earlier journals and proofs stay valid; pixels, mattes, tones and holds are untouched."
     }
   ],
   "legacyIdentity": []
