@@ -1,0 +1,6 @@
+{
+  "lane": "w-jpegrgba",
+  "files": ["scripts/marketplaceBatch/decode.ts"],
+  "kind": "equivalent",
+  "reason": "decodeSource's JPEG path now calls a vendored jpeg-js 0.4.4 decoder that writes RGBA straight from the component planes instead of building an RGB copy first. jpegDecodeRgba.test.ts decodes 306 synthetic JPEGs (baseline, progressive, 4:4:4/4:2:2/4:2:0, greyscale, CMYK/YCCK, Adobe transforms, restart intervals, truncated, 1x1, odd sizes) and compares every byte and error with jpeg-js itself."
+}
