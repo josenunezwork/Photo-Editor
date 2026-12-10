@@ -44,7 +44,6 @@ import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { toolTooltipMeta } from '@/lib/shell/toolHints';
-import { useAskAreaHint } from './askAreaHint';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   toolbarColorAriaLabel,
@@ -216,18 +215,11 @@ export function Toolbar() {
     quickMaskActive,
     pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true }),
   };
-  // An armed Ask Point or Brush takes the canvas's clicks from the active tool, so
-  // that tool's tooltip says what Ask will do; the others still describe the tool
-  // a person would switch to.
-  const askAreaHint = useAskAreaHint();
-  const askHintContext = { ...hintContext, ...askAreaHint };
-  const askAreaArmed = askAreaHint.askAreaToolMode !== 'idle';
-  const metaFor = (toolId: ToolId) => toolTooltipMeta(toolId, toolId === activeTool ? askHintContext : hintContext);
   const directTools = experienceMode === 'pro' ? tools : essentialsTools;
   const activeMoreTool = experienceMode === 'essentials'
     ? moreTools.find((tool) => tool.id === activeTool) ?? null
     : null;
-  const activeMoreToolMeta = activeMoreTool ? metaFor(activeMoreTool.id) : null;
+  const activeMoreToolMeta = activeMoreTool ? toolTooltipMeta(activeMoreTool.id, hintContext) : null;
   const moreToolsLabel = activeMoreToolMeta
     ? 'More tools, ' + activeMoreToolMeta.label + ' selected'
     : 'More tools';
@@ -574,18 +566,12 @@ export function Toolbar() {
         {/* The active tool's fill; `useGlidingMark` moves it between the buttons below. */}
         <span
           aria-hidden="true"
-          className={clsx(
-            'pointer-events-none absolute left-0 top-0 rounded border opacity-0 transition-transform duration-[var(--motion-glide)] ease-pro',
-            // While Ask's Point or Brush has the canvas, the tool still holds the
-            // rail's place but not the accent: that belongs to Ask's mode alone.
-            askAreaArmed ? 'border-strong bg-transparent' : ACTIVE_MARK_CLASS_NAME,
-          )}
-          data-ask-area-armed={askAreaArmed ? '' : undefined}
+          className={clsx('pointer-events-none absolute left-0 top-0 rounded border opacity-0 transition-transform duration-[var(--motion-glide)] ease-pro', ACTIVE_MARK_CLASS_NAME)}
           data-tool-rail-mark=""
           ref={activeMarkRef}
         />
         {directTools.map((tool) => {
-          const meta = metaFor(tool.id);
+          const meta = toolTooltipMeta(tool.id, hintContext);
 
           return (
             <ToolRailButton
@@ -636,7 +622,6 @@ export function Toolbar() {
               trigger={(
                 <IconButton
                   active={document !== null && activeMoreTool !== null}
-                  className={clsx(askAreaArmed && activeMoreTool !== null && '!border-strong !bg-transparent !shadow-none')}
                   label={moreToolsLabel}
                   onFocus={(event) => handleStopFocus(TOOLBAR_MORE_STOP_KEY, event.currentTarget)}
                   ref={registerStop(TOOLBAR_MORE_STOP_KEY)}

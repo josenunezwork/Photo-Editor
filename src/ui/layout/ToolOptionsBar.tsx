@@ -4,7 +4,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Brush as AskBrushIcon, ChevronDown, Copy, GripVertical, Image, Italic, MousePointerClick, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, GripVertical, Image, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter } from '@/lib/shell/healReadout';
@@ -25,7 +25,6 @@ import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
-import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
@@ -179,9 +178,7 @@ export function ToolOptionsBar() {
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
-  const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
-    ...askAreaHint,
     transformMode: options.transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
@@ -225,38 +222,6 @@ export function ToolOptionsBar() {
           <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-muted" />
           <span className="truncate">Open, paste, or create a document to use tool options.</span>
         </div>
-      </section>
-    );
-  }
-
-  // An armed Ask Point or Brush takes the canvas's clicks from the tool, so the
-  // bar shows that one mode instead of the tool's controls, which would do
-  // nothing until Ask lets go. The canvas's Esc and this button end it the same way.
-  if (askAreaHint.askAreaToolMode !== 'idle') {
-    const askMode = askAreaHint.askAreaToolMode;
-    const AskModeIcon = askMode === 'point' ? MousePointerClick : AskBrushIcon;
-    return (
-      <section
-        aria-label={toolOptionsBarCopy.askModeRegion(askMode)}
-        className="graphite-top flex h-optionsbar min-w-0 items-center gap-3 overflow-hidden border-b border-strong bg-panel-raised px-3"
-        data-ask-area-mode={askMode}
-        data-document-state="ready"
-      >
-        <div
-          aria-atomic="true"
-          aria-label={toolOptionsBarCopy.askModeLabel(askMode) + ': ' + activeToolMeta.hint}
-          aria-live="polite"
-          className="flex min-w-0 shrink-0 items-center gap-2"
-          role="status"
-        >
-          <AskModeIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-          <span className="truncate text-[12px] font-medium text-accent">{toolOptionsBarCopy.askModeLabel(askMode)}</span>
-        </div>
-        <Separator orientation="vertical" />
-        <span className="min-w-0 truncate text-[12px] text-secondary">{activeToolMeta.hint}</span>
-        <button className={GHOST_OPTION_BUTTON_CLASS + ' ml-auto'} onClick={finishAskAreaMarking} type="button">
-          {toolOptionsBarCopy.askModeEnd(askMode)}
-        </button>
       </section>
     );
   }
