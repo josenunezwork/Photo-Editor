@@ -47,6 +47,8 @@ import {
 } from '@/lib/automation/core/sourceFileWitness';
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
+import { openProjectHub } from '@/lib/shell/projectHub';
+import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from '@/automationRuntime/agentProjectLookRolloutController';
@@ -397,6 +399,16 @@ export function runFinishProjectName(
   return projects.find((project) => project.id === target.projectId)?.name ?? null;
 }
 
+/**
+ * The default click route for a finish notice: the project's page in the hub, then its Review for that job.
+ * `openProjectHub` keeps its own export-departure guard. A project deleted since the run ended gets nothing here.
+ */
+export function openRunFinishProject(projectId: string, jobId: string): void {
+  if (!useLibraryStore.getState().projects.some((project) => project.id === projectId)) return;
+  openProjectHub({ section: 'projects', projectId });
+  requestProjectMethodReview(projectId, jobId);
+}
+
 export interface RunFinishWatch {
   /** The run working in this tab now (`null`: none). Sends one notice when a run goes to none. */
   update(runningJobId: string | null): void;
@@ -412,6 +424,8 @@ export function createRunFinishWatch(
   notifier: Pick<RunFinishNotifier, 'notify' | 'clear'>,
   /** The run's project name, read when the run ends (never stored on the job); `null` when unknown. */
   projectName?: (job: AutomationJobRecord) => string | null | undefined,
+  /** Where a click on the notice goes: the run's project and job. Passed only for a run whose project still exists. */
+  open?: (projectId: string, jobId: string) => void,
 ): RunFinishWatch {
   let previous = null as string | null;
   return {
@@ -427,7 +441,10 @@ export function createRunFinishWatch(
       const ending = runFinishEnding(job);
       if (!ending) return;
       const name = job && projectName ? projectName(job) : null;
-      if (name) notifier.notify(ended, ending, name);
+      const target = job?.plan?.target;
+      const projectId = target?.kind === 'project' ? target.projectId : null;
+      if (name && open && projectId !== null) notifier.notify(ended, ending, name, () => open(projectId, ended));
+      else if (name) notifier.notify(ended, ending, name);
       else notifier.notify(ended, ending);
     },
   };
@@ -834,12 +851,15 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   const finishWatchRef = useRef<RunFinishWatch | null>(null);
   useEffect(() => {
     const notifier = createRunFinishNotifier(browserRunFinishEnvironment());
+    let mounted = true;
     finishWatchRef.current = createRunFinishWatch(
       (jobId) => useAutomationJobsStore.getState().jobs.find((job) => job.id === jobId),
       notifier,
       runFinishProjectName,
+      (projectId, jobId) => { if (mounted) openRunFinishProject(projectId, jobId); },
     );
     return () => {
+      mounted = false;
       finishWatchRef.current = null;
       notifier.dispose();
     };
