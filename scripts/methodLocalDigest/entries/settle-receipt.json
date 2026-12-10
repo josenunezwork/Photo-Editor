@@ -1,15 +1,14 @@
 {
-  "base": "5eff79095ee436794fd99ba47a8b4199bc6d8b9b77ed2d23783df812384e9272",
-  "accepted": "ec4253564bc9f960cf4324b850813121729fdaa677b27ace780ab594687550fe",
+  "base": "ec4253564bc9f960cf4324b850813121729fdaa677b27ace780ab594687550fe",
+  "accepted": "5381bbf449c069b8a8165f3a7169b585d9cb7437f3a0d6e2a3cfa3d7e3c94c07",
   "declarations": [
     {
-      "lane": "w-candhash",
+      "lane": "w-poolbudget",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-        "src/lib/automation/project/jobs/projectMethodCandidate.ts"
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
       ],
       "kind": "equivalent",
-      "reason": "Hashing reuse only: the candidate check hashes the source plane once (witness pixel digest and payload source digest share it), takes the plane digests packing just computed for the same record object, and takes an already-parsed plan; the run worker compresses without per-slice timer waits. Same digest values, same refusals, same stored bytes, same record shape (projectMethodCandidate.hashOnce.test.ts, projectMethodCandidateCodec.workerFeed.test.ts)."
+      "reason": "Only the browser pool's worker count changes (8 GiB device memory gets a measured 1.5 GiB ceiling); results still commit in ordinal order whatever the worker count, so Method output does not change. Evidence: projectMethodBatchPool.parity.test.ts settles the same candidates, journals and refs in serial and with four workers, the new 4 MP count."
     }
   ],
   "legacyIdentity": []
