@@ -12,7 +12,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
-import { readCatalogueCheckSession, rememberCatalogueCheckReturn, rememberCatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
+import { rememberCatalogueCheckReturn, rememberCatalogueCheckSession } from './catalogue-flow/catalogueCheckSession';
 import type { CatalogueCheckStripProps } from './catalogue-flow/CatalogueCheckStrip';
 import { ProjectDetail } from './ProjectDetail';
 
