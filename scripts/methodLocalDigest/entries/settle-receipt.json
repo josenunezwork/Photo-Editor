@@ -1,17 +1,14 @@
 {
-  "base": "78910e6a985102e62f907c1a4680eec0205fecdb959d94ec6a7a799557057273",
-  "accepted": "ec2d3c2e09c6ebafa174a7aed9cf4f59b675385149f4a62c20c0d2dcdb180402",
+  "base": "ec2d3c2e09c6ebafa174a7aed9cf4f59b675385149f4a62c20c0d2dcdb180402",
+  "accepted": "f2c352500a269c8e2642496980e99d7a17baa93d454cf002d9717a113be2fccc",
   "declarations": [
     {
-      "lane": "w-samcoremlwire",
+      "lane": "w-keepshadowint32",
       "files": [
-        "src/lib/segmentation/localSamIdentity.ts",
-        "src/lib/segmentation/sam31Protocol.ts",
-        "scripts/catalogue/methodSubjectAdmission.ts",
-        "scripts/generalImageWorker/sam31Runner.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
-      "kind": "identity-change",
-      "reason": "SAM 3.1 image encoder can now run as a compiled Core ML fp16 model (sam31-coreml auto, when sam31CoremlConvert.py has set one up). Subject masks then differ by a few pixels from the MPS encoder (min IoU 0.99986 over 40 masks on 20 synthetic images through the product child, 259 pixels in all), so a saved Look whose proof used SAM subject masks can differ; the response and Method run admission now carry the encoder."
+      "kind": "equivalent",
+      "reason": "The keep-shadow distance field of replaceSubjectBackground and frameSubjectOnBackground is an Int32 plane instead of Float64; readers only compare it with finite thresholds, so the no-site sentinel and Infinity answer alike. 200 seeded frames per function give byte-identical rgba, alpha and shadow footprint to the Float64 field."
     }
   ],
   "legacyIdentity": []
