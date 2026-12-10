@@ -1,14 +1,14 @@
 {
-  "base": "ec4253564bc9f960cf4324b850813121729fdaa677b27ace780ab594687550fe",
-  "accepted": "5381bbf449c069b8a8165f3a7169b585d9cb7437f3a0d6e2a3cfa3d7e3c94c07",
+  "base": "5381bbf449c069b8a8165f3a7169b585d9cb7437f3a0d6e2a3cfa3d7e3c94c07",
+  "accepted": "c0e5143fd4d32595751d5eccdfe5a1cb3905bd06b34e572973ef265777d46252",
   "declarations": [
     {
-      "lane": "w-poolbudget",
+      "lane": "w-decodeproxy",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodBatchPool.ts"
+        "scripts/marketplaceBatch/decode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the browser pool's worker count changes (8 GiB device memory gets a measured 1.5 GiB ceiling); results still commit in ordinal order whatever the worker count, so Method output does not change. Evidence: projectMethodBatchPool.parity.test.ts settles the same candidates, journals and refs in serial and with four workers, the new 4 MP count."
+      "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device."
     }
   ],
   "legacyIdentity": []
