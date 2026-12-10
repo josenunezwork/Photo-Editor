@@ -8,7 +8,6 @@ import { createServer as createHttpServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
@@ -16,6 +15,7 @@ import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 import { inspectEmbeddedColorTransform } from './iccConvert';
+import { decodeJpegRgba } from './jpegDecodeRgba';
 
 export interface DecodedSource {
   readonly format: 'jpeg' | 'png' | 'webp' | 'heic';
@@ -178,7 +178,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
       return { ok: false, reason: 'icc-lut-requires-browser: ' + icc.profileName };
     }
     let decoded;
-    try { decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 }); }
+    try { decoded = decodeJpegRgba(bytes, { maxResolutionInMP: MAX_PIXELS / 1e6, maxMemoryUsageInMB: 2048 }); }
     catch { return { ok: false, reason: 'decode-failed: invalid JPEG data' }; }
     const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
     const upright = applyOrientation(decoded.data, decoded.width, decoded.height, orientation);

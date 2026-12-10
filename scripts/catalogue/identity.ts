@@ -34,6 +34,7 @@ export const CPU_SEPARATION_SOURCES = [
   'scripts/gate/pythonRuntime.mjs',
   'scripts/marketplaceBatch/decode.ts',
   'scripts/marketplaceBatch/iccConvert.ts',
+  'scripts/marketplaceBatch/jpegDecodeRgba.ts',
   'scripts/marketplaceBatch/pipeline.ts',
   'scripts/marketplaceBatch/segmentation.ts',
   'src/lib/marketplace/productSeparation.ts',
