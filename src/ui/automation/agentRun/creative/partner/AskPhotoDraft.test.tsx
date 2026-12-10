@@ -62,10 +62,14 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
-  it('reads the before picture once Ask has the photo, so the first draft of a session has one to wipe from', async () => {
+  it('reads the before picture once the person starts asking, so the first draft of a session has one to wipe from', async () => {
     const photo = ports();
     const live = creativeAssignmentViewFixtureV1();
-    render(<AskExperience {...props(live, { photo })} />);
+    const rendered = render(<AskExperience {...props(live, { photo })} />);
+    // A session that never asks never renders the photo for a picture.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    expect(photo.captureBefore).not.toHaveBeenCalled();
+    rendered.rerender(<AskExperience {...props(live, { photo, draft: { text: 'warmer', context: null } })} />);
     await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
   });
 
@@ -142,7 +146,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
       const live = creativeAssignmentViewFixtureV1();
       const photo = ports();
-      const rendered = render(<AskExperience {...props(live, { photo })} />);
+      const rendered = render(<AskExperience {...props(live, { photo, draft: { text: 'Make it warmer', context: null } })} />);
       // The picture is in hand before any draft exists.
       await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });

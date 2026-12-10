@@ -130,6 +130,15 @@ function useCanvasArea(): HTMLElement | null {
 export type AskBeforeLayerMode = 'cover' | 'wipe' | 'unwipe' | 'fade' | 'hold' | 'marking';
 
 /**
+ * Where each picture sits among the canvas layers. A request's cover and its wipes stand in for the photo pixels only
+ * (z-4, under the overlay canvas at z-5), so a marked area, a selection's outline and Ask's working shimmer stay on the
+ * photo through the wait. Marking sits under the subject marking; Hold shows the bare photo over everything.
+ */
+const LAYER_Z: Readonly<Record<AskBeforeLayerMode, string>> = Object.freeze({
+  cover: 'z-[4]', wipe: 'z-[4]', unwipe: 'z-[4]', fade: 'z-[4]', marking: 'z-[6]', hold: 'z-[8]',
+});
+
+/**
  * The before picture over the photo. The wipes run on the compositor: an overflow-hidden window slides across the
  * photo while the picture inside it slides back by the same amount, so the picture stays put and only its edge moves.
  * It never takes a pointer, and it draws only a picture it was handed.
@@ -179,7 +188,7 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
   if (!host) return null;
   const { left, top, height } = before.placement;
   return createPortal(<div ref={layerRef} aria-hidden="true" data-ask-before-layer={mode}
-    className={`pointer-events-none absolute inset-0 overflow-hidden ${mode === 'marking' ? 'z-[6]' : 'z-[8]'}`}>
+    className={`pointer-events-none absolute inset-0 overflow-hidden ${LAYER_Z[mode]}`}>
     <div ref={windowRef} data-ask-before-window="true" className="pointer-events-none absolute overflow-hidden will-change-transform"
       style={{ left, top, width, height }}>
       <canvas ref={canvasRef} width={before.width} height={before.height} className="pointer-events-none absolute left-0 top-0 select-none will-change-transform"
@@ -195,9 +204,14 @@ let splitPeekPlayed = false;
 type Episode = Readonly<{ mode: 'cover' | 'wipe' | 'unwipe' | 'fade'; key: string }>;
 
 /** Mounted while Ask has the photo, so the first draft of a session has a picture to wipe from. */
-export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, splitCompare = true, onAvailable }: {
+export function AskBeforePreview({ capture, quiet, engaged = true, draftKey, holding, marking, splitCompare = true, onAvailable }: {
   capture: AskPhotoPorts['captureBefore'] | null;
   quiet: boolean;
+  /**
+   * The person has reached for Ask (words in the composer). Until then, or until a request or draft, no picture is
+   * read: each read renders the photo once, and a session that never asks should not pay for it on every view change.
+   */
+  engaged?: boolean;
   draftKey: string | null;
   holding: boolean;
   marking?: boolean;
@@ -207,7 +221,9 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, s
 }) {
   // Counts the requests sent (`coverAskPhotoForRequest`); each one reads a picture at once if the one in hand is stale.
   const [sent, setSent] = useState(0);
-  const before = useAskBeforeImage(capture, quiet, sent);
+  const primed = useRef(false);
+  if (engaged || sent > 0 || draftKey !== null) primed.current = true;
+  const before = useAskBeforeImage(primed.current ? capture : null, quiet, sent);
   // Re-render on view and photo changes so a picture that no longer fits is dropped at once.
   useEditorStore(state => state.viewport);
   useEditorStore(state => state.document);
@@ -223,10 +239,13 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, s
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
   const sends = useRef(0);
+  const cancelDiscard = useRef(() => {});
   useEffect(() => {
     const player = () => {
       sends.current += 1;
       setSent(sends.current);
+      // A request sent while Discard's wipe plays (Enter on a follow-up) takes over: that Discard never runs.
+      cancelDiscard.current();
       if (draftKeyRef.current !== null || askReducedMotion()) return;
       setEpisode({ mode: 'cover', key: `send-${String(sends.current)}` });
     };
@@ -260,7 +279,9 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, s
     if (!draftKey || previous !== null) return;
     const current = episodeRef.current;
     const reduced = askReducedMotion();
-    if (current?.mode === 'cover') { setEpisode({ mode: reduced ? 'fade' : 'wipe', key: current.key }); return; }
+    // A cover still waiting for its send-time picture has shown the photo all along: the draft simply appears, since a
+    // wipe from a picture that arrives later would follow a draft already seen.
+    if (current?.mode === 'cover') { setEpisode(available ? { mode: reduced ? 'fade' : 'wipe', key: current.key } : null); return; }
     // No cover (the request came another way, or the picture arrived late): wipe from a picture only while it still
     // fits; a late picture must not cover a draft the person has already seen for long.
     if (available && !reduced) setEpisode({ mode: 'wipe', key: `draft-${draftKey}` });
@@ -289,6 +310,7 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, s
       if (episodeRef.current?.mode === 'unwipe') { discardDone.current = null; done(); return true; }
       discarded.current = false;
       discardDone.current = done;
+      discardStartedQuiet.current = quietRef.current;
       setEpisode({ mode: 'unwipe', key: `discard-${draftKeyRef.current ?? ''}` });
       return true;
     };
@@ -297,6 +319,17 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, s
       if (discardWipePlayer === player) discardWipePlayer = null;
     };
   }, [canUnwipe]);
+  // Keep (its check or commit) or a new request starting while Discard's wipe plays wins: the pending Discard is
+  // dropped and the picture leaves, so neither a refused Discard nor a discarded follow-up follows the Keep.
+  const discardStartedQuiet = useRef(true);
+  cancelDiscard.current = () => {
+    if (!discardDone.current) return;
+    discardDone.current = null;
+    setEpisode(current => current?.mode === 'unwipe' ? null : current);
+  };
+  useEffect(() => {
+    if (!quiet && discardStartedQuiet.current) cancelDiscard.current();
+  }, [quiet]);
   // A Discard that started never gets lost: the preview leaving runs it.
   useEffect(() => () => { const done = discardDone.current; discardDone.current = null; done?.(); }, []);
 
@@ -332,6 +365,6 @@ export function AskBeforePreview({ capture, quiet, draftKey, holding, marking, s
     const mode = marking ? 'marking' : 'hold';
     return <>{compare}<AskBeforeLayer key={mode} before={before} mode={mode} onWipeDone={layerDone} /></>;
   }
-  if (!episode) return compare;
+  if (!episode || episode.mode === 'cover' && !available) return compare;
   return <>{compare}<AskBeforeLayer key={episode.key} before={before} mode={episode.mode} onWipeDone={layerDone} /></>;
 }

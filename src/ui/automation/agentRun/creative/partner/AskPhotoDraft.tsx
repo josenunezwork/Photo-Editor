@@ -85,6 +85,16 @@ export function askKeepHistoryName(name: string): Readonly<{ label: string; full
     full: ASK_DRAFT_BAR_COPY.historyLabel(clean) };
 }
 
+/**
+ * The draft's name as the bar shows it once settled: one whole-photo slider by its value ("Warmer +33%"), anything else
+ * by Ask's words with tight per-cents. The kept line and History take it too, so one Keep has one name.
+ */
+export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined): string {
+  const state = askDraftState(graph, name);
+  return state ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(state.percent))
+    : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
+}
+
 /** A new value for the same named change counts to its place ("Warmer +26%" to "+33%") rather than jumping. */
 const STATE_TWEEN_MS = 360;
 

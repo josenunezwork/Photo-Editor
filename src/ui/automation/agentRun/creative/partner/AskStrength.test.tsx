@@ -221,7 +221,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     rendered.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo } })} />);
     const line = document.querySelector('[data-ask-reply="true"]')!;
     expect(line.textContent).toBe(ASK_COPY.keptReceipt);
-    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48 %');
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
     expect(screen.queryByText('What Changed')).toBeNull();
     expect(screen.queryByRole('group', { name: ASK_COPY.followUps })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.undoKeep }));
@@ -243,7 +243,7 @@ describe('MAGIC1 A2 items 2–7: reply line, chips, one Keep, Kept., toasts', ()
     const kept: CreativeAssignmentViewV1 = { ...view, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document',
       strength: null, announcement: { id: 'kept-second', code: 'committed' } };
     rendered.rerender(<AskExperience {...props(kept, { messages: earlierKept, keptUndo: { available: true, onUndo: vi.fn() } })} />);
-    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48 %');
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer, +48%');
   });
 
   it('summarises the whole multi-change draft beside Kept. even when the last turn was an undo', async () => {
