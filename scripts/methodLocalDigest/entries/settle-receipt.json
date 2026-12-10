@@ -1,15 +1,14 @@
 {
-  "base": "a407729658a4765b29eeefaa9ee16ea9a1aa60b846138bec71f4abd314d5d0db",
-  "accepted": "373ebb64f7b0fff04a2035d3c5596c7f1a13dbc56fc983cf8b419fe682b6a30f",
+  "base": "373ebb64f7b0fff04a2035d3c5596c7f1a13dbc56fc983cf8b419fe682b6a30f",
+  "accepted": "7acf2d6bc9764e1a8cf809dee8621faa8e83a7ceab2a2ab4bb26e416cd76faa6",
   "declarations": [
     {
-      "lane": "w-isnetthreads",
+      "lane": "w-archiveencode",
       "files": [
-        "scripts/marketplaceBatch/liteRtNode.ts",
-        "scripts/marketplaceBatch/localObjectModel.ts"
+        "src/lib/automation/generalImage/methodOutputs.ts"
       ],
       "kind": "equivalent",
-      "reason": "The object model runs on LiteRT's threaded WASM build (numThreads from cores/4, at most 4; single-thread build as fallback) and the person model compiles on first use. Model outputs are bit-identical: localObjectModel.threads.test.ts hashes the IS-Net and person model outputs on 20 seeded inputs on the single-thread build (main's runtime) and at 1 and 4 threads, and all 40 hashes match; method run outputs on 4 synthetic 2000x2000 photos are byte-identical to main."
+      "reason": "result.png bytes unchanged (sha256 pinned); the hidden source layer and mask in result.gimpshop decode through the strict native reader to byte-identical pixels (tested at four synthetic sizes); only the archive's PNG entry bytes and size change."
     }
   ],
   "legacyIdentity": []

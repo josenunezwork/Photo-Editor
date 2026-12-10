@@ -1,1 +1,0 @@
-{ "lane": "w-archiveencode", "files": ["src/lib/automation/generalImage/methodOutputs.ts"], "kind": "equivalent", "reason": "result.png bytes unchanged (sha256 pinned); the hidden source layer and mask in result.gimpshop decode through the strict native reader to byte-identical pixels (tested at four synthetic sizes); only the archive's PNG entry bytes and size change." }
