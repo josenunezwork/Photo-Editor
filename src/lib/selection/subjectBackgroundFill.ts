@@ -653,7 +653,7 @@ function filterKeptStudioShadowField(input: {
   readonly darkening: Float32Array;
   readonly srgbDrop: Float32Array;
   readonly alpha: Float32Array;
-  readonly distSq: Float64Array;
+  readonly distSq: Int32Array | Float64Array;
   readonly maxReach: number;
   readonly productTop: number;
   readonly productBottom: number;
@@ -872,7 +872,7 @@ const SOFT_EDGE_SHADE_REACH = 4;
  * the new background, a light, torn line where the product meets its shadow. Carry the shade from the
  * outside in across that band, one pixel per pass, never from a pixel the matte covers more.
  */
-function carryShadeUnderSoftEdge(darkening: Float32Array, alpha: Float32Array, distSq: Float64Array | Float32Array,
+function carryShadeUnderSoftEdge(darkening: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array,
   width: number, height: number): void {
   for (let pass = 0; pass < SOFT_EDGE_SHADE_PASSES; pass += 1) {
     const before = darkening.slice();
@@ -1080,7 +1080,7 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     const filterStrokes = options.filterStudioShadowStrokes === true;
     const half = new Uint8Array(n);
     for (let i = 0; i < n; i += 1) if (subjectAlpha[i]! >= 128) half[i] = 1;
-    const distSq = squaredDistanceTransform(half, width, height);
+    const distSq = squaredDistanceLean(half, width, height);
     const bbox = alphaBoundingBox(subjectAlpha, { width, height }, 30);
     const maxReach = bbox ? Math.max(8, Math.round(Math.max(bbox.width, bbox.height) * 0.065)) : 24;
     const darkening = new Float32Array(n);
@@ -1284,7 +1284,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     const filterStrokes = !!sweep && input.filterStudioShadowStrokes === true;
     const half = new Uint8Array(dn);
     for (let i = 0; i < dn; i += 1) if (outAlpha[i]! >= 0.25) half[i] = 1;
-    const distSq = squaredDistanceTransform(half, dw, dh);
+    const distSq = squaredDistanceLean(half, dw, dh);
     const placedLongest = Math.max(
       transform.placedBox.right - transform.placedBox.left,
       transform.placedBox.bottom - transform.placedBox.top,
