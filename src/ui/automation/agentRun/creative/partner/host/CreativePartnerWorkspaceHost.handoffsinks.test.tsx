@@ -318,7 +318,7 @@ async function run(family: Family, paused: boolean) {
   if (family.brushed) setAskMarkedArea({ documentId: photo.id, revision: photo.revision, width, height }, new Float32Array(width * height).fill(0.8));
   if (family.engine === 'remembered') generalImageSessionSetup.set(remembered);
   else generalImageSessionSetup.offer(token);
-  realSession(photo, family.declineText ? { declineText: family.declineText } : undefined).controller;
+  realSession(photo, family.declineText ? { declineText: family.declineText } : undefined);
   render(<EditorCommandRegistryProvider><TooltipProvider>
     <RegisteredTools />
     <CreativePartnerWorkspaceHost active presentation="column" />
