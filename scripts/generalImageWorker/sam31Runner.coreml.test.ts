@@ -140,6 +140,12 @@ describe('Method run subject admission', () => {
     expect(() => assertMethodSubjectAdmission(saved, methodSubjectAdmission(support, () => 'coreml-fp16'))).toThrow(/SAM 3\.1 encoder changed/);
     expect(() => assertMethodSubjectAdmission(saved, methodSubjectAdmission(support, () => 'mps'))).not.toThrow();
   });
+  it('reads a SAM-on run.json from before the encoder binding as the MPS encoder', () => {
+    const old = JSON.parse(JSON.stringify(methodSubjectAdmission(support, () => 'mps'))) as Record<string, unknown>;
+    delete (old.sam31 as Record<string, unknown>).encoder;
+    expect(() => assertMethodSubjectAdmission(old, methodSubjectAdmission(support, () => 'mps'))).not.toThrow();
+    expect(() => assertMethodSubjectAdmission(old, methodSubjectAdmission(support, () => 'coreml-fp16'))).toThrow(/SAM 3\.1 encoder changed/);
+  });
   it('predicts MPS for the configured python when no compiled model fits it', async () => {
     const { python, cache } = await setUp({ installed: null });
     await writeFile(join(root, 'engine.json'), JSON.stringify({ 'sam31-python': python }));

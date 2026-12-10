@@ -41,13 +41,15 @@ export function readMethodSubjectAdmission(bytes: Uint8Array): Record<string, un
 
 export function assertMethodSubjectAdmission(saved: Record<string, unknown>, current: MethodSubjectAdmission): void {
   const sam = record(saved.sam31), isNet = record(saved.isNet);
+  // A SAM-on run.json written before the encoder was bound ran on MPS, the only encoder then.
+  const savedEncoder = sam && !('encoder' in sam) && sam.enabled === true ? 'mps' : sam?.encoder;
   const fields: readonly [label: string, saved: unknown, current: string | boolean | undefined][] = [
     ['Local method implementation', saved.localMethodImplementationDigest, current.localMethodImplementationDigest],
     ['SAM 3.1 enabled state', sam?.enabled, current.sam31.enabled],
     ['SAM 3.1 model ID', sam?.modelId, current.sam31.modelId],
     ['SAM 3.1 checkpoint SHA-256', sam?.checkpointSha256, current.sam31.checkpointSha256],
     ['SAM 3.1 backend', sam?.backend, current.sam31.backend],
-    ['SAM 3.1 encoder', sam?.encoder, current.sam31.encoder],
+    ['SAM 3.1 encoder', savedEncoder, current.sam31.encoder],
     ['IS-Net enabled state', isNet?.enabled, current.isNet.enabled],
     ['IS-Net model pin', isNet?.sha256, current.isNet.sha256],
     ['IS-Net model ID', isNet?.modelId, current.isNet.modelId],
