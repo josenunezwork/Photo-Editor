@@ -40,13 +40,20 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --energy-key:            rgba(255, 255, 255, 0.85);  /* neutral line under the light when the tones miss 3:1 */
 --energy-track:          rgba(255, 255, 255, 0.24);  /* the unfilled part of known progress */
 --energy-veil:           rgba(0, 0, 0, 0.6);         /* dark track under the light inside a photo */
---energy-width:          3px;
---energy-bloom:          12px;                       /* the wider, fainter band around the travelling light */
+--energy-width:          2px;
+--energy-bloom:          8px;                        /* the wider, fainter band around the travelling light */
 --energy-drain:          560ms;                      /* the one flight to History after Keep */
 --energy-reach:          22px;
---energy-turn:           3200ms;
---energy-settle:         240ms;
+--energy-turn:           2400ms;
+--energy-settle:         240ms;                      /* also how long a stopped edge stays to fade out */
 --energy-reveal:         520ms;
+--energy-step:           600ms;                      /* the light lengthening at a step change */
+--ai-working:            var(--ask);                 /* AI states: working, ready, advisory, error */
+--ai-ready:              var(--text-secondary);
+--ai-advisory:           var(--text-primary);
+--ai-advisory-surface:   var(--warn-surface);
+--ai-error:              var(--danger);
+--ai-error-raised:       #ff8279;                    /* clears 4.5:1 on raised and floating surfaces */
 --action:                #0071e3;
 --action-hover:          #0072e4;
 --action-border:         #54a7ff;
@@ -79,8 +86,10 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --radius:                8px;
 --radius-panel:          12px;
 --radius-floating:       10px;
---bg-floating:           color-mix(in srgb, var(--bg-canvas) 85%, transparent);
---material-blur:         20px;
+--bg-floating:           color-mix(in srgb, var(--bg-canvas) 80%, transparent);
+--material-blur:         24px;
+--material-saturate:     180%;
+--material-highlight:    rgba(255, 255, 255, 0.08);  /* the glass's inner top edge */
 --shadow-raised:         rgba(0, 0, 0, 0.2);
 --shadow-floating:       rgba(0, 0, 0, 0.3);
 --shadow-modal:          rgba(0, 0, 0, 0.5);
@@ -94,6 +103,11 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-glide:          140ms;
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
+--motion-ai-enter:       320ms;                      /* AI motion: what Ask brings in arrives slower and settles softer */
+--motion-ai-reveal:      480ms;
+--motion-ai-region:      420ms;
+--ease-ai:               cubic-bezier(0.32, 0.72, 0, 1);
+--ease-ai-settle:        cubic-bezier(0.16, 1, 0.3, 1);
 --motion-distance:       6px;
 --motion-scale:          0.96;
 --statusbar-h:           26px;
@@ -313,7 +327,9 @@ copy constants or template functions; they never quote the sentence.
   cosmetic "opens further input"; it never drives behavior (menu/command logic reads an explicit
   `opensDialog` field, not the label suffix).
 - **Case** — dialog titles and menu items are **Title Case** ("Close Document", "Export for Web…").
-  Tooltips and input placeholders are **sentence case**.
+  Tooltips and input placeholders are **sentence case**. Inline Ask cards (the Send card and its
+  follow-up offer) use **sentence case** for their controls and checkbox labels; the dialogs they open keep
+  Title Case titles.
 - **Terminal punctuation** — a single-sentence tooltip takes **no** trailing period; a standalone toast
   (a complete sentence shown on its own) **does** end with a period.
 - **Quotes** — use curly quotes (`“ ”`) for every quoted name **and** every echoed query, not straight

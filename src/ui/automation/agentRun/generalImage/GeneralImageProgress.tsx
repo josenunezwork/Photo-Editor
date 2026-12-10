@@ -1,9 +1,10 @@
 import { generalImageSpendCopy as imageReceiptCopy } from '@/lib/automation/generalImage/imageSpend';
-import { generalImageLiveStage, generalImageStageTiming } from './generalImageStageTiming';
+import { GENERAL_IMAGE_RAIL_STEPS, generalImageLiveStage, generalImageRailStatus, generalImageStageTiming, generalImageStepTrack, type GeneralImageStepTrack } from './generalImageStageTiming';
 import { generalImageTaskInspectionLimit } from '@/lib/automation/generalImage/ordinaryTaskPolicy';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
-import { Clock3 } from 'lucide-react';
+import { Check, Clock3 } from 'lucide-react';
+import { GENERAL_IMAGE_ACTIVITY_COPY } from './generalImageLedgerCopy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -55,27 +56,115 @@ function useTaskClock(now: () => number, ticking: boolean): number {
   return current;
 }
 
-/** Current work and its deadline stay visible while cost and receipt details stay in the disclosure. */
-export function GeneralImageProgress({ view, worker, now, onStop }: Readonly<ProgressProps> & { readonly onStop?: () => void }) {
+const JOURNAL_LINE_INTERVAL_MS = 1_500;
+
+/**
+ * The newest journal entry of this request, in the activity log's own words, changing at most once every 1.5 s so a
+ * burst of entries reads as progress rather than flicker.
+ */
+function useLatestJournalLine(view: GeneralImageTaskView): Readonly<{ key: string; text: string }> | null {
+  const newest = view.journal.reduce<GeneralImageTaskView['journal'][number] | null>((latest, entry) => entry.taskId === view.taskId
+    && (!latest || entry.at > latest.at || (entry.at === latest.at && entry.sequence > latest.sequence)) ? entry : latest, null);
+  const next = newest ? { key: `${newest.taskId}:${String(newest.sequence)}`, text: GENERAL_IMAGE_ACTIVITY_COPY[newest.event] } : null;
+  const [shown, setShown] = useState(next);
+  const shownAt = useRef(0);
+  useEffect(() => {
+    if (next?.key === shown?.key) return undefined;
+    const wait = Math.max(0, shownAt.current + JOURNAL_LINE_INTERVAL_MS - Date.now());
+    const timer = window.setTimeout(() => { shownAt.current = Date.now(); setShown(next); }, wait);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the entry and its text follows from it
+  }, [next?.key, shown?.key]);
+  return shown;
+}
+
+/**
+ * The step rail: Reading, Planning, Drafting and Checking in the canvas pill's own words. A finished step shows a tick
+ * and the time it took on this page; the running step shows the working mark. There is no clock here: the canvas
+ * pill carries the one running clock.
+ */
+function GeneralImageStepRail({ view, paused }: Readonly<{ view: GeneralImageTaskView; paused: boolean }>) {
+  const track = generalImageStepTrack(view, Date.now());
+  const journalLine = useLatestJournalLine(view);
+  return <RailSteps track={track} paused={paused} journalLine={journalLine} />;
+}
+
+/** The rail between Send and the request's first state: reading the photo is already under way. */
+export function GeneralImagePendingSteps() {
+  return <section aria-label={COPY.progress} data-general-image-progress="pending" className="grid gap-1.5 py-1">
+    <RailSteps track={{ taskId: '', current: 'reading', since: 0, totals: {}, seen: ['reading'], drafts: 0, checkedSinceDraft: false, untimed: null }} paused={false} journalLine={null} />
+  </section>;
+}
+
+function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null }>) {
+  return <ol aria-label={COPY.rail} data-general-image-rail="true" className="grid gap-1">
+    {GENERAL_IMAGE_RAIL_STEPS.map(step => {
+      const status = generalImageRailStatus(track, step);
+      const word = RESULT_COPY.photoStep[step];
+      const ms = track?.totals[step];
+      const duration = status === 'done' && ms !== undefined && ms >= 500 ? COPY.stepDuration(ms) : null;
+      const round = step === 'painting' && (track?.drafts ?? 0) > 1 ? COPY.repairRound(track!.drafts) : null;
+      const spoken = status === 'done' ? COPY.stepDone(word, duration) : status === 'live' ? COPY.stepLive(word) : COPY.stepTodo(word);
+      return <li key={step} data-general-image-rail-step={step} data-general-image-rail-status={status} aria-label={spoken}
+        className={`grid grid-cols-[1rem_1fr_auto] items-center gap-x-1.5 text-[12px] leading-4 ${status === 'todo' ? 'text-muted' : status === 'live' ? 'font-medium text-primary' : 'text-secondary'}`}>
+        <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center">
+          {status === 'done' ? <Check size={13} className="text-success" /> : status === 'live' ? <EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /> : <span className="h-1.5 w-1.5 rounded-full bg-border" />}
+        </span>
+        <span aria-hidden="true" className="min-w-0 truncate">{word}{round ? <span className="font-normal text-secondary"> · {round}</span> : null}</span>
+        {duration ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-secondary">{duration}</span> : <span />}
+        {status === 'live' && journalLine && !paused ? <span key={journalLine.key} data-general-image-rail-latest="true" aria-hidden="true"
+          className="col-start-2 col-end-4 truncate text-[11px] font-normal leading-4 text-secondary animate-fade-in" title={journalLine.text}>{journalLine.text}</span> : null}
+      </li>;
+    })}
+  </ol>;
+}
+
+/**
+ * The request as sent, shown at once in a waiting style with the marked area beside it; the plan's own sentence
+ * replaces the quote when the planner sends it.
+ */
+export function GeneralImageRequestQuote({ goal, planned, area }: Readonly<{ goal: string; planned: string | null; area: ReactNode }>) {
+  const text = planned ?? goal.trim();
+  if (!text) return null;
+  return <div data-general-image-request-quote={planned ? 'planned' : 'pending'} className="flex min-w-0 items-start gap-2">
+    {area ? <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded border border-border bg-panel-raised">{area}</div> : null}
+    <p className={`min-w-0 break-words text-[13px] leading-5 ${planned ? 'text-primary' : 'italic text-secondary'}`}>
+      <span className="sr-only">{COPY.pendingRequest}: </span>{planned ? text : `“${text}”`}
+    </p>
+  </div>;
+}
+
+/**
+ * Current work and its deadline stay visible while cost and receipt details stay in the disclosure. While work runs it
+ * is the step rail with the one control group (Stop, and Pause After This Draft); it stays pinned at the top of the
+ * panel's scrolling body, so Stop is never scrolled under the composer.
+ */
+export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold }: Readonly<ProgressProps> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void }) {
   const terminal = TERMINAL_PHASES.includes(view.phase);
   const recordedOutcome = !terminal && generalImageProgressFinished(view);
-  const current = useTaskClock(now, !terminal);
+  const stage = generalImageLiveStage(view);
+  // Only the final-minute warning needs a ticking clock here; the running time is the canvas pill's.
+  const current = useTaskClock(now, !terminal && view.deadlineAt !== null);
   const remaining = view.deadlineAt === null ? null : Math.max(0, view.deadlineAt - current);
   const deadlineWarning = remaining !== null && remaining < 120_000 && !terminal;
-  const stage = generalImageLiveStage(view);
   if (terminal || (recordedOutcome && !deadlineWarning) || (!stage && !deadlineWarning)) return null;
   const holdPoint = generalImageHoldPointCopy(view.holdPoint, worker);
-  const elapsed = view.startedAt === null ? null : COPY.elapsed(current - view.startedAt);
   const running = stage !== 'paused';
   const timeLeftLabel = recordedOutcome ? COPY.reviewTimeLeft : COPY.timeLeft;
-  return <section aria-label={COPY.progress} className={`grid gap-1 py-2 animate-pop-in ${view.phase === 'held' ? 'rounded bg-panel-raised px-2' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface px-2' : ''}`}>
-    {stage ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span role="status" data-general-image-now className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] leading-4 text-primary">
-        <EnergyMark view={askEnergyForPanelStage(stage)} />
-        <span>{COPY.stage[stage]}</span>
-      </span>
-      {elapsed !== null ? <output aria-live="off" aria-label={COPY.elapsedLabel} className="numeric shrink-0 text-[11px] text-secondary">{elapsed}</output> : null}
-      {onStop && running && generalImageProgressStopShown(view) ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
+  const stopShown = !!onStop && running && generalImageProgressStopShown(view);
+  return <section aria-label={COPY.progress} data-general-image-progress="true" className={`sticky top-0 z-10 -mx-3 grid gap-1.5 border-b border-border px-3 py-2 ${view.phase === 'held' ? 'bg-panel-raised' : deadlineWarning ? 'border-l-2 border-warn-border bg-warn-surface' : 'bg-panel'}`}>
+    {stage ? <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        {stage === 'saving' ? <p data-general-image-now className="flex items-center gap-1.5 text-[12px] leading-4 text-primary"><EnergyMark view={askEnergyForPanelStage(stage)} /><span>{COPY.stage.saving}</span></p>
+          : <GeneralImageStepRail view={view} paused={stage === 'paused'} />}
+        {stage === 'paused' ? <p data-general-image-now className="mt-1 text-[12px] leading-4 text-primary">{COPY.stage.paused}</p> : null}
+        {running && view.holdRequested ? <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.pausing}</p> : null}
+      </div>
+      {stopShown || (running && onHold && stage !== 'saving') ? <div data-general-image-run-controls="true" className="grid shrink-0 justify-items-end gap-1">
+        {stopShown ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>{RESULT_COPY.stop}</button> : null}
+        {running && onHold && stage !== 'saving' ? <button type="button" className={`${ASK_CONTROL_CLASS} text-[11px]`} disabled={view.transitionPending}
+          onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
+      </div> : null}
     </div> : null}
     {view.phase === 'held' ? <p className="text-[11px] leading-4 text-secondary">{holdPoint ? `${holdPoint} ` : ''}{COPY.taskTimeContinues}</p> : null}
     {deadlineWarning ? <p className="flex flex-wrap items-center gap-1.5 text-[11px] leading-4 text-primary">

@@ -213,7 +213,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
     {/* What to check is said before the buttons; the row then reads from the ways out to the primary action, which is last. */}
     {hasDecisionActions && !props.resultOnPhoto && props.criticWarning && canKeep ? <p data-general-image-critic-warning="true" role="status" className="rounded border border-warn-border bg-warn-surface px-2 py-1 text-[12px] leading-4 text-primary">{props.criticWarning}</p> : null}
     {hasDecisionActions ? <div className="flex flex-wrap gap-1">
-      {active && !props.selected ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
+      {/* While the progress rail shows Stop it also shows the pause, so the run has one control group. */}
+      {active && !props.selected && !props.stopInProgress ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
       {!answering || freshTaskRequired ? stopAction : null}
       {result && !props.resultOnPhoto ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onDiscard}
         title={askKeyTitle(COPY.discardResult, 'Esc')} aria-keyshortcuts={ASK_ARIA_KEYS.discard}>{COPY.discardResult}</button> : null}

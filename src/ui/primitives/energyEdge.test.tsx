@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { energyView } from './energy';
-import { EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
+import { ENERGY_LEAVE_MS, EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); vi.useRealTimers(); });
 
@@ -27,6 +27,51 @@ describe('energy presence', () => {
     expect(live(view.container)).toBe('true');
     view.rerender(<Probe />);
     expect(live(view.container)).toBe('false');
+  });
+});
+
+describe('energy leaving', () => {
+  it('fades out for the settle time as a no-longer-live copy, then unmounts; relighting cancels the exit', () => {
+    vi.useFakeTimers();
+    const view = render(<><Probe /><EnergyEdge view={energyView('working')} /></>);
+    const edge = () => view.container.querySelector<HTMLElement>('.energy-edge');
+    view.rerender(<><Probe /><EnergyEdge view={energyView('drained')} /></>);
+    expect(live(view.container)).toBe('false');
+    expect(view.container.querySelector('[data-energy-live]')).toBeNull();
+    expect(edge()?.dataset.energyLeaving).toBe('true');
+    expect(edge()?.dataset.energy).toBe('leaving');
+    expect(edge()?.style.getPropertyValue('--energy-arc')).toBe(edge() ? String(0.12 + 0.33 * 0.75) : '');
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS - 1); });
+    view.rerender(<><Probe /><EnergyEdge view={energyView('planning')} /></>);
+    expect(edge()?.dataset.energyLeaving).toBeUndefined();
+    expect(edge()?.dataset.energyLive).toBe('true');
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS * 2); });
+    expect(edge()?.dataset.energy).toBe('planning');
+    view.rerender(<><Probe /><EnergyEdge view={energyView('rest')} /></>);
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS); });
+    expect(edge()).toBeNull();
+  });
+
+  it('keeps the last lit tones, outline and position while it fades, so the leaving light does not jump', () => {
+    vi.useFakeTimers();
+    const tints = { a: 'rgb(200 120 90)', b: 'rgb(90 120 200)', key: 'transparent', source: 'photo' as const, contrast: 4 };
+    const view = render(<EnergyEdge view={energyView('working')} tints={{ ...tints }} on="area" outline="url(shape.png)" style={{ inset: 'auto', left: '10px' }} />);
+    view.rerender(<EnergyEdge view={energyView('rest')} />);
+    const edge = view.container.querySelector<HTMLElement>('[data-energy-leaving]')!;
+    expect(edge.dataset.energyTone).toBe('photo');
+    expect(edge.dataset.energyOn).toBe('area');
+    expect(edge.dataset.energyShape).toBe('outline');
+    expect(edge.style.getPropertyValue('--energy-a')).toBe(tints.a);
+    expect(edge.style.left).toBe('10px');
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS); });
+    expect(view.container.querySelector('.energy-edge')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('does not re-render forever when the caller builds a new view object each time', () => {
+    const view = render(<EnergyEdge view={{ ...energyView('working') }} />);
+    view.rerender(<EnergyEdge view={{ ...energyView('working') }} />);
+    expect(view.container.querySelector<HTMLElement>('[data-energy-live]')?.dataset.energy).toBe('working');
   });
 });
 

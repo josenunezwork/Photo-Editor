@@ -60,12 +60,15 @@ it('reads the look summary\'s size from the same value as the Size chip', () => 
   // The sample photos' sizes are not known here, so the summary cannot lean on them: the chip alone says the look follows the photos.
   const { unmount } = renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('true');
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.originalSize(4000, 3000));
+  // The plain line names the shape; the exact pixels sit under Details.
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainSampleShape(COPY.plainLandscape));
+  expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.originalSize(4000, 3000));
   unmount();
   setup({ settings: { ...settings, size: { width: 2000, height: 2000 } } });
   renderPanel();
   expect(screen.getByRole('radio', { name: COPY.originalSizeChip }).getAttribute('aria-checked')).toBe('false');
-  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.size(2000, 2000));
+  expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.plainSquare);
+  expect(document.querySelector('[data-catalogue-look-proposal-exact]')!.textContent).toContain(COPY.size(2000, 2000));
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).not.toContain('Original size');
 });
 
@@ -167,4 +170,22 @@ it('says the look model is downloading in place of the batch start line, and the
   act(() => reportObjectModelDownload(null));
   expect(screen.queryByText(/Downloading the look model/)).toBeNull();
   expect(screen.getByText(COPY.starting(0, 12))).toBeTruthy();
+});
+
+it('shows each untried sample being worked on, never an empty After frame that says Waiting', () => {
+  const proposal = mocks.proposal as { authoring: Record<string, unknown> };
+  proposal.authoring = {
+    ...proposal.authoring,
+    exactSubjects: new Map([['b', { subjectConfidence: 0.9, subjectRefusal: null,
+      framing: { sourceSize: { width: 400, height: 300 }, bounds: { x: 100, y: 30, width: 200, height: 240 } } }]]),
+  };
+  renderPanel();
+  for (const id of ['a', 'b', 'c']) {
+    const after = document.querySelectorAll(`[data-catalogue-look-proposal-sample="${id}"] figure`)[1]!;
+    expect(after.textContent).not.toContain(COPY.waiting);
+    expect(after.querySelector('[data-catalogue-look-proposal-working]')).not.toBeNull();
+  }
+  // Once the on-device subject check found the product, its own bounds are lifted out of the dimmed photo.
+  expect(document.querySelector('[data-catalogue-look-proposal-sample="b"] [data-catalogue-look-proposal-working]')!.getAttribute('data-catalogue-look-proposal-working')).toBe('subject');
+  expect(document.querySelector('[data-catalogue-look-proposal-sample="a"] [data-catalogue-look-proposal-working]')!.getAttribute('data-catalogue-look-proposal-working')).toBe('scan');
 });

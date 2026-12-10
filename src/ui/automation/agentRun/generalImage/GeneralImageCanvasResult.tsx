@@ -30,6 +30,7 @@ import {
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 
 const draftPresenters = new Set<object>();
@@ -520,11 +521,12 @@ export function GeneralImageCanvasProgress({
     </div> : null}
     <div data-general-image-partial-slot="true" className="absolute overflow-hidden" style={photoFrame}><CrossfadeSlot frame={partialFrame} reducedMotion={reducedMotion} /></div>
     {/* One moving thing on the photo: light on the person's mark, else on the area Ask is working in, else on the photo's
-        edge. No colour is laid over the photo. Behind a draft it stays, held low, until the run settles. */}
-    {showWait ? <div data-general-image-photo-energy={maskValid ? 'mark' : areaFrame ? 'area' : 'photo'} data-general-image-photo-energy-behind={behindDraft ? 'draft' : undefined} className="absolute" style={photoFrame}>
-      <EnergyEdge view={behindDraft ? askEnergyBehindDraft(photoStep) : askEnergyForPhotoStep(photoStep)} tints={energyTones} on={maskValid || areaFrame ? 'area' : 'photo'}
+        edge. No colour is laid over the photo. Behind a draft it stays, held low, until the run settles. Mounted at rest
+        too, so the light fades when work ends instead of vanishing with its frame. */}
+    <div data-general-image-photo-energy={maskValid ? 'mark' : areaFrame ? 'area' : 'photo'} data-general-image-photo-energy-behind={showWait && behindDraft ? 'draft' : undefined} className="absolute" style={photoFrame}>
+      <EnergyEdge view={!showWait ? ENERGY_REST : behindDraft ? askEnergyBehindDraft(photoStep) : askEnergyForPhotoStep(photoStep)} tints={energyTones} on={maskValid || areaFrame ? 'area' : 'photo'}
         outline={maskValid ? shapeOutline : null} style={sourceCapture?.areaEdit && areaFrame ? { inset: 'auto', ...areaFrame } : undefined} />
-    </div> : null}
+    </div>
     {/* Above the attempt, so what was found stays in view while an edit is shown. */}
     {outlined.length ? <div data-general-image-canvas-regions={String(outlined.length)} className="absolute" style={photoFrame}>
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute" style={region.frame}>
@@ -1252,8 +1254,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown} muted={keepCheckPending && !before}
         before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
-      {showKeepProgress ? <EnergyEdge view={askEnergyForKeep(true, keepProgress)} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} />
-        : provingDraft && shown && !before ? <EnergyEdge view={askEnergyForPhotoStep('checking')} tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} /> : null}
+      {/* Mounted at rest too, so the keep or checking light fades out instead of vanishing. */}
+      <EnergyEdge view={showKeepProgress ? askEnergyForKeep(true, keepProgress) : provingDraft && shown && !before ? askEnergyForPhotoStep('checking') : askEnergyForKeep(false, keepProgress)}
+        tints={keepTones} on={areaFrame ? 'area' : 'photo'} style={areaFrame ? { inset: 'auto', ...areaFrame } : undefined} />
       {focusedDoubt && !before ? <div
         data-general-image-doubt-focus-box="true"
         role="img"

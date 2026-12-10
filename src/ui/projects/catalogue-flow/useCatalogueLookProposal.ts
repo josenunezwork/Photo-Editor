@@ -33,6 +33,9 @@ export interface CatalogueLookProposalHost {
   readonly onAvailability?: (available: boolean) => void;
 }
 
+/** How long the line that names a replaced sample stays. */
+const NOTE_MS = 3000;
+
 /**
  * Drives the Make These Consistent authoring hook with no dialog mounted: picks the suggested samples, tries the
  * default look on them on this device and repairs what the dialog would offer to repair, then, on the person's
@@ -70,6 +73,13 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability }:
     });
     return () => { current = false; };
   }, [project.id]);
+
+  // A replaced sample's line says why for a few seconds, then gives the status line back.
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(current => current === note ? null : current), NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [note]);
 
   const { setRunTarget, applyLook } = useProjectLookApply({ project, live, setMessage });
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
