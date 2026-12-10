@@ -1,6 +1,0 @@
-{
-  "lane": "w-sqdtint32",
-  "files": ["src/lib/marketplace/morphology.ts"],
-  "kind": "equivalent",
-  "reason": "Adds squaredDistanceTransformInto and a sentinel constant; squaredDistanceTransform and every other export are byte-for-byte unchanged and no caller adopts the new function. morphology.int32.test.ts pins the Float64 output against a private reference."
-}

@@ -1,14 +1,14 @@
 {
-  "base": "e3b956b3312fc420584a0b98d9e2b738457b86ae2a0f6a9dd7a5adf0d5646f1e",
-  "accepted": "4d890537eb7b46378c863e64a509c3212eceda7aac527f85e8a0073a9ed8db5b",
+  "base": "4d890537eb7b46378c863e64a509c3212eceda7aac527f85e8a0073a9ed8db5b",
+  "accepted": "0a35641232ff91427ad8c15e7c6afe9e2093c414e0aad241d9b89008b7e9bb3e",
   "declarations": [
     {
-      "lane": "w-sweeponce",
+      "lane": "w-sqdtint32",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts"
+        "src/lib/marketplace/morphology.ts"
       ],
       "kind": "equivalent",
-      "reason": "estimateStudioSweepField remembers its last 4 fits (keyed on size, profile and a full byte comparison with a private copy of the raster); the fit body is moved unchanged into fitStudioSweepField. plainBackgroundCutout.sweepOnce.test.ts shows the remembered answer deep-equals a fresh computation on 200 seeded canvases, and that one changed byte, size, profile or an in-place edit computes afresh. Method output does not change."
+      "reason": "Adds squaredDistanceTransformInto and a sentinel constant; squaredDistanceTransform and every other export are byte-for-byte unchanged and no caller adopts the new function. morphology.int32.test.ts pins the Float64 output against a private reference."
     }
   ],
   "legacyIdentity": []

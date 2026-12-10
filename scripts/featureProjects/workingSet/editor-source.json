@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "80f7dc417eeb32c94a638f103c005d648cd18791",
-  "editorRevision": "80f7dc417eeb32c94a638f103c005d648cd18791",
+  "qualifiedBase": "c658a8387acd1ba112aaf1ee3aa6b51fa7e9d3d7",
+  "editorRevision": "c658a8387acd1ba112aaf1ee3aa6b51fa7e9d3d7",
   "files": [
     {
       "path": "index.html",
@@ -9396,8 +9396,8 @@
     },
     {
       "path": "src/lib/marketplace/morphology.ts",
-      "sha256": "ae50a2f66186699b67f85b0d01776d4a632d3308012a51cd0eccd44e938d4129",
-      "bytes": 9175
+      "sha256": "41dec6b5792321eb9ad3535ecb079f658a6bde9adcccc6a1816a60c236f1f019",
+      "bytes": 12224
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
