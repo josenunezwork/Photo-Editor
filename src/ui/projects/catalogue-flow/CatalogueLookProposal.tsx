@@ -271,23 +271,32 @@ function LookChips({ chips, disabled, onChip }: {
   readonly onChip: (chip: LookChip) => void;
 }) {
   const { view } = chips;
-  // Each group names itself in a small muted caption beside it, so the row stays one line tall.
+  // Each group names itself in a small muted caption beside it, so the row stays one line tall. Measured at 1280x720
+  // with four size chips, a Custom background and "37.5%": 1037 of 1046 px, so gaps stay 10 px.
   const caption = (text: string) => <span aria-hidden="true" className="text-[11px] text-secondary">{text}</span>;
-  return <div aria-label={COPY.chipsLabel} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" data-catalogue-look-chips role="group">
+  return <div aria-label={COPY.chipsLabel} className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5" data-catalogue-look-chips role="group">
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="size">{caption(COPY.chipSizeCaption)}
       <ToggleGroup items={view.sizes.map(value => ({ value, label: sizeChipLabel(value), disabled }))} label={COPY.chipSize}
         onValueChange={value => onChip({ kind: 'size', value: value as LookSizeChoice })} value={view.size ?? ''} /></div>
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="background">{caption(COPY.chipBackgroundCaption)}
-      <ToggleGroup items={LOOK_BACKGROUNDS.map(value => ({ value, label: value === '#ffffff' ? METHODS_COPY.white : METHODS_COPY.lightGrey, disabled }))}
+      {/* A colour picked in the dialog is a third, chosen chip; White or Light grey replaces it. No picker here. */}
+      <ToggleGroup items={[...LOOK_BACKGROUNDS.map(value => ({ value, label: value === '#ffffff' ? METHODS_COPY.white : METHODS_COPY.lightGrey, disabled })),
+        ...(view.customBackground ? [{ value: view.customBackground, label: COPY.customBackgroundChip, ariaLabel: COPY.customBackgroundLabel(view.customBackground),
+          disabled, icon: <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-border" data-catalogue-look-custom-swatch
+            style={{ backgroundColor: view.customBackground }} /> }] : [])]}
         label={COPY.chipBackground} onValueChange={value => onChip({ kind: 'background', value })} value={view.background ?? ''} /></div>
     <div className="flex items-center gap-1.5" data-catalogue-look-chip-group="room">{caption(COPY.chipRoomCaption)}
       <div aria-label={COPY.chipRoom} className={TRACK} role="group">
         <button className={SEGMENT} data-catalogue-look-chip="less-room" disabled={disabled || !view.lessRoom}
           onClick={() => onChip({ kind: 'room', direction: -1 })} type="button">{COPY.lessRoom}</button>
+        {/* The margin between the two steps, as the dialog's slider shows it; it announces with the look line, not here. */}
+        <span className="inline-flex h-7 items-center border-r border-border px-1 text-[11px] tabular-nums text-secondary" data-catalogue-look-room-value>
+          {COPY.roomValue(view.marginPercent)}</span>
         <button className={SEGMENT} data-catalogue-look-chip="more-room" disabled={disabled || !view.moreRoom}
           onClick={() => onChip({ kind: 'room', direction: 1 })} type="button">{COPY.moreRoom}</button>
       </div></div>
-    {/* A lone toggle: pressed reads as a filled chip with a check, and the look line says "soft shadow"; off is plain. */}
+    {/* A lone toggle: pressed reads as a filled chip with a check, and the look line says "soft shadow"; off is plain and puts
+        back the shadow the look had before (a removed one stays removed; the look line says so). */}
     <span className={TRACK}>
       <button aria-pressed={view.shadow} className={`${SEGMENT} gap-1`} data-catalogue-look-chip="shadow" disabled={disabled}
         onClick={() => onChip({ kind: 'shadow', on: !view.shadow })} type="button">

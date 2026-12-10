@@ -62,6 +62,11 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   chipRoom: 'Room around the product',
   lessRoom: 'Less Room',
   moreRoom: 'More Room',
+  /** Between Less Room and More Room: the margin as the dialog's slider shows it. */
+  roomValue: (percent: number) => `${percent}%`,
+  /** A colour picked in the Looks dialog that neither chip offers; the chip shows the colour beside the word. */
+  customBackgroundChip: 'Custom',
+  customBackgroundLabel: (hex: string) => `Custom ${hex.toUpperCase()}`,
   chipSize: 'Size',
   /** Small captions beside the groups, so a first-time reader knows what each row of chips changes. */
   chipSizeCaption: 'Size',
