@@ -255,6 +255,23 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
     expect(engineFailFastGuard.isPaused()).toBe(false);
   });
 
+  it('a worker reconnect that never reported the provider down keeps the pause', async () => {
+    installSession();
+    pause();
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    mount();
+    await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    await act(async () => {
+      engineConnection.state = { phase: 'interrupted', worker: null };
+      engineConnection.listeners.forEach(listener => listener());
+    });
+    await act(async () => {
+      engineConnection.state = { phase: 'connected', worker: workerStatus };
+      engineConnection.listeners.forEach(listener => listener());
+    });
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
   it('a mount with the provider already ready keeps the pause', async () => {
     installSession();
     pause();

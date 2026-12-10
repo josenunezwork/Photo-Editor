@@ -450,12 +450,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // The engine kept failing on its provider: `handOffToEngine` holds Ask's automatic hand-offs until the person
   // retries, the provider recovers or the pause lifts.
   const engineAutoOpenPaused = useSyncExternalStore(engineFailFastGuard.subscribe, engineFailFastGuard.isPaused, engineFailFastGuard.isPaused);
-  const engineProviderHealthy = connection.phase === 'connected' && connection.worker?.providerReady === true;
-  const engineProviderWasHealthy = useRef(engineProviderHealthy);
+  // Only a connected worker says whether its provider is ready; a dropped connection says nothing about the provider.
+  // So the pause lifts when a connected worker that reported the provider down reports it ready, never on a reconnect.
+  const engineProviderReady = connection.phase === 'connected' ? connection.worker?.providerReady === true : null;
+  const engineProviderWasReady = useRef(engineProviderReady);
   useEffect(() => {
-    if (engineProviderHealthy && !engineProviderWasHealthy.current) engineFailFastGuard.clear();
-    engineProviderWasHealthy.current = engineProviderHealthy;
-  }, [engineProviderHealthy]);
+    if (engineProviderReady === null) return;
+    if (engineProviderReady && engineProviderWasReady.current === false) engineFailFastGuard.clear();
+    engineProviderWasReady.current = engineProviderReady;
+  }, [engineProviderReady]);
   // The review sheet covers the canvas; the desktop column already shows the photo and needs no second capture.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -2174,11 +2177,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (held === null || held.id !== id) return;
     handOffToEngine(reviewedHandOff(held.handOff), 'person');
   };
-  /**
-   * Opens the engine's panel with these words in its request box, by the person's click. It never starts a request:
-   * `GeneralImageTaskEntry`'s `openRequest` opens the ordinary panel as its launch control does, so the first request
-   * still needs the person's Start (ADR 0097), and a kept setup or offered link prefills pairing without repeating it.
-   */
   /**
    * The one place an engine request is built from words plus Ask's context: whether a marked area makes the words a
    * region removal decides, with retouch, glass, compound perspective and explicit engine words, that the request opens

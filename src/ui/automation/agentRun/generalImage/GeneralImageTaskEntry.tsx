@@ -41,8 +41,10 @@ type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; c
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
 export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
-  /** A follow-up from Ask reuses the kept task only while its History command still owns the photo. */
-  /** `send: false`: fill in the direction only, as without a remembered setup (a held continuation the person opened). */
+  /**
+   * A follow-up from Ask reuses the kept task only while its History command still owns the photo. `send: false` only
+   * fills in the direction, as without a remembered setup (a held continuation the person opened).
+   */
   continueRequest?: Readonly<{ id: number; goal: string; send?: false }> | null;
   /** Ask's thread already answered a typed Undo of this Keep, so a second "Undone." line here would repeat it. */
   undoAnswered?: boolean;
