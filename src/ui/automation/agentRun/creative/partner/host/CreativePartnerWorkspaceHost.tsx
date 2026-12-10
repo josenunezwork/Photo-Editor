@@ -44,6 +44,7 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { engineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
+import { askRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
@@ -2245,6 +2246,23 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     [currentDocumentId, draft.text, measuredStatistics, hasMarkedAskArea],
   );
   const engineNeedsReconnect = generalImageTasksAvailable && !generalImageOpen && connection.needsReconnect === true;
+  // Where Send goes is read from the same two values Send reads: the engine words flag and the on-device check.
+  const engineRouteReady = generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected';
+  const draftHasWords = draft.text.trim().length > 0;
+  const localRouteOnly = draftHasWords && !generalImageTasksAvailable;
+  // Without the engine nothing else reads the words, so the check runs only here; it is skipped for an empty box.
+  const servedOnDeviceNoEngine = useMemo(
+    () => localRouteOnly && onDeviceServes(draft.text),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `onDeviceServes` reads current store/session refs for `draft.text`.
+    [localRouteOnly, currentDocumentId, draft.text, measuredStatistics],
+  );
+  const routeLineEngine = engineWordsPending && engineRouteReady;
+  const routeLine = askRouteLine({
+    hasWords: draftHasWords,
+    route: routeLineEngine ? 'engine' : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null,
+    minutes: estimate.minutes,
+    imageCapMicros: engineSetup?.allowImageServices ? engineSetup.maxImageCostMicros : null,
+  });
   // The image-service starting points open a fresh request, so the route is judged for a fresh Send; a running
   // request answers for itself on its follow-up snapshot. Unknown is a blocker.
   const imageRouteBlocker = readGeneralImageRouteOfferBlocker({
@@ -2514,7 +2532,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         slots={{ conversationNote: currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          engineEstimate: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
+          engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block rounded-full border border-border px-2 py-1">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring cursor-pointer">{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);
             setEngineKeepState(admitted ? { continuable: !result.upscale } : null);
