@@ -91,7 +91,8 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
         const old = ref.photoMeasurements;
         const keepOld = options.subject === true && measured.faceDetected === null && old?.evidence.faceDetected === true
           && reusablePhotoMeasurements(old, sourceKey, fileKey);
-        const evidence = keepOld ? old.evidence : measured;
+        // A kept face from an older rule was never checked against the product-mark veto, so this run reads it as unknown.
+        const evidence = !keepOld ? measured : currentFaceEvidence(old.evidence) ? old.evidence : { ...old.evidence, faceDetected: null };
         options.signal?.throwIfAborted();
         const saved = await mutateProject(projectId, current => {
           if (current.createdAt !== project.createdAt) return null;

@@ -46,3 +46,11 @@ it('a real portrait measured before rule 2 keeps its face when the local model i
   expect(stored?.faceVersion).toBe(PHOTO_FACE_EVIDENCE_VERSION);
   expect(ports.posted).toBe(2);
 });
+
+it('a face kept from an older rule counts as unknown in the run while the local model is unavailable', async () => {
+  const record = { sourceKey: key, fileKey: key, evidence: JSON.parse(JSON.stringify({ ...plain, faceDetected: true, subject: segmented })) as PhotoMeasurements };
+  ports.project = { id: 'p', name: 'Project', createdAt: 1, updatedAt: 1, notes: '', documents: [{ ...ref, photoMeasurements: record }] };
+  const [result] = await read();
+  expect(result.evidence?.faceDetected).toBeNull();
+  expect(ports.project?.documents[0].photoMeasurements?.evidence.faceDetected).toBe(true);
+});
