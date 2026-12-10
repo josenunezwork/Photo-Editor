@@ -17,6 +17,7 @@ import {
   AGY_ACP_ID_SESSION_NEW,
   AGY_ACP_ID_SET_EFFORT,
   AGY_ACP_ID_SET_MODEL,
+  classifyAgyFailureText as classifyFailureDiagnostics,
   type AgyAcpExpectedIds,
   type AgyPromptBlock,
 } from './agyCliProtocol';
@@ -239,7 +240,18 @@ export interface AgyProcessResult {
   readonly usageLimited?: true;
   /** A used-up quota that waiting a moment will not cure; always set alongside `usageLimited`. */
   readonly quotaExhausted?: true;
+  /**
+   * This turn's OWN session/prompt was answered with an error before the turn received any reply, thought, tool or
+   * permission frame: agy refused the prompt and no model turn ran. Never set from shared server diagnostics, so a
+   * sibling failed by another turn's error never carries it.
+   */
+  readonly ownPromptRefused?: true;
+  /** With `ownPromptRefused`: that turn's own prompt error (JSON, at most 512 chars), the only text its cause is read from. */
+  readonly ownPromptError?: string;
 }
+
+/** Session updates that are session bookkeeping, not the start of a model reply. */
+const NON_REPLY_SESSION_UPDATES: ReadonlySet<unknown> = new Set(['config_option_update', 'available_commands_update', 'current_mode_update']);
 
 export interface AgyAcpRunner {
   runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult>;
@@ -327,16 +339,6 @@ async function removeWorkspaceBounded(workspace: string, deadline: number): Prom
   }
 }
 
-function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
-  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
-  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
-  const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
-  // A per-minute or retry-in limit clears on its own; only a used-up quota is told apart from a rate limit.
-  const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
-    && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
-  return { notSignedIn, usageLimited, quotaExhausted };
-}
-
 function sanitizeErrorDetail(raw: string): string | undefined {
   const cleaned = raw
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '••••')
@@ -377,6 +379,9 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   const stdoutChunks: Buffer[] = [];
   const stderrChunks: Buffer[] = [];
   let errorText = '';
+  let replyStarted = false;
+  let ownPromptRefused = false;
+  let ownPromptError = '';
   let resolveClose!: () => void;
   const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
   let resolveWork!: () => void;
@@ -473,6 +478,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
       if (msg.method === 'session/request_permission' && msg.id !== undefined) {
         permissionDenials += 1;
+        replyStarted = true;
         if (child?.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
           child.stdin.write(rejectPermissionResponse(msg.id, msg.params));
         }
@@ -480,6 +486,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.method === 'session/update' && isRecord(msg.params) && isRecord(msg.params.update)) {
+        if (!NON_REPLY_SESSION_UPDATES.has(msg.params.update.sessionUpdate)) replyStarted = true;
         if (msg.params.update.sessionUpdate === 'config_option_update') {
           latestConfigOptions = msg.params.update.configOptions;
         }
@@ -488,6 +495,10 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
 
       if (msg.error !== undefined) {
         protocolErrored = true;
+        if (msg.id === AGY_ACP_ID_PROMPT && !replyStarted) {
+          ownPromptRefused = true;
+          ownPromptError = JSON.stringify(msg.error).slice(0, 512);
+        }
         clearInactivity();
         errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
         child?.stdin?.end();
@@ -655,6 +666,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     ...(notSignedIn ? { notSignedIn: true as const } : {}),
     ...(usageLimited ? { usageLimited: true as const } : {}),
     ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
+    ...(!succeeded && ownPromptRefused ? { ownPromptRefused: true as const, ownPromptError } : {}),
   });
 }
 
@@ -674,6 +686,12 @@ interface WarmTurnState {
   promptDone: boolean;
   failure: AgyProcessReceipt['failure'];
   errorText: string;
+  /** Any reply, thought, tool or permission frame arrived for this turn's session. */
+  replyStarted: boolean;
+  /** This turn's own session/prompt response was an error. */
+  promptErrored: boolean;
+  /** This turn's own session/prompt error (JSON, at most 512 chars). */
+  promptErrorText: string;
   onActivity?: () => void;
   failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
 }
@@ -910,6 +928,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         const turn = sid ? server.sessions.get(sid) : undefined;
         if (turn && !turn.promptDone) {
           turn.permissionDenials += 1;
+          turn.replyStarted = true;
           const bytes = Buffer.byteLength(line) + 1;
           turn.stdoutBytes += bytes;
           if (turn.stdoutBytes > MAX_STDOUT) {
@@ -928,6 +947,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         // Strict session routing: updates are delivered only to the turn owning `params.sessionId`.
         const turn = sid ? server.sessions.get(sid) : undefined;
         if (!turn || turn.promptDone) return;
+        if (!params || !isRecord(params.update) || !NON_REPLY_SESSION_UPDATES.has(params.update.sessionUpdate)) turn.replyStarted = true;
         const bytes = Buffer.byteLength(line) + 1;
         turn.stdoutBytes += bytes;
         if (turn.stdoutBytes > MAX_STDOUT) {
@@ -949,6 +969,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         const sid = isRecord(msg.params) && typeof msg.params.sessionId === 'string' ? msg.params.sessionId : null;
         const turn = sid ? server.sessions.get(sid) : undefined;
         if (turn && !turn.promptDone) {
+          turn.replyStarted = true;
           turn.frames.push(line);
           turn.failTurn?.('protocol-error');
         }
@@ -1136,6 +1157,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         promptDone: false,
         failure: null,
         errorText: '',
+        replyStarted: false,
+        promptErrored: false,
+        promptErrorText: '',
       };
 
       const clearInactivity = () => {
@@ -1368,6 +1392,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
               clearInactivity();
               recordFrame(rawLine);
               if (msg.error !== undefined) {
+                turn.promptErrored = true;
+                turn.promptErrorText = JSON.stringify(msg.error).slice(0, 512);
                 turn.errorText += ` ${JSON.stringify(msg.error).slice(0, 512)}`;
               }
             },
@@ -1485,6 +1511,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         ...(notSignedIn ? { notSignedIn: true as const } : {}),
         ...(usageLimited ? { usageLimited: true as const } : {}),
         ...(quotaExhausted ? { quotaExhausted: true as const } : {}),
+        ...(!succeeded && turn.promptErrored && !turn.replyStarted ? { ownPromptRefused: true as const, ownPromptError: turn.promptErrorText } : {}),
       });
     },
 
