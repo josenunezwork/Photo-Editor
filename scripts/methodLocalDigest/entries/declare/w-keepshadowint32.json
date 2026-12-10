@@ -1,0 +1,6 @@
+{
+  "lane": "w-keepshadowint32",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "The keep-shadow distance field of replaceSubjectBackground and frameSubjectOnBackground is an Int32 plane instead of Float64; readers only compare it with finite thresholds, so the no-site sentinel and Infinity answer alike. 200 seeded frames per function give byte-identical rgba, alpha and shadow footprint to the Float64 field."
+}
