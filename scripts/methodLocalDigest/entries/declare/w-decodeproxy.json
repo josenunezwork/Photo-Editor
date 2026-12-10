@@ -1,0 +1,6 @@
+{
+  "lane": "w-decodeproxy",
+  "files": ["scripts/marketplaceBatch/decode.ts"],
+  "kind": "equivalent",
+  "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device."
+}
