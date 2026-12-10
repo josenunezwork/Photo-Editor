@@ -1,10 +1,13 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { buildTier0SceneModel, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import {
   ASK_TIER_DOCKER_MEMORY,
+  groundRehearsalMark,
   identityWorkerReplyKey,
   landingUsesRemovalWorker,
   rehearsalDockerMemory,
@@ -108,4 +111,58 @@ it('defaults physics-v2 rehearsal Docker memory to the Ask tier derived from GEN
   expect(ASK_TIER_DOCKER_MEMORY).toBe('512m');
   expect(rehearsalDockerMemory(undefined)).toBe('512m');
   expect(rehearsalDockerMemory('1024m')).toBe('1024m');
+});
+
+describe('grounding the planted mark with the live removal context', () => {
+  // Letters plus their offset cast; SAM's box prompt offers a weak letters-only mask and a 0.8 letters+cast mask.
+  // Only a removal takes the 0.8-floor mask when its extra area reads as the cast (castChoice), so the context decides.
+  const width = 160, height = 120;
+  const blank = () => new Uint8Array(width * height);
+  const fill = (alpha: Uint8Array, x: number, y: number, w: number, h: number) => {
+    for (let yy = y; yy < y + h; yy++) alpha.fill(255, yy * width + x, yy * width + x + w);
+    return alpha;
+  };
+  const letters = blank();
+  for (const x of [40, 60, 80]) {
+    fill(letters, x, 40, 16, 20);
+    fill(blank(), x + 5, 46, 6, 8).forEach((value, i) => { if (value) letters[i] = 0; });
+  }
+  const cast = blank();
+  for (let y = 10; y < height; y++) for (let x = 8; x < width; x++) {
+    if (letters[(y - 10) * width + x - 8] && !letters[y * width + x]) cast[y * width + x] = 255;
+  }
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    data.set([...(letters[i] ? [205, 30, 35] : cast[i] ? [120, 114, 102] : [200, 190, 170]), 255], i * 4);
+  }
+  const mask = (alpha: Uint8Array, score: number): SceneRawSegmentMask => ({ alpha, width, height, score, scoreKind: 'predicted-iou' });
+  const near = { left: 2500, top: 3333, right: 6000, bottom: 5000 };
+  const castCoverage = async (options?: { legacyNoRemovalContext: true }) => {
+    let boxCalls = 0;
+    const scene = buildTier0SceneModel({
+      pixels: encodeGeneralImagePixels(width, height, data)!, nativeSize: { width, height }, documentRevision: 'ground-context',
+      tools: {
+        segmentText: async () => [],
+        segmentBox: async () => {
+          boxCalls++;
+          return [mask(letters, 0.78), mask(Uint8Array.from(letters, (v, i) => (v || cast[i] ? 255 : 0)), 0.8)];
+        },
+      },
+    })!;
+    const grounded = await groundRehearsalMark(scene, { kind: 'find', noun: 'red overlay text', count: 'all', near }, near, options);
+    expect(grounded.status).toBe('resolved');
+    const alpha = scene.getPart('planted-mark')!.mask.resolveWorkingMask();
+    let inside = 0, total = 0;
+    for (let i = 0; i < cast.length; i++) if (cast[i]) { total++; if (alpha[i]! >= 128) inside++; }
+    return { cast: inside / total, boxCalls };
+  };
+
+  it('runs the removal-only cast choice by default and not under the legacy switch', async () => {
+    const live = await castCoverage();
+    const legacy = await castCoverage({ legacyNoRemovalContext: true });
+    expect(live.boxCalls).toBeGreaterThan(0);
+    expect(legacy.boxCalls).toBeGreaterThan(0);
+    expect(legacy.cast, 'no context keeps the weak letters-only mask').toBe(0);
+    expect(live.cast, 'the live removal context takes the letters+cast mask').toBe(1);
+  });
 });

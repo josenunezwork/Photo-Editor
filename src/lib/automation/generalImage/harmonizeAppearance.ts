@@ -17,6 +17,10 @@
  *   scene ring runs first, the Lab terms are refitted on the gained subject, and the ΔE hold is measured
  *   against the gained pixel: a uniform illuminant change is not counted as damage, anything beyond it is.
  *
+ * A ring that is a flat, neutral backdrop below studio white (a dim or grey sweep) carries no evidence about
+ * an object standing on it: its level and cast are the backdrop's own reflectance. The solve returns identity
+ * there instead of reading the backdrop's lightness as the scene's exposure.
+ *
  * Nothing outside `subject \ protect` is written, alpha is never written, and when the solved change
  * is below one CIEDE2000 unit on the subject core the source bytes are returned unchanged.
  */
@@ -120,6 +124,8 @@ export interface HarmonizeAppearanceMeasurements extends HarmonizeReplayMeasurem
   readonly clampedGains: number;
   readonly colorFromNeutrals: boolean;
   readonly studioWhiteRing: boolean;
+  /** The ring is a flat neutral backdrop below studio white; the solve is identity. */
+  readonly flatSweepRing: boolean;
   readonly ringPixels: number;
   readonly corePixels: number;
   readonly directionalR2: number;
@@ -149,6 +155,14 @@ const NEUTRAL = 8;
 const MIN_NEUTRAL = 200;
 const STUDIO_L = 96;
 const STUDIO_C = 3;
+/**
+ * A flat sweep: lightness spread under two L* units with at least 90 % of the ring neutral (chroma under
+ * STUDIO_C). Scene rings that carry exposure evidence have texture well above this spread. The sweep is
+ * read as a different material only when the subject's own lightness spread is at least twice that bound;
+ * a subject as flat as the ring may be the same material pasted back, whose level the ring does evidence.
+ */
+const SWEEP_L_STD = 2;
+const SWEEP_NEUTRAL_SHARE = 0.9;
 const SPATIAL_R2 = 0.25;
 const SPATIAL_GRAD = 0.1;
 const IDENTITY_DE = 1;
@@ -213,6 +227,8 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
   const nonWhite = ringIdx.filter((_, i) => !isStudioWhite(ringLabAll[i]!));
   const studioWhiteRing = ringIdx.length >= 16 && nonWhite.length < 16;
   if (!studioWhiteRing && nonWhite.length >= 16) ringIdx = nonWhite;
+  // A flat neutral ring below studio white is a backdrop sweep whose level and cast are its own
+  // reflectance: it holds no exposure or white-balance evidence for a different object on it.
   if (coreIdx.length < 16 || ringIdx.length < 16) return { ok: false, reason: 'subject interior or scene ring has too few visible pixels' };
 
   const sourceLabS = coreIdx.map(p => labAt(rgba, p));
@@ -220,12 +236,13 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
   const labR = studioWhiteRing ? ringLabAll : ringIdx.map(p => labAt(rgba, p));
   const statsS = labStats(labS);
   const statsR = labStats(labR);
+  const flatSweepRing = !studioWhiteRing && statsS.lStd >= 2 * SWEEP_L_STD && isFlatNeutralSweep(ringLabAll);
   let neutralS = neutralMask(labS);
   const neutralR = neutralMask(labR);
   const castS = meanAb(labS, neutralS);
   const castR = studioWhiteRing ? ([0, 0] as [number, number]) : meanAb(labR, neutralR);
 
-  const spatial = mode === 'directional-relight' && !studioWhiteRing && strength > 0
+  const spatial = mode === 'directional-relight' && !studioWhiteRing && !flatSweepRing && strength > 0
     ? fitSpatialField(rgba, width, height, ringIdx, inside, coreIdx)
     : null;
 
@@ -261,7 +278,9 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
     return { terms, params, meanCoreShift, replay: applyParams(params, width, height, rgba, inside, input.protect, depthIn) };
   };
 
-  const plainTerms = fitLabTerms(statsS, statsR, neutralS, neutralR, castS, castR, studioWhiteRing);
+  const plainTerms = flatSweepRing
+    ? NO_TRANSFER
+    : fitLabTerms(statsS, statsR, neutralS, neutralR, castS, castR, studioWhiteRing);
   let chosen = build(plainTerms, statsS.mean, null);
   let channelGainSource: 'none' | 'neutral' | 'grey-world' = 'none';
   let seamCorrelation = -1;
@@ -312,6 +331,7 @@ export function harmonizeAppearance(input: HarmonizeAppearanceInput): HarmonizeA
       clampedGains,
       colorFromNeutrals,
       studioWhiteRing,
+      flatSweepRing,
       ringPixels: ringIdx.length,
       corePixels: coreIdx.length,
       directionalR2: spatial ? spatial.r2 : 0,
@@ -731,6 +751,10 @@ interface LabTerms {
   readonly shortfall: boolean;
 }
 
+const NO_TRANSFER: LabTerms = {
+  lShift: 0, lGain: 1, aShift: 0, bShift: 0, chromaGain: 1, clampedGains: 0, colorFromNeutrals: false, shortfall: false,
+};
+
 /** CIELAB mean / contrast / cast transfer with the clamps of `harmonizeSubject.py`. */
 function fitLabTerms(
   statsS: ReturnType<typeof labStats>,
@@ -921,6 +945,12 @@ function meanAb(labs: readonly CieLab[], mask: Uint8Array): [number, number] | n
 
 function isStudioWhite(lab: CieLab): boolean {
   return lab.l > STUDIO_L && Math.hypot(lab.a, lab.b) < STUDIO_C;
+}
+
+function isFlatNeutralSweep(labs: readonly CieLab[]): boolean {
+  let neutral = 0;
+  for (const lab of labs) if (Math.hypot(lab.a, lab.b) < STUDIO_C) neutral++;
+  return neutral >= SWEEP_NEUTRAL_SHARE * labs.length && labStats(labs).lStd < SWEEP_L_STD;
 }
 
 function specularWeight(lin: Vec3): number {

@@ -241,9 +241,16 @@
     :is(.floating-material, [data-canvas-bottom-controls='true'],
         [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
       background-color: var(--bg-floating);
-      -webkit-backdrop-filter: blur(var(--material-blur));
-      backdrop-filter: blur(var(--material-blur));
+      -webkit-backdrop-filter: saturate(var(--material-saturate)) blur(var(--material-blur));
+      backdrop-filter: saturate(var(--material-saturate)) blur(var(--material-blur));
     }
+  }
+
+  /* Glass depth: a top highlight inside the edge, then a tight contact shadow under a soft, wide one. It is
+     written into the shadow utility's own variable, so a `ring-*` border on the same surface is kept. */
+  :is(.floating-material, [data-canvas-bottom-controls='true'],
+      [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+    --tw-shadow: inset 0 1px 0 0 var(--material-highlight), 0 1px 2px rgba(0, 0, 0, 0.16), 0 12px 32px -8px var(--shadow-floating);
   }
 
   @media (prefers-reduced-transparency: reduce) {

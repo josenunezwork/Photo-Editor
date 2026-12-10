@@ -51,3 +51,34 @@ describe('starter thumbnails across a Properties slider drag', () => {
     expect(jobs[1]!.signal.aborted).toBe(false);
   });
 });
+
+describe('starter thumbnails across an edit to the same photo', () => {
+  it('keeps the ranking and plain photo, so the labelled tiles stay in place while the new looks render', async () => {
+    vi.useFakeTimers();
+    act(() => { store().setDocument(createBlankDocument(20, 20)); });
+    const jobs: CreativePartnerStarterThumbnailsJobV1[] = [];
+    const session = {
+      peekStarterThumbnailKey: () => askStarterModelKey(store().document!),
+      renderStarterThumbnails: (job: CreativePartnerStarterThumbnailsJobV1) => { jobs.push(job); return Promise.resolve(); },
+    } as unknown as CreativePartnerCanvasSessionV1;
+    const hook = renderHook(() => useAskStarterThumbnails({ active: true, startersVisible: true, area: false, measuredEnhance: null, session }));
+    expect(hook.result.current.starterThumbnails?.ranked).toBeUndefined();
+    const ranked = ['vintage', 'enhance'];
+    await act(async () => {
+      jobs[0]!.onPlain?.('data:plain');
+      jobs[0]!.onRanked?.(ranked);
+      jobs[0]!.onLook?.('vintage', 'data:vintage');
+      await Promise.resolve();
+    });
+    expect(hook.result.current.starterThumbnails?.ranked).toEqual(ranked);
+
+    act(() => { store().addEffectToActiveLayer('gaussian-blur'); });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(jobs).toHaveLength(2);
+    const view = hook.result.current.starterThumbnails!;
+    // A fresh batch for the edited photo, but the grid still has an order: no unlabelled placeholders, nothing moves.
+    expect(view.ranked).toEqual(ranked);
+    expect(view.plainUrl).toBe('data:plain');
+    expect(view.looks).toEqual({});
+  });
+});

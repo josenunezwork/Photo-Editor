@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { askStarterAvailableInArea } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
+import { askStarterAvailableInArea, withAskStarterPlainUrl } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskStarterSubjectStatus, AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
@@ -29,6 +29,17 @@ interface CachedStarterThumbnails {
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
+/** A photo whose starters have not reported yet: the grid holds unlabelled tiles instead of guessing an order. */
+const PENDING_VIEW: AskStarterThumbnailsView = Object.freeze({ plainUrl: null, looks: Object.freeze({}) });
+
+function starterView(entry: Readonly<Pick<CachedStarterThumbnails, 'plainUrl' | 'looks' | 'ranked' | 'subjectStatus'>>): AskStarterThumbnailsView {
+  return {
+    plainUrl: entry.plainUrl,
+    looks: withAskStarterPlainUrl({ ...entry.looks }, entry.plainUrl),
+    ranked: entry.ranked,
+    subjectStatus: entry.subjectStatus,
+  };
+}
 
 export function useAskStarterThumbnails({
   active,
@@ -109,15 +120,7 @@ export function useAskStarterThumbnails({
         ) {
           return previous;
         }
-        return {
-          documentId,
-          view: {
-            plainUrl: cached.plainUrl,
-            looks: { ...cached.looks },
-            ranked: cached.ranked,
-            subjectStatus: cached.subjectStatus,
-          },
-        };
+        return { documentId, view: starterView(cached) };
       });
     }
 
@@ -142,14 +145,20 @@ export function useAskStarterThumbnails({
       const resolvedKey = session.peekStarterThumbnailKey?.() ?? liveKey;
       let entry = cacheRef.current;
       if (!entry || entry.contentKey !== resolvedKey || entry.documentId !== documentId) {
+        // After an edit to the same photo, its previous thumbnail and ranking stand in until the new ones arrive, so
+        // the labelled tiles stay mounted in place (focus and hover survive) and the new looks wipe in over them.
+        const previous = entry?.documentId === documentId ? entry : null;
         entry = {
           contentKey: resolvedKey,
           documentId,
           enhanceSignature,
-          plainUrl: null,
+          plainUrl: previous?.plainUrl ?? null,
           looks: {},
+          ...(previous?.ranked ? { ranked: previous.ranked } : {}),
         };
         cacheRef.current = entry;
+        const fresh = entry;
+        setRendered({ documentId, view: starterView(fresh) });
       } else {
         entry.enhanceSignature = enhanceSignature;
       }
@@ -158,15 +167,7 @@ export function useAskStarterThumbnails({
       const flush = () => {
         flushQueued = false;
         if (abort.signal.aborted || cacheRef.current !== entry) return;
-        setRendered({
-          documentId,
-          view: {
-            plainUrl: entry.plainUrl,
-            looks: { ...entry.looks },
-            ranked: entry.ranked,
-            subjectStatus: entry.subjectStatus,
-          },
-        });
+        setRendered({ documentId, view: starterView(entry) });
       };
       const scheduleFlush = () => {
         if (flushQueued) return;
@@ -240,6 +241,10 @@ export function useAskStarterThumbnails({
     setMoreMoodsOpen(open);
   }, []);
 
-  const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : null;
+  // The same conditions the render effect starts a batch under: otherwise the grid would hold unlabelled tiles for a
+  // ranking that is not coming.
+  const rendering = active && startersVisible && !drafting && documentId !== null && modelKey !== null
+    && Boolean(session?.renderStarterThumbnails);
+  const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : rendering ? PENDING_VIEW : null;
   return { starterThumbnails, onMoreMoodsOpenChange };
 }
