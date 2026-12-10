@@ -759,7 +759,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'execution-time-limit': 'This photo took too long to process.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
-  'person-or-animal': 'A person or animal was found. Choose a photo of a product.',
+  'person-or-animal': 'This may show a person or animal.',
   'contradicts-classical-mask': 'The whole product couldn’t be found.',
   'incomplete-pair': 'Part of the product may be missing from this cutout.',
   'subject-prompt-not-found': 'The product could not be found.',
@@ -960,8 +960,8 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
   },
   'person-or-animal': {
-    title: 'Person or animal in the photo',
-    fix: 'Select in the project to set lifestyle photos aside, or open in the editor.',
+    title: 'May show a person or animal',
+    fix: 'On a plain background, click the product to keep it. Otherwise select in the project to set lifestyle photos aside, or open in the editor.',
   },
   'logo-overlap': {
     title: 'The product would overlap the logo',

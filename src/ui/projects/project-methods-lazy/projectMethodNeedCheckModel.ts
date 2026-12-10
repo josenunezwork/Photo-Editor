@@ -16,7 +16,8 @@ import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
-import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { isMethodPersonFlagFailure, isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { photoMeasurementSourceKey, reusablePhotoMeasurements } from '@/lib/library/photoMeasurementCache';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -241,7 +242,7 @@ export function formatNeedCheckCsv(
       lines.push([
         filename, reason, size && size.width > 0 ? String(size.width) : '',
         size && size.height > 0 ? String(size.height) : '',
-        terminal && canRetryNeedCheckCutout(row) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
+        terminal && canRetryNeedCheckCutout(row, needCheckPlainBackground(photo)) ? PROJECT_METHOD_REVIEW_COPY.pointCutout : group.fix,
       ].map(cell => /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join(','));
     }
   }
@@ -302,11 +303,28 @@ const OUTLINE_UNCERTAIN_TOKENS = new Set([
   'admitted-matte-required',
 ]);
 
-export function canRetryNeedCheckCutout(row: ProjectMethodResultRow): boolean {
+/**
+ * Whether the person can retry the cutout by clicking the product. A person-or-pet flag is offered only on a plain
+ * backdrop, where a click can pick the product as Ask's "Choose the Product" does; on a busy or unmeasured photo it
+ * stays a lifestyle photo to set aside. `plainBackground` is the photo's saved measurement (`needCheckPlainBackground`).
+ */
+export function canRetryNeedCheckCutout(row: ProjectMethodResultRow, plainBackground = false): boolean {
   const failure = row.failure;
   return row.state === 'needs-check' && !row.missing && !row.peerBusy && failure !== undefined
     && !failure.failedCapability && !failure.capabilityVerdicts?.some(verdict => !verdict.pass)
-    && isMethodPointCutoutFailure(failure.failures);
+    && isMethodPointCutoutFailure(failure.failures)
+    && (!isMethodPersonFlagFailure(failure.failures) || (plainBackground && failure.subjectRoute !== 'busy-scene'));
+}
+
+/**
+ * Whether the photo's saved measurement found a plain backdrop. Linked files can change outside the editor, so only a
+ * snapshot whose measurement still matches it counts (the rule the Looks screen reads, `cachedProjectLookMeasurements`).
+ */
+export function needCheckPlainBackground(ref: LibraryDocumentRef | undefined): boolean {
+  if (!ref || ref.source.kind !== 'snapshot') return false;
+  const key = photoMeasurementSourceKey(ref);
+  return reusablePhotoMeasurements(ref.photoMeasurements, key, key)
+    && ref.photoMeasurements.evidence.subject?.method === 'plain-background';
 }
 
 const NO_PRODUCT_TOKENS = new Set([
