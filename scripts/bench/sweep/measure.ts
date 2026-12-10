@@ -4,9 +4,12 @@
 // fresh call, a repeat call with equal bytes in a different array (the remembered answer, when there is one), and a
 // full byte comparison of the raster: median of 9 after 3 warm-ups. Prints one table; numbers go to .tmp/bench/sweep/.
 // Usage: npx vite-node scripts/bench/sweep/measure.ts [--label main]. A label that already has a record is refused
-// before any timing (and the write itself is create-only), so an earlier measurement is never replaced.
-import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+// before any timing, so an earlier measurement is never replaced. The record is written to a scratch file and then
+// linked into place (create-only and atomic), so a crash never leaves a cut-short record under the label. A target
+// that is empty or a cut-short JSON object (left by an older interrupted run) is not a record: it is renamed aside to
+// <label>.json.interrupted-<time>, never deleted, and the run goes on.
+import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { link, mkdir, unlink, writeFile } from 'node:fs/promises';
 import { arch, cpus, platform } from 'node:os';
 import { resolve } from 'node:path';
 import * as cutout from '@/lib/marketplace/plainBackgroundCutout';
@@ -28,7 +31,19 @@ function arg(name: string, fallback: string): string {
 const label = arg('label', 'run');
 if (/hold-?out|held-?out/i.test(label)) throw new Error('Refusing a held-out label.');
 const outFile = resolve(outDir, `${label}.json`);
-if (existsSync(outFile)) throw new Error(`${outFile} already holds a record; pass a new --label or move that file first.`);
+function interruptedLeftover(text: string): boolean {
+  if (text.trim() === '') return true;
+  if (!text.trimStart().startsWith('{')) return false;
+  try { JSON.parse(text); return false; } catch { return true; }
+}
+if (existsSync(outFile)) {
+  if (!interruptedLeftover(readFileSync(outFile, 'utf8'))) {
+    throw new Error(`${outFile} already holds a record; pass a new --label or move that file first.`);
+  }
+  const aside = `${outFile}.interrupted-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  renameSync(outFile, aside);
+  console.warn(`${outFile} was left by an interrupted write; kept it as ${aside}.`);
+}
 
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -105,4 +120,10 @@ for (const r of rows) {
 }
 console.log(lines.join('\n'));
 await mkdir(outDir, { recursive: true });
-await writeFile(outFile, `${JSON.stringify({ label, machine, memory: Boolean(reset), warmups: WARMUPS, samples: SAMPLES, rows }, null, 2)}\n`, { flag: 'wx' });
+const scratch = `${outFile}.writing-${process.pid}`;
+await writeFile(scratch, `${JSON.stringify({ label, machine, memory: Boolean(reset), warmups: WARMUPS, samples: SAMPLES, rows }, null, 2)}\n`, { flag: 'wx' });
+try {
+  await link(scratch, outFile); // fails with EEXIST if a record appeared meanwhile; never replaces one
+} finally {
+  await unlink(scratch); // the scratch name only; the record (if linked) keeps its own name
+}
