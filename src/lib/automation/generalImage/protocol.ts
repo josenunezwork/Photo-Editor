@@ -983,7 +983,8 @@ export function parseGeneralImageServiceResult(value: unknown): GeneralImageServ
 export type GeneralImageServiceStreamEvent =
   | Readonly<{ kind: 'dispatched'; dispatch: GeneralImageImageEditDispatch }>
   | Readonly<{ kind: 'partial'; partial: GeneralImagePartialPreview }>
-  | Readonly<{ kind: 'result'; result: unknown }>
+  /** `rasters`: worker-cached raster ids announced in-band (a stream's headers are sent before the result exists). */
+  | Readonly<{ kind: 'result'; result: unknown; rasters?: readonly string[] }>
   | Readonly<{ kind: 'error'; status: number; body: unknown }>;
 export function parseGeneralImagePartialPreview(value: unknown, expected?: Readonly<{ width: number; height: number }>): GeneralImagePartialPreview | null {
   const v = readExactDataRecord(value, { required: ['index', 'total', 'pixels'] });
@@ -1033,8 +1034,12 @@ export function parseGeneralImageServiceStreamEvent(value: unknown, expected?: R
     return partial ? { kind: 'partial', partial } : null;
   }
   if (value.kind === 'result') {
-    const v = readExactDataRecord(value, { required: ['kind', 'result'] });
-    return v ? { kind: 'result', result: v.result } : null;
+    const v = readExactDataRecord(value, { required: ['kind', 'result'], optional: ['rasters'] });
+    if (!v) return null;
+    if (v.rasters === undefined) return { kind: 'result', result: v.result };
+    const rasters = Array.isArray(v.rasters) && v.rasters.length >= 1 && v.rasters.length <= 4
+      && v.rasters.every(raster => typeof raster === 'string' && /^[a-f0-9]{64}$/.test(raster)) ? Object.freeze([...v.rasters as string[]]) : null;
+    return rasters ? { kind: 'result', result: v.result, rasters } : null;
   }
   if (value.kind === 'error') {
     const v = readExactDataRecord(value, { required: ['kind', 'status', 'body'] });

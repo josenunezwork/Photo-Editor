@@ -26,7 +26,7 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINI
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
-import { reportImageDispatchSize } from './imageDispatchSize';
+import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -1444,6 +1444,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       try { await archivePaidProviderInputs(body); }
       catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+      reportImageUploadStarting();
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();

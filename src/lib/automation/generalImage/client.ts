@@ -129,7 +129,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
     }
     return [...knownRasters.keys()];
   };
-  const rememberRasters = (response: Response, ids: readonly string[] = []) => {
+  const rememberRasters = (response: Response, ids: readonly string[] = [], streamAnnounced: readonly string[] = []) => {
     const now = Date.now();
     for (const [id, at] of knownRasters) {
       if (now - at > IMAGE_PACKET_CACHE_TTL_MS) knownRasters.delete(id);
@@ -141,7 +141,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         knownRasters.set(trimmed, now);
       }
     }
-    const announced = response.headers.get(IMAGE_PACKET_RASTERS_HEADER)?.split(',') ?? [];
+    const announced = [...(response.headers.get(IMAGE_PACKET_RASTERS_HEADER)?.split(',') ?? []), ...streamAnnounced];
     for (const id of announced) {
       const trimmed = id.trim();
       if (/^[a-f0-9]{64}$/.test(trimmed)) {
@@ -418,7 +418,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         throwResponseError(path, response.status, value);
       }
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false; let dispatchSeen = false;
+      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false; let dispatchSeen = false; let resultRasters: readonly string[] = [];
       const consumeLine = (rawLine: string) => {
         const line = rawLine.trim();
         if (!line) return;
@@ -445,6 +445,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (hasResult) throw new Error('The image worker returned an invalid response.');
         hasResult = true;
         finalResult = event.result;
+        resultRasters = event.rasters ?? [];
       };
       try {
         for (;;) {
@@ -466,7 +467,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         if (buffer.trim()) consumeLine(buffer);
       } finally { await reader.cancel().catch(() => undefined); }
       if (!hasResult) throw new Error('The image worker returned an invalid response.');
-      rememberRasters(response, packet?.ids);
+      rememberRasters(response, packet?.ids, resultRasters);
       return finalResult;
     }
   }

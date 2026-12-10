@@ -39,4 +39,12 @@ describe('image edit dispatch fact', () => {
     expect(parseGeneralImageServiceStreamEvent({ kind: 'error', status: 422, body: null })).toEqual({ kind: 'error', status: 422, body: null });
     expect(parseGeneralImageServiceStreamEvent({ kind: 'dispatch', ...area }, source)).toBeNull();
   });
+
+  it('reads the in-band raster cache id on a result line and refuses a malformed one', () => {
+    const digest = 'a'.repeat(64);
+    expect(parseGeneralImageServiceStreamEvent({ kind: 'result', result: 1, rasters: [digest] })).toEqual({ kind: 'result', result: 1, rasters: [digest] });
+    for (const rasters of [[], ['A'.repeat(64)], ['a'.repeat(63)], [1], digest, Array(5).fill(digest)]) {
+      expect(parseGeneralImageServiceStreamEvent({ kind: 'result', result: 1, rasters })).toBeNull();
+    }
+  });
 });

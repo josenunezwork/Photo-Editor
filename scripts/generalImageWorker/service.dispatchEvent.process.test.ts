@@ -12,7 +12,8 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
-import { reportImageDispatchSize } from './imageDispatchSize';
+import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
+import { ImageServiceFailure } from './imageServiceFailure';
 import { PARTIAL_STREAM_CAP, PARTIAL_STREAM_GOAL, partialStreamFixture } from './partialStreamFixture';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 
@@ -203,7 +204,7 @@ describe('worker service /v1/image-edit dispatched event', () => {
     }
   });
 
-  it('writes the marked-area rectangle first on the wire, and nothing to a page that did not ask', async () => {
+  it('writes the marked-area rectangle first on the wire only once the upload starts, and nothing to a page that did not ask or a framed edit', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const port = await freePort();
     const bodies: Promise<string>[] = [];
@@ -221,17 +222,23 @@ describe('worker service /v1/image-edit dispatched event', () => {
         model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall,
         usage: { inputTokens: 10, outputTokens: 2, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
     });
-    // A stand-in adapter that does what both real adapters do before their upload: report the canvas, record the crop.
+    // A stand-in adapter that does what both real adapters do before their upload: report the canvas, record the crop,
+    // then start the upload. `failAfterRecord` throws not-sent between the record and the upload, as Gemini's archive can.
+    let failAfterRecord = false;
     const backend: GeneralImageWorkerBackend = {
       status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine',
         providerReady: true, modelRouting: policy, imageService: descriptor }),
       propose: async request => turn(request),
-      imageEdit: async (_request, signal, onPartial) => {
+      imageEdit: async (request, signal, onPartial) => {
+        // A one-row raster of the sent width (2 on the photo grid, 4 for the scaled frame).
+        const row = (rgba: number[]) => pixels(Array.from({ length: request.source.width }, (_, x) => x === 0 ? rgba : [40, 50, 60, 255]).flat());
         reportImageDispatchSize(64, 64);
         await recordImageEscalation({ recipient: IMAGE_ESCALATION_RECIPIENTS.openai, model: descriptor.model,
           executionRevision: descriptor.executionRevision, requestBytes: 1_000, crop: { x: 1, y: 0, width: 1, height: 1 }, quotedMicros: 250_000 }, signal);
-        onPartial?.({ index: 0, total: 1, pixels: pixels([200, 30, 30, 255, 210, 220, 230, 255]) });
-        return { pixels: pixels([250, 20, 20, 255, 40, 50, 60, 255]), summary: 'Edited image', measurements: {}, chargedMicros: 250_000, costStatus: 'upper-bound' };
+        if (failAfterRecord) throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.');
+        reportImageUploadStarting();
+        onPartial?.({ index: 0, total: 1, pixels: row([200, 30, 30, 255]) });
+        return { pixels: row([250, 20, 20, 255]), summary: 'Edited image', measurements: {}, chargedMicros: 250_000, costStatus: 'upper-bound' };
       },
     };
     service = createGeneralImageWorkerService({ backend, runner: { available: async () => true, experiment: vi.fn(), cancel: async () => undefined }, origin, token, port });
@@ -242,7 +249,7 @@ describe('worker service /v1/image-edit dispatched event', () => {
       routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1_000, planAllowed: true, goal: 'Add red balloon',
       assets: [source, mask].map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
       journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 4, remainingInspections: 2,
-      observations: [], userDirections: [], imageServicesAllowed: true, imageService: descriptor, maxImageCostMicros: 1_000_000,
+      observations: [], userDirections: [], imageServicesAllowed: true, imageService: descriptor, maxImageCostMicros: 2_000_000,
       requirements: [{ id: 'req-1', text: 'Add red balloon', status: 'open' }], step: 1,
     };
     await client.propose(turnRequest, new AbortController().signal);
@@ -256,8 +263,28 @@ describe('worker service /v1/image-edit dispatched event', () => {
     expect(dispatches).toEqual([{ rect: { x: 1, y: 0, width: 1, height: 1 }, sentWidth: 64, sentHeight: 64, provider: 'openai', scope: 'area' }]);
 
     await client.imageEdit(edit, new AbortController().signal, () => order.push('partial-only'));
-    const [withListener, withoutListener] = await Promise.all(bodies);
-    expect(withListener!.split('\n').filter(Boolean).map(line => (JSON.parse(line) as { kind: string }).kind)).toEqual(['dispatched', 'partial', 'result']);
-    expect(withoutListener!.split('\n').filter(Boolean).map(line => (JSON.parse(line) as { kind: string }).kind)).toEqual(['partial', 'result']);
+    // A scaled frame sends a raster in frame coordinates, so it gets no rectangle and no 'whole-photo' claim.
+    const framedDispatches: GeneralImageImageEditDispatch[] = [];
+    await client.propose({ ...turnRequest, taskId: 'task-framed' }, new AbortController().signal);
+    await client.imageEdit({ ...edit, taskId: 'task-framed', mask: { ...mask, ...pixels([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]) }, framedInput: {
+      transform: { source: { width: 2, height: 1 }, output: { width: 4, height: 1 }, centerX: 1, centerY: 0.5, scale: 2, rotation: 0 },
+      padding: null, expandsCanvas: false, permission: { ...mask, ...pixels([255, 255, 255, 255, 255, 255, 255, 255]) },
+    } }, new AbortController().signal, () => undefined, dispatch => framedDispatches.push(dispatch));
+    expect(framedDispatches).toEqual([]);
+    // Recorded but never uploaded: no line claims an upload that did not happen.
+    failAfterRecord = true;
+    const unsentDispatches: GeneralImageImageEditDispatch[] = [];
+    await expect(client.imageEdit(edit, new AbortController().signal, () => undefined, dispatch => unsentDispatches.push(dispatch))).rejects.toThrow();
+    expect(unsentDispatches).toEqual([]);
+
+    const lines = (text: string) => text.split('\n').filter(Boolean).map(line => JSON.parse(line) as { kind: string; rasters?: string[] });
+    const [withListener, withoutListener, framed] = await Promise.all(bodies);
+    expect(lines(withListener!).map(line => line.kind)).toEqual(['dispatched', 'partial', 'result']);
+    expect(lines(withoutListener!).map(line => line.kind)).toEqual(['partial', 'result']);
+    expect(lines(framed!).map(line => line.kind)).toEqual(['partial', 'result']);
+    // Stream headers are sent before the result exists, so the result line announces the cached raster in-band,
+    // and only to a page that asked for the dispatch fact (an older page's result parser is closed).
+    expect(lines(withListener!).at(-1)!.rasters).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);
+    expect(lines(withoutListener!).at(-1)!.rasters).toBeUndefined();
   });
 });

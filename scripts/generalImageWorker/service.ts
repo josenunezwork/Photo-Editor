@@ -1560,9 +1560,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
-    if (!digest) return;
+    if (!digest) return null;
     imageCache.set(digest, pixels.rgbaBase64);
     if (!response.headersSent) response.setHeader(IMAGE_PACKET_RASTERS_HEADER, digest);
+    return digest;
   };
 
   const server = createServer((request, response) => {
@@ -2988,12 +2989,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         response.write(JSON.stringify(line) + '\n');
       };
       let spendReceipt: GeneralImageImageReceipt | null = null;
-      const sendImageOutcome = (statusCode: number, body: unknown): void => {
+      const sendImageOutcome = (statusCode: number, body: unknown, rasters?: readonly string[]): void => {
         if (statusCode !== 200 && spendReceipt) body = { kind: 'invalid', dispatch: 'sent', ...(isRecord(body) ? body : {}), code: 'image-service-failed', receipt: spendReceipt };
 
         if (!ndjsonStarted) { send(response, statusCode, body, origin); return; }
         if (response.destroyed || response.writableEnded) return;
-        writeNdjson(statusCode === 200 ? { kind: 'result', result: body } : { kind: 'error', status: statusCode, body });
+        writeNdjson(statusCode === 200 ? { kind: 'result', result: body, ...(rasters?.length ? { rasters } : {}) } : { kind: 'error', status: statusCode, body });
         response.end();
       };
       const emitPartial: GeneralImagePartialPreviewListener | undefined = acceptsNdjson ? (rawPartial) => {
@@ -3005,13 +3006,20 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         nextPartialIndex = partial.index + 1;
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: blendRepair(masked.pixels) });
       } : undefined;
-      // One display-only 'dispatched' line per call, for a page that asked for it: written once the disclosure is
-      // recorded and the upload is about to start, under the same grant fence as a partial. Nothing sent changes.
-      const acceptsDispatch = acceptsNdjson && /application\/x-ndjson;\s*events=dispatched/.test(String(request.headers.accept));
+      // One display-only 'dispatched' line per call, for a page that asked for it: written when the adapter starts its
+      // upload (after its disclosure record and every not-sent check), under the same grant fence as a partial.
+      // Nothing sent changes. A non-identity frame (rotate, scale, expanded canvas) sends a warped raster in frame
+      // coordinates, not a rectangle of the photo, so it gets no line rather than an untrue rectangle or a false
+      // 'whole-photo'. An identity frame (every marked-area edit) is on the photo grid and keeps its line.
+      // Cost accepted on purpose: the line starts the stream, so a non-streaming provider's result now arrives as a
+      // base64 'result' line instead of a binary packet. It carries the raster cache id the packet header would have.
+      const acceptsDispatch = acceptsNdjson && (!parsed.framedInput || isIdentityGeneralImageFrameTransform(parsed.framedInput.transform)) && /application\/x-ndjson;\s*events=dispatched/.test(String(request.headers.accept));
       let sentSize: ImageDispatchSize | null = null;
+      let recordedCrop: Readonly<{ x: number; y: number; width: number; height: number }> | null = null;
       let dispatchWritten = false;
-      const emitDispatched = (crop: Readonly<{ x: number; y: number; width: number; height: number }>): void => {
-        if (!acceptsDispatch || dispatchWritten || ndjsonStarted || !sentSize) return;
+      const emitDispatched = (): void => {
+        const crop = recordedCrop;
+        if (!acceptsDispatch || dispatchWritten || ndjsonStarted || !sentSize || !crop) return;
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
         const whole = crop.x === 0 && crop.y === 0 && crop.width === outbound.source.width && crop.height === outbound.source.height;
         const fact = parseGeneralImageImageEditDispatch({
@@ -3044,7 +3052,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withImageDispatchSize(size => { sentSize = size; }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+            return withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
               const recorded = current() && await reservationLedger.recordImageEscalation({
                 ...body,
                 reservationId,
@@ -3055,7 +3063,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
                   approvedReferences: approvedReferencesOf(outbound).length,
                 },
               }, signal) && current();
-              if (recorded) emitDispatched(body.crop);
+              if (recorded) recordedCrop = body.crop;
               return recorded;
             }, () => timeImageWorkerPhase('image-service', () => referenceCall
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
@@ -3255,11 +3263,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
         }
         if (!child) grant.successfulImageCalls += 1;
-        cacheOutput(finalResult.pixels, response);
+        const outputDigest = cacheOutput(finalResult.pixels, response);
         if (!ndjsonStarted) {
           await sendPacketOrJson(request, response, 200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, origin);
         } else {
-          sendImageOutcome(200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) });
+          // Headers are already sent, so a page that asked for the dispatch fact learns the cached raster id in-band.
+          sendImageOutcome(200, { ...finalResult, ...(receipt ? { method: receipt } : {}), ...(workingOutput?{workingOutput}:{}) }, acceptsDispatch && outputDigest ? [outputDigest] : undefined);
         }
       } catch (error) {
         if (child) child.finish();
