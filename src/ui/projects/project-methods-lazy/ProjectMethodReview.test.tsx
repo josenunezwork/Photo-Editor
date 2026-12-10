@@ -1238,11 +1238,20 @@ it('keeps Review reachable from Projects when the run paused before its first re
   const job = await capacityJob([]);
   const paused = { ...job, status: 'paused', lease: null, outcome: null } as const;
   const ledger = [0, 1, 2].map(ordinal => item(ordinal, 'pending', { startedAt: null, endedAt: null }));
-  expect(projectMethodWaiting(paused, ledger as AutomationJobItem[], undefined, project)).toEqual({
+  // Paused waits on the person, so Projects shows it as stopped (Resume or Review), and that destination opens Review.
+  const waiting = projectMethodWaiting(paused, ledger as AutomationJobItem[], undefined, project);
+  expect(waiting).toEqual({
     label: CONTROL_COPY.paused,
-    destination: { kind: 'review', jobId: 'job', section: 'progress' },
+    destination: { kind: 'review', jobId: 'job', section: 'stopped' },
+    compactLabel: PROJECT_CARD_COPY.pausedCompact,
+    resumable: true,
     leftToProcess: 3,
   });
+  items.value = ledger;
+  useAutomationJobsStore.setState({ jobs: [paused] });
+  renderReview({ initialSection: waiting!.destination.kind === 'review' ? waiting!.destination.section : undefined });
+  expect(await screen.findByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
+  expect(screen.getByText(CONTROL_COPY.pausedProgress(0, 3, 3))).toBeTruthy();
 });
 
 it('reopens a paused run with waiting photos, no new-run actions, and Keep still available', async () => {
