@@ -23,7 +23,10 @@ import { PlannerExecutableProfileError } from './claudeCliProcess';
 import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
+  AGY_REFUSED_BEFORE_ANY_TURN,
   admitAgyStream,
+  agyRefusalCause,
+  classifyAgyFailureText,
   projectAgyRequest,
   type AgyCliProjectedRequest,
   type AgyCliStreamDiagnostic,
@@ -330,6 +333,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let invalidProposalRetries = 0;
       let inactivityRetries = 0;
       let protocolErrorRetries = 0;
+      const firstDispatch = () => invalidJsonRetries + invalidProposalRetries + inactivityRetries + protocolErrorRetries === 0;
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
@@ -401,20 +405,23 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               reported = AGY_CLI_USAGE_LIMIT;
               options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
             }
-            const refusalCause = result.notSignedIn
-              ? 'provider-auth'
-              : result.quotaExhausted
-                ? 'provider-quota'
-                : result.usageLimited
-                  ? 'provider-rate-limited'
-                  : processReceipt.failure === 'deadline'
-                    ? 'turn-deadline'
-                    : null;
+            // A deadline or inactivity stop is named as such: its diagnostics include the warm server's shared stderr
+            // tail, which may hold an earlier or sibling turn's limit line.
+            const timedOut = processReceipt.failure === 'deadline' || processReceipt.failure === 'inactivity';
+            const refusalCause = processReceipt.failure === 'deadline' ? 'turn-deadline' : timedOut ? null : agyRefusalCause(result);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
             if (stateKind) providerState = { kind: stateKind, since: Date.now() };
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
             const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
-            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, detail, refusalCause);
+            // Decided from THIS turn's own prompt response (never the shared server diagnostics): a sibling failed by another
+            // turn's error, or a turn whose reply had started, keeps its hold.
+            // The cause behind that mark is read from this turn's own prompt error alone; an error that names no quota,
+            // rate limit or sign-in (an internal error after a silent run) is an unknown failure and keeps its hold.
+            const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
+              ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
+              : null;
+            const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && ownCause !== null;
+            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause);
           }
           stage = 'admission';
           const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
@@ -452,7 +459,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               ]);
               continue;
             }
-            throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause);
+            // An AGY_ERROR notice on the first and only dispatch, with no usage: agy refused before any model turn ran.
+            const noTurnRan = firstDispatch() && error.refusalCause !== null && usage === null;
+            throw new GeneralImageModelTurnError(error.reason, receipt, noTurnRan ? `${error.detail ?? ''}${AGY_REFUSED_BEFORE_ANY_TURN}` : error.detail, error.refusalCause);
           }
           if (usage === null) {
             throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
