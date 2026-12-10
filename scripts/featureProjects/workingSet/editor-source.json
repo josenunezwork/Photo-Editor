@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "326d4190e4ffa3de5a6d75581ce4b261c759cf3c",
-  "editorRevision": "326d4190e4ffa3de5a6d75581ce4b261c759cf3c",
+  "qualifiedBase": "69229fe6582a513f85373ad65c2b21f0b35660ec",
+  "editorRevision": "69229fe6582a513f85373ad65c2b21f0b35660ec",
   "files": [
     {
       "path": "index.html",
@@ -11261,8 +11261,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "61bbf42fa8004fd60b7c92df392773bb27f22e4f2e4cd544062e552f745aef54",
-      "bytes": 25630
+      "sha256": "9e7d862e8d5428db2b1fa4fe364ee2fa5c80b429c246c2188c1de24fbc0ae4c3",
+      "bytes": 26582
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -11541,8 +11541,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askReferenceAttachmentState.ts",
-      "sha256": "02aeb9f11fe815893a905fbfbc0462700834f2063d52137a6f757d13efc1e7af",
-      "bytes": 7744
+      "sha256": "b818af8465dcab23d82d61f3564a7c4947985ab1b13e206bad281287d407c089",
+      "bytes": 9703
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRequestParts.ts",
