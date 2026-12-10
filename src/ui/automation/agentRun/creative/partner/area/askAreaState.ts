@@ -40,7 +40,11 @@ export interface AskAreaSnapshot extends ActiveAskArea {
 }
 
 interface InternalAskAreaState {
-  readonly entry: (AskMarkedAreaBinding & { readonly featheredMask: Float32Array }) | null;
+  /**
+   * `sizeCleared` marks a record kept only so Ask can say the photo changed size: a Keep changed the photo's size, so
+   * the mask is dead on the new pixels and must not draw, send, or come back on a later same-size photo.
+   */
+  readonly entry: (AskMarkedAreaBinding & { readonly featheredMask: Float32Array; readonly sizeCleared?: true }) | null;
   readonly ignoredSelection: Selection | null;
   readonly toolMode: AskAreaToolMode;
   readonly finding: boolean;
@@ -156,8 +160,9 @@ export function clearAskMarkedArea(
 
 /**
  * After a Keep, moves an Ask-marked area from the photo it was marked on to the kept photo, so the next request
- * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`, or the
- * Keep changed the photo's size, because the mask no longer lines up with the pixels.
+ * still means this area. The area is dropped (as `clearAskMarkedArea` would) when it was not on `before`. When the
+ * Keep changed only the photo's size the mask no longer lines up with the pixels: it stops resolving, and the record
+ * stays (flagged) so `askAreaClearedBySize` can explain it, until a new mark, another clear or an Undo of the Keep.
  */
 export function rebindAskMarkedAreaAfterKeep(
   before: Pick<Document, 'id' | 'revision'> | null,
@@ -171,15 +176,15 @@ export function rebindAskMarkedAreaAfterKeep(
     || entry.documentId !== before.id
     || entry.revision !== before.revision
     || kept.id !== entry.documentId
-    || kept.width !== entry.width
-    || kept.height !== entry.height
   ) {
     clearAskMarkedArea();
     return;
   }
+  const sameSize = kept.width === entry.width && kept.height === entry.height;
   state = {
     ...state,
-    entry: { ...entry, revision: kept.revision },
+    // A size-only mismatch keeps the record so the composer can say why the mark went; it never resolves as an area.
+    entry: sameSize ? { ...entry, revision: kept.revision } : { ...entry, sizeCleared: true },
     toolMode: 'idle',
     finding: false,
     pendingRequest: null,
@@ -206,8 +211,9 @@ export function rebindAskMarkedAreaAfterUndo(
   ) {
     return false;
   }
-  if (entry.revision !== restored.revision) {
-    state = { ...state, entry: { ...entry, revision: restored.revision } };
+  if (entry.revision !== restored.revision || entry.sizeCleared) {
+    const { sizeCleared: _cleared, ...live } = entry;
+    state = { ...state, entry: { ...live, revision: restored.revision } };
     emit();
   }
   return true;
@@ -508,6 +514,7 @@ export function resolveActiveAskArea(
   const entry = rawState.entry;
   if (
     entry !== null
+    && entry.sizeCleared !== true
     && entry.documentId === document.id
     && entry.width === document.width
     && entry.height === document.height
