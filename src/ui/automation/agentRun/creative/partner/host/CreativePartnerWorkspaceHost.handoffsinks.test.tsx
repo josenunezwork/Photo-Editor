@@ -19,7 +19,6 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { ENGINE_FAIL_FAST_COPY, engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
-import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from '@/ui/automation/agentRun/generalImage/generalImageSendCardCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
