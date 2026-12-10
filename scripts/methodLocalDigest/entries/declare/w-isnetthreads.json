@@ -1,0 +1,6 @@
+{
+  "lane": "w-isnetthreads",
+  "files": ["scripts/marketplaceBatch/liteRtNode.ts", "scripts/marketplaceBatch/localObjectModel.ts"],
+  "kind": "equivalent",
+  "reason": "The object model runs on LiteRT's threaded WASM build (numThreads from cores/4, at most 4; single-thread build as fallback) and the person model compiles on first use. Model outputs are bit-identical: localObjectModel.threads.test.ts hashes the IS-Net and person model outputs on 20 seeded inputs on the single-thread build (main's runtime) and at 1 and 4 threads, and all 40 hashes match; method run outputs on 4 synthetic 2000x2000 photos are byte-identical to main."
+}

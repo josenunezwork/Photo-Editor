@@ -3,22 +3,18 @@
 // The only network request is the first download of the model itself, which carries no photograph and no account.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { LOCAL_SEGMENTATION_MODEL, createLocalSegmentationSelectionCandidate, preprocessRgba8ForLocalSegmentation, readLocalSegmentationSelectionCandidateAlpha8 } from '@/lib/automation/spatial/localSegmentation';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability } from '@/lib/segmentation/salientObjectModel';
-import { loadLiteRtInNode, type LiteRtNodeCompiledModel, type LiteRtNodeModule } from './liteRtNode';
+import { liteRtNodeThreads, loadLiteRtInNode, localModelCacheDirectory, type LiteRtNodeCompiledModel, type LiteRtNodeModule } from './liteRtNode';
+
+export { localModelCacheDirectory };
 
 export class LocalObjectModelCorruptError extends Error {
   constructor(message = 'The local object segmentation model failed its integrity check.') { super(message); this.name = 'LocalObjectModelCorruptError'; }
-}
-
-/** `GIMPSHOP_MODEL_CACHE` moves the cache; otherwise it sits beside other per-user caches. */
-export function localModelCacheDirectory(env: NodeJS.ProcessEnv = process.env): string {
-  return env.GIMPSHOP_MODEL_CACHE ? resolve(env.GIMPSHOP_MODEL_CACHE) : join(homedir(), '.cache', 'gimpshop', 'models');
 }
 
 function digestOf(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex'); }
@@ -74,30 +70,34 @@ async function runOnce(module: LiteRtNodeModule, model: LiteRtNodeCompiledModel,
 }
 
 /**
- * Object and person models for one command-line run. Both load on first use, so a batch whose photos all pass the
- * classical routes never downloads or compiles anything. Calls run one at a time on the shared runtime.
+ * Object and person models for one command-line run. Each loads on first use, so a batch whose photos all pass the
+ * classical routes never downloads or compiles anything, and a batch that only needs the object model never
+ * compiles the person model. The object model runs on the runtime's threads (`liteRtNodeThreadCount`); the person
+ * model, as before, on one. Calls run one at a time on the shared runtime.
  */
 export function openLocalObjectModel(options: EnsureModelOptions = {}): LocalObjectModelPorts & { close(): void } {
-  let state: Promise<{ module: LiteRtNodeModule; object: LiteRtNodeCompiledModel; person: LiteRtNodeCompiledModel }> | null = null;
+  type Compiled = { module: LiteRtNodeModule; model: LiteRtNodeCompiledModel };
+  let object = null as Promise<Compiled> | null;
+  let person = null as Promise<Compiled> | null;
   let queue: Promise<unknown> = Promise.resolve();
-  const ready = () => (state ??= (async () => {
+  // The model bytes are copied into the runtime's memory by the compile; nothing here keeps the JS copy alive.
+  const compile = (bytes: () => Promise<Uint8Array>, threads: () => number) => async (): Promise<Compiled> => {
     const module = await loadLiteRtInNode();
-    const [objectBytes, personBytes] = await Promise.all([ensureSalientObjectModel(options), readPersonModel()]);
-    const object = await module.loadAndCompile(objectBytes, { accelerator: 'wasm' });
-    const person = await module.loadAndCompile(personBytes, { accelerator: 'wasm' });
-    return { module, object, person };
-  })().catch((error: unknown) => { state = null; throw error; }));
+    return { module, model: await module.loadAndCompile(await bytes(), { accelerator: 'wasm', cpuOptions: { numThreads: threads() } }) };
+  };
+  const objectReady = () => (object ??= compile(() => ensureSalientObjectModel(options), liteRtNodeThreads)().catch((error: unknown) => { object = null; throw error; }));
+  const personReady = () => (person ??= compile(readPersonModel, () => 1)().catch((error: unknown) => { person = null; throw error; }));
   const serial = <T>(work: () => Promise<T>): Promise<T> => { const next = queue.then(work, work); queue = next.catch(() => undefined); return next; };
   return {
     segmentObject: source => serial(async () => {
-      const { module, object } = await ready();
+      const { module, model } = await objectReady();
       const size = SALIENT_OBJECT_MODEL.size;
-      return salientObjectProbability(await runOnce(module, object, preprocessForSalientObject(source.rgba, source.width, source.height), [1, 3, size, size]));
+      return salientObjectProbability(await runOnce(module, model, preprocessForSalientObject(source.rgba, source.width, source.height), [1, 3, size, size]));
     }),
     segmentPeople: working => serial(async () => {
-      const { module, person } = await ready();
+      const { module, model } = await personReady();
       const { input, preprocess } = preprocessRgba8ForLocalSegmentation(working.rgba, working.width, working.height);
-      const logits = await runOnce(module, person, input, [1, 256, 256, 3]);
+      const logits = await runOnce(module, model, input, [1, 256, 256, 3]);
       const binding = { source: working, document: working, documentId: 'command-line', revision: 0, generation: 0, sourceDigest: await sha256Bytes(working.rgba), width: working.width, height: working.height };
       try {
         const candidate = await createLocalSegmentationSelectionCandidate({ binding, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess, logits, rgba: working.rgba });
@@ -109,8 +109,8 @@ export function openLocalObjectModel(options: EnsureModelOptions = {}): LocalObj
       }
     }),
     close: () => {
-      const pending = state; state = null;
-      void pending?.then(({ object, person }) => { object.delete(); person.delete(); }, () => undefined);
+      const pending = [object, person]; object = null; person = null;
+      for (const compiled of pending) void compiled?.then(({ model }) => model.delete(), () => undefined);
     },
   };
 }
