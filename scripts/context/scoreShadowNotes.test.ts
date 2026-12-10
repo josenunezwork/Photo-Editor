@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -55,6 +55,19 @@ describe('scoreShadowNotes script', () => {
     writeFileSync(input, original);
     const lines: string[] = [];
     expect(run([input, '--json', input], l => lines.push(l))).toBe(2);
+    expect(readFileSync(input, 'utf8')).toBe(original);
+    expect(lines.join('\n')).toMatch(/overwrite/i);
+  });
+
+  it('refuses to overwrite the source dump when --json is a hard link to it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shadow-hardlink-'));
+    const input = join(dir, 'd.json');
+    const alias = join(dir, 'o.json');
+    const original = JSON.stringify(dump());
+    writeFileSync(input, original);
+    linkSync(input, alias);
+    const lines: string[] = [];
+    expect(run([input, '--json', alias], l => lines.push(l))).toBe(2);
     expect(readFileSync(input, 'utf8')).toBe(original);
     expect(lines.join('\n')).toMatch(/overwrite/i);
   });

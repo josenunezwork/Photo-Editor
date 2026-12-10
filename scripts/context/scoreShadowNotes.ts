@@ -3,7 +3,7 @@
  * (key -> value). Reads only the notes and group-decision keys; prints counts only, never stored values.
  * Usage: vite-node scripts/context/scoreShadowNotes.ts <dump.json> [--json <out.json>]
  */
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { readContextNotes } from '@/lib/automation/project/context/contextNotesStore';
 import { scoreShadowNotes, type ScoredDecisionInput, type ScoredNoteInput, type ShadowScore } from '@/lib/automation/project/context/shadowNoteScore';
@@ -101,7 +101,8 @@ export function run(argv: readonly string[], out: (line: string) => void = conso
   } catch (e) { out((e as Error).message); return 2; }
   if (jsonPath) {
     const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
-    if (real(jsonPath) === real(path)) { out('Refusing to overwrite the source dump: --json must name a different file.'); return 2; }
+    const sameInode = () => { try { const a = statSync(jsonPath); const b = statSync(path); return a.ino === b.ino && a.dev === b.dev; } catch { return false; } };
+    if (real(jsonPath) === real(path) || sameInode()) { out('Refusing to overwrite the source dump: --json must name a different file.'); return 2; }
   }
   let dump: unknown = null;
   try { dump = JSON.parse(readFileSync(path, 'utf8')); } catch { /* scored as malformed below */ }
