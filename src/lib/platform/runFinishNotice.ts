@@ -9,7 +9,8 @@ import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 export type RunFinishEnding =
   | { readonly kind: 'finished'; readonly ready: number; readonly needsCheck: number }
   | { readonly kind: 'stopped'; readonly ready: number; readonly needsCheck: number }
-  | { readonly kind: 'paused'; readonly reason: 'storage-full' | 'needs-you'; readonly ready: number; readonly needsCheck: number };
+  | { readonly kind: 'paused'; readonly reason: 'storage-full' | 'needs-you'; readonly ready: number; readonly needsCheck: number }
+  | { readonly kind: 'export'; readonly outcome: 'completed' | 'stopped' | 'unconfirmed'; readonly exported: number; readonly toCheck: number };
 
 export interface RunFinishNoticeContent {
   readonly title: string;
@@ -26,7 +27,24 @@ export const RUN_FINISH_NOTICE_COPY = {
   stoppedBody: 'Return to GIMPshop Web to see what happened.',
   pausedStorageBody: 'Free up space, then resume it in GIMPshop Web.',
   pausedBody: 'Return to GIMPshop Web to resume it.',
+  /** A named title: the project name in quotes, then what happened. */
+  namedFinished: 'finished',
+  namedStopped: 'stopped',
+  namedPausedStorage: 'paused: storage is full',
+  namedPaused: 'paused',
+  exportFinishedTitle: 'Export finished',
+  exportStoppedTitle: 'Export stopped',
+  exportUnconfirmedTitle: 'Export needs a look',
+  namedExportFinished: 'export finished',
+  namedExportStopped: 'export stopped',
+  namedExportUnconfirmed: 'export needs a look',
+  exportNoCounts: 'Return to GIMPshop Web to see the export.',
+  exportStoppedBody: 'Return to GIMPshop Web to see what was saved.',
+  exportUnconfirmedBody: 'Return to GIMPshop Web to check what was saved.',
 } as const;
+
+/** Longest project name a title carries before it is shortened with an ellipsis. */
+export const RUN_FINISH_NOTICE_NAME_LIMIT = 40;
 
 const COPY = RUN_FINISH_NOTICE_COPY;
 
@@ -42,14 +60,41 @@ export function runFinishNoticeTag(runId: string): string {
   return `gimpshop-run-${runId}`;
 }
 
-export function runFinishNoticeContent(runId: string, ending: RunFinishEnding): RunFinishNoticeContent {
+function exportCountsText(exported: number, toCheck: number): string {
+  const parts = [] as string[];
+  if (exported > 0) parts.push(`${exported} ${exported === 1 ? 'photo' : 'photos'} exported`);
+  if (toCheck > 0) parts.push(`${toCheck} to check`);
+  return parts.join(' · ');
+}
+
+/** The project name as a title shows it: trimmed, cut to the limit with an ellipsis, `null` when blank. */
+export function runFinishNoticeName(name: string | null | undefined): string | null {
+  const trimmed = name?.replace(/\s+/gu, ' ').trim() ?? '';
+  if (!trimmed) return null;
+  const chars = Array.from(trimmed);
+  return chars.length > RUN_FINISH_NOTICE_NAME_LIMIT ? `${chars.slice(0, RUN_FINISH_NOTICE_NAME_LIMIT - 1).join('').trimEnd()}…` : trimmed;
+}
+
+function titleFor(name: string | null, plain: string, named: string): string {
+  return name === null ? plain : `“${name}” ${named}`;
+}
+
+/** The notice for an ending. A project name, when given, leads the title; without one the titles are unchanged. */
+export function runFinishNoticeContent(runId: string, ending: RunFinishEnding, projectName?: string | null): RunFinishNoticeContent {
   const tag = runFinishNoticeTag(runId);
+  const name = runFinishNoticeName(projectName);
+  if (ending.kind === 'export') {
+    const counts = exportCountsText(ending.exported, ending.toCheck);
+    if (ending.outcome === 'completed') return { title: titleFor(name, COPY.exportFinishedTitle, COPY.namedExportFinished), body: counts || COPY.exportNoCounts, tag };
+    if (ending.outcome === 'stopped') return { title: titleFor(name, COPY.exportStoppedTitle, COPY.namedExportStopped), body: counts ? `${counts}. ${COPY.exportStoppedBody}` : COPY.exportStoppedBody, tag };
+    return { title: titleFor(name, COPY.exportUnconfirmedTitle, COPY.namedExportUnconfirmed), body: COPY.exportUnconfirmedBody, tag };
+  }
   const counts = countsText(ending.ready, ending.needsCheck);
-  if (ending.kind === 'finished') return { title: COPY.finishedTitle, body: counts || COPY.noCounts, tag };
-  if (ending.kind === 'stopped') return { title: COPY.stoppedTitle, body: counts ? `${counts} ${COPY.stoppedBody}` : COPY.stoppedBody, tag };
+  if (ending.kind === 'finished') return { title: titleFor(name, COPY.finishedTitle, COPY.namedFinished), body: counts || COPY.noCounts, tag };
+  if (ending.kind === 'stopped') return { title: titleFor(name, COPY.stoppedTitle, COPY.namedStopped), body: counts ? `${counts} ${COPY.stoppedBody}` : COPY.stoppedBody, tag };
   return ending.reason === 'storage-full'
-    ? { title: COPY.pausedStorageTitle, body: COPY.pausedStorageBody, tag }
-    : { title: COPY.pausedTitle, body: COPY.pausedBody, tag };
+    ? { title: titleFor(name, COPY.pausedStorageTitle, COPY.namedPausedStorage), body: COPY.pausedStorageBody, tag }
+    : { title: titleFor(name, COPY.pausedTitle, COPY.namedPaused), body: COPY.pausedBody, tag };
 }
 
 /** The tab-title marker for a run that ended while the tab was hidden. */
@@ -114,7 +159,7 @@ export interface RunFinishNoticeEnvironment {
 
 export interface RunFinishNotifier {
   /** Marks the title and, with permission, sends the notice; only while the tab is hidden. True when it marked. */
-  notify(runId: string, ending: RunFinishEnding): boolean;
+  notify(runId: string, ending: RunFinishEnding, projectName?: string | null): boolean;
   /** Closes the notice and removes the title marker (the person came back, or a new run started here). */
   clear(): void;
   dispose(): void;
@@ -140,14 +185,14 @@ export function createRunFinishNotifier(environment: RunFinishNoticeEnvironment)
     if (!environment.document.hidden) clear();
   }
   return {
-    notify(runId, ending) {
+    notify(runId, ending, projectName) {
       if (!environment.document.hidden) return false;
       closeNotice();
       environment.document.title = runDoneTitle(environment.document.title, true);
       if (!marked) environment.document.addEventListener('visibilitychange', onVisibility);
       marked = true;
       if (environment.permission() !== 'granted') return true;
-      const content = runFinishNoticeContent(runId, ending);
+      const content = runFinishNoticeContent(runId, ending, projectName);
       try {
         const sent = environment.createNotice(content.title, { body: content.body, tag: content.tag });
         sent.onclick = () => {

@@ -6,6 +6,7 @@ import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExpo
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
+import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishNotifier } from '@/lib/platform/runFinishNotice';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
@@ -75,12 +76,17 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
   const owner = useRef<ExportOwner | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ProjectBatchExportView | null>(null);
+  // Marks the tab title (and, only with permission already granted, sends a notice) when an export ends while hidden.
+  const notifierRef = useRef<RunFinishNotifier | null>(null);
+  const awayNotifier = (): RunFinishNotifier => notifierRef.current ??= createRunFinishNotifier(browserRunFinishEnvironment());
 
   useLayoutEffect(() => {
     mounted.current = true;
     setView(null);
     return () => {
       mounted.current = false;
+      notifierRef.current?.dispose();
+      notifierRef.current = null;
       const attempt = owner.current;
       if (attempt) {
         attempt.wakeLock.release();
@@ -131,6 +137,11 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       wakeLock: createRunWakeLock(),
     };
     owner.current = attempt;
+    // A new export here replaces the last one's done marker and notice.
+    notifierRef.current?.clear();
+    const noticeAway = (ending: { outcome: 'completed' | 'stopped' | 'unconfirmed'; exported: number; toCheck: number }) => {
+      if (mounted.current) awayNotifier().notify(`export-${receiptId}`, { kind: 'export', ...ending }, targetName);
+    };
     const retire = () => {
       attempt.presentation = false;
       attempt.stopped = true;
@@ -213,6 +224,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       if (delivered.length > 0) {
         recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
       }
+      noticeAway({ outcome: result.termination, exported: result.summary.succeeded, toCheck: result.summary.failed.length });
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
@@ -224,6 +236,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       // No outcome came back: the receipt says unconfirmed and keeps only the counts the export reported.
       const { requested, failed } = settledCounts;
       recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
+      noticeAway({ outcome: 'unconfirmed', exported: requested, toCheck: failed });
       if (attempt.current()) {
         attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null, pace: null,
           firstFailure: COPY.unconfirmedDetail };

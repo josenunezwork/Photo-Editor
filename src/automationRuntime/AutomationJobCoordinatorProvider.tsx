@@ -387,6 +387,16 @@ export function runFinishEnding(job: AutomationJobRecord | undefined): RunFinish
   }
 }
 
+/** The name of the project a run worked on, from the library as it is now; `null` for a run with no project. */
+export function runFinishProjectName(
+  job: AutomationJobRecord,
+  projects: readonly Pick<LibraryProject, 'id' | 'name'>[] = useLibraryStore.getState().projects,
+): string | null {
+  const target = job.plan?.target;
+  if (target?.kind !== 'project') return null;
+  return projects.find((project) => project.id === target.projectId)?.name ?? null;
+}
+
 export interface RunFinishWatch {
   /** The run working in this tab now (`null`: none). Sends one notice when a run goes to none. */
   update(runningJobId: string | null): void;
@@ -400,6 +410,8 @@ export interface RunFinishWatch {
 export function createRunFinishWatch(
   readJob: (jobId: string) => AutomationJobRecord | undefined,
   notifier: Pick<RunFinishNotifier, 'notify' | 'clear'>,
+  /** The run's project name, read when the run ends (never stored on the job); `null` when unknown. */
+  projectName?: (job: AutomationJobRecord) => string | null | undefined,
 ): RunFinishWatch {
   let previous = null as string | null;
   return {
@@ -411,8 +423,12 @@ export function createRunFinishWatch(
         return;
       }
       if (ended === null) return;
-      const ending = runFinishEnding(readJob(ended));
-      if (ending) notifier.notify(ended, ending);
+      const job = readJob(ended);
+      const ending = runFinishEnding(job);
+      if (!ending) return;
+      const name = job && projectName ? projectName(job) : null;
+      if (name) notifier.notify(ended, ending, name);
+      else notifier.notify(ended, ending);
     },
   };
 }
@@ -818,7 +834,11 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   const finishWatchRef = useRef<RunFinishWatch | null>(null);
   useEffect(() => {
     const notifier = createRunFinishNotifier(browserRunFinishEnvironment());
-    finishWatchRef.current = createRunFinishWatch((jobId) => useAutomationJobsStore.getState().jobs.find((job) => job.id === jobId), notifier);
+    finishWatchRef.current = createRunFinishWatch(
+      (jobId) => useAutomationJobsStore.getState().jobs.find((job) => job.id === jobId),
+      notifier,
+      runFinishProjectName,
+    );
     return () => {
       finishWatchRef.current = null;
       notifier.dispose();
