@@ -2628,6 +2628,26 @@ it.each(['focus', 'hover', 'click'] as const)('defers automatic thumbnail and pr
   vi.useRealTimers();
 });
 
+it('counts typing after the opening focus as interaction, so a keyboard-only request still prepares', async () => {
+  const { session } = sessionFixture();
+  session.prepareSource = vi.fn();
+  useAgentWorkspaceStore.setState({ automatic: true });
+  useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') });
+  vi.useFakeTimers();
+  render(<CreativePartnerWorkspaceHost active presentation="column" />);
+  await act(async () => { await Promise.resolve(); });
+  const composer = screen.getByRole('textbox', { name: ASK_COPY.initialLabel });
+  composer.setAttribute('data-workspace-opening-focus', 'true');
+  fireEvent.focus(composer);
+  composer.removeAttribute('data-workspace-opening-focus');
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.prepareSource).not.toHaveBeenCalled();
+  fireEvent.input(composer, { target: { value: 'make the mug warmer' } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(session.prepareSource).toHaveBeenCalledOnce();
+  vi.useRealTimers();
+});
+
 it('requires a fresh interaction for a later automatically opened photo', async () => {
   const { session } = sessionFixture();
   session.prepareSource = vi.fn(); session.pausePreparation = vi.fn();

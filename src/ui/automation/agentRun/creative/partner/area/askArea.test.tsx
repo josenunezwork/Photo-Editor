@@ -490,6 +490,26 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it.each([
+    [ASK_AREA_COPY.pointToolLabel, 'Meta+Shift+O Control+Shift+O'],
+    [ASK_AREA_COPY.brushToolLabel, 'Meta+Shift+B Control+Shift+B'],
+  ])('%s names its chord and takes the stronger accent when on', async (name, keys) => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Photo'));
+    render(<AskAreaComposerBar includeTools />);
+    const control = screen.getByRole('button', { name });
+    expect(control.getAttribute('aria-keyshortcuts')).toBe(keys);
+    // The chord is named in the tool's own tooltip (no native title as well, which would show a second one).
+    expect(control.getAttribute('title')).toBeNull();
+    fireEvent.focus(control);
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/\((⌘⇧|Ctrl\+Shift\+)[OB]\)$/);
+    fireEvent.blur(control);
+    expect(control.className).not.toContain('bg-accent-surface-strong');
+    fireEvent.click(control);
+    expect(control.getAttribute('aria-pressed')).toBe('true');
+    expect(control.className).toContain('bg-accent-surface-strong');
+    fireEvent.click(control);
+  });
+
   it('completes a pending part request in one drag gesture and cancels back to Ask on Escape', () => {
     const w = 200;
     const h = 150;

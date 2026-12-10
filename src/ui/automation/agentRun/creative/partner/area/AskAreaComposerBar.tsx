@@ -12,6 +12,8 @@ import {
   useAskAreaSurfaceFocused,
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
+import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
+import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { prefetchAskAreaSelector } from './askAreaSegmentation';
 
 /** Hovering or focusing Point or Brush starts the object finder on its way, so the first click finds it warm. */
@@ -22,11 +24,14 @@ export interface AskAreaComposerBarProps {
   readonly includeTools?: boolean;
 }
 
-/** Ghost tools inside the composer surface; the one that is on takes the accent wash, never coral. */
+/**
+ * Ghost tools inside the composer surface; the one that is on takes the stronger accent wash and an accent edge,
+ * never coral: the area it marks on the photo is drawn in the accent too.
+ */
 function toggleButtonClass(active: boolean): string {
   return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
-      ? 'bg-accent-surface text-primary'
+      ? 'bg-accent-surface-strong text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
       : 'text-secondary hover:bg-hover hover:text-primary'
   }`;
 }
@@ -47,13 +52,15 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       data-ask-area-tools="true"
       className="inline-flex shrink-0 items-center gap-0.5"
     >
-      {/* A tool that is on says what to do in the hint below; its tooltip stays shut so Esc reaches the marking. */}
-      <Tooltip content={ASK_AREA_COPY.pointToolTooltip} side="top" {...(area.toolMode === 'point' ? { open: false } : {})}>
+      {/* A tool that is on says what to do in the hint below; its tooltip (which names its chord) stays shut so Esc
+          reaches the marking. */}
+      <Tooltip content={askKeyTitle(ASK_AREA_COPY.pointToolTooltip, shortcutDisplayLabel(ASK_AREA_TOOL_CHORDS.point))} side="top" {...(area.toolMode === 'point' ? { open: false } : {})}>
         <button
           type="button"
           data-ask-area-tool="point"
           aria-label={ASK_AREA_COPY.pointToolLabel}
           aria-pressed={area.toolMode === 'point'}
+          aria-keyshortcuts={areaToolAriaKeys(ASK_AREA_TOOL_CHORDS.point)}
           disabled={disabled || area.finding}
           className={toggleButtonClass(area.toolMode === 'point')}
           onPointerEnter={warmSelector}
@@ -64,12 +71,13 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
           <span>{ASK_AREA_COPY.pointToolShort}</span>
         </button>
       </Tooltip>
-      <Tooltip content={ASK_AREA_COPY.brushToolTooltip} side="top" {...(area.toolMode === 'brush' ? { open: false } : {})}>
+      <Tooltip content={askKeyTitle(ASK_AREA_COPY.brushToolTooltip, shortcutDisplayLabel(ASK_AREA_TOOL_CHORDS.brush))} side="top" {...(area.toolMode === 'brush' ? { open: false } : {})}>
         <button
           type="button"
           data-ask-area-tool="brush"
           aria-label={ASK_AREA_COPY.brushToolLabel}
           aria-pressed={area.toolMode === 'brush'}
+          aria-keyshortcuts={areaToolAriaKeys(ASK_AREA_TOOL_CHORDS.brush)}
           disabled={disabled || area.finding}
           className={toggleButtonClass(area.toolMode === 'brush')}
           onPointerEnter={warmSelector}
@@ -82,6 +90,14 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       </Tooltip>
     </div>
   );
+}
+
+/**
+ * The native title names the chord (`... (⌘⇧O)`); a focus-opened tooltip layer would take the first Escape,
+ * which must cancel marking. `Cmd+Shift+O` as `aria-keyshortcuts`: the chord takes Cmd on a Mac and Ctrl elsewhere, so both are named. */
+function areaToolAriaKeys(chord: string): string {
+  const key = chord.split('+').pop() ?? '';
+  return `Meta+Shift+${key} Control+Shift+${key}`;
 }
 
 /** A keyboard press of Point or Brush moves focus to the photo, where arrow keys mark a box. */
