@@ -37,6 +37,7 @@ import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/
 import { PROJECT_SAVE_DETAILS_COPY as SAVE_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 import { rememberDialogOpener, useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
+import { useAskAreaHint } from './askAreaHint';
 
 const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
@@ -275,7 +276,11 @@ export function StatusBar() {
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus);
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
+  // An armed Ask Point or Brush takes the Hint field's place in the same box, so
+  // the row does not move; it returns to the tool's hint when Ask goes idle.
+  const askAreaHint = useAskAreaHint();
   const hintMeta = toolHintStatusMeta(activeTool, {
+    ...askAreaHint,
     transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,

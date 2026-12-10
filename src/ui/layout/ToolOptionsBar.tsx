@@ -25,6 +25,7 @@ import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { useAskAreaHint } from './askAreaHint';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
@@ -178,7 +179,9 @@ export function ToolOptionsBar() {
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
+  const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
+    ...askAreaHint,
     transformMode: options.transformMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,

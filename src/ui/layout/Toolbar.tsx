@@ -44,6 +44,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { toolTooltipMeta } from '@/lib/shell/toolHints';
+import { useAskAreaHint } from './askAreaHint';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   toolbarColorAriaLabel,
@@ -215,11 +216,17 @@ export function Toolbar() {
     quickMaskActive,
     pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true }),
   };
+  // An armed Ask Point or Brush takes the canvas's clicks from the active tool, so
+  // that tool's tooltip says what Ask will do; the others still describe the tool
+  // a person would switch to.
+  const askAreaHint = useAskAreaHint();
+  const askHintContext = { ...hintContext, ...askAreaHint };
+  const metaFor = (toolId: ToolId) => toolTooltipMeta(toolId, toolId === activeTool ? askHintContext : hintContext);
   const directTools = experienceMode === 'pro' ? tools : essentialsTools;
   const activeMoreTool = experienceMode === 'essentials'
     ? moreTools.find((tool) => tool.id === activeTool) ?? null
     : null;
-  const activeMoreToolMeta = activeMoreTool ? toolTooltipMeta(activeMoreTool.id, hintContext) : null;
+  const activeMoreToolMeta = activeMoreTool ? metaFor(activeMoreTool.id) : null;
   const moreToolsLabel = activeMoreToolMeta
     ? 'More tools, ' + activeMoreToolMeta.label + ' selected'
     : 'More tools';
@@ -571,7 +578,7 @@ export function Toolbar() {
           ref={activeMarkRef}
         />
         {directTools.map((tool) => {
-          const meta = toolTooltipMeta(tool.id, hintContext);
+          const meta = metaFor(tool.id);
 
           return (
             <ToolRailButton

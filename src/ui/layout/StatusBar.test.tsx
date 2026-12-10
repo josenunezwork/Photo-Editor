@@ -23,6 +23,7 @@ import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
+  askAreaHintText,
   toolHintText,
 } from '@/lib/shell/toolHints';
 import { statusBarLayerMeta } from '@/lib/shell/statusBar';
@@ -34,6 +35,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasPointer } from '@/state/canvasPointerStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
@@ -367,6 +370,49 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: { type: document.layers[0]!.type, locked: document.layers[0]!.locked, vector: Boolean(document.layers[0]!.vector) }, editingMask: false, hasDocument: true, hasSelection: false }));
+  });
+
+  describe('while Ask marks the photo', () => {
+    const MOVE_HINT = 'Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.';
+    const POINT_HINT = 'Tool hint: Click an object to mark it for Ask · Esc to finish';
+    // jsdom reports a non-Mac platform, so the take-away key is spelled by the same helper the bar uses.
+    const BRUSH_HINT = 'Tool hint: ' + askAreaHintText('brush');
+
+    afterEach(() => {
+      act(() => setAskAreaToolMode('idle'));
+      useAgentWorkspaceStore.setState({ open: false, retained: false });
+    });
+
+    it.each(['pro', 'essentials'] as const)('in %s, Point and Brush take the Hint field and Esc (idle) gives it back', async (experienceMode) => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      expectStatusField(MOVE_HINT);
+
+      act(() => setAskAreaToolMode('point'));
+      expect(await screen.findByText(POINT_HINT)).toBeTruthy();
+      expect(screen.queryByText(MOVE_HINT)).toBeNull();
+
+      act(() => setAskAreaToolMode('brush'));
+      expectStatusField(BRUSH_HINT);
+
+      act(() => setAskAreaToolMode('idle'));
+      expectStatusField(MOVE_HINT);
+    });
+
+    it('takes the place of every active tool hint, not a field beside it', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      const fieldsBefore = screen.getByRole('contentinfo').children.length;
+
+      act(() => setAskAreaToolMode('point'));
+      await screen.findByText(POINT_HINT);
+      expect(screen.queryByText(/Drag to paint pixels/)).toBeNull();
+      expect(screen.getByRole('contentinfo').children.length).toBe(fieldsBefore);
+    });
   });
 
   // The hint used to promise "Drag to paint pixels" over a layer the press

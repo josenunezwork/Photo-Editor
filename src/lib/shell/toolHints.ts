@@ -4,6 +4,7 @@ import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
 import { CLONE_SOURCE_ROUTES_BRIEF } from '@/lib/shell/cloneSourceRoutes';
+import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
 
@@ -38,7 +39,20 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /**
+   * Ask's Point or Brush marking mode, as the Ask area state names it. While it
+   * is armed the canvas sends every click or drag to Ask whatever the active
+   * tool, so the hint says what Ask will do instead of describing the tool.
+   * Optional and idle by default so every caller that predates it keeps its
+   * exact hint.
+   */
+  askAreaToolMode?: AskAreaHintMode;
+  /** The object finder Ask marks with is still loading (first download or a pick in flight). */
+  askObjectFinderLoading?: boolean;
 }
+
+/** Ask's area marking mode; the same union as the Ask area state's tool mode. */
+export type AskAreaHintMode = 'idle' | 'point' | 'brush';
 
 export interface ToolTooltipMeta {
   ariaLabel: string;
@@ -98,6 +112,22 @@ export const WAND_TOOL_HINT = 'Hover to preview. Click to select similar pixels.
 export const QUICK_MASK_PAINT_HINT =
   'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
 
+/** What a click or drag does while Ask's Point or Brush is armed, with the platform's name for the take-away key. */
+export function askAreaHintText(
+  mode: Exclude<AskAreaHintMode, 'idle'>,
+  finderLoading = false,
+  platform = currentPlatformLabel(),
+): string {
+  if (finderLoading) {
+    return 'Getting the object finder ready for Ask · Esc to finish';
+  }
+  if (mode === 'point') {
+    return 'Click an object to mark it for Ask · Esc to finish';
+  }
+  const takeAway = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
+  return 'Drag to mark an area for Ask · ' + takeAway + '-drag to remove · Esc to finish';
+}
+
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
@@ -113,6 +143,12 @@ function selectionClearHint(context: ToolHintContext): string {
 export function toolHintText(activeTool: ToolId, context: ToolHintContext): string {
   if (!context.hasDocument) {
     return 'Open, paste, or create a document to start editing.';
+  }
+
+  // An armed Ask mode takes the canvas's clicks and drags from every tool, so it
+  // outranks quick mask and every per-tool branch below.
+  if (context.askAreaToolMode !== undefined && context.askAreaToolMode !== 'idle') {
+    return askAreaHintText(context.askAreaToolMode, context.askObjectFinderLoading === true);
   }
 
   // Quick mask changes what a stroke means, so it outranks every per-tool
