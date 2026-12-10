@@ -50,6 +50,8 @@ export interface OpenProjectMethodsFlow {
   readonly repeatGoal?: string;
   readonly reviewJobId: string | null;
   readonly reviewSection?: ProjectMethodReviewSection;
+  /** With `reviewSection: 'checks'`: Review opens on this photo's card (the one the check strip showed). */
+  readonly reviewPhotoId?: string;
   readonly newPhotos?: ProjectMethodNewPhotoScope;
   readonly staleLookId?: string;
   readonly targetPhotoIds?: readonly string[];

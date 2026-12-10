@@ -453,9 +453,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, []);
   const openFullCheckReview = useCallback((jobId: string) => {
     rememberDialogOpener(document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band-primary]'));
+    // The strip's current photo lives in the session (onPosition), not in the state it opened with.
+    const shown = readCatalogueCheckSession(project.id);
     setCheckStrip(null);
-    setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks' });
-  }, [setCheckStrip, setMethodsOpen]);
+    setMethodsOpen({ reviewJobId: jobId, reviewSection: 'checks', ...(shown?.jobId === jobId && shown.refId ? { reviewPhotoId: shown.refId } : {}) });
+  }, [project.id, setCheckStrip, setMethodsOpen]);
   const closeCheckStrip = useCallback((reason: 'settled' | 'closed' | 'nothing-here') => {
     if (reason === 'nothing-here' && checkStripJobId) { openFullCheckReview(checkStripJobId); return; }
     setCheckStrip(null);
@@ -2398,7 +2400,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         onReviewJob={(jobId, nextTargets) => setMethodsOpen({

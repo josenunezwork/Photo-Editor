@@ -106,6 +106,8 @@ interface ProjectMethodReviewProps {
   readonly jobId: string;
   readonly initialSection?: ProjectMethodReviewSection;
   readonly focusAfterRefId?: string;
+  /** Need a check opens on this photo's own card (its click-the-product control when offered); `focusAfterRefId` wins. */
+  readonly focusRefId?: string;
   readonly project: LibraryProject;
   readonly actions: CanvasActions | null;
   readonly footerHost: HTMLElement | null;
@@ -272,7 +274,7 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
@@ -676,12 +678,20 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           focusProjectMethodResultCard(next);
           return;
         }
+      } else if (initialSection === 'checks' && focusRefId) {
+        const card = Array.from(target.parentElement?.querySelectorAll<HTMLElement>('[data-project-method-result]') ?? [])
+          .find(card => card.dataset.projectMethodResult === focusRefId && !card.closest('[data-project-method-resolved]'));
+        if (card) {
+          focusProjectMethodResultCard(card);
+          Array.from(card.querySelectorAll('button')).find(button => !button.disabled && button.textContent === REVIEW_COPY.pointCutout)?.focus({ preventScroll: true });
+          return;
+        }
       }
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: 'start' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusAfterRefId, initialSection, rows, terminal]);
+  }, [focusAfterRefId, focusRefId, initialSection, rows, terminal]);
   const undoneCheckCurrent = useCallback((row: ProjectMethodResultRow) => {
     const check = undoneChecks.get(row.ordinal);
     return check && check.operationId === row.undoneOperationId ? check : undefined;
