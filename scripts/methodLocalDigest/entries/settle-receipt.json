@@ -1,15 +1,14 @@
 {
-  "base": "437e9fe9e1b6706f95efe551ab7d38a8466655370073565c97a5eb326cb5e1df",
-  "accepted": "8ff4e3a71b4872e493250f9892e20af942c02c9f3c03c8c2011433dcb1a771ac",
+  "base": "8ff4e3a71b4872e493250f9892e20af942c02c9f3c03c8c2011433dcb1a771ac",
+  "accepted": "78910e6a985102e62f907c1a4680eec0205fecdb959d94ec6a7a799557057273",
   "declarations": [
     {
-      "lane": "ctx-runshadow",
+      "lane": "w-jpegrgba",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts"
+        "scripts/marketplaceBatch/decode.ts"
       ],
       "kind": "equivalent",
-      "reason": "Shadow mode only. prepareProjectMethodItem gains an optional onPhotoContext callback (try/catch-wrapped, never part of the result; the worker does not pass it). The serial executor loop records context notes through an optional contextShadow port after each held photo's own skipItem write, errors swallowed; a note is written only while the run's lease is live, and the run waits at most CONTEXT_NOTES_SETTLE_MS for its queued notes before its terminal write (no status, receipt or candidate depends on them; later notes are dropped). projectMethodExecutor.context.test.ts proves item statuses, skip reasons, failure/receipt JSON, candidate payload digests, candidate receipts and batch summaries are byte-identical with keep-size adjustments, with no adjustments, with a throwing/rejecting source and a throwing recorder, versus a run without the port; projectMethodPrepareItem.context.test.ts proves the prepare result is identical with and without the callback (held, stale, passed, throwing)."
+      "reason": "decode.ts now decodes baseline JPEGs through a vendored RGBA decoder (jpegDecodeRgba.ts) instead of jpeg-js plus an RGB-to-RGBA copy. jpegDecodeRgba.test.ts proves the output matches jpeg-js byte for byte on 160 seeded baseline JPEGs, including 1x1 and odd sizes, so no saved Look can produce different pixels."
     }
   ],
   "legacyIdentity": []

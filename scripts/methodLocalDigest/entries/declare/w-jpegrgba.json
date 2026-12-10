@@ -1,6 +1,0 @@
-{
-  "lane": "w-jpegrgba",
-  "files": ["scripts/marketplaceBatch/decode.ts"],
-  "kind": "equivalent",
-  "reason": "decode.ts now decodes baseline JPEGs through a vendored RGBA decoder (jpegDecodeRgba.ts) instead of jpeg-js plus an RGB-to-RGBA copy. jpegDecodeRgba.test.ts proves the output matches jpeg-js byte for byte on 160 seeded baseline JPEGs, including 1x1 and odd sizes, so no saved Look can produce different pixels."
-}
