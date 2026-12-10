@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "48aff65435f883217f954c26c93bd3db306892ff",
-  "editorRevision": "48aff65435f883217f954c26c93bd3db306892ff",
+  "qualifiedBase": "0a624bc56477621214410d6808f304929d716397",
+  "editorRevision": "0a624bc56477621214410d6808f304929d716397",
   "files": [
     {
       "path": "index.html",
@@ -17721,8 +17721,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "720482171eaaa202635cbd896a693c1e8379bf8fa75cddef056edb0aed2af7df",
-      "bytes": 84211
+      "sha256": "f972d23f110fad9a4450dffa705e03583f2a0bd0c7b1d2317ef9055429762041",
+      "bytes": 84268
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
