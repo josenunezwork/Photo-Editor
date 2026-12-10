@@ -40,7 +40,7 @@ import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -832,7 +832,7 @@ export function ProjectMethodNeedCheckGroups({
     const canKeepMyEdit = group.kind === 'source-changed' && terminal && fixRead.ok && Boolean(row.recordedHead)
       && Boolean(ref && ref.source.kind !== 'placeholder' && projectMethodFixHead(ref));
     const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
-      && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
+      && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row, needCheckPlainBackground(ref));
     const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
     const originalSize = (row.state === 'needs-check' ? row.failure?.sourceSize : undefined) ?? photoSizes.get(row.documentRefId);
     const target = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : undefined;
