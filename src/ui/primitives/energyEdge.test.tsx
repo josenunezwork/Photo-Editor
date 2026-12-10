@@ -52,6 +52,22 @@ describe('energy leaving', () => {
     expect(edge()).toBeNull();
   });
 
+  it('keeps the last lit tones, outline and position while it fades, so the leaving light does not jump', () => {
+    vi.useFakeTimers();
+    const tints = { a: 'rgb(200 120 90)', b: 'rgb(90 120 200)', key: 'transparent', source: 'photo' as const, contrast: 4 };
+    const view = render(<EnergyEdge view={energyView('working')} tints={{ ...tints }} on="area" outline="url(shape.png)" style={{ inset: 'auto', left: '10px' }} />);
+    view.rerender(<EnergyEdge view={energyView('rest')} />);
+    const edge = view.container.querySelector<HTMLElement>('[data-energy-leaving]')!;
+    expect(edge.dataset.energyTone).toBe('photo');
+    expect(edge.dataset.energyOn).toBe('area');
+    expect(edge.dataset.energyShape).toBe('outline');
+    expect(edge.style.getPropertyValue('--energy-a')).toBe(tints.a);
+    expect(edge.style.left).toBe('10px');
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS); });
+    expect(view.container.querySelector('.energy-edge')).toBeNull();
+    vi.useRealTimers();
+  });
+
   it('does not re-render forever when the caller builds a new view object each time', () => {
     const view = render(<EnergyEdge view={{ ...energyView('working') }} />);
     view.rerender(<EnergyEdge view={{ ...energyView('working') }} />);

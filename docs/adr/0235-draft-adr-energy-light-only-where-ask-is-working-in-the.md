@@ -52,7 +52,7 @@ while a draft waited the focused composer glowed coral beside the coral Keep.
 On a warm photo the photo-toned halo read as a gold or brown picture frame around the work, which is the colour
 cast ADR 0112 kept off the photo's edge. For a whole photo:
 
-- **No coloured halo.** A 1px white hairline only; the light is a 2px core and an 8px bloom at low opacity.
+- **No coloured halo.** A 1px white hairline only; the light is a 3px core and a 12px bloom at half opacity, heavy enough to read on a light photo where the hairline is lost.
 - **A comet, not a frame.** A white head with an Ask-hue tail (`--ask-action`, light on both themes' canvas),
   about a fifth of a turn long, turning once every 2400 ms. Its length still follows the step (0.18 of a turn
   while reading, 0.23 while proving), so decision 5 holds, but it never reads as a frame.
@@ -64,9 +64,9 @@ cast ADR 0112 kept off the photo's edge. For a whole photo:
 
 A marked area and a marked shape keep their own rules above; a photo tile takes the same neutral comet. The same lane added named AI motion
 (`--motion-ai-enter|reveal|region`, `--ease-ai`, `--ease-ai-settle`) and state tokens (`--ai-working`,
-`--ai-ready`, `--ai-advisory` on `--ai-advisory-surface`, `--ai-error`, `--ai-error-raised`), a reusable sweep,
-scan line and pinned box in `src/theme/energy.css`, and a stronger floating glass (saturate and blur, lower fill,
-inner highlight, two-layer shadow).
+`--ai-ready`, `--ai-advisory` on `--ai-advisory-surface`, `--ai-error`, `--ai-error-raised`) and a stronger
+floating glass (saturate and blur, lower fill, inner highlight, two-layer shadow). Callers keep the edge mounted
+and pass a rest view when work ends, so the fade runs on the photo, Keep and the catalogue's trying sample.
 
 ## What does not change
 

@@ -57,6 +57,5 @@ describe('energy light on a whole photo', () => {
     expect(energy).toContain(".energy-edge[data-energy-leaving='true']");
     const reduced = energy.slice(energy.indexOf('@media (prefers-reduced-motion: reduce)'));
     expect(reduced).toContain(".energy-edge[data-energy-on='photo'][data-energy-progress='unknown'] .energy-edge-light");
-    expect(reduced).toContain('.energy-scan::before');
   });
 });

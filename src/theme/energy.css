@@ -119,8 +119,15 @@
   opacity: 0.45;
 }
 
+/* A full-size photo's comet is a little heavier than the shared line: on a light photo the 1px hairline is lost
+   against the photo's own bright edge, so the travelling head has to carry "Ask is working" on its own. */
+.energy-edge[data-energy-on='photo']:not([data-energy-size]) {
+  --energy-width: 3px;
+  --energy-bloom: 12px;
+}
+
 .energy-edge[data-energy-on='photo'] .energy-edge-ring[data-energy-ring='bloom'] {
-  opacity: 0.28;
+  opacity: 0.5;
 }
 
 /* Marked area: the core rides on the hairline. Its bloom is a dark casing instead of colour: it travels with
@@ -367,92 +374,6 @@
   animation: energy-drain-landing calc(var(--energy-drain) * 2.4) var(--ease-ai) calc(var(--energy-drain) * 0.85) both;
 }
 
-/*
- * Scan and sweep: a light passing over a region while Ask reads it, for other surfaces to adopt. The element is an
- * overlay (`position: absolute; inset: 0` inside the region); `--energy-scan-mask` limits it to a shape. Both run
- * on a pseudo-element's transform and opacity only. `.energy-sweep` is one band, once; `.energy-scan` a slow line
- * that keeps crossing until it is unmounted.
- */
-@keyframes energy-sweep-pass {
-  from {
-    opacity: 0;
-    transform: translate3d(-100%, 0, 0);
-  }
-  20% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(100cqw, 0, 0);
-  }
-}
-
-@keyframes energy-scan-pass {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(0, 100cqh, 0);
-  }
-}
-
-.energy-sweep,
-.energy-scan {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  border-radius: inherit;
-  container-type: size;
-  -webkit-mask: var(--energy-scan-mask, none) 0 0 / 100% 100% no-repeat;
-  mask: var(--energy-scan-mask, none) 0 0 / 100% 100% no-repeat;
-}
-
-.energy-sweep::before,
-.energy-scan::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  will-change: transform, opacity;
-}
-
-.energy-sweep::before {
-  width: 40%;
-  height: 100%;
-  background: linear-gradient(100deg, transparent 0%, rgb(255 255 255 / 0.16) 50%, transparent 100%);
-  animation: energy-sweep-pass var(--motion-ai-reveal) var(--ease-ai) both;
-}
-
-.energy-scan::before {
-  width: 100%;
-  height: 24px;
-  margin-top: -12px;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--ask-action) 14%, transparent) 46%,
-    rgb(255 255 255 / 0.7) 50%, color-mix(in srgb, var(--ask-action) 14%, transparent) 54%, transparent 100%);
-  animation: energy-scan-pass var(--energy-turn) ease-in-out infinite alternate;
-}
-
-/* A box Ask has pinned (a region it will work on, or one the person marked): a dashed white line with a dark
-   casing, so it reads on any photo; `data-energy-pinned="ask"` takes the Ask hue while that box is being worked. */
-.energy-pinned {
-  position: absolute;
-  pointer-events: none;
-  border: 1.5px dashed rgb(255 255 255 / 0.9);
-  border-radius: 4px;
-  box-shadow:
-    0 0 0 1px rgb(0 0 0 / 0.4),
-    inset 0 0 0 1px rgb(0 0 0 / 0.4);
-  transition: border-color var(--motion-ai-region) var(--ease-ai);
-}
-
-.energy-pinned[data-energy-pinned='ask'] {
-  border-color: var(--ask-action);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .energy-edge,
   .energy-edge-light,
@@ -474,16 +395,6 @@
 
   .energy-edge[data-energy-on='photo'][data-energy-progress='unknown'] .energy-edge-ring[data-energy-ring='bloom'] {
     display: none;
-  }
-
-  /* No sweeping band; the scan line holds still across the middle. */
-  .energy-sweep::before {
-    display: none;
-  }
-
-  .energy-scan::before {
-    top: 50%;
-    animation: none;
   }
 
   .energy-landing {
@@ -508,14 +419,7 @@
 
   .energy-edge-ring,
   .energy-mark,
-  .energy-drain,
-  .energy-sweep,
-  .energy-scan {
+  .energy-drain {
     display: none;
-  }
-
-  .energy-pinned {
-    border-color: Highlight;
-    box-shadow: none;
   }
 }

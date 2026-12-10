@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { energyView } from '@/ui/primitives/energy';
+import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -77,7 +77,7 @@ function SamplePair({ refId, photo, trial, state, updating = null }: {
     </figure>
     {/* The frame clips, so the light that says "being made now" sits on a wrapper beside it, never over the picture. */}
     <div className="relative min-w-0 rounded" data-catalogue-look-proposal-trying={trying ? 'true' : undefined}>
-    {trying ? <EnergyEdge view={TRYING_ENERGY} size="small" ask={false} /> : null}
+    <EnergyEdge view={trying ? TRYING_ENERGY : ENERGY_REST} size="small" ask={false} />
     <figure className={FRAME}>
       {pixels ? <RgbaView className={`max-h-full max-w-full ${PICTURE_EDGE}${updating ? ' opacity-40' : ''}`} fit label={COPY.after(title)} pixels={pixels.after} />
         : <p className="px-1 text-center text-[11px] text-secondary">{trial ? METHODS_COPY.noSampleResult : state === 'trying' ? '…' : COPY.waiting}</p>}
