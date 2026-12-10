@@ -78,6 +78,12 @@ function downsamplePixelBuffer(source: PixelBuffer, maxEdge: number): {
   return { width: dstW, height: dstH, rgba: out };
 }
 
+/** The pixels a pick's subject matte is computed from: the photo sample at most 768 px long, for one document. */
+export function pointObjectCutoutSource(sample: PixelBuffer, documentId: string): Parameters<NonNullable<IsolatePointedObjectOptions['computeCutout']>>[0] {
+  const work = downsamplePixelBuffer(sample, WORK_MAX_EDGE);
+  return { width: work.width, height: work.height, rgba: work.rgba, documentId };
+}
+
 interface MaskStats {
   readonly area: number;
   readonly coverage: number;

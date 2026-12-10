@@ -83,10 +83,26 @@ it('a newer pick cancels the one in flight: the busy worker is stopped and the n
   await expect(newer).resolves.toBe(picked);
 });
 
-it('cancelling a pick beside other work only asks the worker to cancel it', async () => {
+it('a pick runs in its own worker, never queued behind a subject cutout', async () => {
   vi.stubGlobal('Worker', FakeWorker);
   const { runPointObjectWorker, runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
-  const cutout = runSubjectCutoutWorker(null, new AbortController().signal);
+  const source = { width: 2, height: 1, documentId: 'photo', rgba: new Uint8Array(8) };
+  const cutout = runSubjectCutoutWorker(source, new AbortController().signal);
+  const pick = runPointObjectWorker(job, pixels, new AbortController().signal);
+  expect(FakeWorker.instances).toHaveLength(2);
+  const [cutoutWorker, pickWorker] = FakeWorker.instances as [FakeWorker, FakeWorker];
+  expect(cutoutWorker.postMessage.mock.calls.map(([request]) => request.kind)).toEqual(['cutout']);
+  expect(pickWorker.postMessage.mock.calls.map(([request]) => request.kind)).toEqual(['point-object']);
+  pickWorker.reply(0, { ok: true, kind: 'point-object', pick: picked });
+  await expect(pick).resolves.toBe(picked);
+  cutoutWorker.reply(0, { ok: true, result: null });
+  await expect(cutout).resolves.toBeNull();
+});
+
+it('cancelling a pick beside a prepare only asks the worker to cancel it, so the matte keeps going', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { preparePointObjectWorker, runPointObjectWorker } = await import('./subjectCutoutWorkerClient');
+  expect(preparePointObjectWorker(job, pixels)).toBe(true);
   const abort = new AbortController();
   const pick = runPointObjectWorker(job, pixels, abort.signal);
   const worker = FakeWorker.instances[0]!;
@@ -94,8 +110,25 @@ it('cancelling a pick beside other work only asks the worker to cancel it', asyn
   await expect(pick).rejects.toMatchObject({ name: 'AbortError' });
   expect(worker.terminate).not.toHaveBeenCalled();
   expect(worker.postMessage).toHaveBeenLastCalledWith({ kind: 'cancel', id: 2 });
-  worker.reply(0, { ok: true, result: null });
-  await expect(cutout).resolves.toBeNull();
+});
+
+it('a prepare sends the pixels once; the first click on that revision sends none', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { preparePointObjectWorker, runPointObjectWorker } = await import('./subjectCutoutWorkerClient');
+  const read = vi.fn(pixels);
+  expect(preparePointObjectWorker(job, read)).toBe(true);
+  expect(preparePointObjectWorker(job, read)).toBe(true);
+  const worker = FakeWorker.instances[0]!;
+  const [prepare, transfer] = worker.postMessage.mock.calls[0]!;
+  expect(prepare.kind === 'point-object-prepare' ? prepare.job.sample?.data.length : null).toBe(8);
+  expect(transfer).toEqual([prepare.kind === 'point-object-prepare' ? prepare.job.sample!.data.buffer : null]);
+  const pick = runPointObjectWorker(job, read, new AbortController().signal);
+  const [request] = worker.postMessage.mock.calls[1]!;
+  expect(request.kind === 'point-object' ? request.job.sample : 'wrong kind').toBeNull();
+  expect(read).toHaveBeenCalledOnce();
+  worker.reply(1, { ok: true, kind: 'point-object', pick: picked });
+  await expect(pick).resolves.toBe(picked);
+  expect(preparePointObjectWorker({ ...job, sampleKey: 'photo:4:1024' }, () => null)).toBe(false);
 });
 
 it('resolves null without posting when no pixels can be read, and rejects when the worker fails', async () => {

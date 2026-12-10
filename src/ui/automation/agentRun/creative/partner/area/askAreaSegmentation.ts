@@ -161,15 +161,44 @@ export function prefetchAskAreaSelector(): Promise<boolean> {
 
 let quickPickWarm: Promise<void> | null = null;
 
+/** The photo a quick pick will read: its pixel key, its document and a reader for its pixels. */
+export interface AskAreaQuickPickPhoto {
+  readonly sampleKey: string;
+  readonly documentId: string;
+  readonly read: () => PixelBuffer | null;
+}
+
 /**
  * Loads the quick pick's worker and its subject model ahead of the first Point click, so the dashed quick outline is
- * on the photo at once rather than after the worker's cold start. Once per session; never throws.
+ * on the photo at once rather than after the worker's cold start. With a photo, also starts that photo's subject
+ * matte, the slow part of every pick (subjectCutoutWorkerClient.ts), so the first click on it waits only for its
+ * colour regions. The model loads once per session, the matte once per photo revision; never throws.
  */
-export function warmAskAreaQuickPick(): void {
+export function warmAskAreaQuickPick(photo?: AskAreaQuickPickPhoto): void {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
-  quickPickWarm ??= import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')
-    .then(({ runSubjectCutoutWorker }) => runSubjectCutoutWorker(null, new AbortController().signal))
-    .then(() => undefined, () => undefined);
+  void import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient').then((client) => {
+    // A prepared photo loads the model on its way; without readable pixels, the model alone is warmed.
+    if (photo && client.preparePointObjectWorker(photo, photo.read)) return;
+    quickPickWarm ??= client.warmPointObjectWorker();
+  }).catch(() => undefined);
+}
+
+/** The open photo's quick-pick warm-up, set by the canvas overlay while a photo is open; null otherwise. */
+let quickPickPhoto: (() => AskAreaQuickPickPhoto | null) | null = null;
+
+/** The canvas overlay names the photo a hover on Point or Brush prepares. Returns the call that forgets it. */
+export function provideAskAreaQuickPickPhoto(read: () => AskAreaQuickPickPhoto | null): () => void {
+  quickPickPhoto = read;
+  return () => { if (quickPickPhoto === read) quickPickPhoto = null; };
+}
+
+/**
+ * Point or Brush hovered or focused: starts the open photo's subject matte (warmAskAreaQuickPick) before the tool is
+ * even on, so a click right after arming finds the quick outline nearly ready. Never throws.
+ */
+export function prepareAskAreaQuickPick(): void {
+  const photo = quickPickPhoto?.() ?? null;
+  if (photo) warmAskAreaQuickPick(photo);
 }
 
 /** Test seam: forgets a prefetch and a Cancel, so the next mark or prefetch starts again. */

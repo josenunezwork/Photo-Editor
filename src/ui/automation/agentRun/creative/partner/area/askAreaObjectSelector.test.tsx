@@ -7,7 +7,12 @@ import { useEditorStore } from '@/state/editorStore';
 // The quick pick (today's pick) and the on-device selector's lazy module are both stand-ins: this file covers only
 // which one answers a mark, and what the composer shows meanwhile.
 const runPointObjectWorker = vi.fn();
-vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({ runPointObjectWorker }));
+// The quick pick's head start: the photo's matte (prepare) or, without readable pixels, the model alone (warm).
+const preparePointObjectWorker = vi.fn((_photo: { sampleKey: string; documentId: string }, _read: () => unknown) => true);
+const warmPointObjectWorker = vi.fn(async () => undefined);
+vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({
+  runPointObjectWorker, preparePointObjectWorker, warmPointObjectWorker,
+}));
 const selectAskObject = vi.fn();
 const warmAskObjectSelector = vi.fn(async () => false);
 const declineAskObjectSelector = vi.fn();
@@ -23,7 +28,7 @@ const { pickObjectAtPoint, resetAskAreaSelectorPrefetchForTests } = await import
 const { readAskAreaSelectorDownload } = await import('./askAreaSelectorDownload');
 const { resolveAskAreaBrushObject } = await import('./askAreaBrushObject');
 const { AskAreaCanvasOverlay } = await import('./AskAreaCanvasOverlay');
-const { AskAreaComposerBar } = await import('./AskAreaComposerBar');
+const { AskAreaComposerBar, AskAreaComposerTools } = await import('./AskAreaComposerBar');
 const { ASK_AREA_COPY } = await import('./askAreaCopy');
 const { getAskAreaRawState, resetAskAreaState, resetMarkedAskAreaMemory, setAskAreaToolMode, setAskMarkedArea } = await import('./askAreaState');
 
@@ -58,6 +63,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   runPointObjectWorker.mockReset();
+  preparePointObjectWorker.mockClear();
+  warmPointObjectWorker.mockClear();
   selectAskObject.mockReset();
   warmAskObjectSelector.mockClear();
   declineAskObjectSelector.mockClear();
@@ -150,6 +157,32 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(runPointObjectWorker).toHaveBeenCalledOnce();
     await expect(pick({ onQuickPick })).resolves.toBe(object);
     expect(runPointObjectWorker).toHaveBeenCalledOnce();
+  });
+
+  it('hovering Point or arming it starts the open revision’s quick-pick matte; a photo merely shown starts nothing', async () => {
+    // The composer's tools read the real navigator (their shortcut labels); the quick pick needs no WebGPU.
+    vi.unstubAllGlobals();
+    vi.stubGlobal('Worker', class {});
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(W, H, 'Photo')));
+    const open = useEditorStore.getState().document!;
+    const expected = { sampleKey: `${open.id}:${open.revision}:1024`, documentId: open.id };
+    render(<><AskAreaComposerTools /><AskAreaCanvasOverlay active sampleMergedPixels={sample} /></>);
+    // Give a stray warm-up time to reach the lazy client before asserting there was none.
+    await act(async () => { await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient'); await Promise.resolve(); });
+    expect(preparePointObjectWorker).not.toHaveBeenCalled();
+    expect(warmPointObjectWorker).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(document.querySelector('[data-ask-area-tool="point"]')!);
+    await waitFor(() => expect(preparePointObjectWorker).toHaveBeenCalledOnce());
+    const [hovered, read] = preparePointObjectWorker.mock.calls[0]!;
+    expect(hovered).toMatchObject(expected);
+    expect(read()).toMatchObject({ width: W, height: H });
+
+    preparePointObjectWorker.mockClear();
+    act(() => setAskAreaToolMode('point'));
+    await waitFor(() => expect(preparePointObjectWorker).toHaveBeenCalledOnce());
+    expect(preparePointObjectWorker.mock.calls[0]![0]).toMatchObject(expected);
+    expect(warmPointObjectWorker).not.toHaveBeenCalled();
   });
 
   it('entering Point or Brush prefetches and warms; a click on the photo marks the selector’s object, not the quick pick beside it', async () => {
