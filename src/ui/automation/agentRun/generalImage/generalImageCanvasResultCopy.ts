@@ -32,8 +32,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   onlyMarkedAreaChanged: 'Only the marked area changed',
   lowerResolutionChangedAreas: 'New areas are lower resolution than your photo.',
   slider: 'Drag to compare before and after',
-  tryAgain: 'Try Again',
-  /** The correction menu's button on the photo; the panel keeps Try Again. */
+  /** The correction menu's button, on the photo and in the panel; Try Again stays the rerun after a failure. */
   fixSomething: 'Fix something…',
   discard: 'Discard',
   reasons: 'What should change',
@@ -41,7 +40,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   correction: 'Your correction',
   sendCorrection: 'Try This Correction',
   draftChecking: (number: number) => `Showing draft ${String(number)}. Its check is still running; keep it once the check is done.`,
-  draftStillWorking: (number: number) => `Showing draft ${String(number)}. The engine is still working on a better one.`,
+  draftStillWorking: (number: number) => `Showing draft ${String(number)}. The engine is still improving it.`,
   checkedDraftAvailable: (number: number) => `Draft ${String(number)} passed its check.`,
   showCheckedDraft: (number: number) => `Show Draft ${String(number)}`,
   notFoundInPhoto: (noun: string) => `I couldn’t find “${noun}” in this photo. Mark it with a selection and ask again.`,

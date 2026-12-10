@@ -2625,6 +2625,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         timingLabel={view.startedAt !== null ? RESULT_COPY.pillTiming(Math.max(0, clockNow - view.startedAt), expectedDurationLabel) : null}
         partialPreview={!selected ? view.partialPreview ?? null : null}
         editableMask={mask}
+        markSeed={pointedCapture.current?.capture === sourceCapture ? pointedCapture.current.seed : null}
         suppressWaitTreatment={selected !== null}
         draftNumber={draftSettle?.number ?? null}
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
@@ -2669,6 +2670,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         keepLabel={COPY.keep}
         keepPrimary={draftSettle?.keepPrimary ?? true}
         draftNumber={draftSettle?.number ?? null}
+        readyCue={view.phase !== 'stopped' && view.terminalReason !== 'stopped'}
         checkedAlternative={checkedAlternative}
         criticWarning={criticWarning}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}

@@ -418,6 +418,8 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
       />,
     );
     // The softer partial stays on top until the sharper one has loaded, then fades: no frame shows the photo between them.
+    // The same element moves into the outgoing layer (keyed, not remounted), so it never reloads a released URL.
+    expect(partial0.isConnected).toBe(true);
     expect(partial0.closest('[data-general-image-crossfade-out]')).not.toBeNull();
     const partial1 = screen.getAllByAltText(COPY.partialAlt).find(image => image !== partial0)!;
     expect(partial1.style.filter).toBe('blur(4px)');
@@ -1018,6 +1020,18 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
+  it('lights a Point mark from its removal seed, since a pointed capture carries no selection', () => {
+    const doc = createBlankDocument(200, 100, 'Product');
+    act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
+    const { selectionMask: _selection, ...pointed } = capture(doc.id);
+    const alpha = new Uint8Array(20 * 10);
+    for (let y = 2; y < 8; y++) for (let x = 2; x < 8; x++) alpha[y * 20 + x] = 255;
+    render(<GeneralImageCanvasProgress step="planning" photoStep="reading" timingLabel="0:01" latest={null} documentId={doc.id} sourceCapture={pointed} markSeed={{ width: 20, height: 10, alpha }} />);
+    const energy = workspace.querySelector<HTMLElement>('[data-general-image-photo-energy]')!;
+    expect(energy.dataset.generalImagePhotoEnergy).toBe('mark');
+    expect(energy.querySelector<HTMLElement>('[data-energy-live]')!.dataset.energyShape).toBe('outline');
+  });
+
   it('lights the person’s mark from the first step, and keeps a low light and a draft pill once a draft is on the photo', () => {
     const doc = createBlankDocument(200, 100, 'Product');
     act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
@@ -1064,6 +1078,29 @@ describe('the photo shows the work from Send until the run settles (canvas-live-
     expect(keep.dataset.keepEmphasis).toBe('plain');
     progress.unmount();
     expect(workspace.querySelector<HTMLElement>('[data-keep-emphasis]')!.textContent).toBe('Keep This Result');
+  });
+
+  it('cues Keep once when the run settles, but not when it was stopped', () => {
+    const doc = createBlankDocument(200, 100, 'Product');
+    act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 1, panX: 0, panY: 0 } }));
+    const animate = vi.fn(() => ({ cancel: vi.fn() }));
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(min-width: 1024px)', addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, writable: true, value: animate });
+    try {
+      for (const readyCue of [false, true]) {
+        animate.mockClear();
+        const progress = render(<GeneralImageCanvasProgress step="editing" photoStep="painting" latest={null} documentId={doc.id} />);
+        const result = render(<GeneralImageCanvasResult candidateId="candidate-1" pixels={pixels} documentId={doc.id} keepLabel="Keep This Result" keepPrimary readyCue={readyCue} draftNumber={1} busy={false}
+          onKeep={vi.fn()} onTryAgain={vi.fn()} onDiscard={vi.fn()} />);
+        animate.mockClear();
+        progress.unmount();
+        const keep = workspace.querySelector<HTMLElement>('[data-keep-emphasis]')!;
+        expect(animate.mock.contexts.filter(context => context === keep)).toHaveLength(readyCue ? 1 : 0);
+        result.unmount();
+      }
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
   });
 
   it('shows a verified zero outside as a neutral chip with a check', () => {

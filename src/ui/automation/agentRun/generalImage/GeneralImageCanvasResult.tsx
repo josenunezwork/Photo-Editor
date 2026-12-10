@@ -8,7 +8,7 @@ import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageRemovalSeed, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
@@ -104,6 +104,8 @@ export interface GeneralImageCanvasResultProps {
   readonly keepPrimary?: boolean;
   /** The draft's 1-based number, named on Keep while the engine is still improving it ("Keep draft 1 now"). */
   readonly draftNumber?: number | null;
+  /** False when the run ended by Stop (or never finished), so Keep's one ready cue does not claim a finished run. */
+  readonly readyCue?: boolean;
   /** Another draft that passed its check, offered as the accent action when the one in view has not. */
   readonly checkedAlternative?: GeneralImageCheckedAlternative | null;
   readonly keepDescriptionId?: string;
@@ -288,6 +290,13 @@ function DrawnOutline({ order, reducedMotion }: Readonly<{ order: number; reduce
   </svg>;
 }
 
+/** A removal seed's coverage as the alpha of an RGBA mask, the form the light's outline reads. */
+function seedRgba(seed: GeneralImageRemovalSeed): Uint8ClampedArray {
+  const rgba = new Uint8ClampedArray(seed.width * seed.height * 4);
+  for (let index = 0; index < seed.alpha.length; index++) rgba[index * 4 + 3] = seed.alpha[index]!;
+  return rgba;
+}
+
 /** Partials soften by arrival (ADR 0118): the first is the softest, the third and later are sharp. */
 const PARTIAL_BLUR_PX = [8, 4, 0] as const;
 
@@ -297,6 +306,8 @@ export interface GeneralImageCanvasProgressProps {
   readonly timingLabel?: string | null;
   readonly partialPreview?: GeneralImagePartialPreview | null;
   readonly editableMask?: GeneralImagePixels | null;
+  /** A Point mark's object outline at the photo's size: the capture ignores the selection then, so this is the mark. */
+  readonly markSeed?: GeneralImageRemovalSeed | null;
   /**
    * A keepable draft is already shown on the photo: the attempt and partial layers step aside. While the engine still
    * reports a step, the light stays on the mark at a low level and the pill says the draft is still improving.
@@ -345,6 +356,7 @@ export function GeneralImageCanvasProgress({
   timingLabel = null,
   partialPreview = null,
   editableMask = null,
+  markSeed = null,
   suppressWaitTreatment = false,
   draftNumber = null,
   latest,
@@ -385,8 +397,10 @@ export function GeneralImageCanvasProgress({
   useEffect(() => publishEnergyPhotoTone(energyTones?.a || null), [energyTones]);
   // The person's own mark, from the first second: the capture's selection, else the request's editable mask. Read once
   // per mask, synchronously, so the light never starts on the photo's frame while an image encodes.
-  const outlineMask = sourceCapture?.selectionMask ?? editableMask;
-  const outlineRgba = useMemo(() => showWait && outlineMask ? decodeGeneralImagePixels(outlineMask) : null, [showWait, outlineMask]);
+  // A Point mark is not a selection (the engine outlines the object on the whole photo), so its seed is the mark.
+  const pixelMask = sourceCapture?.selectionMask ?? editableMask;
+  const outlineMask: Readonly<{ width: number; height: number }> | null = pixelMask ?? markSeed;
+  const outlineRgba = useMemo(() => !showWait ? null : pixelMask ? decodeGeneralImagePixels(pixelMask) : markSeed ? seedRgba(markSeed) : null, [showWait, pixelMask, markSeed]);
   const shapeOutline = useMemo(() => outlineMask && outlineRgba ? askEnergyOutlineUrl(outlineMask, outlineRgba) : null, [outlineMask, outlineRgba]);
   const markBounds = useMemo(() => outlineMask && outlineRgba ? askEnergyMaskBounds(outlineMask, outlineRgba) : null, [outlineMask, outlineRgba]);
   usePresentedReport(host !== null && openDocument !== null && openDocument.id === documentId, false, onPresentedChange);
@@ -405,7 +419,7 @@ export function GeneralImageCanvasProgress({
       if (pill && pill.offsetWidth > 0) setPillSize(previous => previous.width === pill.offsetWidth && previous.height === pill.offsetHeight ? previous : { width: pill.offsetWidth, height: pill.offsetHeight });
       // The result toolbar and the chips that hang off it.
       const hostRect = host?.getBoundingClientRect();
-      const next = host && hostRect ? [...host.querySelectorAll('[data-general-image-canvas-result-bar="true"], [data-general-image-draft-meta="true"]')].flatMap(element => {
+      const next = host && hostRect ? [...host.querySelectorAll('[data-general-image-canvas-result-bar="true"], [data-general-image-draft-meta="true"], [data-general-image-pill-avoid="true"]')].flatMap(element => {
         const rect = element.getBoundingClientRect();
         return rect.width > 0 ? [{ left: rect.left - hostRect.left, top: rect.top - hostRect.top, width: rect.width, height: rect.height }] : [];
       }) : [];
@@ -414,7 +428,7 @@ export function GeneralImageCanvasProgress({
     measure();
     const frame = window.requestAnimationFrame(measure);
     return () => window.cancelAnimationFrame(frame);
-  }, [host, timingLabel, photoStep, suppressWaitTreatment, draftNumber, viewport, latest, resultPaints]);
+  }, [host, timingLabel, photoStep, suppressWaitTreatment, draftNumber, viewport, latest, resultPaints, groundingHoldSummary, groundingPicks.length]);
   const photoFrame = presented && openDocument ? generalImageCanvasResultFrame(viewport, openDocument) : null;
   const scaledPhoto = sourceCapture?.scaledPhoto?.downscaled ? sourceCapture.scaledPhoto : null;
   const matchesWholeOrScaled = (candidatePixels: Readonly<{ width: number; height: number }>) => openDocument !== null && (
@@ -476,7 +490,7 @@ export function GeneralImageCanvasProgress({
   const clock = timingLabel ? timingLabel.split(' · ')[0] ?? null : null;
   const pillLabel = behindDraft
     ? draftNumber !== null ? COPY.attemptLabel(draftNumber) : COPY.photoStepRefining
-    : photoStep === 'painting' && latest !== null ? COPY.photoStepRefining : photoStep !== null ? COPY.photoStep[photoStep] : null;
+    : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? COPY.photoStep[photoStep] : null;
   const projectRegion = (bounds: Parameters<typeof generalImageRegionFrame>[0]) => areaPreview.areaEdit
     ? generalImageAreaRegionFrame(bounds, areaPreview.areaEdit)
     : scaledPhoto !== null
@@ -500,8 +514,9 @@ export function GeneralImageCanvasProgress({
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[9] overflow-hidden">
     {/* Two slots, each crossfading its own pictures: the attempt, and the partial over it. */}
     <div data-general-image-latest-slot="true" className="absolute" style={photoFrame}><CrossfadeSlot frame={latestFrame} reducedMotion={reducedMotion} /></div>
-    {drawn ? <div aria-hidden="true" className="absolute" style={photoFrame}>
-      <span className="floating-material absolute bottom-2 left-2 rounded-full border border-border px-2 py-1 text-[11px] font-medium text-primary">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
+    {/* The attempt's own badge only when the pill is not already naming the draft's state. */}
+    {drawn && !(showWait && pillLabel) ? <div aria-hidden="true" className="absolute" style={photoFrame}>
+      <span data-general-image-pill-avoid="true" className="floating-material absolute bottom-2 left-2 rounded-full border border-border px-2 py-1 text-[11px] font-medium text-primary">{step === 'checking' ? COPY.step.checking : COPY.attemptLabel(latest.number)}</span>
     </div> : null}
     <div data-general-image-partial-slot="true" className="absolute overflow-hidden" style={photoFrame}><CrossfadeSlot frame={partialFrame} reducedMotion={reducedMotion} /></div>
     {/* One moving thing on the photo: light on the person's mark, else on the area Ask is working in, else on the photo's
@@ -526,7 +541,7 @@ export function GeneralImageCanvasProgress({
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-panel-raised px-1.5 text-[12px] font-medium leading-5 text-primary">{String(pick)}</span>
       </button>)}
     </div> : null}
-    {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
+    {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} data-general-image-pill-avoid="true" className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
       <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {showWait && pillLabel ? <div ref={pillRef} data-general-image-photo-pill={photoStep} data-general-image-photo-pill-edge={pillPlace.edge} data-general-image-photo-pill-behind={behindDraft ? 'draft' : undefined}
@@ -941,7 +956,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, draftNumber = null, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, draftNumber = null, readyCue = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
   // Read once: a seed is for the draft this layer mounts with, never a later one.
   const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
   const seededFor = useRef(seed?.candidateId ?? null);
@@ -1131,10 +1146,10 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     const settled = workWasActive.current && !workActive;
     workWasActive.current = workActive;
     const button = keepButtonRef.current;
-    if (!settled || !keepAccent || reducedMotion || !button || typeof button.animate !== 'function') return undefined;
+    if (!settled || !readyCue || !keepAccent || reducedMotion || !button || typeof button.animate !== 'function') return undefined;
     const animation = button.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: READY_CUE_MS, easing: motionToken('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)') });
     return () => animation.cancel();
-  }, [workActive, keepAccent, reducedMotion]);
+  }, [workActive, keepAccent, readyCue, reducedMotion]);
   const decodeFailure = useRef(onDraftDecodeFailed);
   decodeFailure.current = onDraftDecodeFailed;
   useLayoutEffect(() => {
