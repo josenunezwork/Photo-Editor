@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { measureRemovalCollateralDraft } from './removalCollateralDraft';
 
 // Synthetic, deterministic scenes: a removal zone (x 100..399, y 180..339) on wood grain with a pale cable bar as the
@@ -32,6 +32,10 @@ function measure(source: (x: number, y: number) => number[], reply: (x: number, 
 }
 
 const cupSource = (x: number, y: number) => bar(x, y) ? [232, 230, 226] : inCup(x, y) ? cup(x, y) : wood(x, y);
+
+// These tests are long synchronous pixel loops: give the worker's event loop a turn between them, or the runner's
+// task updates time out on a loaded machine and the run exits non-zero with every test green.
+afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 describe('measureRemovalCollateralDraft', () => {
   it('refuses the cup the zone cuts when the reply repaints it in the wood colour', () => {
@@ -140,6 +144,13 @@ describe('measureRemovalCollateralDraft neighbour sharing a colour with a banded
       // The piece over the cup's footprint is read as moved: the shifted band holds its colour and puts it on new pixels.
       expect(report!.regions.filter(region => region.continuesOut >= 256 && region.held >= 0.25 && region.moved >= 0.25).length).toBeGreaterThanOrEqual(3);
     });
+    // The whole window, on this check alone: 1 = erasure refused, 0 = let through. It runs from a quarter to just over
+    // half a period (16 to 36 px of 64), exact inversion (32 px) included, with a second narrow gap at 5 px.
+    it(`known limit: does not protect the ${name} erased from a quarter to just over half a period out of phase, or at 5 px`, { timeout: 60_000 }, () => {
+      const seen = [2, 5, 12, 16, 24, 32, 36, 40, 48].map(shift => `${shift}:${Math.min(1, measure(source, bands(pale, shift))?.erased ?? 0)}`).join(' ');
+      expect(seen).toBe('2:1 5:0 12:1 16:0 24:0 32:0 36:0 40:1 48:1');
+    });
+    // A fix of the limit above must flip this one too: the reply is right and is refused (one paid reply, no wrong pixel).
     it(`known limit: refuses the ${name} kept with the bands a quarter period out of phase (the edge band reads as erased)`, () => {
       expect(measure(source, (x, y) => inCup(x, y) ? [...colour] : bands(pale, 16)(x, y))?.erased).toBe(1);
     });

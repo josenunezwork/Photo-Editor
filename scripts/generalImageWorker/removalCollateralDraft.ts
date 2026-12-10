@@ -32,10 +32,13 @@
  *
  * One limit lets an erasure through, as before this check existed: a neighbour whose colour ratios are within 0.2 of one
  * colour of a banded ground (a white mug on red and white bands) is not protected when the reply regenerates the bands
- * about a quarter period out of phase. The shifted band puts the neighbour's colour on new pixels beside its footprint,
- * so the piece reads as moved. The same scene with the neighbour kept is refused (the band along the zone edge reads as
- * erased). Bands in phase or an eighth of a period off refuse the erasure. Balancing lost against gained colour along
- * the zone edge does not separate the two: stripes parallel to an edge lose or gain along its whole length.
+ * from a quarter to just over half a period out of phase (16 to 36 px of a 64 px period, exact inversion included), or
+ * in a narrow gap near 5 px. The shifted band puts the neighbour's colour on new pixels beside its footprint, so the
+ * piece reads as moved. On the test scenes the composer's other checks refuse most of that window (from 20 px on); at
+ * 16 and 18 px the erasure is accepted end to end. The same scene with the neighbour kept and the bands a quarter
+ * period off is refused (the band along the zone edge reads as erased). Bands in phase or an eighth of a period off
+ * refuse the erasure. Balancing lost against gained colour along the zone edge does not separate the two: stripes
+ * parallel to an edge lose or gain along its whole length.
  *
  * The local draft for the same zone would be a second reference; neither the composer nor its caller
  * (geminiImageService) holds one, so the check is source-only. Null when no piece qualifies: the caller then behaves

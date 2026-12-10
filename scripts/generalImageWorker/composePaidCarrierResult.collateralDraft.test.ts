@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
 
 // The composer's object-level collateral check (removalCollateralDraft.ts) on synthetic scenes: the round-1 and round-2
 // reviewer scenes of lane q5-collateral, written as ordinary passing tests. A removal zone (x 100..399, y 180..339 unless
 // stated) holds a cable bar (the soft-zone core); a neighbour the zone cuts must keep its own colour.
+
+// Long synchronous pixel loops: give the worker's event loop a turn between tests, or the runner's task updates time
+// out on a loaded machine and the run exits non-zero with every test green.
+afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 const W = 512, H = 512, P = W * H;
 const grain = (x: number, y: number) => {
@@ -257,8 +261,8 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
   }
 
   // Known limit (module note; review fable round 2, third pass): a white mug on red and white bands (period 64), cut by
-  // the zone's right edge. Erased with the bands a quarter period off, the reply is accepted end to end, as on a tree
-  // without this check; kept with the same bands, it is refused. In phase or an eighth of a period off, the erasure is refused.
+  // the zone's right edge. Erased with the bands 16 or 18 px off, the reply is accepted end to end, as on a tree without
+  // this check; kept with the bands 16 px off, it is refused. In phase or an eighth of a period off, the erasure is refused.
   describe('known limit: a neighbour sharing a colour with a banded ground', () => {
     const white = [228, 226, 220], mugColour = [240, 238, 232], inMug = cupAt(430, 70);
     const bands = (shift: number) => (_x: number, y: number) => (Math.floor((y + shift) / 32) % 2 ? red : white);
@@ -273,6 +277,16 @@ describe('periodic patterns regenerated out of phase are not an erased neighbour
       expect(message).toBe('');
       expect(checkTrace.collateralObjectsErased).toBe(0);
     });
+    it('accepts the white mug erased with the bands 18 px out of phase (not protected)', () => {
+      expect(compose({ inBar: bar, source, reply: bands(18) }).message).toBe('');
+    });
+    // Exact inversion: this check lets the erasure through (measure-level test); another composer check refuses the reply.
+    it('the white mug erased with the bands in exact inversion (32 px) is refused, by another check', () => {
+      const { checkTrace } = compose({ inBar: bar, source, reply: bands(32) });
+      expect(checkTrace.rejectedCheck).toBeDefined();
+      expect(checkTrace.rejectedCheck).not.toBe('collateral-object-erased');
+    });
+    // A fix of the limit must flip this one too: the reply is right and is refused.
     it('refuses the white mug kept with the bands 16 px out of phase (false refusal)', () => {
       expect(compose({ inBar: bar, source, reply: (x, y) => inMug(x, y) ? mugColour : bands(16)(x, y) }).checkTrace.rejectedCheck).toBe('collateral-object-erased');
     });
