@@ -10,7 +10,8 @@ import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner'
 import {
   DRAFT_CHOICE_DUMP_MEMORY, compareProductionFinalists, draftChoiceCasesFromBudgetCsv, evaluateDraftChoice,
   evaluateProductionFinalist, formatDraftChoiceReport, hasDraftChoiceCase,
-  loadDraftChoiceDump, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser, signalTournamentSelector,
+  loadDraftChoiceDump, matchRingYieldsToLamaChooser, privateDumpDirectory, randomChooser, recordedMainChooser, selectorChooser,
+  signalTournamentSelector,
   signTestP, truthBestChooser, writeDraftChoiceCase, writeDraftChoiceManifest,
   type DraftChoiceCase, type DraftChoiceDumpCase, type DraftChoiceTruth,
 } from './draftChoiceEval';
@@ -282,6 +283,14 @@ describe('regret scoring', () => {
     expect(report.selectable.all).toMatchObject({ cases: 1, meanLoss: 4 });
   });
 
+  it('counts a case the recorded choice left clean and the new choice makes visible', () => {
+    const cases = [truthCase('kept', photo(1), [3, 4], 0), truthCase('broken', photo(2), [3, 9], 0), truthCase('was-bad', photo(3), [8, 30], 0)];
+    const report = evaluateDraftChoice(cases, () => 'c1');
+    expect(report.all).toMatchObject({ newlyVisible: 1, casesWorse: 3 });
+    expect(evaluateDraftChoice(cases, recordedMainChooser).all.newlyVisible).toBe(0);
+    expect(formatDraftChoiceReport('one', report)).toContain('newly visible 1.');
+  });
+
   it('scores a refusal as the untouched photo and rejects a choice that is not a draft', () => {
     const cases = [truthCase('a', photo(1), [10, 4], null)];
     expect(evaluateDraftChoice(cases, () => null).all).toMatchObject({ meanLoss: 100, meanMainLoss: 100, meanRegret: 96 });
@@ -393,6 +402,32 @@ function importGraph(entry: string): Set<string> {
   }
   return seen;
 }
+
+describe('match-ring route prior', () => {
+  const photo = '1'.padStart(64, '0');
+  const routed = (id: string, main: string | null, drafts: readonly (readonly [string, number, boolean])[]): DraftChoiceCase => ({
+    truth: {
+      id, group: 'g', sourceSha256: photo, mainChoice: main, noDraft: truth(100),
+      candidates: drafts.map(([route, loss, hardChecks]) => ({ id: `remove-planted-mark:${route}`, hardChecks, truth: truth(loss) })),
+    },
+    view: null, frames: 1,
+  });
+
+  it('moves a match-ring choice to a passing lama draft and leaves every other choice alone', () => {
+    const ring = 'remove-planted-mark:match-ring', lama = 'remove-planted-mark:lama', donor = 'remove-planted-mark:donor';
+    expect(matchRingYieldsToLamaChooser(routed('a', ring, [['match-ring', 20, true], ['lama', 6, true]]))).toBe(lama);
+    expect(matchRingYieldsToLamaChooser(routed('b', ring, [['match-ring', 20, true], ['lama', 6, false]]))).toBe(ring);
+    expect(matchRingYieldsToLamaChooser(routed('c', ring, [['match-ring', 20, true], ['donor', 6, true]]))).toBe(ring);
+    expect(matchRingYieldsToLamaChooser(routed('d', donor, [['donor', 20, true], ['lama', 6, true]]))).toBe(donor);
+    expect(matchRingYieldsToLamaChooser(routed('e', null, [['match-ring', 20, true], ['lama', 6, true]]))).toBeNull();
+  });
+
+  it('is scored against the recorded choice like any other row', () => {
+    const report = evaluateDraftChoice([routed('a', 'remove-planted-mark:match-ring', [['match-ring', 20, true], ['lama', 6, true]])],
+      matchRingYieldsToLamaChooser);
+    expect(report.all).toMatchObject({ casesImproved: 1, casesWorse: 0, meanLoss: 6, meanMainLoss: 20, newlyVisible: 0 });
+  });
+});
 
 describe('truth isolation', () => {
   it('keeps the production selector module graph away from the truth loader', () => {
