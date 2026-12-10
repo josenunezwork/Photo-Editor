@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve, sep } from 'node:path';
+import { basename, resolve, sep } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { deriveCacheVersion, offlinePreloadPlugin, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
@@ -1833,6 +1833,18 @@ export function sharedChunkFileName(chunk: {
   return original;
 }
 
+/**
+ * True when this config is being loaded by the `vite-node` CLI (the `method` parent and its forked workers,
+ * `catalogue:*`, Prepare, every `npm run <vite-node script>`). Detected from the entry script's basename, which
+ * vite-node leaves in `process.argv[1]`; `GIMPSHOP_VITE_NODE_WATCH=1` opts a deliberate watch session back in.
+ * vite-node asks Vite for `server.watch: null`, but Vite's `mergeConfig` skips null overrides, so with this file
+ * present the chokidar/fsevents watcher still started (1.3-10 s of CPU per process). Setting it here survives.
+ */
+export function isViteNodeProcess(argv: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.GIMPSHOP_VITE_NODE_WATCH === '1') return false;
+  return /^vite-node(\.mjs)?$/.test(basename(argv[1] ?? ''));
+}
+
 export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
@@ -1857,6 +1869,8 @@ export default defineConfig(({ command }) => {
     __AGENTIC_PROVIDERS__: JSON.stringify(agentRunFlags.__AGENTIC_PROVIDERS__),
   },
   server: {
+    // Script runs never need file watching; `null` is Vite's documented way to switch the watcher off.
+    ...(command === 'serve' && isViteNodeProcess() ? { watch: null } : {}),
     ...(localAiCompanionEnabled ? { host: '127.0.0.1' } : {}),
     // Honor a PORT override (used by container/preview tooling); default to 5173.
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
