@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
+import { ASK_SET_COPY } from './askSetCopy';
+import type { AskSetSessionView, AskSetTileView } from './useAskSetController';
+
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({
+  GeneralImageConnectionStatus: () => <div data-testid="connection-setup" />,
+}));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
+  generalImageConnection: { discover: vi.fn(async () => undefined) },
+}));
+
+afterEach(() => { cleanup(); });
+
+function tile(ordinal: number): AskSetTileView {
+  return {
+    id: `t${ordinal}`, ordinal, name: `Photo ${ordinal}`, projectId: 'proj-1', projectRefId: `t${ordinal}`, tabId: null, status: 'ready',
+    beforeUrl: 'blob:before', afterUrl: 'blob:after', checked: true, skipped: false, isReferenceSource: false, hasFace: false,
+    isBlurry: false, matteConfidence: 'high', warmthScore: 0, brightnessScore: 0.3, note: 'White background', busyAction: null, canUndo: false,
+  } as AskSetTileView;
+}
+
+function view(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView {
+  const tiles = [tile(1), tile(2), tile(3), tile(4)];
+  return {
+    open: true,
+    intent: {
+      originalText: 'make them consistent', summaryLabel: 'White background', scope: 'auto', subjectFilter: 'product',
+      backgroundFill: { rgb: [255, 255, 255], hex: '#ffffff', label: 'White', transparent: false, frameSubject: false, margin: 0, shadow: 'keep' },
+      toneMatch: 'none', referenceLook: null, directAdjustmentWords: null, engineStepWords: null,
+    },
+    scope: 'tabs', projectId: null, projectName: null, hasProject: false, hasSelection: false, hasMultipleTabs: true,
+    fidelity: 'editable', preparing: false, preparedCount: tiles.length, keepingAll: false, keepProgress: null,
+    firstPreviewMs: null, allPreviewsMs: null, tiles, inspection: null, ...overrides,
+  } as AskSetSessionView;
+}
+
+function props(v: AskSetSessionView, onChangeScope = vi.fn()): AskSetReviewSurfaceProps {
+  return { view: v, onKeepTile: vi.fn(), onKeepAll: vi.fn(), onToggleChecked: vi.fn(), onToggleSkipTile: vi.fn(),
+    onUndoTile: vi.fn(), onInspectTile100: vi.fn(), onFixTileAtPoint: vi.fn(), onCloseInspection: vi.fn(),
+    onChangeScope, onChangeFidelity: vi.fn(), onStop: vi.fn(), onClose: vi.fn() };
+}
+
+const scopeSelect = () => screen.queryByRole('combobox', { name: ASK_SET_COPY.targets }) as HTMLSelectElement | null;
+const options = (select: HTMLSelectElement) => Array.from(select.options).map(o => [o.value, o.disabled]);
+
+it('shows no scope menu for open photos alone, and the header still names them', () => {
+  const { container } = render(<AskSetReviewSurface {...props(view())} />);
+  expect(scopeSelect()).toBeNull();
+  const header = container.querySelector('[data-ask-set-target="true"]')?.textContent ?? '';
+  expect(header).toBe('4 open photos');
+});
+
+it('shows no scope menu for a project with no selection and one tab, and the header names the project', () => {
+  const { container } = render(<AskSetReviewSurface {...props(view({
+    scope: 'project', projectId: 'proj-1', projectName: 'Catalogue', hasProject: true, hasMultipleTabs: false }))} />);
+  expect(scopeSelect()).toBeNull();
+  expect(container.querySelector('[data-ask-set-target="true"]')?.textContent).toContain('Catalogue');
+});
+
+it('shows the menu with both choices enabled for a project plus a selection', () => {
+  render(<AskSetReviewSurface {...props(view({ scope: 'project', projectName: 'Catalogue', hasProject: true,
+    hasSelection: true, hasMultipleTabs: false }))} />);
+  const select = scopeSelect()!;
+  expect(options(select)).toEqual([['project', false], ['selection', false], ['tabs', true]]);
+});
+
+it('shows the menu for a project plus several tabs', () => {
+  render(<AskSetReviewSurface {...props(view({ scope: 'project', projectName: 'Catalogue', hasProject: true }))} />);
+  expect(scopeSelect()).not.toBeNull();
+});
+
+it('keeps the menu on a scope whose selection was cleared so the person can leave it, and reports the change', () => {
+  const onChangeScope = vi.fn();
+  render(<AskSetReviewSurface {...props(view({ scope: 'selection', projectName: 'Catalogue', hasProject: true,
+    hasSelection: false, hasMultipleTabs: false }), onChangeScope)} />);
+  const select = scopeSelect()!;
+  expect(options(select)).toEqual([['project', false], ['selection', true], ['tabs', true]]);
+  fireEvent.change(select, { target: { value: 'project' } });
+  expect(onChangeScope).toHaveBeenCalledExactlyOnceWith('project');
+});
+
+it('still disables the menu while preparing or keeping', () => {
+  const base = { scope: 'project', projectName: 'Catalogue', hasProject: true } as const;
+  const { rerender } = render(<AskSetReviewSurface {...props(view({ ...base, preparing: true }))} />);
+  expect(scopeSelect()!.disabled).toBe(true);
+  rerender(<AskSetReviewSurface {...props(view({ ...base, keepingAll: true }))} />);
+  expect(scopeSelect()!.disabled).toBe(true);
+  rerender(<AskSetReviewSurface {...props(view({ ...base }))} />);
+  expect(scopeSelect()!.disabled).toBe(false);
+});

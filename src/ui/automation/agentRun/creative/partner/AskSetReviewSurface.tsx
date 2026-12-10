@@ -626,6 +626,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     : view.scope === 'tabs' ? ASK_SET_HEADER_COPY.openTabs(counts.total)
       : view.scope === 'selection' ? ASK_SET_HEADER_COPY.selection(view.projectName ?? '', counts.total)
         : ASK_SET_HEADER_COPY.project(view.projectName ?? '', counts.total);
+  // The scope menu appears only when there is a real choice. The current scope always counts as one,
+  // whatever its flag says, so a person on a scope that has gone away can still leave it.
+  const scopeChoices = [view.hasProject || view.scope === 'project', view.hasSelection || view.scope === 'selection',
+    view.hasMultipleTabs || view.scope === 'tabs'].filter(Boolean).length;
   const awaitingEngineDrafts = counts.drafts === 0 && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped);
 
   // Photos queued for the engine one by one (Retry, Send to Engine) are the ones the estimate covers.
@@ -693,23 +697,25 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         </div>
 
         <div data-ask-set-toolbar="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <select
-            aria-label={ASK_SET_COPY.targets}
-            value={view.scope}
-            disabled={view.preparing || view.keepingAll}
-            onChange={event => onChangeScope(event.currentTarget.value as AskSetResolvedScope)}
-            className={ASK_CONTROL_CLASS}
-          >
-            <option value="project" disabled={!view.hasProject}>
-              {ASK_SET_COPY.project}
-            </option>
-            <option value="selection" disabled={!view.hasSelection}>
-              {ASK_SET_COPY.selection}
-            </option>
-            <option value="tabs" disabled={!view.hasMultipleTabs && view.scope !== 'tabs'}>
-              {ASK_SET_COPY.tabs}
-            </option>
-          </select>
+          {scopeChoices >= 2 ? (
+            <select
+              aria-label={ASK_SET_COPY.targets}
+              value={view.scope}
+              disabled={view.preparing || view.keepingAll}
+              onChange={event => onChangeScope(event.currentTarget.value as AskSetResolvedScope)}
+              className={ASK_CONTROL_CLASS}
+            >
+              <option value="project" disabled={!view.hasProject}>
+                {ASK_SET_COPY.project}
+              </option>
+              <option value="selection" disabled={!view.hasSelection}>
+                {ASK_SET_COPY.selection}
+              </option>
+              <option value="tabs" disabled={!view.hasMultipleTabs && view.scope !== 'tabs'}>
+                {ASK_SET_COPY.tabs}
+              </option>
+            </select>
+          ) : null}
 
           {!awaitingEngineDrafts && view.scope !== 'tabs' ? (
             <select
