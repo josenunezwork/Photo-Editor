@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b78b5b5d49db8f2a8cec8b498f47c4c185bf992a",
-  "editorRevision": "b78b5b5d49db8f2a8cec8b498f47c4c185bf992a",
+  "qualifiedBase": "bcfb341626b0e0a5cb7baf566859605b200c05ff",
+  "editorRevision": "bcfb341626b0e0a5cb7baf566859605b200c05ff",
   "files": [
     {
       "path": "index.html",
@@ -17031,8 +17031,8 @@
     },
     {
       "path": "src/ui/projects/ProjectBatchExportStatus.tsx",
-      "sha256": "aae21930fc4336a033f5d6112d3e463f0a1ec985a1347bb3df32c4b997fb2bfe",
-      "bytes": 4373
+      "sha256": "3915a7266b065a0d778afb7408e91e96543de616c0f59728de89be095f24a97b",
+      "bytes": 4656
     },
     {
       "path": "src/ui/projects/ProjectCard.tsx",
@@ -17061,8 +17061,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "5e6750e0304fb83be38f9feecf3560941caac22390d3eddbe2de8b8c29e0a0a4",
-      "bytes": 219950
+      "sha256": "e57737736e9543f44badd592ebf5aed62f466383aa55f5e4242b0f7113281131",
+      "bytes": 220749
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17731,8 +17731,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "f972d23f110fad9a4450dffa705e03583f2a0bd0c7b1d2317ef9055429762041",
-      "bytes": 84268
+      "sha256": "c6730ee590bf6bbc22319dd959eabc572445582d624d9d4e0a4212c640a546d0",
+      "bytes": 84308
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -17756,8 +17756,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "b3525b3f51dec64f9c3a5750f3d2c8fb0bb59fde47e315ed315a0e0d2cce5b53",
-      "bytes": 133741
+      "sha256": "16bce85bbd2e3934bb65806cbf8e7e507c0d4ab6cc146f9a7c8c954a8eca3fe8",
+      "bytes": 133744
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",
@@ -18201,8 +18201,13 @@
     },
     {
       "path": "src/ui/projects/projectBatchExportCopy.ts",
-      "sha256": "50d58993ddd42fa2b960acbe07bde7403daeb92335fa9387139309474eab3173",
-      "bytes": 3007
+      "sha256": "f47c69c79c825135ab6d04be3500c104bd5678596133c4d7a4508d1e8981385d",
+      "bytes": 4085
+    },
+    {
+      "path": "src/ui/projects/projectBatchExportPace.ts",
+      "sha256": "0e861b15ee62b08a87978b3a2449949d5873474ddc76e6b70a5b8fede7479a1e",
+      "bytes": 2814
     },
     {
       "path": "src/ui/projects/projectButtonStyles.ts",
@@ -18626,8 +18631,8 @@
     },
     {
       "path": "src/ui/projects/useProjectBatchExportWorkflow.ts",
-      "sha256": "50014f412a9f0102687fcf4d680f0449669082a1a9f08488f2cb3d65516400b8",
-      "bytes": 13674
+      "sha256": "bb1af09b92c00ffd911cc5b286d0a0f180f63cde0d11d29d5b66dec20ef4966e",
+      "bytes": 14774
     },
     {
       "path": "src/ui/projects/useProjectCollectionAppendWorkflow.ts",
