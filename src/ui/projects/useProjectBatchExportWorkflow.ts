@@ -5,9 +5,11 @@ import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } f
 import { newProjectExportReceiptId, recordProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
+import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_BATCH_EXPORT_COPY as COPY } from './projectBatchExportCopy';
+import { addExportPaceSample, exportPace, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
 
 type Destination = 'detail' | 'dock' | 'ask';
 export interface ProjectExportReservation { current: () => boolean; }
@@ -19,6 +21,8 @@ export interface ProjectBatchExportView extends ControlledProjectExportProgress 
   unrequested: number;
   firstFailure?: string;
   delivery?: ProjectExportDeliveryKind;
+  /** Photos a minute and time left while running; null until enough photos are done to say. */
+  pace?: ExportPace | null;
 }
 export interface ProjectBatchExportOutcome extends ControlledProjectExportResult {
   current: () => boolean;
@@ -30,6 +34,10 @@ interface ExportOwner {
   view: ProjectBatchExportView;
   unsubscribe: () => void;
   current: () => boolean;
+  /** Progress readings for this attempt only; emptied once it stops running. */
+  paceSamples: ExportPaceSample[];
+  /** Keeps the screen awake while this attempt runs or stops; released on every ending. */
+  wakeLock: RunWakeLock;
 }
 
 function editorSurface(destination: Destination, editor: ReturnType<typeof useEditorStore.getState>): boolean {
@@ -75,6 +83,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       mounted.current = false;
       const attempt = owner.current;
       if (attempt) {
+        attempt.wakeLock.release();
         attempt.presentation = false;
         attempt.stopped = true;
         attempt.unsubscribe();
@@ -117,7 +126,9 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const attempt: ExportOwner = {
       pending: true, presentation: true, stopped: false, unsubscribe: () => {}, current: () => false,
       view: { projectId: targetId, projectName: targetName, scope, total: captured.length,
-        processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, phase: 'running', unrequested: captured.length },
+        processed: 0, requested: 0, failed: 0, current: null, delivery: deps.delivery?.kind, phase: 'running', unrequested: captured.length, pace: null },
+      paceSamples: [{ at: Date.now(), processed: 0 }],
+      wakeLock: createRunWakeLock(),
     };
     owner.current = attempt;
     const retire = () => {
@@ -179,6 +190,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     });
     attempt.unsubscribe = () => { unsubscribeLibrary(); unsubscribeEditor(); unsubscribeStudio(); observer?.disconnect(); };
     setView(attempt.view);
+    attempt.wakeLock.acquire();
     try {
       const result = await runControlledProjectExport(documents.slice(), deps, {
         current: () => attempt.current() && !attempt.stopped,
@@ -188,7 +200,10 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         progress: progress => {
           settledCounts = { requested: progress.requested, failed: progress.failed };
           if (!attempt.current()) return;
-          attempt.view = { ...attempt.view, ...progress, phase: attempt.stopped ? 'stopping' : 'running' };
+          const running = !attempt.stopped;
+          attempt.paceSamples = running ? addExportPaceSample(attempt.paceSamples, Date.now(), progress.processed) : [];
+          attempt.view = { ...attempt.view, ...progress, phase: running ? 'running' : 'stopping',
+            pace: running ? exportPace(attempt.paceSamples, progress.total) : null };
           setView(attempt.view);
           reportProgress?.(progress.processed);
         },
@@ -201,7 +216,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       if (!attempt.current()) return null;
       const failure = result.summary.failed[0];
       attempt.view = { ...attempt.view, current: null, processed: result.processed, requested: result.summary.succeeded,
-        failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination,
+        failed: result.summary.failed.length, unrequested: result.unrequested, phase: result.termination, pace: null,
         ...(failure ? { firstFailure: failure.reason === COPY.sourceChanged ? COPY.failure(failure.title.slice(0, 256), COPY.sourceChanged) : batchExportFirstFailureDetail(failure.title, failure.reason, failure.storageFull) } : {}) };
       setView(attempt.view);
       return { ...result, current: attempt.current };
@@ -210,13 +225,15 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       const { requested, failed } = settledCounts;
       recordReceipt('unconfirmed', { requested, failed, unrequested: Math.max(0, documents.length - requested - failed) });
       if (attempt.current()) {
-        attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null,
+        attempt.view = { ...attempt.view, phase: 'unconfirmed', current: null, pace: null,
           firstFailure: COPY.unconfirmedDetail };
         setView(attempt.view);
       }
       return null;
     } finally {
       attempt.pending = false;
+      attempt.wakeLock.release();
+      attempt.paceSamples = [];
       // Settlement drops captured sources and handles; only the scalar receipt remains.
       captured = [];
       unavailable.clear();
@@ -231,7 +248,8 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     const attempt = owner.current;
     if (attempt !== presented || !attempt?.pending || !attempt.current() || attempt.stopped) return;
     attempt.stopped = true;
-    attempt.view = { ...attempt.view, phase: 'stopping' };
+    attempt.paceSamples = [];
+    attempt.view = { ...attempt.view, phase: 'stopping', pace: null };
     setView(attempt.view);
   };
   const dismiss = () => {
