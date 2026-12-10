@@ -314,6 +314,7 @@ it('Finding 1a (SPEND-CAP / KEEP-FULL-SIZE: visitSource in withPreviewSource sti
         };
       }),
       cancel: vi.fn(async () => undefined),
+      experiment: vi.fn(async () => { throw new Error('unexpected'); }),
     };
     transport.worker = worker;
     const setup = {
@@ -422,6 +423,7 @@ it('Finding 1b (stopEngineWork early return when released.size === 0): under con
       generalImageTestTurn(req, { kind: 'question', question: 'Which color?', options: ['Blue', 'Green'] })),
     imageEdit: vi.fn(async () => { throw new Error('unexpected'); }),
     cancel: vi.fn(async () => undefined),
+    experiment: vi.fn(async () => { throw new Error('unexpected'); }),
   };
   transport.worker = worker;
   const setup = {
@@ -497,6 +499,7 @@ it('Finding 1c (SPEND-CAP: engineRepliesInFlightRef marked before pre-dispatch s
     }),
     imageEdit: vi.fn(async () => { throw new Error('unexpected'); }),
     cancel: vi.fn(async () => undefined),
+    experiment: vi.fn(async () => { throw new Error('unexpected'); }),
   };
   transport.worker = worker;
   const setup = {
