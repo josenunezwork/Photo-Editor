@@ -5,7 +5,7 @@ import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
-import { ASK_REFERENCE_ATTACHMENT_COPY, peekAskReference, resetAskReferenceAttachmentState } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, takeAskReference } from './askReferenceAttachmentState';
 import { getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -432,6 +432,8 @@ describe('AskComposer reference image attachment', () => {
   const png = (name: string, width = 640, height = 320) => new File([pngHeader(width, height)], name, { type: 'image/png' });
   const pill = () => document.querySelector<HTMLElement>('[data-ask-reference-pill="true"]');
   const pills = () => document.querySelectorAll('[data-ask-reference-pill="true"]').length;
+  const unusedLine = () => document.querySelector<HTMLElement>('[data-ask-reference-unused="true"]');
+  const unreadableLine = () => document.querySelector<HTMLElement>('[data-ask-reference-unreadable="true"]');
   const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!;
   const pick = (file: File) => {
     const input = fileInput();
@@ -499,21 +501,60 @@ describe('AskComposer reference image attachment', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('empties the attachment on any send, and a second send carries no reference', async () => {
+  it('clears the pill once the engine takes the image for the sent words, with no unused line', async () => {
+    const onSubmit = vi.fn();
+    render(<AskComposer {...props({ documentId: 'doc-1', text: 'Place our logo', canSubmit: true, onSubmit })} />);
+    pick(png('northwind-badge.png'));
+    await waitFor(() => expect(pill()).not.toBeNull());
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      // Until something takes it, the image stays where the person can see and remove it.
+      expect(pill()).not.toBeNull();
+      act(() => { expect(takeAskReference('doc-1', 'Place our logo')?.name).toBe('northwind-badge.png'); });
+      expect(pill()).toBeNull();
+      act(() => { vi.advanceTimersByTime(ASK_REFERENCE_UNUSED_AFTER_MS + 10); });
+      expect(unusedLine()).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps the pill and says the image is used only by the engine when a send is answered without it', async () => {
     const onSubmit = vi.fn();
     const mounted = render(<AskComposer {...props({ documentId: 'doc-1', text: 'Place our logo', canSubmit: true, onSubmit })} />);
     pick(png('northwind-badge.png'));
     await waitFor(() => expect(pill()).not.toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      expect(unusedLine()).toBeNull();
+      // Answered on the device: nothing takes the image.
+      act(() => { vi.advanceTimersByTime(ASK_REFERENCE_UNUSED_AFTER_MS + 10); });
+      expect(pill()?.querySelector('[title]')?.getAttribute('title')).toBe('northwind-badge.png');
+      expect(unusedLine()?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.unused);
+      // The next send carries the kept image for its own words, and the line waits again.
+      mounted.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'Put our logo on the bag', canSubmit: true, onSubmit })} />);
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      expect(unusedLine()).toBeNull();
+      expect(peekAskReference('doc-1', 'Place our logo')).toBeNull();
+      expect(peekAskReference('doc-1', 'Put our logo on the bag')?.name).toBe('northwind-badge.png');
+      remove();
+      expect(peekAskReference('doc-1', 'Put our logo on the bag')).toBeNull();
+      act(() => { vi.advanceTimersByTime(ASK_REFERENCE_UNUSED_AFTER_MS + 10); });
+      expect(pill()).toBeNull();
+      expect(unusedLine()).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('names a file it cannot read as an image in one line instead of dropping it silently', async () => {
+    render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    pick(new File([], 'broken-logo.png', { type: 'image/png' }));
+    await waitFor(() => expect(unreadableLine()).not.toBeNull());
+    expect(unreadableLine()!.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.unreadable('broken-logo.png'));
     expect(pill()).toBeNull();
-    // The first message went to an on-device route, so nothing took the hand-off before the next send.
-    expect(peekAskReference('doc-1', 'Place our logo')?.name).toBe('northwind-badge.png');
-    mounted.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'Make it brighter', canSubmit: true, onSubmit })} />);
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
-    expect(onSubmit).toHaveBeenCalledTimes(2);
-    expect(peekAskReference('doc-1', 'Place our logo')).toBeNull();
-    expect(peekAskReference('doc-1', 'Make it brighter')).toBeNull();
+    pick(png('northwind-badge.png'));
+    await waitFor(() => expect(pill()).not.toBeNull());
+    expect(unreadableLine()).toBeNull();
   });
 
   it('drops the attachment when the open photo changes', async () => {
