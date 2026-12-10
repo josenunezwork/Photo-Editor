@@ -9,7 +9,7 @@ export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveReque
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'Set Up the Engine',
-  backToAsk: 'Back',
+  backToAsk: 'Back to Ask',
   reviewNeedsUpdate: 'Needs new review',
   cancel: 'Cancel',
   preparingTask: 'Preparing selected assets.',
@@ -35,7 +35,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   newAssignmentConfirm: 'Start New Request',
   newAssignmentMeaning: 'The result that is not kept and any queued direction are discarded. Your words stay in the box; kept layers and Undo stay in the document.',
   newTask: 'New Request',
-  title: 'Ask · Image engine',
+  title: 'Ask',
+  subtitle: 'Image engine',
   start: 'Start',
   startAgain: 'Start Again',
   unconfirmedHoldsHeading: 'Unconfirmed holds',

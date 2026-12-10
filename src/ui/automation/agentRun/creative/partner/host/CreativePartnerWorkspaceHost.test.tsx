@@ -3178,6 +3178,10 @@ describe('Ask entered from a project', () => {
       fireEvent.change(composer, { target: { value: words } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       const draft = JSON.parse((await screen.findByTestId('set-draft')).textContent!);
+      // The set runtime (mocked here) has not reported its own scope line yet: the set in scope stands in, so the
+      // header never drops to "No Photo Yet" between the click and the first draft.
+      expect(within(header as HTMLElement).getByText(ASK_SET_HEADER_COPY.selection(project.name, 2))).toBeTruthy();
+      expect(within(header as HTMLElement).queryByText(ASK_COPY.noPhoto)).toBeNull();
       expect(draft.engineStepWords).toBeNull();
       if (words.includes('consistent')) expect(draft.toneMatch).toBe('full');
       else expect(draft.backgroundFill.hex).toBe('#ffffff');

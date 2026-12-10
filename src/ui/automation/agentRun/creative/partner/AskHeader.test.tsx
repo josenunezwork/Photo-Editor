@@ -242,3 +242,9 @@ describe('AskHeader identity', () => {
     expect(scope.getAttribute('title')).toBeNull();
   });
 });
+
+it('keeps the short set line clean when the project name is blank or ends a sentence', () => {
+  expect(ASK_SET_HEADER_COPY.project('  ', 8)).toBe('8 photos');
+  expect(ASK_SET_HEADER_COPY.selection('', 2)).toBe('2 selected photos');
+  expect(ASK_SET_HEADER_COPY.title(ASK_SET_HEADER_COPY.project('Shoot No.', 3))).toBe('3 photos · Shoot No. Ask for an edit across your photos.');
+});
