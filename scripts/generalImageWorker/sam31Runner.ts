@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { access, lstat, readFile, readdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { homedir, release } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Encoder, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
 import { currentWorkerRequestId, recordWorkerStage } from './requestReceipt';
 
@@ -15,7 +16,60 @@ const SCRIPT = resolve(import.meta.dirname, 'sam31Native.py');
 const RESTART_DELAYS_MS = [1_000, 3_000, 8_000];
 const HEALTHY_UPTIME_MS = 5 * 60_000;
 export type Sam31Spawn = (command: string, args: readonly string[], options: Readonly<{ env: NodeJS.ProcessEnv }>) => ChildProcessWithoutNullStreams;
-export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void>; readonly onChildStarted?: (pid: number) => void }
+/** `sam31-coreml`: `auto` (default) encodes with the compiled Core ML model when one is set up; `off` always uses MPS. */
+export type Sam31CoremlSetting = 'auto' | 'off';
+export interface Sam31RunnerOptions {
+  readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void>; readonly onChildStarted?: (pid: number) => void;
+  /** The worker's `--sam31-coreml`; GIMPSHOP_SAM31_COREML overrides it, and without either the saved setting applies. */
+  readonly coreml?: Sam31CoremlSetting;
+  /** Defaults to SAM31_COREML_CACHE_ROOT. */
+  readonly coremlCacheRoot?: string;
+}
+
+/** Where sam31CoremlConvert.py writes `<key>/{encoder.mlmodelc,manifest.json}` (regenerable, about 0.9 GB per key). */
+export const SAM31_COREML_CACHE_ROOT = join(homedir(), 'Library', 'Caches', 'GIMPshop Web', 'sam31-coreml');
+
+/** GIMPSHOP_SAM31_COREML wins, then the saved `sam31-coreml` engine setting, then `auto`; any other value means off. */
+export function resolveSam31CoremlSetting(environment: NodeJS.ProcessEnv): Sam31CoremlSetting {
+  const value = environment.GIMPSHOP_SAM31_COREML ?? savedEngineSettings(environment)['sam31-coreml'] ?? 'auto';
+  return value === 'auto' ? 'auto' : 'off';
+}
+
+function savedEngineSettings(environment: NodeJS.ProcessEnv): Record<string, unknown> {
+  // The same file engineSettings.ts reads; read synchronously and leniently here, because a run binds its encoder before
+  // any child starts and an unreadable file only means "no saved choice".
+  try {
+    const value = JSON.parse(readFileSync(environment.GIMPSHOP_ENGINE_SETTINGS || join(homedir(), '.config', 'gimpshop', 'engine.json'), 'utf8')) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+
+/**
+ * The cache root to hand the child, or null for MPS: a compiled model must exist for this checkpoint and OS, built by
+ * the exact coremltools version installed beside `python` (a venv's `bin/python`). The child checks the manifest and
+ * digest again and falls back to MPS on anything it cannot load.
+ */
+export function sam31CoremlCache(python: string, cacheRoot = SAM31_COREML_CACHE_ROOT, platform: NodeJS.Platform = process.platform, osRelease = release()): string | null {
+  if (platform !== 'darwin') return null;
+  const prefix = `sam31-${SAM31_CHECKPOINT_SHA256.slice(0, 16)}-ct`, suffix = `-darwin${osRelease.split('.')[0]}`;
+  const venvLib = join(dirname(dirname(python)), 'lib');
+  try {
+    const sitePackages = readdirSync(venvLib).filter(name => /^python3\.\d+$/.test(name)).map(name => join(venvLib, name, 'site-packages'));
+    for (const name of readdirSync(cacheRoot)) {
+      if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue;
+      const version = name.slice(prefix.length, -suffix.length);
+      if (!/^[0-9][0-9A-Za-z.+-]{0,40}$/.test(version) || !existsSync(join(cacheRoot, name, 'manifest.json')) || !existsSync(join(cacheRoot, name, 'encoder.mlmodelc'))) continue;
+      if (sitePackages.some(path => existsSync(join(path, `coremltools-${version}.dist-info`)))) return cacheRoot;
+    }
+  } catch { return null; }
+  return null;
+}
+
+/** The encoder a run started now would use, before any child starts: what a Method run binds into run.json. */
+export function configuredSam31Encoder(environment: NodeJS.ProcessEnv = process.env, cacheRoot = SAM31_COREML_CACHE_ROOT): Sam31Encoder {
+  const python = savedEngineSettings(environment)['sam31-python'];
+  return resolveSam31CoremlSetting(environment) === 'auto' && typeof python === 'string' && python.startsWith('/') && sam31CoremlCache(python, cacheRoot) ? 'coreml-fp16' : 'mps';
+}
 interface Pending {
   readonly requests: readonly Sam31Request[];
   /** The same line with the full pixels, resent once if the child reports a cache miss for a sourceRef. */
@@ -51,11 +105,16 @@ export class Sam31Runner {
   private requestRecovery: (() => void) | undefined;
   private modelReady = false;
   private shutdown: Promise<void> | null = null;
+  /** Set per child: whether it was handed the Core ML cache, and which encoder its ready line reported. */
+  private coremlOffered = false;
+  private childEncoder: Sam31Encoder | null = null;
   constructor(private readonly options: Sam31RunnerOptions) {
     if (![options.python, options.checkpoint, options.codeRoot].every(value => value.startsWith('/') && !value.includes('\0'))) throw new TypeError('SAM requires absolute trusted configuration paths.');
     this.spawn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, [...args], { shell: false, stdio: 'pipe', env: spawnOptions.env }));
   }
   get failed(): boolean { return this.unavailable; }
+  /** The serving child's encoder (null before the first ready line). */
+  get encoder(): Sam31Encoder | null { return this.modelReady ? this.childEncoder : null; }
   /** Reads the last fixed child handshake without probing or taking cancellation authority. */
   snapshot(): Sam31Status {
     const ready = this.modelReady && !this.unavailable && !this.didExit && this.child !== null;
@@ -194,7 +253,9 @@ export class Sam31Runner {
       if (this.unavailable || this.closed) return false;
       await (this.options.verifyRuntime ? this.options.verifyRuntime() : this.verifyRuntime());
       if (this.unavailable) return false;
-      const child = this.spawn(this.options.python, ['-I', SCRIPT, '--checkpoint', this.options.checkpoint, '--code-root', this.options.codeRoot], { env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
+      const coremlCache = (process.env.GIMPSHOP_SAM31_COREML === undefined ? this.options.coreml ?? resolveSam31CoremlSetting(process.env) : resolveSam31CoremlSetting(process.env)) === 'auto' ? sam31CoremlCache(this.options.python, this.options.coremlCacheRoot) : null;
+      this.coremlOffered = coremlCache !== null; this.childEncoder = null;
+      const child = this.spawn(this.options.python, ['-I', SCRIPT, '--checkpoint', this.options.checkpoint, '--code-root', this.options.codeRoot, ...(coremlCache ? ['--coreml-cache', coremlCache] : [])], { env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
       this.child = child;
       this.exited = new Promise<void>(resolveExit => child.once('close', () => { this.didExit = true; resolveExit(); this.fail(new Error('sam31-child-closed')); }));
       child.stdout.on('data', (chunk: Buffer) => this.receive(chunk));
@@ -244,8 +305,11 @@ export class Sam31Runner {
       const raw = this.buffer.slice(0, end); this.buffer = this.buffer.slice(end + 1); let value: unknown;
       try { value = JSON.parse(raw) as unknown; } catch { this.fail(new Error('sam31-invalid-output')); return; }
       if (this.ready) {
-        const expected = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] };
-        if (JSON.stringify(value) !== JSON.stringify(expected)) { this.fail(new Error('sam31-child-not-ready')); return; }
+        // The child names its encoder; Core ML only when this runner offered the compiled model. A line without one is MPS.
+        const encoder = typeof value === 'object' && value !== null ? (value as { encoder?: unknown }).encoder : undefined;
+        const expected = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', ...(encoder === undefined ? {} : { encoder }), capabilities: ['interactive', 'text'] };
+        if (JSON.stringify(value) !== JSON.stringify(expected) || !(encoder === undefined || encoder === 'mps' || (encoder === 'coreml-fp16' && this.coremlOffered))) { this.fail(new Error('sam31-child-not-ready')); return; }
+        this.childEncoder = encoder === 'coreml-fp16' ? 'coreml-fp16' : 'mps';
         const ready = this.ready; this.ready = null; ready.resolve(); continue;
       }
       if (this.stale) { this.consumeStale(value); continue; }
@@ -260,7 +324,9 @@ export class Sam31Runner {
       const parsed = parseSam31Response(value);
       const pending = this.pending;
       const request = pending?.requests[pending.responses.length];
-      if (!parsed || !pending || !request || parsed.requestId !== request.requestId || parsed.sourceSha256 !== request.source.sha256 || parsed.width !== request.source.width || parsed.height !== request.source.height || parsed.mode !== request.mode) { this.fail(new Error('sam31-invalid-output')); return; }
+      if (!parsed || !pending || !request || parsed.requestId !== request.requestId || parsed.sourceSha256 !== request.source.sha256 || parsed.width !== request.source.width || parsed.height !== request.source.height || parsed.mode !== request.mode || ((parsed.encoder ?? 'mps') === 'coreml-fp16' && this.childEncoder !== 'coreml-fp16')) { this.fail(new Error('sam31-invalid-output')); return; }
+      // A Core ML predict failure moves the child to MPS for the rest of its life (one stderr line); never back.
+      if ((parsed.encoder ?? 'mps') === 'mps') this.childEncoder = 'mps';
       pending.responses.push(parsed);
       if (pending.responses.length === pending.requests.length) {
         this.encodedSourceKey = `${request.source.sha256}:${request.source.width}x${request.source.height}`;

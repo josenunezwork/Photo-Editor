@@ -1,12 +1,15 @@
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { configuredSam31Encoder } from '../generalImageWorker/sam31Runner';
 import type { CatalogueSubjectSupport } from './localMethod';
 
-export function methodSubjectAdmission(support?: CatalogueSubjectSupport) {
+/** `encoder` is the SAM 3.1 image-encoder runtime this machine would use (absent when SAM is off): masks may differ by a pixel between them. */
+export function methodSubjectAdmission(support?: CatalogueSubjectSupport, encoder: () => string = configuredSam31Encoder) {
+  const enabled = Boolean(support?.segmenter);
   return {
     localMethodImplementationDigest: LOCAL_METHOD_IMPLEMENTATION_DIGEST,
-    sam31: { enabled: Boolean(support?.segmenter), modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND },
+    sam31: { enabled, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND, ...(enabled ? { encoder: encoder() } : {}) },
     isNet: { enabled: Boolean(support?.objectModel), modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
   };
 }
@@ -38,12 +41,13 @@ export function readMethodSubjectAdmission(bytes: Uint8Array): Record<string, un
 
 export function assertMethodSubjectAdmission(saved: Record<string, unknown>, current: MethodSubjectAdmission): void {
   const sam = record(saved.sam31), isNet = record(saved.isNet);
-  const fields: readonly [label: string, saved: unknown, current: string | boolean][] = [
+  const fields: readonly [label: string, saved: unknown, current: string | boolean | undefined][] = [
     ['Local method implementation', saved.localMethodImplementationDigest, current.localMethodImplementationDigest],
     ['SAM 3.1 enabled state', sam?.enabled, current.sam31.enabled],
     ['SAM 3.1 model ID', sam?.modelId, current.sam31.modelId],
     ['SAM 3.1 checkpoint SHA-256', sam?.checkpointSha256, current.sam31.checkpointSha256],
     ['SAM 3.1 backend', sam?.backend, current.sam31.backend],
+    ['SAM 3.1 encoder', sam?.encoder, current.sam31.encoder],
     ['IS-Net enabled state', isNet?.enabled, current.isNet.enabled],
     ['IS-Net model pin', isNet?.sha256, current.isNet.sha256],
     ['IS-Net model ID', isNet?.modelId, current.isNet.modelId],

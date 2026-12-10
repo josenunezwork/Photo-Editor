@@ -602,7 +602,8 @@ it('binds the actual CLI route settings and refuses to resume after either route
   const fresh = { ...cli, out: join(fixture.root, 'fresh') };
   await runMethodFiles(fresh);
   expect(JSON.parse(await readFile(join(fresh.out, 'run.json'), 'utf8')).subjectAdmission).toEqual({
-    ...admission, sam31: { ...admission.sam31, enabled: true }, isNet: { ...admission.isNet, enabled: true },
+    // The python under test has no compiled Core ML encoder beside it, so the run binds the MPS encoder.
+    ...admission, sam31: { ...admission.sam31, enabled: true, encoder: 'mps' }, isNet: { ...admission.isNet, enabled: true },
   });
   expect((await runMethodFiles({ ...fresh, resume: true })).written).toBe(1);
   vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'off');
