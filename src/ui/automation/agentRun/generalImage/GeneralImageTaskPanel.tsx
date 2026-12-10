@@ -8,13 +8,13 @@ import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnco
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
 import { generalImageConnection } from './generalImageConnection';
-import { expectedEngineDurationLabel, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
+import { engineEstimateRoute, generalImageEstimate, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { followupPassExtraSlots, paidTurnExtraSlots, type GeneralImagePaidTurnRoutes } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
-import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
+import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes, GeneralImageTriesStrip, type GeneralImageTryState } from './GeneralImageCandidateFilmstrip';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
 import {
   askCaptureProviderTarget,
@@ -62,7 +62,8 @@ import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
-import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
+import { generalImageLiveStage, generalImageRailStep } from './generalImageStageTiming';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
@@ -72,7 +73,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
-import { GeneralImageProgress, GeneralImageProgressUsage, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
+import { GeneralImagePendingSteps, GeneralImageProgress, GeneralImageProgressUsage, GeneralImageRequestQuote, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { GeneralImagePhotoWarmup } from './GeneralImagePhotoWarmup';
@@ -92,7 +93,7 @@ import {
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped, generalImageWholePhotoBlock } from './generalImageFailureHelp';
 import { generalImageDraftSettle } from './generalImageDraftSettle';
-import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
+import { generalImagePlainNote, generalImagePlainShortLabel, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT } from './generalImagePlainNotes';
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
@@ -1741,7 +1742,38 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
     return undefined;
   }, [areaAnswerKey, view?.question?.text, view?.goal]);
-  const expectedDurationLabel = expectedEngineDurationLabel(state.worker);
+  // The pill's expected time: this device's own timings, else the route's usual time; past it, a plain "taking longer".
+  const runElapsedMs = view?.startedAt != null ? Math.max(0, clockNow - view.startedAt) : 0;
+  const expectedDurationLabel = generalImageEstimate(state.worker, engineEstimateRoute(view?.goal ?? goal, Boolean(allowImageServices && imageService)), runElapsedMs,
+    view ? generalImageRailStep(view) : null);
+  // While work runs the panel is the rail, the request and the tries: no verdict banner, fix chips, Try Again or paid
+  // offers, which belong to the result once the run ends. A paused run is not live: pausing after a draft is for
+  // looking at it and steering, so the review tools return.
+  const liveStage = view?.taskId ? generalImageLiveStage(view) : null;
+  const runLive = liveStage !== null && liveStage !== 'paused';
+  const latestVerdict = view?.layerProgramVerdict ?? null;
+  const tryStates = useMemo(() => generalImageTryStates(view, latestVerdict), [view, latestVerdict]);
+  const repairDoubt = runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
+    ? latestVerdict.doubts.find(doubt => doubt.box !== null) ?? null : null;
+  const repairCandidateId = presentedSelected?.id ?? null;
+  // A repair round pins what it is fixing on the photo without a hover; the pin leaves with the run.
+  useEffect(() => {
+    if (!repairDoubt?.box) return;
+    const box = repairDoubt.box;
+    setFocusedDoubt({ box, note: PROGRESS_COPY.fixing(PROGRESS_COPY.fixingNoun[repairDoubt.primitive]), candidateId: repairCandidateId });
+    return () => setFocusedDoubt(previous => previous && previous.box === box ? null : previous);
+  }, [repairDoubt, repairCandidateId]);
+  const plannedSentence = useMemo(() => {
+    const said = view?.layerProgram?.intent.map(item => item.say) ?? [];
+    // Only the planner's own words replace the quote; a requirement the host seeded from the request is the quote itself.
+    const lines = (said.length ? said : view?.requirements.filter(requirement => requirement.basis === 'model').map(requirement => requirement.text) ?? [])
+      .flatMap(text => generalImagePlainNote(text) ?? []).slice(0, 2);
+    return lines.length ? lines.join(' · ') : null;
+  }, [view?.layerProgram, view?.requirements]);
+  const liveAreaOverlayUrl = useMemo(() => {
+    if (!view?.taskId || !activeAskArea.hasArea || !activeAskArea.featheredMask || !editorDocument) return null;
+    return renderMarkedAreaThumbnailOverlayUrl(activeAskArea.featheredMask, editorDocument.width, editorDocument.height, 120);
+  }, [view?.taskId, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument]);
   const followups = generalImageFollowups(state.controller);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   useEffect(() => {
@@ -2181,7 +2213,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   if (view) {
     if (attention && headlineShown) checkLines.push(failureCard('sentence'));
     if (retainedDraftNote && view.phase !== 'published' && view.phase !== 'partial') checkLines.push(<p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p>);
-    if (!retainedDraftNote && (!partialDraftNote || keepCheckMessage) && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase)) checkLines.push(<p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p>);
+    if (!runLive && !retainedDraftNote && (!partialDraftNote || keepCheckMessage) && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase)) checkLines.push(<p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p>);
     if (resultPhase && selected) for (const note of deliveryGateNotes) checkLines.push(<p data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>);
     if (resultPhase && selected?.reviewRevision === view.intentRevision) for (const note of verificationNotes) checkLines.push(<p data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>);
   }
@@ -2221,7 +2253,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             ? <p role="status" className="text-[12px] leading-5 text-secondary">{SETUP_COPY.imageServiceUnavailable}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
           {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
-          {(launching || expressActive) && !view?.taskId ? <p role="status" data-general-image-preparing="true" className="text-[13px] leading-5 text-primary">{GENERAL_IMAGE_STATUS_COPY.planning}</p> : null}
+          {(launching || expressActive) && !view?.taskId ? <>
+            <p role="status" data-general-image-preparing="true" className="sr-only">{GENERAL_IMAGE_STATUS_COPY.planning}</p>
+            <GeneralImageRequestQuote goal={stripAskPointerNoteV1(goal)} planned={null} area={null} />
+            <GeneralImagePendingSteps />
+          </> : null}
           {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11 w-fit`} disabled={loadingAsset || pairing || !editorDocument} onClick={() => void startLocalUpscale(goal)}>{UPSCALE_COPY.start}</button> : null}
           {settingUp && cardActive && !localUpscaleGoal ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             allowImageServices={allowImageServices}
@@ -2297,8 +2333,23 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ) : null}
           {view?.taskId ? (
             <>
+              {/* While work runs the engine view opens with the request, the pinned step rail with Stop, and the tries. */}
+              {runLive ? <GeneralImageRequestQuote goal={stripAskPointerNoteV1(view.goal)} planned={plannedSentence}
+                area={liveAreaOverlayUrl && view.source ? <>
+                  <GeneralImagePreviewImage pixels={view.source} assetId={`${view.taskId}-quote-source`} role="source" className="h-full w-full" alt="" />
+                  <img src={liveAreaOverlayUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
+                </> : null} /> : null}
+              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+                onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
+                onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)} />
+              {runLive ? <GeneralImageTriesStrip candidates={view.candidates} states={tryStates}
+                drafting={generalImageRailStep(view) === 'painting'} selectedId={presentedSelected?.id ?? null}
+                busy={!!view.transitionPending || loadingAsset || pairing}
+                onSelect={candidateId => state.controller?.selectCandidate(candidateId)}
+                copy={{ tries: PROGRESS_COPY.tries, drafting: PROGRESS_COPY.tryDrafting, label: PROGRESS_COPY.tryLabel,
+                  state: { checking: PROGRESS_COPY.tryChecking, flagged: PROGRESS_COPY.tryFlagged, passed: PROGRESS_COPY.tryPassed } }} /> : null}
               {/* A layer-program draft shows its own Fine-tune controls first; its follow-ups mount after them. */}
-              {view.layerProgram ? null : followupsSection}
+              {view.layerProgram || runLive ? null : followupsSection}
               {view.humanCandidates && selected ? <div className="hidden lg:block"><GeneralImageCandidateNotes /></div> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -2398,7 +2449,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               <ResultPart name="check">
                 {checkLines.slice(0, GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT).map((line, index) => <div key={index} data-general-image-check-line="true" className="contents">{line}</div>)}
               </ResultPart>
-              {view.layerProgram ? <GeneralImageLayerProgramPanel
+              {view.layerProgram && !runLive ? <GeneralImageLayerProgramPanel
                 program={view.layerProgram}
                 verdict={view.layerProgramVerdict}
                 hasDraft={selected !== null}
@@ -2462,7 +2513,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                   ) : null}
                 </div>
               ) : null}
-              {view.layerProgram ? followupsSection : null}
+              {view.layerProgram && !runLive ? followupsSection : null}
               {upscaleAdvice ? <p data-general-image-upscale-advice="true" role="status" className="text-[12px] leading-5 text-secondary">{upscaleAdvice}</p> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={view.transitionPending || resultSwapPending} imageHoldNotice={canvasCorrectionHoldSummary ?? imageHoldCopy} blockedReason={continuationDisabledReason} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
               {view.notice?.kind === 'needs-clean-source' && view.notice.imageBoundMicros > 0 && allowImageServices && imageService
@@ -2555,8 +2606,6 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
               {/* The layer over the photo is the before/after while it is mounted; the Keep description stays for assistive technology. */}
               {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{candidateTitle(selected, view.candidates)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
                 : stageInDetails ? null : stageSection}
-              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
-                onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} />
               {view.regions && view.regions.length > 0 && !selected ? (
                 <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
                   activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} />
@@ -2668,7 +2717,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         keepLabel={COPY.keep}
         keepPrimary={draftSettle?.keepPrimary ?? true}
         checkedAlternative={checkedAlternative}
-        criticWarning={criticWarning}
+        criticWarning={runLive ? null : criticWarning}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(presentedSelected.review === 'accepted' && presentedSelected.reviewRevision === view.intentRevision ? undefined : 'human')}
@@ -2677,8 +2726,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         correctionBlockedReason={continuationDisabledReason}
         onDiscard={discardResult} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}
-      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
-        criticWarning={criticWarning} directionInputRef={directionInputRef}
+      {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={(retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')) || (wholePhotoStop && view?.phase === 'needs-input')} onRequestRetry={runLive ? undefined : () => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && generalImageProgressStopShown(view)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
+        criticWarning={runLive ? null : criticWarning} directionInputRef={directionInputRef}
         keepPrimary={draftSettle?.keepPrimary ?? true} checkedAlternative={checkedAlternative}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
         onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={continueHoldSummary} sendHoldSummary={sendHoldSummary} answerHoldSummary={answerHoldSummary} proceedHoldSummary={proceedHoldSummary}
@@ -2709,6 +2758,32 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
 }
 
 // ── 3. Results and recovery parts ────────────────────────────────────────
+
+/**
+ * Each try's true state while a run is active: its check running, flagged with the critic's short reason in plain
+ * words, or passed. The layer program's verdict speaks for the newest try once it arrives.
+ */
+function generalImageTryStates(view: GeneralImageTaskView | null, verdict: GeneralImageTaskView['layerProgramVerdict'] | null): ReadonlyMap<string, GeneralImageTryState> {
+  const states = new Map<string, GeneralImageTryState>();
+  if (!view) return states;
+  const newest = view.candidates[view.candidates.length - 1]?.id ?? null;
+  for (const candidate of view.candidates) {
+    const reason = generalImagePlainShortLabel(candidate.reviewSummary);
+    if (candidate.hardChecks === 'failed' || candidate.review === 'revise' || candidate.review === 'rejected') states.set(candidate.id, { state: 'flagged', reason });
+    else if (candidate.review === 'accepted') states.set(candidate.id, { state: 'passed', reason: null });
+    else states.set(candidate.id, { state: 'checking', reason: null });
+  }
+  if (newest && verdict && candidateHasProgram(view, newest)) {
+    const doubt = verdict.doubts[0];
+    states.set(newest, verdict.state === 'clean' && !verdict.productConcerns?.length ? { state: 'passed', reason: null }
+      : { state: 'flagged', reason: generalImagePlainShortLabel(doubt?.note ?? verdict.productConcerns?.[0]) });
+  }
+  return states;
+}
+
+function candidateHasProgram(view: GeneralImageTaskView, candidateId: string): boolean {
+  return view.candidates.some(candidate => candidate.id === candidateId && candidate.layerProgram === true);
+}
 
 /** One of the three parts a result reads in order; it leaves no element behind when it has nothing to say. */
 function ResultPart({ name, children }: Readonly<{ name: 'changed' | 'check' | 'actions'; children: ReactNode }>) {
