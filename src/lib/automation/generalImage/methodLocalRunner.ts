@@ -1636,13 +1636,15 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const margin = frame ? numeric(frame.margin) : 0;
     const box = frame ? wholeProductBounds(mask, cleanSource) : { x: 0, y: 0, width: source.width, height: source.height };
     if (!box) return refuse('empty-subject');
-    const anchored = frame?.edgeClipped === 'anchor-flush' && (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT;
+    // A cut-out trimmed to its own outline touches the frame only where the vendor trimmed: it is framed as a whole product.
+    const edgeContact = subject?.trimmedCutout ? 0 : subject?.borderContact ?? 0;
+    const anchored = frame?.edgeClipped === 'anchor-flush' && edgeContact > METHOD_CLIPPED_CONTACT;
     const clippedEdges = anchored ? localMethodClippedEdges(mask, source) : undefined;
     const maxEnlargement = artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
     const whenTooSmall = artifact.whenTooSmall ?? 'needs-check';
     const reservedMark = logosPolicy === 'replace' ? replacementLogo?.box ?? null : keptMarkBox;
-    const sourceClipped = (subject?.borderContact ?? 0) > METHOD_CLIPPED_CONTACT || box.x === 0 || box.y === 0
-      || box.x + box.width === source.width || box.y + box.height === source.height;
+    const sourceClipped = !subject?.trimmedCutout && (edgeContact > METHOD_CLIPPED_CONTACT || box.x === 0 || box.y === 0
+      || box.x + box.width === source.width || box.y + box.height === source.height);
     const contactY = baseline !== undefined && frame && subject?.alpha && !sourceClipped && subject.confidence >= 0.95
       ? measureProductContactY(mask, source, box) : null;
     const contact = baseline !== undefined && contactY !== null ? { fraction: baseline, contactY } : undefined;
@@ -1663,7 +1665,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       : alignApprovedBaseline(originalTransform, baseline, contactY, margin, reservedMark, sourceClipped);
     if (baselinePlacement) receipt = { ...receipt, baseline: baselinePlacement.evidence };
     const transform = baselinePlacement?.transform ?? originalTransform;
-    const framed = anchored || (subject?.borderContact ?? 0) <= METHOD_CLIPPED_CONTACT;
+    const framed = anchored || edgeContact <= METHOD_CLIPPED_CONTACT;
     const outlineRoute = framed && !anchored && (subject?.route === 'source-alpha' || subject?.route === 'plain-background')
       ? subject.route : null;
     const rectangularMarkOverlap = reservedMark && overlapsMarkClearance(transform.placedBox, reservedMark, target);
@@ -1793,7 +1795,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     };
     const programResult = options?.roleProgram && !deferred
       ? await renderLocalMethodProgram({ template: options.roleProgram, source, cleanSource, candidate: preflight, rasterPlan,
-          sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: subject?.borderContact ?? 0,
+          sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: edgeContact,
           margin, backgroundHex: target.background, pixelDigest })
       : null;
     if (programResult) options?.onProgramRendered?.(programResult.program, programResult.placement);
@@ -1804,7 +1806,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
-      hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
+      hasFace: false, sourceBorderContact: edgeContact, matteConfidence: 'high', sweep, toneLuts,
       targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, glassBodyOnlyWhenRecognised: true, includeResampledSource: false });
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);

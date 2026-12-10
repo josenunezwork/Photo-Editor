@@ -1,0 +1,9 @@
+{
+  "lane": "w-alphaedge",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A transparent source-alpha cut-out whose matte touches all four frame edges and leaves at least two frame corners clear (trimmed to its own outline) is now admitted past the border-contact and cropped-at-source-frame refusals, carries trimmedCutout on its evidence, and is framed as a whole product with the Look margin (not anchored, not source-clipped, also on an anchor-flush Look). A source-alpha matte supplied as admitted evidence on a real cut-out is now judged by the same classical cut-out rules. Saved Looks that held such cut-outs can now pass them."
+}
