@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2851a2fe79884d1b1c52a0419fa42cdac8720df3",
-  "editorRevision": "2851a2fe79884d1b1c52a0419fa42cdac8720df3",
+  "qualifiedBase": "9b5ea7b419e3d52080f5bb87a26eae7812a72042",
+  "editorRevision": "9b5ea7b419e3d52080f5bb87a26eae7812a72042",
   "files": [
     {
       "path": "index.html",
@@ -17106,8 +17106,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridTile.tsx",
-      "sha256": "de9e6d238499a4c4c6a37a86b80ce49090eddb4b17f7396d6543e9c728257cad",
-      "bytes": 22597
+      "sha256": "4155ae6e6a4abe23d2192371ab2b528429e45b6b39edb4de9e1952100c89ada5",
+      "bytes": 23053
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
@@ -17146,8 +17146,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoContextMenu.tsx",
-      "sha256": "425c50e10cc23af2312b20a70feee79e7edaf5e8041089ac2675d8a0539917ec",
-      "bytes": 3949
+      "sha256": "e58a6339396074a9eeda9235f5bf76bcf892fb9374255f434442394f0006f87c",
+      "bytes": 5049
     },
     {
       "path": "src/ui/projects/ProjectPhotoFilterBar.tsx",
@@ -18326,8 +18326,8 @@
     },
     {
       "path": "src/ui/projects/projectGridCopy.ts",
-      "sha256": "05490663d29186f09542798d522658ba02e66a770c7fbdf99df32fd57e27658b",
-      "bytes": 2700
+      "sha256": "0fd45a77dccb37376344f26ad17af430b8b308d2180335af5b9095754d0c107e",
+      "bytes": 2815
     },
     {
       "path": "src/ui/projects/projectGridScrollState.ts",
