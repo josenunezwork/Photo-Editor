@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { unzipSync } from 'fflate';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
@@ -77,4 +79,17 @@ describe('encodeLocalMethodOutputs hidden layer encode', () => {
     expect(parsed.document.layers.length).toBe(2);
     expect(Object.keys(parsed.files)).toContain('masks/source.png');
   });
+});
+
+describe('measure.ts label validation', () => {
+  it('refuses a label that escapes the bench directory and leaves an existing file alone', () => {
+    mkdirSync('.tmp', { recursive: true });
+    const sentinel = '.tmp/review-archiveencode-sentinel.json';
+    writeFileSync(sentinel, 'keep-this-record');
+    try {
+      const run = spawnSync('npx', ['vite-node', 'scripts/bench/methodOutputs/measure.ts', '../../../.tmp/review-archiveencode-sentinel'], { encoding: 'utf8' });
+      expect(run.status).not.toBe(0);
+      expect(readFileSync(sentinel, 'utf8')).toBe('keep-this-record');
+    } finally { rmSync(sentinel, { force: true }); }
+  }, 120_000);
 });

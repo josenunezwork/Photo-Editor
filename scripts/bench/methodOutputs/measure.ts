@@ -7,6 +7,11 @@ import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 
 const label = process.argv[2] ?? 'run';
+// The label becomes a file name under .tmp/bench/methodOutputs/; refuse anything that could leave that directory.
+if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(label) || label.includes('..')) {
+  console.error(`measure.ts: invalid label "${label}" (use letters, digits, dot, dash, underscore)`);
+  process.exit(2);
+}
 const SIZES: ReadonlyArray<readonly [string, number, number]> = [['2MP', 1600, 1200], ['4MP', 2400, 1700], ['12MP', 4000, 3000]];
 
 function photo(width: number, height: number, seed: number) {
