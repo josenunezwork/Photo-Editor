@@ -1,14 +1,14 @@
 {
-  "base": "ff5d39e9706ca47356a9f23bdf7c241664c2840960e13763b832041a6a591ed0",
-  "accepted": "17e5a6fd735403916f0dd44065cceda98eb07bdf017beface7e10de73be584ae",
+  "base": "17e5a6fd735403916f0dd44065cceda98eb07bdf017beface7e10de73be584ae",
+  "accepted": "df6844fc68c37d016ae0521a010f7cf542664cbf2998571e50a17c25ec6600b7",
   "declarations": [
     {
-      "lane": "w-dtfast",
+      "lane": "w-releasejobs",
       "files": [
-        "src/lib/marketplace/morphology.ts"
+        "scripts/catalogue/methodRun.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only: the distance transform's column pass is two linear sweeps and erode transforms only the mask's bounds grown by one. src/lib/marketplace/morphology.exact.test.ts proves squaredDistanceTransform Object.is-equal per element, and dilate/erode byte-equal for radii 0, 1, 2.5, 7, 40, against a private copy of the previous code on 2,000 seeded masks (1x1 to 257x193; empty, sparse, half, full, single row, single column, frame-edge sites, blobs). No output or hold can change."
+      "reason": "methodRun.ts: largestSourcePixels gains an export keyword only, no body change, so no output, hold or recorded proof of any row changes. (release.ts, not covered, changes only the default worker count; outputs are byte-identical for any job count per release.workers.test.ts.)"
     }
   ],
   "legacyIdentity": []

@@ -1,1 +1,0 @@
-{"lane": "w-releasejobs", "files": ["scripts/catalogue/methodRun.ts"], "kind": "equivalent", "reason": "methodRun.ts: largestSourcePixels gains an export keyword only, no body change, so no output, hold or recorded proof of any row changes. (release.ts, not covered, changes only the default worker count; outputs are byte-identical for any job count per release.workers.test.ts.)"}
