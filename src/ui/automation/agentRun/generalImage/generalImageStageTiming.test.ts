@@ -56,3 +56,22 @@ it('accounts for review-to-repair waiting and questions before the final result'
   const result = generalImageStageTiming({ ...view, tasks: [{ taskId: 'task', outcome: 'ready', endedAt: 21000 }], journal: [...view.journal, entry(4, 13000, 'plan'), entry(5, 14000, 'question'), entry(6, 17000, 'plan'), entry(7, 18000, 'experiment', { candidateId: 'draft2', measurement: {} as GeneralImageTaskJournalEntry['measurement'] }), entry(8, 21000, 'review')] });
   expect(result).toEqual({ preparation: 11000, checking: 6000, waiting: 3000 });
 });
+
+describe('step rail track', () => {
+  it('measures only the step changes it saw and never double-counts a repeated step', async () => {
+    const { advanceGeneralImageStepTrack, generalImageRailStatus } = await import('./generalImageStageTiming');
+    let track = advanceGeneralImageStepTrack(null, 'task', 'planning', 1_000);
+    // Reading ran before this track began: it is done, with no measured time.
+    expect(generalImageRailStatus(track, 'reading')).toBe('done');
+    expect(track.totals.reading).toBeUndefined();
+    expect(advanceGeneralImageStepTrack(track, 'task', 'planning', 9_000)).toBe(track);
+    track = advanceGeneralImageStepTrack(track, 'task', 'painting', 5_000);
+    track = advanceGeneralImageStepTrack(track, 'task', 'checking', 12_000);
+    track = advanceGeneralImageStepTrack(track, 'task', 'painting', 15_000);
+    expect(track.totals).toEqual({ planning: 4_000, painting: 7_000, checking: 3_000 });
+    expect(track.drafts).toBe(2);
+    expect(generalImageRailStatus(track, 'painting')).toBe('live');
+    expect(generalImageRailStatus(track, 'checking')).toBe('done');
+    expect(advanceGeneralImageStepTrack(track, 'other', 'reading', 16_000).totals).toEqual({});
+  });
+});

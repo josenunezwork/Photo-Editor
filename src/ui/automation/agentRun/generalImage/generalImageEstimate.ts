@@ -1,5 +1,6 @@
 import type { GeneralImageImageReceipt, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_ESTIMATE_COPY as ESTIMATE_COPY } from './generalImageSetupCopy';
 
 export interface EngineEstimate { readonly minutes: number | null; readonly costMicros: number | null }
 export const ENGINE_ESTIMATE_STORAGE_KEY = 'gimpshop.engine.estimates.v1';
@@ -27,15 +28,32 @@ function validExpectedDurationMs(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= MIN_EXPECTED_DURATION_MS && value <= MAX_EXPECTED_DURATION_MS;
 }
 
+/** Timings persist on this device so the second visit already knows how long a request usually takes. */
+function readSamples(store: Storage | undefined): Sample[] {
+  try {
+    const stored: unknown = JSON.parse(store?.getItem(ENGINE_ESTIMATE_STORAGE_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.filter(validSample).slice(-MAX_SAMPLES) : [];
+  } catch { return []; }
+}
+
 let samples: Sample[] = [];
 if (__AGENTIC_PROVIDERS__) {
-  try {
-    const stored: unknown = JSON.parse(sessionStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY) ?? '[]');
-    if (Array.isArray(stored)) samples = stored.filter(validSample).slice(-MAX_SAMPLES);
-  } catch { /* An unavailable store leaves estimates in memory. */ }
+  const device = typeof localStorage === 'undefined' ? undefined : localStorage;
+  // Earlier builds kept timings for the tab only; those are carried over once.
+  samples = readSamples(device);
+  if (!samples.length) samples = readSamples(typeof sessionStorage === 'undefined' ? undefined : sessionStorage);
 }
 const recorded = new Set<string>();
 const identity = (worker: EstimateWorker) => `${worker.provider}/${worker.model}/${worker.imageService?.model ?? ''}`;
+
+/** Which kind of request is running: a removal, an edit sent to the paid image service, or anything else. */
+export type EngineEstimateRoute = 'removal' | 'paid-edit' | 'other';
+
+/** Reads the route from the request's words and whether the image service may be used for it. */
+export function engineEstimateRoute(goal: string, imageServiceAllowed: boolean): EngineEstimateRoute {
+  if (/\b(?:remove|erase|delete|clean up|get rid of|take out)\b/iu.test(goal)) return 'removal';
+  return imageServiceAllowed ? 'paid-edit' : 'other';
+}
 
 export function recordEngineEstimate(worker: EstimateWorker | null, view: EstimateTask | null, now = Date.now()): void {
   if (!worker || !view?.taskId || !view.startedAt || !['ready', 'partial', 'published'].includes(view.phase) || recorded.has(view.taskId)) return;
@@ -45,7 +63,7 @@ export function recordEngineEstimate(worker: EstimateWorker | null, view: Estima
   const cost = view.modelReceipts.length > 0 && view.imageCostMicros === 0 && view.modelReceipts.every(receipt => receipt.usage !== null)
     ? view.modelReceipts.reduce((total, receipt) => total + receipt.usage!.estimatedCostMicros, 0) : null;
   samples = [...samples, { identity: identity(worker), elapsed, cost }].slice(-MAX_SAMPLES);
-  try { sessionStorage.setItem(ENGINE_ESTIMATE_STORAGE_KEY, JSON.stringify(samples)); } catch { /* Estimates remain available in memory. */ }
+  try { localStorage.setItem(ENGINE_ESTIMATE_STORAGE_KEY, JSON.stringify(samples)); } catch { /* Estimates remain available in memory. */ }
 }
 
 export function engineEstimate(worker: EstimateWorker | null): EngineEstimate {
@@ -83,7 +101,32 @@ export function expectedEngineDurationLabel(worker: EstimateWorker | null): stri
   return formatExpectedEngineDuration(matching.map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW));
 }
 
-type ImageServiceIdentity = Pick<NonNullable<GeneralImageWorkerStatus['imageService']>, 'provider' | 'model'>;
+const ROUTE_PRIOR_MS: Readonly<Record<EngineEstimateRoute, number | null>> = Object.freeze({ removal: 120_000, 'paid-edit': 60_000, other: null });
+const ROUTE_PRIOR_LABEL: Readonly<Record<EngineEstimateRoute, string | null>> = Object.freeze({
+  removal: ESTIMATE_COPY.removalPrior, 'paid-edit': ESTIMATE_COPY.paidEditPrior, other: null,
+});
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+/**
+ * The expected-time phrase for the on-photo pill. This device's own timings win; before there are any, the route's
+ * usual time is named as usual. Once the request runs past the expected time (with a quarter's grace, or the route's
+ * upper bound) the phrase says so instead of promising a time already gone.
+ */
+export function generalImageEstimate(worker: EstimateWorker | null, route: EngineEstimateRoute, elapsedMs: number): string {
+  const matching = (worker ? samples.filter(sample => sample.identity === identity(worker)) : [])
+    .map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW);
+  const expectedMs = matching.length ? median(matching) * 1.25 : ROUTE_PRIOR_MS[route];
+  if (expectedMs !== null && Number.isFinite(elapsedMs) && elapsedMs > expectedMs) return ESTIMATE_COPY.overdue;
+  if (matching.length) return formatExpectedEngineDuration(matching);
+  return ROUTE_PRIOR_LABEL[route] ?? COPY.expectedFirstRun;
+}
+
+type ImageServiceIdentity =Pick<NonNullable<GeneralImageWorkerStatus['imageService']>, 'provider' | 'model'>;
 interface SettledImageReceiptSample { readonly service: string; readonly key: string; readonly chargedMicros: number }
 
 const imageServiceKey = (service: ImageServiceIdentity) => `${service.provider}/${service.model}`;
