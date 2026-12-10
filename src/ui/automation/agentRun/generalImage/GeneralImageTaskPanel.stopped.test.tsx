@@ -17,6 +17,7 @@ import {
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY } from './generalImageSendCardCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
@@ -989,7 +990,7 @@ describe('ENGINEPANEL: one obvious next step per engine state', () => {
         question: { text: 'Which window do you mean?', options: ['The left window', 'The right window'] },
       });
     });
-    const letItSee = await screen.findByRole('button', { name: 'Let It See the Photo and Try Again' });
+    const letItSee = await screen.findByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.letItSee });
     expect(accentButtons()).toEqual([letItSee]);
     fireEvent.change(screen.getByLabelText(COPY.answer), { target: { value: 'The left one' } });
     expect(accentButtons().map(button => button.textContent)).toEqual([COPY.answer]);

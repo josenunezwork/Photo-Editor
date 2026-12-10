@@ -63,7 +63,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original request’s mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice. An empty reply from the service may retry once within your image-service limit.',
-  imageServiceConsent: 'Let the Image Service Edit This Photo',
+  imageServiceConsent: 'Let the image service edit this photo',
   imageServiceConsentMeaning: (service: string) => `The image service (${service}) may receive your whole photo or a crop.`,
   imageServiceUnavailable: 'The image service is unavailable. The engine can still use local editing tools.',
   maximumCost: 'Image-service reservation limit',
