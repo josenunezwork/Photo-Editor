@@ -7,6 +7,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { documentFlag, documentRating } from './browserModel';
+import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
@@ -36,6 +37,8 @@ export interface ProjectGridTileHost {
   rename: (photo: LibraryDocumentRef) => void;
   /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
   menuTargets: (photo: LibraryDocumentRef) => number;
+  /** The flag and rating the menu's actions would change, shared across them (see `sharedMenuMarks`). Optional. */
+  menuMarks?: (photo: LibraryDocumentRef) => ProjectMenuMarks;
   /** Flags the selection when the photo belongs to it, otherwise just this photo. Null clears the flag. */
   flagFromMenu: (photo: LibraryDocumentRef, value: 'pick' | 'reject' | null) => void;
   /** Rates the selection when the photo belongs to it, otherwise just this photo. Null clears the rating. */
@@ -206,7 +209,7 @@ function ProjectGridTileView({
   const [peeking, setPeeking] = useState(false);
   const [menuMany, setMenuMany] = useState(false);
   // Read from the ref when the menu opens, so the tile does not re-render for them on every metadata change.
-  const [menuMarks, setMenuMarks] = useState<{ flag: 'pick' | 'reject' | null; rating: number | null }>({ flag: null, rating: null });
+  const [menuMarks, setMenuMarks] = useState<ProjectMenuMarks>({ flag: null, rating: null });
   const target = useRef<HTMLButtonElement>(null);
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
   // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
@@ -226,11 +229,14 @@ function ProjectGridTileView({
   const call = <T,>(run: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? run(host.current) : undefined);
   return (
     <ProjectPhotoContextMenu disabled={working} many={menuMany} canOpen={!isPlaceholder}
-      flag={menuMany ? undefined : menuMarks.flag} rating={menuMany ? undefined : menuMarks.rating}
+      flag={menuMarks.flag} rating={menuMarks.rating}
       onOpenChange={open => {
         if (!open) return;
-        setMenuMany((call(actions => actions.menuTargets(ref)) ?? 1) > 1);
-        setMenuMarks({ flag: documentFlag(ref), rating: documentRating(ref) });
+        const many = (call(actions => actions.menuTargets(ref)) ?? 1) > 1;
+        setMenuMany(many);
+        const shared = call(actions => actions.menuMarks?.(ref));
+        // Without a host answer, one photo reads its own marks and a selection ticks nothing, as before.
+        setMenuMarks(shared ?? (many ? { flag: undefined, rating: undefined } : { flag: documentFlag(ref), rating: documentRating(ref) }));
       }}
       onOpen={() => { if (target.current) { const opener = target.current; call(actions => actions.open(ref, opener)); } }}
       onFlag={value => call(actions => actions.flagFromMenu(ref, value))}

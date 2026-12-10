@@ -62,6 +62,7 @@ import {
 } from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
+import { sharedMenuMarks } from './projectMenuMarks';
 import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
@@ -2069,7 +2070,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }, () => actions.showToast(CATALOGUE_BAND_COPY.keepUnavailable, 'error'))
       .finally(() => { endCatalogueKeepAll(project.id); focusCatalogueBand(); });
   };
-  /** Opens Ask beside this project on one photo. Review's `Ask on This Photo` and the check strip share it. */
+  /** Opens Ask beside this project on one photo. Review's `Fix with Ask` and the check strip share it. */
   const openPhotoInAsk = __AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? (refId: string): boolean => {
     const current = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
     if (!current?.documents.some(ref => ref.id === refId && ref.source.kind !== 'placeholder')) {
@@ -2308,6 +2309,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
       rename: ref => grid.beginRename(ref, [ref]),
       menuTargets: ref => selection.ids.has(ref.id) ? selection.ids.size : 1,
+      menuMarks: ref => sharedMenuMarks(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
       flagFromMenu: (ref, value) => {
         if (working) return;
         const route = projectMenuMarkRoute(selection.ids.has(ref.id), value);
