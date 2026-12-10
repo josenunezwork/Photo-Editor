@@ -1,0 +1,8 @@
+{
+  "lane": "revert-1cf8c05d1",
+  "files": [
+    "scripts/marketplaceBatch/decode.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Automatic revert of 1cf8c05d1 (Merge branch cx/w-decodeproxy) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
+}

@@ -14,7 +14,6 @@ import { PNG } from 'pngjs';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
-import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 import { inspectEmbeddedColorTransform } from './iccConvert';
 
 export interface DecodedSource {
@@ -377,20 +376,19 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
   const port = typeof address === 'object' && address ? address.port : 0;
   const origin = `http://127.0.0.1:${port}`;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-  let sink = undefined as EgressSink | undefined;
   try {
-    // Other origins go to a proxy that drops them; request interception would carry every pixel upload through
-    // the DevTools pipe as base64 JSON.
-    sink = await startEgressSink();
     browser = await chromium.launch({
       headless: true,
       channel: 'chromium',
-      proxy: loopbackOnlyProxy(origin, sink.port),
       args: ['--force-color-profile=srgb', '--disable-background-networking', '--disable-component-update'],
     }).catch((error: unknown) => {
       throw new BrowserColorDecoderUnavailableError('The local colour-managed decoder could not start.', { cause: error });
     });
     const context = await browser.newContext({ serviceWorkers: 'block' });
+    await context.route('**/*', route => {
+      const reqUrl = new URL(route.request().url());
+      return reqUrl.origin === origin ? route.continue() : route.abort();
+    });
     const page = await context.newPage();
     await page.goto(`${origin}/decode.html`);
 
@@ -431,7 +429,8 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
               const raw = new Uint8Array(imageData.data.buffer, imageData.data.byteOffset, imageData.data.byteLength);
               let alphaInput = false;
               for (let i = 3; i < raw.length; i += 4) if (raw[i] !== 255) { alphaInput = true; break; }
-              // Bound each upload so an ordinary full-resolution photo cannot exhaust the renderer.
+              // Request interception carries bodies over the browser protocol. Bound each message
+              // so an ordinary full-resolution photo cannot exhaust the renderer during transfer.
               for (let offset = 0; offset < raw.byteLength; offset += chunkBytes) {
                 const post = await fetch(`/out/${token}?offset=${offset}&length=${raw.byteLength}`,
                   { method: 'POST', body: raw.subarray(offset, offset + chunkBytes) });
@@ -467,18 +466,13 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
       },
       async close(): Promise<void> {
         try { await browser?.close(); } finally {
-          try { await sink?.close(); } finally {
-            await new Promise<void>(done => server.close(() => done()));
-          }
+          await new Promise<void>(done => server.close(() => done()));
         }
       },
     };
   } catch (error) {
-    try { await browser?.close(); } finally {
-      try { await sink?.close(); } finally {
-        await new Promise<void>(done => server.close(() => done()));
-      }
-    }
+    await browser?.close();
+    await new Promise<void>(done => server.close(() => done()));
     throw error;
   }
 }
