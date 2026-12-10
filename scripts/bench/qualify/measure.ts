@@ -1,6 +1,7 @@
-// Hand-run, in no gate: `npx vite-node scripts/bench/qualify/measure.ts [--label <name>]`. Times
+// Hand-run, in no gate: `npx vite-node scripts/bench/qualify/measure.ts [--label <name>] [--overwrite]`. Times
 // `qualifyEncodedProductImage` on synthetic canvases built here (no photos, no file decoding): median of 9 runs after
-// 3 warm-ups per canvas, written as numbers only to `.tmp/bench/qualify/<label>.json`.
+// 3 warm-ups per canvas, written as numbers only to `.tmp/bench/qualify/<label>.json`. An existing receipt for the
+// same label is kept unless `--overwrite` is passed.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -100,9 +101,23 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+/** Writes `<outDir>/<label>.json`; refuses to replace an existing receipt unless `overwrite` is set. */
+export function writeBenchReceipt(outDir: string, label: string, receipt: unknown, overwrite = false): string {
+  const path = join(outDir, `${label}.json`);
+  try {
+    writeFileSync(path, `${JSON.stringify(receipt, null, 2)}\n`, { flag: overwrite ? 'w' : 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error(`receipt ${path} already exists; pass --overwrite or choose another --label`);
+    }
+    throw error;
+  }
+  return path;
+}
+
 function main(): void {
   const args = process.argv.slice(2), labelAt = args.indexOf('--label');
-  const label = labelAt >= 0 ? args[labelAt + 1] ?? 'run' : 'run';
+  const label = labelAt >= 0 ? args[labelAt + 1] ?? 'run' : 'run', overwrite = args.includes('--overwrite');
   if (/holdout|heldout/i.test(label)) throw new Error('refusing a held-out label');
   const repoRoot = resolve(import.meta.dirname, '../../..');
   const rows: { shape: SyntheticShape; size: number; medianMs: number; minMs: number }[] = [];
@@ -124,7 +139,7 @@ function main(): void {
   const outDir = join(repoRoot, '.tmp/bench/qualify');
   mkdirSync(outDir, { recursive: true });
   const receipt = { label, commit, cpu: cpus()[0]?.model ?? null, cores: cpus().length, memGiB: Math.round(totalmem() / 2 ** 30), node: process.version, rows };
-  writeFileSync(join(outDir, `${label}.json`), `${JSON.stringify(receipt, null, 2)}\n`);
+  writeBenchReceipt(outDir, label, receipt, overwrite);
   console.log(`wrote .tmp/bench/qualify/${label}.json`);
 }
 

@@ -1,9 +1,12 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { percentileSorted } from './color';
+import { writeBenchReceipt } from '../../../scripts/bench/qualify/measure';
 import { percentileFromCounts, qualifyEncodedProductImage, type QualifyEncodedProductInput } from './qualification';
 
 // The speed work on `qualifyEncodedProductImage` (lane w-qualifyfast) must not change any answer. The result objects
@@ -162,3 +165,18 @@ describe('percentileFromCounts', () => {
   });
 });
 
+
+describe('qualify bench receipt', () => {
+  it('keeps an existing receipt for the same label unless overwrite is asked for', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qualify-bench-'));
+    try {
+      const path = writeBenchReceipt(dir, 'same', { run: 1 });
+      expect(() => writeBenchReceipt(dir, 'same', { run: 2 })).toThrow(/already exists/);
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ run: 1 });
+      writeBenchReceipt(dir, 'same', { run: 3 }, true);
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ run: 3 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
