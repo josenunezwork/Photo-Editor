@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROJECT_METHOD_COPY } from '../jobs/projectMethodCopy';
+import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import {
   CONTEXT_FAILED_CHECKS_COPY, CONTEXT_HOLD_REASONS, CONTEXT_OUTCOME_KINDS, CONTEXT_STALE_SOURCE_COPY,
   normalizeHoldReason, type ContextHoldReason,
@@ -84,12 +84,14 @@ describe('context record bounds', () => {
   it('keeps a full project record under 8 KB and round-trips it through JSON', () => {
     const long = [...CONTEXT_HOLD_REASONS].sort((a, b) => b.length - a.length);
     const events: ProjectContextEvent[] = Array.from({ length: 1_000 }, (_, i) => ({
-      jobId: `job-${String(i).padStart(40, '0')}`, ordinal: 4_000 + i, reason: long[i % long.length]!,
-      outcome: CONTEXT_OUTCOME_KINDS[i % CONTEXT_OUTCOME_KINDS.length]!, at: 1_800_000_000_000 + i,
+      jobId: `job-${String(i).padStart(40, '0')}`, ordinal: 4_000 + i, reason: long[i % 16]!,
+      outcome: CONTEXT_OUTCOME_KINDS[Math.floor(i / 16) % CONTEXT_OUTCOME_KINDS.length]!, at: 1_800_000_000_000 + i,
     }));
     const record = buildProjectContext(events, 1_900_000_000_000);
     const json = JSON.stringify(record);
-    expect(record.reasons.length).toBeGreaterThan(10);
+    expect(record.reasons.length).toBe(16);
+    expect(record.events).toBe(200);
+    expect(Object.keys(record.reasons[0]!.outcomes).length).toBe(CONTEXT_OUTCOME_KINDS.length);
     expect(new TextEncoder().encode(json).length).toBeLessThan(8 * 1024);
     expect(JSON.parse(json)).toEqual(record);
     const photo = buildPhotoContext({ nativeWidth: 4000, nativeHeight: 3000, targetWidth: 2000, targetHeight: 2000,
