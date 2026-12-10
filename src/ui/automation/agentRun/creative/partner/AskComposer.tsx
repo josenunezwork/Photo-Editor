@@ -14,7 +14,7 @@ import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaToolMode } from './area/askAreaState';
-import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useStagedAskReference } from './askReferenceAttachmentState';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -126,7 +126,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
   const areaQuestion = useAskAreaComposerQuestion(Boolean(areaControls));
   const attached = useStagedAskReference(attachDocumentId);
+  const attachedUnused = useAskReferenceUnused(attachDocumentId);
   const attachedPreview = useObjectUrl(attached?.file ?? null);
+  // A file that could not be read as an image is named in one line instead of being dropped without a word.
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const [dropReady, setDropReady] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Reading an image's size is asynchronous; a send, a removal or another photo in the meantime wins over it.
@@ -137,19 +140,22 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useEffect(() => {
     const previous = previousAttachDocument.current;
     previousAttachDocument.current = attachDocumentId;
-    if (previous !== null && previous !== attachDocumentId) { attachSequence.current += 1; clearAskReference(previous); }
+    if (previous !== null && previous !== attachDocumentId) { attachSequence.current += 1; clearAskReference(previous); setUnreadable(null); }
   }, [attachDocumentId]);
   const attachImage = (file: File | null) => {
     const target = attachDocumentId;
     if (!file || target === null || composing.current || compositionActive || !file.type.startsWith('image/')) return;
     const sequence = ++attachSequence.current;
+    setUnreadable(null);
     void readAskReferenceImageDimensions(file).then(size => {
-      if (!size || attachSequence.current !== sequence || attachDocument.current !== target) return;
+      if (attachSequence.current !== sequence || attachDocument.current !== target) return;
+      if (!size) { setUnreadable(file.name || 'image'); return; }
       stageAskReference(target, { file, name: file.name || 'image', width: size.width, height: size.height });
     });
   };
   const removeAttachment = () => {
     attachSequence.current += 1;
+    setUnreadable(null);
     if (attachDocumentId !== null) clearAskReference(attachDocumentId);
     fieldRef.current?.focus({ preventScroll: true });
   };
@@ -276,6 +282,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     recalled.current = null;
     setSent(true);
     attachSequence.current += 1;
+    setUnreadable(null);
+    // The pill stays until the engine takes the image; a send answered on the device leaves it attached.
     handoffAskReferenceOnSubmit(attachDocumentId, text);
     onSubmit();
     fieldRef.current?.focus({ preventScroll: true });
@@ -321,6 +329,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} aria-hidden="true" /></button></AskTip>
       </span>
     </div> : null}
+    {attached && attachedUnused ? <p data-ask-reference-unused="true" role="status" className="min-w-0 px-3 pt-1 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.unused}</p> : null}
+    {unreadable !== null ? <p data-ask-reference-unreadable="true" role="status" className="min-w-0 truncate px-3 pt-2 text-[12px] leading-4 text-secondary">{ASK_REFERENCE_ATTACHMENT_COPY.unreadable(unreadable)}</p> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${text.length === 0 ? 'pr-9' : 'pr-3'}`}

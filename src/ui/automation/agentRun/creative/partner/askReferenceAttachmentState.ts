@@ -4,10 +4,11 @@ import { useEditorStore } from '@/state/editorStore';
 /**
  * One local logo or reference image attached in Ask's composer for the open photo.
  *
- * It lives in two places in turn. While the person is writing it is "staged": the composer shows it and can remove
- * it. Sending the message moves it to "submitted", bound to those exact words, so the engine panel that the same
- * message opens can take it once. The engine mounts its panel after an asynchronous import, which is why the
- * hand-off cannot be a plain clear on submit. Nothing here reads pixels, writes History or sends anything: the
+ * While the person is writing it is "staged": the composer shows it and can remove it. Sending the message also
+ * marks it "submitted", bound to those exact words, so the engine panel that the same message opens can take it
+ * once. The pill stays until that take: a message answered on the device never uses the image, so the composer
+ * keeps it and, after a short wait, says so. The engine mounts its panel after an asynchronous import, which is why
+ * the hand-off cannot be a plain clear on submit. Nothing here reads pixels, writes History or sends anything: the
  * engine's Send card still decides what leaves the device.
  */
 export interface AskReferenceAttachment {
@@ -22,7 +23,16 @@ export const ASK_REFERENCE_ATTACHMENT_COPY = Object.freeze({
   attachTooltip: 'Attach a logo or reference image for this request',
   remove: (name: string) => `Remove ${name}`,
   dropHere: 'Drop to use as reference',
+  /** Shown under a pill whose image was sent with a request that was answered without it. */
+  unused: 'This image is used only when the image engine answers.',
+  unreadable: (name: string) => `Couldn’t read ${name} as an image.`,
 });
+
+/**
+ * How long after a send the composer waits for the engine to take the image before saying it was not used. The take
+ * still works after this; it only decides when the line appears.
+ */
+export const ASK_REFERENCE_UNUSED_AFTER_MS = 2500;
 
 /** The engine refuses larger reference files, so the composer refuses them before showing them as attached. */
 export const ASK_REFERENCE_ATTACHMENT_MAX_BYTES = 32 * 1024 * 1024;
@@ -30,7 +40,7 @@ export const ASK_REFERENCE_ATTACHMENT_MAX_BYTES = 32 * 1024 * 1024;
 type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
-  readonly staged: Slot<{ attachment: AskReferenceAttachment }>;
+  readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean }>;
   readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string }>;
 }
 
@@ -39,6 +49,12 @@ let state: AskReferenceAttachmentRawState = EMPTY;
 const listeners = new Set<() => void>();
 let unsubscribeDocument: (() => void) | null = null;
 let watchedDocumentId: string | null = null;
+let unusedTimer: ReturnType<typeof setTimeout> | null = null;
+
+function stopUnusedTimer(): void {
+  if (unusedTimer !== null) clearTimeout(unusedTimer);
+  unusedTimer = null;
+}
 
 function emit(): void {
   for (const listener of [...listeners]) listener();
@@ -95,16 +111,23 @@ export function clearAskReference(documentId?: string | null): void {
 }
 
 /**
- * Called by the composer on every send, whatever the message turns out to be. The visible attachment leaves the
- * composer at once; if one was attached, the engine may take it for exactly these words. A send without an
- * attachment drops any earlier hand-off, so a second request never inherits the first one's image.
+ * Called by the composer on every send, whatever the message turns out to be. If an image is attached, the engine
+ * may take it for exactly these words; the pill stays until it does. When nothing takes it within
+ * ASK_REFERENCE_UNUSED_AFTER_MS the pill is marked unused, so the composer can say the image was not used. A send
+ * without an attachment drops any earlier hand-off, so a second request never inherits the first one's image.
  */
 export function handoffAskReferenceOnSubmit(documentId: string | null, words: string): void {
+  stopUnusedTimer();
   const staged = documentId !== null && state.staged?.documentId === documentId ? state.staged : null;
-  write({
-    staged: staged ? null : state.staged,
-    submitted: staged ? Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words }) : null,
-  });
+  if (!staged) { write({ staged: state.staged, submitted: null }); return; }
+  const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words });
+  write({ staged: staged.unused ? Object.freeze({ documentId: staged.documentId, attachment: staged.attachment }) : staged, submitted });
+  unusedTimer = setTimeout(() => {
+    unusedTimer = null;
+    const current = state.staged;
+    if (state.submitted !== submitted || current?.attachment !== submitted.attachment) return;
+    write({ staged: Object.freeze({ ...current, unused: true }), submitted });
+  }, ASK_REFERENCE_UNUSED_AFTER_MS);
 }
 
 /** The sent attachment for this document and these words, without taking it. */
@@ -114,10 +137,15 @@ export function peekAskReference(documentId: string | null, words: string): AskR
   return submitted.attachment;
 }
 
-/** Returns the sent attachment for this document and these words once, and forgets it. */
+/**
+ * Returns the sent attachment for this document and these words once, and forgets it. Being taken is the only way
+ * a send clears the composer's pill; a different image attached since then stays.
+ */
 export function takeAskReference(documentId: string | null, words: string): AskReferenceAttachment | null {
   const attachment = peekAskReference(documentId, words);
-  if (attachment) write({ staged: state.staged, submitted: null });
+  if (!attachment) return null;
+  stopUnusedTimer();
+  write({ staged: state.staged?.attachment === attachment ? null : state.staged, submitted: null });
   return attachment;
 }
 
@@ -127,8 +155,15 @@ export function useStagedAskReference(documentId: string | null): AskReferenceAt
   return documentId !== null && raw.staged?.documentId === documentId ? raw.staged.attachment : null;
 }
 
+/** Whether the attached image went with a send that was answered without it (for example on the device). */
+export function useAskReferenceUnused(documentId: string | null): boolean {
+  const raw = useSyncExternalStore(subscribe, getState, getState);
+  return documentId !== null && raw.staged?.documentId === documentId && raw.staged.unused === true;
+}
+
 /** Test cleanup: forgets every attachment and stops watching the open document. */
 export function resetAskReferenceAttachmentState(): void {
+  stopUnusedTimer();
   unsubscribeDocument?.();
   unsubscribeDocument = null;
   watchedDocumentId = null;
