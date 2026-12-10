@@ -17,7 +17,7 @@ import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/cr
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
 import { ASK_REFUSAL_STARTER_COUNT, AskStarterTileFace, AskStartingPoints, askRankedStarters, ASK_STARTER_CHIP_CLASS, ASK_STARTER_TILE_CLASS, type AskBackgroundStarterRenderOptions, type AskStarterTileRoom } from './AskStartingPoints';
 import { AskComposer } from './AskComposer';
-import { ENGINE_FAIL_FAST_COPY } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
+import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
 import {
@@ -57,7 +57,7 @@ import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/m
 import { creativeAssignmentRefusalExamplesV1, type CreativeAssignmentExampleScopeV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
 import { AskCropDraftOverlay, AskSquareCropChoice, AskStraightenNudgeControl } from './AskCropDraftOverlay';
 import { findWholePhotoCropV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import type { AskBodyView, AskExperienceProps as BaseAskExperienceProps } from './askPresentationTypes';
+import type { AskBodyView, AskExperienceHostProps } from './askPresentationTypes';
 import type { AskStarter } from './askCopy';
 import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 const EXPORT_COMMAND_ID = 'editor.file.export-as';
@@ -74,30 +74,7 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 const normalizeStarterWords = (text: string) => text.trim().toLowerCase().replace(/[.!?]+$/u, '');
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
-export type AskExperienceProps = BaseAskExperienceProps & Readonly<{
-  /**
-   * Given only while an engine is paired or offered and its panel is closed: opens the engine's review with the words of
-   * a removal the device declined. It never sends; the person still chooses Send there.
-   */
-  onReviewDeclinedRemoval?: (words: string) => void;
-  /** Ask's own automatic open after a send (no click); the host may hold it. Without it, `onOpenEngine` is used. */
-  onAutoOpenEngine?: (words: string) => void;
-  /**
-   * A hand-off the host held for the latest request because the engine keeps failing; its `onOpen` opens that request
-   * (and only it: `id`) in the engine. `available` once the pause has lifted: the request stays, under a line saying the
-   * engine is available again. `ownsReply`: the request never reached Ask's session, so the held line is its reply.
-   */
-  enginePaused?: Readonly<{ id?: number; goal: string; express: boolean; available?: boolean; ownsReply?: boolean; onOpen: () => void }> | null;
-  /**
-   * The engine keeps failing and the host holds Ask's automatic hand-offs. Read only for a request whose route hands
-   * off on its own (a declined removal), so its first settled reply (the one the transcript keeps) already leaves out
-   * the optional engine clause; every other request's copy is unchanged.
-   */
-  engineAutoOpenPaused?: boolean;
-  onReviewCompoundEngine?: (words: string) => void;
-  onOpenCompoundUpscale?: (words: string) => void;
-  engineNeedsReconnect?: boolean;
-  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+export type AskExperienceProps = AskExperienceHostProps;
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === 'function') ref(value);
@@ -107,7 +84,6 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
 function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: CreativeAssignmentInputContextV1 | null): boolean {
   return (a === null && b === null) || assignmentInputContextsMatchV1(a, b);
 }
-
 
 /**
  * Showcase item 6: a several-part request the quick edits could not read as one is answered by naming its parts and
@@ -513,9 +489,7 @@ export function AskExperience(props: AskExperienceProps) {
   /** A held hand-off answers instead of the engine reply: its paused line and button replace Ask's own. */
   const engineHeld = props.enginePaused != null;
   const engineReplyShown = engineReply && !engineHeld;
-  /** The held line answers a request the host routed itself: no earlier draft is shown or kept as its reply. */
-  const heldReply = props.enginePaused?.ownsReply === true
-    ? props.enginePaused.available ? ENGINE_FAIL_FAST_COPY.available : ENGINE_FAIL_FAST_COPY.paused : null;
+  const heldReply = askEngineHeldReply(props.enginePaused);
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -1357,12 +1331,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
         {engineReplyShown && !hasTools && !retouchReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
-        {/* A hand-off to the engine held while it keeps failing: the one paused line (or, once the pause lifts, the
-            engine is available again), and Open in engine, which opens the held request in the engine for review. */}
-        {props.enginePaused ? <div className="grid gap-2" data-ask-engine-paused="true" data-held-request={props.enginePaused.id} data-express={String(props.enginePaused.express)}>
-          <p className="text-[12px] leading-5 text-primary">{props.enginePaused.available ? ENGINE_FAIL_FAST_COPY.available : ENGINE_FAIL_FAST_COPY.paused}</p>
-          <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.enginePaused.onOpen}>{ASK_COPY.openInEngine}</button>
-        </div> : null}
+        {props.enginePaused ? <AskEnginePausedLine paused={props.enginePaused} /> : null}
         {view.successor && !statusShown && (view.successor.status === 'blocked' || stageLine !== ASK_COPY.keepQueued) ? <p className="text-[12px] leading-5 text-secondary">{view.successor.status === 'blocked' ? ASK_COPY.successorBlocked : ASK_COPY.keepQueued}</p> : null}
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
         {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests ? <Suspense fallback={null}><AskSetStartingPoints
