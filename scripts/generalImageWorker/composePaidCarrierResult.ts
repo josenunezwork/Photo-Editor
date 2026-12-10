@@ -19,6 +19,7 @@ import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateC
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
+import { COLLATERAL_OBJECT_ERASED, measureRemovalCollateralDraft } from './removalCollateralDraft';
 
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
 export interface GeminiTaskRegions {
@@ -898,6 +899,19 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         } catch (error) {
           if (trace) trace.rejectedCheck = 'hardware-inventory';
           throw error;
+        }
+        // A neighbouring object inside the zone (a bowl beside the watch) must survive the removal: its own colour, where
+        // the zone cuts it, must not be repainted as the surround. Runs only where the zone holds such a region;
+        // otherwise nothing is measured and the call is unchanged.
+        const objects = measureRemovalCollateralDraft(target.source, locked.pixels, target.mask!, lockMask, width, height, softZone);
+        if (objects) {
+          if (trace) Object.assign(trace, { collateralObjects: objects.regions.length, collateralObjectsErased: objects.erased,
+            collateralObjectsDetail: objects.regions.map(r => `${r.kind[0]}${r.pixels}c${r.continuesOut}h${r.held.toFixed(2)}m${r.moved.toFixed(2)}:${r.lostShare.toFixed(2)}/${r.borderSpread.toFixed(2)}${r.erased ? '!' : ''}`).join(' ') });
+          if (objects.erased > 0) {
+            const worst = objects.regions.find(region => region.erased)!;
+            if (trace) trace.rejectedCheck = COLLATERAL_OBJECT_ERASED;
+            throw new ImageServiceFailure('invalid', 'sent', `The result erased a neighbouring object in the marked area. [check ${COLLATERAL_OBJECT_ERASED}: erased=${objects.erased}, kind=${worst.kind}, lostPixels=${worst.lostPixels}, lostShare=${Math.round(worst.lostShare * 100) / 100}]`, undefined, 'overlay-structure-changed');
+          }
         }
       }
       output = focus ? pasteGeminiFocusWindow(locked.pixels, source, mask!, focus, 0) : locked.pixels;
