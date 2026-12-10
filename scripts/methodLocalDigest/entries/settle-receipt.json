@@ -1,14 +1,14 @@
 {
-  "base": "f039ece0f195f629f956703e47551e3c2862dc8793546a2d69f1bca36c67c060",
-  "accepted": "e7489b5918f0ca3348752bd677e4c85371eb023be0e088274cc8027ef87d7874",
+  "base": "e7489b5918f0ca3348752bd677e4c85371eb023be0e088274cc8027ef87d7874",
+  "accepted": "437e9fe9e1b6706f95efe551ab7d38a8466655370073565c97a5eb326cb5e1df",
   "declarations": [
     {
-      "lane": "w-jpegrgba",
+      "lane": "revert-389e24b22",
       "files": [
         "scripts/marketplaceBatch/decode.ts"
       ],
-      "kind": "equivalent",
-      "reason": "decodeSource's JPEG path now calls a vendored jpeg-js 0.4.4 decoder that writes RGBA straight from the component planes instead of building an RGB copy first. jpegDecodeRgba.test.ts decodes 306 synthetic JPEGs (baseline, progressive, 4:4:4/4:2:2/4:2:0, greyscale, CMYK/YCCK, Adobe transforms, restart intervals, truncated, 1x1, odd sizes) and compares every byte and error with jpeg-js itself."
+      "kind": "identity-change",
+      "reason": "Automatic revert of 389e24b22 (Merge branch cx/w-jpegrgba) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []

@@ -1,8 +1,0 @@
-{
-  "lane": "revert-389e24b22",
-  "files": [
-    "scripts/marketplaceBatch/decode.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "Automatic revert of 389e24b22 (Merge branch cx/w-jpegrgba) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-}
