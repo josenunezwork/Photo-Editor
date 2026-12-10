@@ -42,7 +42,7 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
-import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview, type GeneralImageCanvasView, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasRepair, type GeneralImageCanvasReview, type GeneralImageCanvasView, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { AskMark } from '@/ui/primitives/AskMark';
@@ -65,6 +65,7 @@ import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import type { Doubt } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
 import { generalImageLiveStage, generalImageRailStep } from './generalImageStageTiming';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
@@ -1792,6 +1793,23 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setFocusedDoubt({ box, note: PROGRESS_COPY.fixing(PROGRESS_COPY.fixingNoun[repairDoubt.primitive]), candidateId: repairCandidateId });
     return () => setFocusedDoubt(previous => previous && previous.box === box ? null : previous);
   }, [repairDoubt, repairCandidateId]);
+  // One rule for the engine's own fix, in the doubt list and on the photo: the same findings, the same call, the same
+  // disabled phases (GeneralImageLayerProgramPanel shows the button for each of these).
+  const doubtRepairDisabled = loadingAsset || pairing || starting || !!view?.transitionPending || (!!view && (ACTIVE.has(view.phase) || view.phase === 'published'));
+  const repairLayerDoubt = (doubt: Doubt) => {
+    setFocusedDoubt(null);
+    void state.controller?.repairLayerProgramDoubt?.(doubt);
+  };
+  const repairableDoubts = view?.layerProgram && !runLive && latestVerdict && (latestVerdict.state === 'look' || latestVerdict.state === 'partial')
+    ? latestVerdict.doubts.filter(doubt => doubt.groundedMarkTargetId === undefined) : [];
+  const firstRepairableDoubt = repairableDoubts[0];
+  const canvasRepair: GeneralImageCanvasRepair | null = firstRepairableDoubt && state.controller?.repairLayerProgramDoubt ? {
+    label: firstRepairableDoubt.suggestedFix?.label ?? LAYER_PROGRAM_COPY.repairDoubtAction,
+    note: firstRepairableDoubt.note,
+    count: repairableDoubts.length,
+    disabled: doubtRepairDisabled,
+    onRepair: () => repairLayerDoubt(firstRepairableDoubt),
+  } : null;
   const plannedSentence = useMemo(() => {
     const said = view?.layerProgram?.intent.map(item => item.say) ?? [];
     // Only the planner's own words replace the quote; a requirement the host seeded from the request is the quote itself.
@@ -2492,11 +2510,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                     ? null
                     : { box, note: doubt.note, candidateId: selected?.id ?? null }
                 ))}
-                onRepairDoubt={doubt => {
-                  setFocusedDoubt(null);
-                  void state.controller?.repairLayerProgramDoubt?.(doubt);
-                }}
-                repairDisabled={loadingAsset || pairing || starting || !!view.transitionPending || ACTIVE.has(view.phase) || view.phase === 'published'}
+                onRepairDoubt={repairLayerDoubt}
+                repairDisabled={doubtRepairDisabled}
                 onSteer={selected?.resize ? undefined : edit => {
                   setFocusedDoubt(null);
                   return state.controller?.steerLayerProgram?.(edit);
@@ -2753,6 +2768,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         readyCue={view.phase !== 'stopped' && view.terminalReason !== 'stopped'}
         checkedAlternative={checkedAlternative}
         criticWarning={runLive ? null : criticWarning}
+        repair={canvasRepair}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(presentedSelected.review === 'accepted' && presentedSelected.reviewRevision === view.intentRevision ? undefined : 'human')}

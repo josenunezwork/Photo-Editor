@@ -90,6 +90,18 @@ export interface GeneralImageCheckedAlternative {
   readonly onShow: () => void;
 }
 
+/** The engine's own fix for a doubt its check raised: the same action the panel's doubt list offers. */
+export interface GeneralImageCanvasRepair {
+  /** The fix's own name ("Refine this highlighted area"), carried in the button's accessible name. */
+  readonly label: string;
+  /** The first repairable finding, the one the button acts on. */
+  readonly note: string;
+  /** How many repairable findings there are; several show as a count. */
+  readonly count: number;
+  readonly disabled: boolean;
+  readonly onRepair: () => void;
+}
+
 export interface GeneralImageCanvasResultProps {
   readonly options?: ReactNode;
   readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
@@ -116,6 +128,8 @@ export interface GeneralImageCanvasResultProps {
   readonly advice?: string;
   /** Shown beside Keep when the critic rejected or requested revisions on this candidate; Keep stays available. */
   readonly criticWarning?: string | null;
+  /** The engine's fix for that warning; shown as the accent beside Keep only together with a warning. */
+  readonly repair?: GeneralImageCanvasRepair | null;
   readonly keepBlockedReason?: string | null;
   readonly correctionHoldSummary?: string | null;
   readonly correctionBlockedReason?: string | null;
@@ -958,7 +972,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, draftNumber = null, readyCue = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepPrimary = true, draftNumber = null, readyCue = true, checkedAlternative = null, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null }: GeneralImageCanvasResultProps) {
   // Read once: a seed is for the draft this layer mounts with, never a later one.
   const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
   const seededFor = useRef(seed?.candidateId ?? null);
@@ -1138,6 +1152,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const swapPending = (canPrepare || presented) && shown !== requested;
   // One accent at a time: a checked alternative takes it, and an unsettled or flagged draft never holds it.
   const keepAccent = keepPrimary && !criticWarning && !checkedAlternative;
+  // The engine's own fix takes the accent a warning leaves free; a checked alternative keeps it when there is one.
+  const repairOffer = repair && criticWarning && !checkedAlternative && repair.count > 0 ? repair : null;
   const shownId = shown?.candidateId ?? null;
   useLayoutEffect(() => { if (shownId !== null) publishResultPainted(); }, [shownId]);
   // While the engine still improves this draft, Keep says what it would keep, and stays secondary.
@@ -1381,6 +1397,10 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         {discardButton}<span id={`${id}-discard-hint`} className="sr-only">{askKeyTitle(COPY.discard, 'Esc')}</span>
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.fixSomething}</button>
         {keepButton ? <Tooltip content={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} side="top"><span className="inline-flex">{keepButton}</span></Tooltip> : null}
+        {/* One line, however long the finding: the button keeps a fixed width and its full words ride the accessible name. */}
+        {repairOffer ? <button type="button" data-general-image-canvas-repair="true" aria-label={COPY.repairName(repairOffer.label, repairOffer.note, repairOffer.count)}
+          className={`${compactResultClass(ASK_PRIMARY_CLASS)} max-w-64`} disabled={busy || swapPending || repairOffer.disabled} onClick={repairOffer.onRepair}>
+          <span className="min-w-0 truncate">{repairOffer.count > 1 ? COPY.repairMany(repairOffer.count) : COPY.repairOne(repairOffer.note)}</span></button> : null}
         {checkedAlternative ? <button type="button" data-general-image-checked-alternative="true" className={compactResultClass(ASK_PRIMARY_CLASS)} disabled={busy || swapPending} onClick={checkedAlternative.onShow}>{checkedAlternative.label}</button> : null}
       </div>
       {choosingReason ? <div className={placement.grow === 'down' ? 'order-3' : 'order-1'} onKeyDown={event => {
