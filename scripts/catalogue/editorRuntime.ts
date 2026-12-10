@@ -1,5 +1,6 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { reviewCatalogueSegmentation } from './segmentationReview';
+import { outlineRenderHolds } from './renderHolds';
 import { createAnalysisCache, resolveAnalysisCacheMaxBytes, type CachedRenderAnalysis } from './analysisCache';
 import { Compositor } from '@/engine/Compositor';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -107,6 +108,8 @@ export interface RenderCandidateSizeResult {
   readonly continuation: PresentationFrameContinuation;
   readonly baseline?: BaselineEvidence;
   readonly expectedSubjectCenterY?: number;
+  /** Reasons the render itself must not be released, whatever produced them. */
+  readonly renderHolds?: readonly string[];
 }
 
 export interface RenderCandidateResponse {
@@ -752,8 +755,11 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         putBinary(target.footprintPutUrl, framed.shadowFootprint),
       ]);
 
+      const renderHolds = cached.cutoutMethod !== 'none' && cached.cutoutMethod !== 'alpha-input'
+        ? outlineRenderHolds({ source: { width, height }, sourceAlpha: fullAlpha, output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }) : [];
       renderedSizes.push({
         name: target.name,
+        ...(renderHolds.length ? { renderHolds } : {}),
         width: target.width,
         height: target.height,
         continuation: renderedProgram.continuation,

@@ -176,6 +176,23 @@ describe('cleanSource', () => {
     await guard.close();
   });
 
+  it('holds a flat corner badge the product shadow reaches, which is neither learned nor detached', async () => {
+    const guard = await learnedGuard('large');
+    const shadowed = (badge: boolean) => {
+      const photo = studioPhoto(2);
+      for (let y = 200; y < 250; y++) for (let x = 6; x < 150; x++) photo.data.set([200, 200, 203, 255], (y * photo.width + x) * 4);
+      if (badge) for (let y = 214; y < 240; y++) for (let x = 14; x < 40; x++) {
+        if (Math.hypot(x - 27, y - 227) <= 12) photo.data.set([205, 28, 40, 255], (y * photo.width + x) * 4);
+      }
+      return encodeRgba8Png(photo);
+    };
+    const held = await guard.cleanSource(shadowed(true));
+    expect(held.bytes).toBeNull();
+    expect(held.finding).toMatchObject({ reason: 'vendor-mark-present', blocking: true, evidence: { attached: [{ corner: 'bottom-left' }] } });
+    expect((await guard.cleanSource(shadowed(false))).findings.some(entry => entry.reason === 'vendor-mark-present')).toBe(false);
+    await guard.close();
+  });
+
   it('leaves a photo without marks alone', async () => {
     const guard = await learnedGuard('large');
     await expect(guard.cleanSource(encodeRgba8Png(studioPhoto(2)))).resolves.toEqual({
@@ -390,8 +407,8 @@ describe('template fallback', () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   }, 120_000);
 
-  it('changes the prepared-source identity revision for v1 holds', () => {
-    expect(PREPARE_MARK_CLEAN_REVISION).toBe('prepare-mark-clean-v2');
+  it('changes the prepared-source identity revision when the guard finds more', () => {
+    expect(PREPARE_MARK_CLEAN_REVISION).toBe('prepare-mark-clean-v3');
   });
 });
 
