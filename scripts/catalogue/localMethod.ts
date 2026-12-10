@@ -20,7 +20,8 @@ import { resolveMethodSubject, type MethodSamPort, type SubjectAdmissionRecord }
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_VERSION } from '@/lib/segmentation/sam31Protocol';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
-import { BrowserColorDecoderUnavailableError, decodeSourceSrgb, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { BrowserColorDecoderUnavailableError, type BrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
+import { decodeSourceSrgbCached } from './decodedSourceCache';
 import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/engineSettings';
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
@@ -156,7 +157,8 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
   const bytes = input.bytes.slice();
   const originalByteDigest = createHash('sha256').update(bytes).digest('hex');
   let decoded: DecodeResult;
-  try { decoded = await decodeSourceSrgb(bytes, input.colorDecoder); }
+  // The photo's last decode in a run: a set or caption scan may already have cached these pixels.
+  try { decoded = await decodeSourceSrgbCached(bytes, input.colorDecoder, 'consume'); }
   catch (error) {
     if (!(error instanceof BrowserColorDecoderUnavailableError)) throw error;
     return { status: 'needs-check', receipt: { originalByteDigest, failures: ['colour-managed-intake-unavailable'] } };

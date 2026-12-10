@@ -1,0 +1,6 @@
+{
+  "lane": "w-decodeonce",
+  "files": ["scripts/catalogue/localMethod.ts", "scripts/catalogue/methodRecurringCaptions.ts", "scripts/catalogue/methodWorker.ts"],
+  "kind": "equivalent",
+  "reason": "The three decodeSourceSrgb call sites read through a process-tree decoded-source cache (scripts/catalogue/decodedSourceCache.ts). A hit returns the stored decodeSourceSrgb result for the same source bytes and decoder sources, verified by an rgba sha256 on read; any miss or error decodes as before. decodedSourceCache.test.ts proves hit == fresh decode byte for byte (rgba and every field) for JPEG orientations 1 and 6 and PNG with and without alpha at three sizes; an 8-photo 12 MP catalogue-release run wrote identical result.png and .gimpshop sha256 with the cache on and off."
+}
