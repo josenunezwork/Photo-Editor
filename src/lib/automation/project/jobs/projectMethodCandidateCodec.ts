@@ -60,14 +60,22 @@ const MAX_PLANE_BYTES = 1 << 30;
 
 const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-async function feed(bytes: Uint8Array, transform: CompressionStream | DecompressionStream): Promise<void> {
+export interface EncodeStoredCandidateOptions {
+  /**
+   * Wait for a timer after each input slice (default true) so no stream write is a long main-thread task. A worker
+   * passes false: there the wait only idles (nested timers clamp to about 4 ms per MiB) and nothing needs the thread.
+   */
+  readonly yieldBetweenSlices?: boolean;
+}
+
+async function feed(bytes: Uint8Array, transform: CompressionStream | DecompressionStream, yieldBetweenSlices = true): Promise<void> {
   const writer = transform.writable.getWriter();
   try {
     for (let offset = 0; offset < bytes.byteLength; offset += FEED_CHUNK_BYTES) {
       await writer.ready;
       // Not awaiting the write itself: it settles when the reader takes the data, and the reader runs alongside.
       void writer.write(bytes.subarray(offset, Math.min(offset + FEED_CHUNK_BYTES, bytes.byteLength)) as Uint8Array<ArrayBuffer>).catch(() => undefined);
-      await yieldToEventLoop();
+      if (yieldBetweenSlices) await yieldToEventLoop();
     }
     await writer.close();
   } catch {
@@ -75,17 +83,18 @@ async function feed(bytes: Uint8Array, transform: CompressionStream | Decompress
   }
 }
 
-async function pipe(bytes: Uint8Array, transform: CompressionStream | DecompressionStream, limit: number): Promise<Uint8Array | null> {
+async function pipe(bytes: Uint8Array, transform: CompressionStream | DecompressionStream, limit: number,
+  yieldBetweenSlices = true): Promise<Uint8Array | null> {
   // Writing and reading run together: awaiting the whole feed first would deadlock on backpressure.
-  const fed = feed(bytes, transform);
+  const fed = feed(bytes, transform, yieldBetweenSlices);
   const out = await drain(transform.readable, limit);
   await fed;
   return out;
 }
 
-async function encodePlane(plane: Uint8Array | Float32Array): Promise<CompactCandidatePlane> {
+async function encodePlane(plane: Uint8Array | Float32Array, yieldBetweenSlices: boolean): Promise<CompactCandidatePlane> {
   const raw = new Uint8Array(plane.buffer, plane.byteOffset, plane.byteLength);
-  const deflateRaw = await pipe(raw, new CompressionStream('deflate-raw'), Number.MAX_SAFE_INTEGER);
+  const deflateRaw = await pipe(raw, new CompressionStream('deflate-raw'), Number.MAX_SAFE_INTEGER, yieldBetweenSlices);
   if (!deflateRaw) throw new Error('Could not compress a prepared result.');
   return { deflateRaw, byteLength: raw.byteLength };
 }
@@ -147,8 +156,12 @@ function assembleStoredCandidate(record: ProjectMethodCandidateRecord, planes: C
 }
 
 /** Compresses every pixel plane of a validated record. Runs outside any IndexedDB transaction: it awaits streams. */
-export async function encodeStoredCandidate(record: ProjectMethodCandidateRecord): Promise<EncodedStoredCandidate> {
-  const planes = await Promise.all(rawPlanes(record).map(plane => (plane ? encodePlane(plane) : null)));
+export async function encodeStoredCandidate(
+  record: ProjectMethodCandidateRecord,
+  options: EncodeStoredCandidateOptions = {},
+): Promise<EncodedStoredCandidate> {
+  const yieldBetweenSlices = options.yieldBetweenSlices ?? true;
+  const planes = await Promise.all(rawPlanes(record).map(plane => (plane ? encodePlane(plane, yieldBetweenSlices) : null)));
   return assembleStoredCandidate(record, planes as unknown as CandidatePlanes<CompactCandidatePlane>);
 }
 
