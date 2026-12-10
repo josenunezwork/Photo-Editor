@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f684e69665c7e647e829b16f8dfae759771c9af6",
-  "editorRevision": "f684e69665c7e647e829b16f8dfae759771c9af6",
+  "qualifiedBase": "99eb7eac19f0719f7e3d05c456a71cba95e7bd99",
+  "editorRevision": "99eb7eac19f0719f7e3d05c456a71cba95e7bd99",
   "files": [
     {
       "path": "index.html",
@@ -4146,8 +4146,8 @@
     },
     {
       "path": "src/lib/automation/agent/creativePartner/setFollowUpResolver.ts",
-      "sha256": "99ec00b99bbaa5318ce6d7688a2cfb85ece884842ba9d26ce62c4f88fdbe6838",
-      "bytes": 25987
+      "sha256": "d917d0d1aae3b662cc5eba502782f884b8a1201e0d6e5b4e2a19c86bad35ebe0",
+      "bytes": 28599
     },
     {
       "path": "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
@@ -11546,8 +11546,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetCopy.ts",
-      "sha256": "44401efc89669efc2e807064e33345cb9b57db2e28e5544d3e8048c3060cdd5f",
-      "bytes": 20391
+      "sha256": "9c4298eb21251b75aeba2819a84c98dce4b37eb28f3f4af071705ae91a8761a8",
+      "bytes": 21576
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts",
@@ -12061,8 +12061,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useAskSetController.ts",
-      "sha256": "f602e9bc695d3d1686ff44db7256d9297ba154fb124dea1a7b14eaa174605f02",
-      "bytes": 192732
+      "sha256": "5091a6dd1a9a9d554239c94da673a7e0353bb3f94cd01819796badc6f1d9574d",
+      "bytes": 265705
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/useDeferredAskSet.tsx",
