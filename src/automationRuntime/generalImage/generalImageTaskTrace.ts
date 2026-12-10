@@ -42,7 +42,7 @@ export function createGeneralImageTaskTrace(ports: TaskTracePorts) {
     const ownsActiveRequest =
       request.token === requestSequence && request.taskId === ports.view().taskId && request.assignmentId === ports.view().assignmentId;
     if (ownsActiveRequest) {
-      ports.set({ activeRequest: null, partialPreview: null });
+      ports.set({ activeRequest: null, partialPreview: null, imageEditDispatch: null });
     }
     if (trackLate && (request.epoch !== ports.lifecycle.epoch || request.taskId !== ports.view().taskId || request.assignmentId !== ports.view().assignmentId)) {
       noteLateResult(request);

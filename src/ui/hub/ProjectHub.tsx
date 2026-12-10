@@ -12,13 +12,14 @@ import {
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FolderKanban, History, Search, Sparkles, X } from 'lucide-react';
+import { Compass, FolderKanban, History, Search, X } from 'lucide-react';
 
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -43,6 +44,8 @@ import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
+import { HubOpeningPhoto } from './HubOpeningPhoto';
+import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { noteLibraryHydrated } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
@@ -59,7 +62,7 @@ import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 const sectionIcons: readonly (typeof FolderKanban)[] = [
   FolderKanban,
   History,
-  Sparkles,
+  Compass,
 ];
 
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
@@ -225,6 +228,7 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const actions = useOptionalCanvasActions();
+  const openingPhoto = useHubOpeningPhoto();
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -721,7 +725,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
     HUB_SECTION_METAS[0];
-  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center rounded bg-ask-muted px-3 text-[12px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const askEntryClass = clsx('focus-ring inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded bg-panel-raised px-2.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-border hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
   const askProjectId = hubSection === 'projects' ? hubProjectId : null;
   const askDestination = askProjectId !== null
     ? ASK_ENTRY_COPY.hubProjectDestination
@@ -746,15 +750,16 @@ export function ProjectHub(props: ProjectHubProps) {
   return (
     <section
       aria-label="Project Hub"
-      aria-busy={props.documentTabsBusy ?? false}
+      aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
-      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy} />
-      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
+      {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
@@ -779,7 +784,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <button type="button" aria-describedby={ASK_ENTRY_BUSY_DESCRIPTION_ID} aria-label={ASK_ENTRY_COPY.open} data-hub-open-ask
               className={askEntryClass}
               disabled title={ASK_ENTRY_COPY.legacyBusy}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
             <p className="sr-only" id={ASK_ENTRY_BUSY_DESCRIPTION_ID}>{ASK_ENTRY_COPY.legacyBusy}</p>
           </>
         ) : (
@@ -797,7 +802,7 @@ export function ProjectHub(props: ProjectHubProps) {
               onFocus={warmEditorEntry}
               onPointerDown={warmEditorEntry}
               onPointerEnter={warmEditorEntry}
-              onClick={openHubAsk}>{ASK_ENTRY_COPY.label}</button>
+              onClick={openHubAsk}><AskMark size={14} />{ASK_ENTRY_COPY.label}</button>
           </Tooltip>
         )) : null}
 
