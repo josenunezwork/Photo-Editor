@@ -143,7 +143,7 @@ describe('AskSetReviewSurface', () => {
     );
 
     expect(workspace.querySelector('[data-ask-set-review="true"]')).not.toBeNull();
-    expect(screen.getByText('3 photos')).toBeTruthy();
+    expect(screen.getByText('3 photos · Catalogue')).toBeTruthy();
     const fidelity = screen.getByRole('combobox', { name: ASK_SET_COPY.fidelity });
     expect((fidelity as HTMLSelectElement).value).toBe('editable');
     expect(document.getElementById(fidelity.getAttribute('aria-describedby')!)?.textContent).toBe(ASK_SET_COPY.renderedMeaning);

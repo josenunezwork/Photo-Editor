@@ -421,6 +421,70 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly cacheOnlyRecolorLayerId?: string;
   readonly replaySuffixAfter?: string;
   readonly observeAssetPlacement?: { readonly layerId: string; readonly record: (before: Raster, box: NormRect) => void };
+  /**
+   * The on-device draft of the layer whose image-service call this run makes (the local removal a paid repair
+   * replaces). Display only: just before that call the runner shows the draft once, see `paidWaitDraftFrom`.
+   */
+  readonly paidWaitDraft?: PaidWaitDraft | null;
+  /** Receives the `paidWaitDraft` frame; defaults to `onPartialPreview`. Same fences as a step partial. */
+  readonly onPaidWaitPreview?: LayerProgramPartialListener;
+}
+
+/**
+ * What one layer of an on-device draft wrote: its `written` pixels inside its own write alpha. The frame built from
+ * it is never cached, never retained, never part of the result and never keepable.
+ */
+export interface PaidWaitDraft {
+  readonly layerId: string;
+  readonly section: 'pre' | 'post';
+  readonly patches: readonly Readonly<{ roi: PixelRect; alpha: Uint8Array; written: Raster }>[];
+}
+
+/**
+ * The on-device draft of `layerId` (and of the union `memberLayerIds` a paid call replaces) from a finished preview
+ * execution, or null when that execution kept no preview pixels for it. A graphic print or any layer with no local
+ * draft gives null: nothing is shown in its place.
+ */
+export function paidWaitDraftFrom(
+  execution: LayerProgramExecutionResult | null | undefined,
+  layerId: string,
+  section: 'pre' | 'post',
+  memberLayerIds?: readonly string[],
+): PaidWaitDraft | null {
+  if (!execution || execution.target !== 'preview' || (section === 'post' && execution.reframeFrame)) return null;
+  const ids = new Set(memberLayerIds ?? [layerId]);
+  const patches = execution.retainedPatches.flatMap(patch => patch.section === section && ids.has(patch.layerId) && patch.written
+    ? [{ roi: patch.roi, alpha: patch.alpha, written: patch.written }] : []);
+  return patches.length ? Object.freeze({ layerId, section, patches: Object.freeze(patches) }) : null;
+}
+
+/**
+ * `current` with each draft patch's written pixels inside its write alpha and every permission, or null when the
+ * draft does not fit this grid or changes nothing. Pixels outside the edit area are `current`'s own bytes.
+ */
+function composePaidWaitFrame(
+  current: Raster,
+  draft: PaidWaitDraft,
+  permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
+): Raster | null {
+  const data = current.data.slice();
+  let changed = false;
+  for (const { roi, alpha, written } of draft.patches) {
+    if (written.width !== roi.width || written.height !== roi.height || alpha.length !== roi.width * roi.height
+      || roi.x < 0 || roi.y < 0 || roi.x + roi.width > current.width || roi.y + roi.height > current.height) return null;
+    const allowed = permissions.map(permission => permission && projectWriteScope(permission.alpha, permission.size, current, roi));
+    for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+      const i = y * roi.width + x;
+      if (!alpha[i] || allowed.some(limit => limit && !limit[i])) continue;
+      const from = i * 4, to = ((y + roi.y) * current.width + x + roi.x) * 4;
+      for (let c = 0; c < 4; c++) {
+        if (data[to + c] === written.data[from + c]) continue;
+        data[to + c] = written.data[from + c]!;
+        changed = true;
+      }
+    }
+  }
+  return changed ? { width: current.width, height: current.height, data } : null;
 }
 
 // ── 3. Layer Identity and Render Cache ─────────────────────────────────────────
@@ -1519,6 +1583,28 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       },
     );
   };
+  // At most one frame per run, only for the image-service layer the draft belongs to; it reads and never writes.
+  let paidWaitShown = false;
+  const emitPaidWaitDraft = (layerId: string, section: 'pre' | 'post', permissions: Parameters<typeof composePaidWaitFrame>[2]) => {
+    const draft = input.paidWaitDraft;
+    const listener = input.onPaidWaitPreview ?? input.onPartialPreview;
+    if (paidWaitShown || !draft || draft.layerId !== layerId || draft.section !== section
+      || target !== 'preview' || !listener || isStale()) return;
+    paidWaitShown = true;
+    const frame = composePaidWaitFrame(current, draft, permissions);
+    if (!frame || (previewInterior && previewInterior.some((inside, i) => inside
+      && !frame.data.subarray(i * 4, i * 4 + 4).every((byte, c) => byte === source.data[i * 4 + c])))) return;
+    const encoded = encodeGeneralImagePixels(frame.width, frame.height, frame.data);
+    if (!encoded) return;
+    // The canvas dims early step indexes; the draft is a finished on-device fill, so it takes the last index
+    // (drawn near-opaque, no ghost of the removed object) and never shares an index with a real step frame.
+    const waitIndex = Math.max(totalPartialSteps, 2);
+    emitFencedPartialPreview(
+      listener,
+      { layerId, steerEpoch: program.steerEpoch, index: waitIndex, total: waitIndex + 1, pixels: encoded },
+      { expectedSize: { width: frame.width, height: frame.height }, productInterior, signal, isSteerEpochCurrent },
+    );
+  };
 
   const runLayerList = async (
     layers: readonly Layer[],
@@ -2046,6 +2132,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         changedPixels = countChangedPixels(current, next, roi);
       } else {
+        // The image-service call below takes 20-40 s: show the on-device draft it replaces while it runs.
+        if (generative) emitPaidWaitDraft(layer.id, section, [writePermission, permission]);
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
         let composited: CompositedLayerSource;
         try {

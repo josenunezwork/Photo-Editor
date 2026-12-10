@@ -294,7 +294,7 @@ describe('Project card import ownership', () => {
     const options = ingest.mock.calls[0]?.[3];
     expect(options?.signal?.aborted).toBe(false);
 
-    act(() => options?.onProgress?.(1, 1));
+    act(() => options?.onProgress?.(1, 1, true));
     expect(progress.getAttribute('aria-valuenow')).toBe('1');
     expect(progress.getAttribute('aria-valuetext')).toBe(projectCardProgressCopy('First project', 1, 1).text);
     await act(async () => write.resolve(summary()));

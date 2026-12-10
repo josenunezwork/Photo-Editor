@@ -45,6 +45,7 @@ import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
 import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview, type GeneralImageCanvasView, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
+import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -56,6 +57,8 @@ import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImage
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
+import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -570,6 +573,22 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
+  // Ask's fail-fast guard hears each task's outcome once: a provider failure, or a delivered candidate.
+  const failFastFailureTask = useRef<string | null>(null);
+  const failFastSuccessTask = useRef<string | null>(null);
+  // The engine's status header (quota, rate limit, sign-out, halt) is what makes a stop with no cause the provider's.
+  const providerLimited = currentGeneralImageProviderState((connection.phase === 'connected' ? connection.worker?.providerState : undefined) ?? state.worker?.providerState ?? null, Date.now()) !== null;
+  const providerOutcome = engineProviderOutcome(state.view, providerLimited);
+  useEffect(() => {
+    if (liveTaskId === null) return;
+    if (providerOutcome === 'failure' && failFastFailureTask.current !== liveTaskId) {
+      failFastFailureTask.current = liveTaskId;
+      engineFailFastGuard.recordFailure();
+    } else if (providerOutcome === 'success' && failFastFailureTask.current !== liveTaskId && failFastSuccessTask.current !== liveTaskId) {
+      failFastSuccessTask.current = liveTaskId;
+      engineFailFastGuard.recordSuccess();
+    }
+  }, [liveTaskId, providerOutcome]);
   const selectedCandidateId = presentedSelected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
@@ -1111,6 +1130,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const effectiveStartDisabled = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
     if (!controller || startingRef.current || effectiveStartDisabled !== null || !source || !sourceCapture) return;
     if (expressActive && allowImageServices) return;
+    // Start never clears Ask's failure streak: only a provider-served result does (or the provider's recovery), never a
+    // press that may still end in a local refusal below.
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const pointed = pointedCapture.current?.capture === sourceCapture && isAskPointableRemovalV1(goal) ? pointedCapture.current.pointer : null;
     const removalSeed = pointed ? pointedCapture.current!.seed : null;
@@ -1202,7 +1223,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           allowImageServices: imageServiceChosen, maxImageCostMicros: imageServiceChosen ? nextAllowance : 0, imageServiceName: imageServiceChosen ? imageServiceName : null,
           ...(!imageServiceChosen && usePaidImageGenerationPreference.getState().choice !== false ? { imageServiceChoiceUnset: true } : {}) });
       }
-    } catch {
+    } catch (error) {
+      // One failure per attempt, and only the provider's: a start that threw after its task already reported the provider
+      // failure is not counted twice, and a local bug or a capture or read failure is not counted at all.
+      const snapshotTask = controller.getSnapshot().taskId;
+      const failedTask = snapshotTask === request.previousTaskId ? null : snapshotTask;
+      if (isEngineProviderError(error) && (failedTask === null || failFastFailureTask.current !== failedTask)) {
+        if (failedTask !== null) failFastFailureTask.current = failedTask;
+        engineFailFastGuard.recordFailure();
+      }
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
       if (startingRef.current === request) {
@@ -2238,7 +2267,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         capture={signal => captureCurrentPhoto('ignore', signal)} /> : null}
       <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          <h3 id={`${id}-title`} className="min-w-0 truncate text-[13px] font-medium text-primary">{localFrameCapture ? LOCAL_FRAME_COPY.title : autoStartLocalUpscale || localUpscaleGoal || selected?.upscale ? UPSCALE_COPY.start : COPY.title}</h3>
+          <h3 id={`${id}-title`} className="flex min-w-0 items-center gap-1.5"><AskMark size={16} />
+            <span className="shrink-0 text-[15px] font-semibold leading-5 tracking-[-0.01em] text-primary">{COPY.title}</span>
+            <span className="min-w-0 truncate text-[12px] font-normal leading-4 text-secondary">{localFrameCapture ? LOCAL_FRAME_COPY.title : autoStartLocalUpscale || localUpscaleGoal || selected?.upscale ? UPSCALE_COPY.start : COPY.subtitle}</span></h3>
           <span className="sr-only shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{keptUndone ? COPY.keptUndone : view?.humanCandidates && view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested) : GENERAL_IMAGE_STATUS_COPY[view ? generalImagePresentedPhase(view) : 'idle']}</span>
         </div>
         {onBackToCollection ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onBackToCollection(); }}>{LEARNING_COPY.back}</button> : null}
@@ -2674,7 +2705,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         timingLabel={view.startedAt !== null ? RESULT_COPY.pillTiming(Math.max(0, clockNow - view.startedAt), expectedDurationLabel) : null}
         partialPreview={!selected ? view.partialPreview ?? null : null}
         editableMask={mask}
+        markSeed={pointedCapture.current?.capture === sourceCapture ? pointedCapture.current.seed : null}
         suppressWaitTreatment={selected !== null}
+        draftNumber={draftSettle?.number ?? null}
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
@@ -2716,6 +2749,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         keepPrimary={draftSettle?.keepPrimary ?? true}
+        draftNumber={draftSettle?.number ?? null}
+        readyCue={view.phase !== 'stopped' && view.terminalReason !== 'stopped'}
         checkedAlternative={checkedAlternative}
         criticWarning={runLive ? null : criticWarning}
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}

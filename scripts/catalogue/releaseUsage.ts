@@ -17,6 +17,8 @@ The fallback Look enlarges a product by at most 1.5x to fill the frame. A photo 
   summary counts them. Below that it is held as source-too-small with the
   factor it needs, and wants a larger original or a --look with a smaller size.
 --no-smaller  Hold every photo too small for the frame instead (the behaviour before the smaller-frame default).
+A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
+  made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this

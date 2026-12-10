@@ -21,6 +21,7 @@ export const ASK_REFERENCE_ATTACHMENT_COPY = Object.freeze({
   attach: 'Attach Reference Image',
   attachTooltip: 'Attach a logo or reference image for this request',
   remove: (name: string) => `Remove ${name}`,
+  dropHere: 'Drop to use as reference',
 });
 
 /** The engine refuses larger reference files, so the composer refuses them before showing them as attached. */

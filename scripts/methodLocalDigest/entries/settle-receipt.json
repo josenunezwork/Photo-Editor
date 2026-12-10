@@ -1,14 +1,14 @@
 {
-  "base": "7ad6ec56c25d1cf6df7cd8454fcfdf871722c026eb50399fbc64303fe4baf445",
-  "accepted": "bc5022e4880b7394bfe14cf0df78a41f90c458f548f1c70ddb3bb1fed73c8a08",
+  "base": "bc5022e4880b7394bfe14cf0df78a41f90c458f548f1c70ddb3bb1fed73c8a08",
+  "accepted": "a120bd3d57a948f7c240ec65c464477a49a95535400c2bc6f9121bba9cc07974",
   "declarations": [
     {
-      "lane": "q7-cutoutharm",
+      "lane": "ux2-device-draft-first-runtime",
       "files": [
-        "src/lib/automation/generalImage/harmonizeAppearance.ts"
+        "src/lib/automation/generalImage/layerProgramRunner.ts"
       ],
-      "kind": "identity-change",
-      "reason": "harmonize-appearance now solves to identity when its scene ring is a flat neutral backdrop below studio white (L* spread < 2, >= 90% neutral) around a textured subject (L* spread >= 4); before, the Lab transfer read the backdrop level as exposure. A saved Look that harmonizes an object on such a sweep changes output; every other input is byte-identical."
+      "kind": "equivalent",
+      "reason": "Adds an optional display-only frame (paidWaitDraft / onPaidWaitPreview) that executeLayerProgram emits once before a generative layer's image-service call when the caller passes a local draft. It reads the current raster and never writes it, the cache, retained patches, traces or the result; catalogue and Method runs never pass paidWaitDraft, so no saved Look can produce different output or holds."
     }
   ],
   "legacyIdentity": []

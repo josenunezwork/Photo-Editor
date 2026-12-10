@@ -54,7 +54,7 @@ import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bu
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { folderScanDepthNotice } from '@/ui/projects/folderScanCopy';
-import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
+import { DROP_PREVIEW_LIMIT, requestDropProject, takeDropProjectRequest } from './hubDropProject';
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -287,6 +287,127 @@ describe('several photos dropped on the hub', () => {
     expect(screen.queryByRole('button', { name: START_SECTION_COPY.openInTabs })).toBeNull();
   });
 
+  function stubObjectUrls(prefix: string) {
+    const live = new Set<string>();
+    let next = 0;
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => { const url = `blob:${prefix}-${(next += 1).toString()}`; live.add(url); return url; }),
+      revokeObjectURL: vi.fn((url: string) => { live.delete(url); }),
+    }));
+    return live;
+  }
+  const tiles = () => [...document.querySelectorAll<HTMLElement>('[data-hub-drop-tile]')];
+  const tileSources = () => tiles().map((tile) => tile.querySelector('img')?.getAttribute('src') ?? 'grey');
+
+  it('draws every dropped photo at once in the order the project opens in, brightens each as it is read, and fills the rail with the real count', async () => {
+    const live = stubObjectUrls('drop');
+    const pending = deferredIngest();
+    let progress!: (done: number) => void;
+    ingest.mockImplementation(async (sources, projectId, deps, options) => {
+      progress = (done) => options?.onProgress?.(done, sources.length, true);
+      const result = await pending.promise;
+      const refs = sources.map((_, index) => ({ ...ref(`doc-${index.toString()}`), thumbnail: `data:image/png;base64,${index.toString()}` }));
+      await deps.addDocumentsToProject!(projectId, refs);
+      options?.onWritten?.(refs.map((written, index) => ({ ref: written, fileName: sources[index]!.file.name })));
+      return result;
+    });
+    const files = [...photos(3), new File(['raw'], 'scan.heic')];
+    requestDropProject({ files, handles: [null, null, null, null], folderName: 'Studio', openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(tiles()).toHaveLength(4));
+    const rail = () => document.querySelector<HTMLElement>('[data-hub-drop-rail]')!;
+    // Newest added first, as the project grid sorts, so no tile moves when the project opens.
+    expect(tileSources()).toEqual(['grey', 'blob:drop-3', 'blob:drop-2', 'blob:drop-1']);
+    expect(tiles().map((tile) => tile.textContent)).toEqual(['scan', 'photo-2', 'photo-1', 'photo-0']);
+    expect(tiles().map((tile) => tile.querySelector('img')?.style.opacity ?? 'grey')).toEqual(['grey', '0.4', '0.4', '0.4']);
+    expect([rail().dataset.done, rail().dataset.total]).toEqual(['0', '4']);
+    expect(document.querySelector('[data-hub-drop-hint]')).toBeNull();
+
+    act(() => progress(2));
+    expect(tiles().map((tile) => tile.dataset.hubDropTile)).toEqual(['waiting', 'waiting', 'read', 'read']);
+    expect(tiles().map((tile) => tile.querySelector('img')?.style.opacity ?? 'grey')).toEqual(['grey', '0.4', '1', '1']);
+    expect([rail().dataset.done, rail().dataset.total]).toEqual(['2', '4']);
+    expect((rail().firstElementChild as HTMLElement).style.width).toBe('50%');
+    expect(screen.getByText(START_SECTION_COPY.dropProjectCount(2, 4))).toBeTruthy();
+    expect(document.querySelector('[data-hub-drop-project="adding"] [role="status"]')?.textContent)
+      .toBe(START_SECTION_COPY.dropProjectAdding(2, 4, 'Studio'));
+    expect(live.size).toBe(3);
+
+    act(() => progress(4));
+    await act(async () => pending.resolve({ added: 4, skipped: [], total: 4, stopped: false }));
+    await waitFor(() => expect(useLibraryStore.getState().hubProjectId).toBe(created[0]!.id));
+    expect(live.size).toBe(0);
+    expect(document.querySelector('[src^="blob:"]')).toBeNull();
+  });
+
+  it('swaps a written photo to its stored thumbnail and frees its URL before the landing ends, and keeps a skipped photo dimmed', async () => {
+    const live = stubObjectUrls('swap');
+    const pending = deferredIngest();
+    let step!: () => void;
+    ingest.mockImplementation(async (sources, projectId, deps, options) => {
+      step = () => {
+        options?.onProgress?.(1, sources.length, true);
+        options?.onProgress?.(2, sources.length, false);
+        const written = { ...ref('doc-0'), thumbnail: 'data:image/png;base64,stored' };
+        void deps.addDocumentsToProject!(projectId, [written]);
+        options?.onWritten?.([{ ref: written, fileName: sources[0]!.file.name }]);
+      };
+      return pending.promise;
+    });
+    requestDropProject({ files: photos(3), handles: [null, null, null], folderName: 'Studio', openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    expect(live.size).toBe(3);
+    act(() => step());
+    expect(tileSources()).toEqual(['blob:swap-3', 'blob:swap-2', 'data:image/png;base64,stored']);
+    expect(live.size).toBe(2);
+    expect(tiles().map((tile) => tile.dataset.hubDropTile)).toEqual(['waiting', 'skipped', 'read']);
+    expect(tiles()[1]!.querySelector('img')!.style.opacity).toBe('0.4');
+    expect(tiles()[1]!.textContent).toContain(START_SECTION_COPY.dropProjectTileSkipped);
+
+    await act(async () => pending.resolve({ added: 1, skipped: [{ name: 'photo-1.jpg', reason: 'unreadable' }], total: 3, stopped: false }));
+    await waitFor(() => expect(live.size).toBe(0));
+  });
+
+  it('draws only the first screens of a large drop, in drop order, and counts the rest', async () => {
+    const live = stubObjectUrls('big');
+    const pending = deferredIngest();
+    ingest.mockReturnValue(pending.promise);
+    const files = photos(DROP_PREVIEW_LIMIT + 12);
+    requestDropProject({ files, handles: files.map(() => null), folderName: 'Catalogue', openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(tiles()).toHaveLength(DROP_PREVIEW_LIMIT));
+    expect(live.size).toBe(DROP_PREVIEW_LIMIT);
+    expect(tileSources()[0]).toBe('blob:big-1');
+    expect(tiles().every((tile) => tile.querySelector('img')?.getAttribute('loading') === 'lazy')).toBe(true);
+    expect(document.querySelector('[data-hub-drop-more]')?.textContent).toBe(START_SECTION_COPY.dropProjectMore(12));
+
+    await act(async () => pending.resolve({ added: 0, skipped: [], total: files.length, stopped: true }));
+    await waitFor(() => expect(live.size).toBe(0));
+  });
+
+  it('revokes every dropped photo URL when the landing fails', async () => {
+    const live = new Set<string>();
+    let next = 0;
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => { const url = `blob:fail-${(next += 1).toString()}`; live.add(url); return url; }),
+      revokeObjectURL: vi.fn((url: string) => { live.delete(url); }),
+    }));
+    const pending = deferredIngest();
+    ingest.mockImplementation(async () => { await pending.promise; throw new Error('read failed'); });
+    requestDropProject({ files: photos(3), handles: [null, null, null], folderName: null, openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(live.size).toBe(3));
+    await act(async () => pending.resolve({ added: 0, skipped: [], total: 3, stopped: false }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(START_SECTION_COPY.dropProjectFailed, 'error', expect.anything()));
+    expect(live.size).toBe(0);
+    expect(document.querySelector('[data-hub-drop-tile]')).toBeNull();
+  });
+
   it('opens the same files in tabs from the notice and leaves the hub where the person put it', async () => {
     const pending = deferredIngest();
     ingest.mockReturnValue(pending.promise);
@@ -336,7 +457,7 @@ describe('several photos dropped on the hub', () => {
     const pending = deferredIngest();
     ingest.mockImplementation(async (_sources, projectId, deps, options) => {
       await deps.addDocumentsToProject!(projectId, [ref('first')]);
-      options?.onProgress?.(1, 3);
+      options?.onProgress?.(1, 3, true);
       return pending.promise;
     });
     const openInTabs = vi.fn();

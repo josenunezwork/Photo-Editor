@@ -39,3 +39,29 @@ at the end misses the moment of arrival.
    exposing raw provider text.
 6. **Safety unchanged.** Nothing modifies the document before **Keep**, previews write no History, spending stays
    within configured ceilings, credentials stay in the worker, and no additional data leaves the device.
+
+## Amendment 2026-12-09: the photo shows the work from Send until the run settles
+
+Decided by the canvas-live-work lane under the owner's delegation (the AI experience must feel live on desktop).
+
+1. **The light starts on the mark.** From the first second, the working light runs on the outline of the person's own
+   mark (the capture's selection, else the request's editable mask; placed in the area's frame for an area edit), read
+   synchronously from the mask, not on the photo's frame. Without a mark it takes the area's frame, then the photo's edge.
+2. **The wait survives the first draft.** Once a keepable draft is on the photo (ADR 0107), only the attempt and partial
+   layers step aside. While the engine still reports a step, the light stays on the mark at its lowest lit level and the
+   pill reads `Draft N · still improving` with the clock, until the run settles.
+3. **The pill never covers the mark.** It sits on the photo edge (top or bottom) with more room between it and the
+   marked object, and moves to the other edge if it would sit under the result toolbar.
+4. **Crossfades, not cuts.** Attempts and partials each have a two-layer slot: the outgoing picture stays at full
+   strength on top until the incoming one has loaded (or the result has painted), then fades over `--motion-slow`, so
+   the original photo never shows between two pictures. When a partial or an attempt was just on the photo, the result
+   arrives without the iris of item 3 and continues from it. Partials are softened by arrival: 8 px, 4 px, then sharp.
+5. **Proving and the ready cue.** While a shown draft's keep check is pending, the light proves on the draft's frame
+   and the draft is drawn at reduced emphasis. While the engine is still improving a draft, Keep reads
+   `Keep draft N now` without the accent; when the run settles and the draft becomes the one to keep, Keep gets one
+   600 ms cue.
+6. **One stage vocabulary.** The steps read `Reading`, `Planning`, `Drafting`, `Checking`, and `Refining` (drafting again
+   after a first draft). Without a timing history the pill shows the clock alone; it no longer says there is no history.
+7. Every motion here is transform or opacity (the region outlines draw on with a stroke offset), uses the shared motion
+   tokens, and is removed under `prefers-reduced-motion`. Item 1 of the original decision ("a sheen ... across the photo")
+   is superseded by item 1 here.

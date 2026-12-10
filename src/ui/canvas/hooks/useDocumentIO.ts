@@ -53,6 +53,7 @@ import {
   setHubOpenTransitionFrame,
   warmEditorEntry,
 } from '@/lib/shell/hubOpenTransition';
+import { beginHubOpeningPhoto, settleHubOpeningPhoto } from '@/ui/hub/hubOpeningPhotoStore';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
@@ -454,6 +455,20 @@ export interface DocumentLifecyclePorts {
 }
 
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
+
+/**
+ * A single photo opened from the Hub is shown there at once (`hubOpeningPhotoStore`); multi-file, folder and
+ * project opens keep the Hub's status line. Settle with `settleHubPhotoOpen` in a `finally`.
+ */
+function beginHubPhotoOpen(files: readonly File[]): object | null {
+  const state = useEditorStore.getState();
+  return files.length === 1 && imageImportIntent(state) === 'open' && state.hubOpen ? beginHubOpeningPhoto(files[0]!) : null;
+}
+
+/** A closed Hub means the editor took over: the stage keeps the picture until its first frame. */
+function settleHubPhotoOpen(token: object | null): void {
+  settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen);
+}
 
 function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
@@ -3771,7 +3786,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const picked = await pickOpenFile(OPEN_FILE_ACCEPT_TYPES);
 
         if (picked) {
-          await openFileByMode(picked.file, 'open', {}, picked.handle);
+          const openingPhoto = beginHubPhotoOpen([picked.file]);
+          try {
+            await openFileByMode(picked.file, 'open', {}, picked.handle);
+          } finally {
+            settleHubPhotoOpen(openingPhoto);
+          }
         }
       } catch {
         showToast(IO_COPY.openPickedFile, 'error');
@@ -3842,7 +3862,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // exact place-vs-open behavior. Several photos (or a folder of them) dropped on
   // the open hub become one new project; any other multi-file drop opens a tab
   // per file.
-  const handleCanvasDrop = useCallback(async (
+  const routeCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
@@ -3990,6 +4010,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
     await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle), unsupported);
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
+
+  // The photo goes up before the handles resolve: that await is the first delay a drop has.
+  const handleCanvasDrop = useCallback(async (
+    files: File[],
+    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  ): Promise<void> => {
+    const openingPhoto = beginHubPhotoOpen(files);
+    try {
+      await routeCanvasDrop(files, handlePromises);
+    } finally {
+      settleHubPhotoOpen(openingPhoto);
+    }
+  }, [routeCanvasDrop]);
 
   const captureLibrarySnapshot = useCallback(async (
     fidelity: SnapshotFidelity,
@@ -4510,7 +4543,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (files.length === 1) {
-      await openFileByMode(first, mode);
+      const openingPhoto = mode === 'open' ? beginHubPhotoOpen(files) : null;
+      try {
+        await openFileByMode(first, mode);
+      } finally {
+        settleHubPhotoOpen(openingPhoto);
+      }
       return;
     }
     // A multi-file pick reports every refused or failed file in one notice

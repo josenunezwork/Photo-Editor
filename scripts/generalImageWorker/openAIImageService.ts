@@ -22,6 +22,7 @@ import type { GeneralImageImageService } from './mixedBackend';
 import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
 import { auditsImageEscalation, IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
+import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
 
 const OPENAI_IMAGES_EDITS_ENDPOINT = IMAGE_ESCALATION_RECIPIENTS.openai;
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
@@ -386,6 +387,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       try { body = await encoded.blob(); }
       catch { throw new ImageServiceFailure('input', 'notSent'); }
       headers['Content-Type'] = body.type;
+      reportImageDispatchSize(carrierWidth, carrierHeight);
       await recordImageEscalation({
         recipient: OPENAI_IMAGES_EDITS_ENDPOINT, model, executionRevision: descriptor.executionRevision, requestBytes: body.size,
         crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }
@@ -396,6 +398,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     try { await archivePaidProviderInputs(form); }
     catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    reportImageUploadStarting();
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
     upstreamTimer.unref?.();

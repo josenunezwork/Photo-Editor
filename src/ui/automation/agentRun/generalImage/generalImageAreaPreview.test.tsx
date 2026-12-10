@@ -262,9 +262,12 @@ describe('generalImageAreaPreview and area-scoped GeneralImageCanvasResult', () 
       expect(edge.style.left).not.toBe('');
       const partialImg = screen.getByAltText(COPY.partialAlt);
       expect(partialImg.parentElement!.style.left).not.toBe('');
-      expect(partialImg.style.filter).toBe('');
+      // The first partial is the softest (ADR 0118).
+      expect(partialImg.style.filter).toBe('blur(8px)');
       expect(workspace.querySelectorAll('button')).toHaveLength(0);
       progress.unmount();
+      // A result that arrives long after the last partial left opens with the iris (one that follows it directly continues from it).
+      act(() => { vi.advanceTimersByTime(2_500); });
 
       const view = render(
         <GeneralImageCanvasResult

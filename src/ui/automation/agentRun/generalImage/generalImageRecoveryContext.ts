@@ -60,7 +60,33 @@ export function generalImageFailureCause(view: GeneralImageTaskView): string | n
   if (view.imageServiceFailure && (view.phase === 'failed' || view.phase === 'partial')) return GENERAL_IMAGE_SERVICE_FAILURE_COPY[view.imageServiceFailure];
   if (view.phase === 'partial') return view.modelRefusalCause ? MODEL_COPY.refusal[view.modelRefusalCause] : null;
   if (view.phase !== 'failed') return null;
+  // `internal` says one plain sentence: a refusal cause or an unreadable ledger on the view may be left from an earlier
+  // stop (a failed Keep or Start does not clear them), so neither is named as this end's cause.
   return (view.terminalReason ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] : undefined) ?? GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN;
+}
+
+/**
+ * The reassurance line under a stopped request's sentence, or null where the state cannot guarantee it. The photo is
+ * unchanged only when nothing from this request was kept and nothing could have been: no kept step, no publication in
+ * doubt, the person's own photo change not in play, and no candidate a failed Keep might have touched. A draft still on
+ * screen says so instead.
+ */
+export function generalImageFailureReassurance(view: GeneralImageTaskView): string | null {
+  if (view.phase === 'published' || view.steps.length > 0 || view.notice?.kind === 'publication-uncertain'
+    || view.terminalReason === 'source-changed') return null;
+  if (view.candidates.length === 0) return COPY.reassurance.unchanged;
+  // A failed Keep ends as `internal`; with a candidate in hand it is not known whether a write began.
+  if (view.phase === 'failed' && view.terminalReason === 'internal') return null;
+  return view.selectedCandidateId !== null && view.candidates.some(candidate => candidate.id === view.selectedCandidateId)
+    ? COPY.reassurance.draft : COPY.reassurance.unchanged;
+}
+
+/**
+ * The stopped-request card's tone: the warning tone only when the photo itself is in question (the person's photo
+ * changed underneath the request, or a publication is in doubt). Ordinary spend on a stopped request stays neutral.
+ */
+export function generalImageFailureTone(view: GeneralImageTaskView): 'neutral' | 'warn' {
+  return view.notice?.kind === 'publication-uncertain' || view.terminalReason === 'source-changed' ? 'warn' : 'neutral';
 }
 
 /**
