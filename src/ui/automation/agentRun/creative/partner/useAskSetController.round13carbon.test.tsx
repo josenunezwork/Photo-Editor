@@ -256,10 +256,9 @@ it('NO-DELETE / UNDO-ROUNDTRIP (in-flight Undo unfenced across startSetDraft & c
 
   // User switches scope to 'project' (enabled in AskSetReviewSurface.tsx:694; changeScope skips refuseWhileBusy!).
   // runPreparation bumps reviewRevisionRef += 1 at :2025 claiming an in-flight Undo lands nothing, and preserves kept photo-1.
+  // Round 15: changeScope goes through refuseWhileBusy, so the switch is refused while the Undo runs.
   act(() => hook.result.current.changeScope('project'));
-  await waitFor(() => expect(hook.result.current.view.scope).toBe('project'));
-  await waitFor(() => expect(hook.result.current.view.preparing).toBe(false));
-  expect(hook.result.current.view.tiles[0]!.status).toBe('kept');
+  expect(hook.result.current.view.scope).toBe('selection');
 
   // Now the superseded Undo resumes: either changeScope had to be refused while busy, OR the superseded Undo had to
   // be fenced so stored data and the UI tile stay in agreement!
@@ -269,10 +268,10 @@ it('NO-DELETE / UNDO-ROUNDTRIP (in-flight Undo unfenced across startSetDraft & c
 
   const storedSource = useLibraryStore.getState().projects[0]!.documents[0]!.source;
   const tileStatus = hook.result.current.view.tiles[0]!.status;
-  // Stored photo-1 was reverted to 'tile-1' while the UI tile still claims status === 'kept'!
-  expect({ storedTileId: storedSource.kind === 'snapshot' ? storedSource.tileDocumentId : null, tileStatus }).toEqual({
-    storedTileId: 'kept-photo-1',
-    tileStatus: 'kept',
+  // Stored data and the tile agree (round 15: the Undo was never interrupted, so it lands on both).
+  expect({ storedTileId: storedSource.kind === 'snapshot' ? storedSource.tileDocumentId : null, kept: tileStatus === 'kept' }).toEqual({
+    storedTileId: 'tile-1',
+    kept: false,
   });
 });
 

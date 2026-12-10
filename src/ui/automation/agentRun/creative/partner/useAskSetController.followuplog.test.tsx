@@ -603,7 +603,10 @@ async function runProperty(seed: number) {
     if (rand() < 0.5) {
       const text = `make them all ${verb}`;
       return { text, apply: () => {
-        appendSetFollowUpWords(log, 'all', storedWords(text, count));
+        // Round 15: whole-set words reach only the photos they can (setWordsReach): a skipped photo is left out of the
+        // entry, and words that reach no photo are not logged.
+        const left = ordinals.filter(skippedNow);
+        if (left.length < count) appendSetFollowUpWords(log, 'all', storedWords(text, count), left);
       } };
     }
     const n = pick(ordinals);
@@ -815,6 +818,14 @@ async function runProperty(seed: number) {
         if (run.held) reached.newWhileRendering += 1;
         await run.release();
         newSet();
+      } else if (kind === 'scope' && run.held) {
+        // Round 15: a scope change is a set change like any other, refused while the words render (refuseWhileBusy).
+        const before = tilesSnapshot();
+        act(() => hook.result.current.changeScope('selection'));
+        expect(tilesSnapshot(), fail('scope change while rendering')).toBe(before);
+        expect(view().scope, fail('scope change while rendering')).not.toBe('selection');
+        reached.scopeWhileRendering += 1;
+        await run.release();
       } else if (kind === 'scope') {
         rememberProjectPhotoSelection('project', ordinals.map(n => `photo-${n}`));
         const readsBefore = ordinals.map(n => storage.calls.get(`tile-${n}`) ?? 0);

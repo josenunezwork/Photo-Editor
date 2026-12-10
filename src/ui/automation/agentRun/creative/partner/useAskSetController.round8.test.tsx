@@ -203,7 +203,9 @@ it('round 8: after Stop the set still takes new messages', async () => {
 
 // ── Every lifecycle path stops a running follow-up ──────────────────────────
 
-const LIFECYCLE_PATHS = ['stop', 'close', 'changeScope', 'startSetDraft', 'retire'] as const;
+// Round 15: changeScope is no longer one of them. It is a set change like Keep or Undo and is refused while a change
+// runs (refuseWhileBusy); the test after this one checks that.
+const LIFECYCLE_PATHS = ['stop', 'close', 'startSetDraft', 'retire'] as const;
 
 it.each(LIFECYCLE_PATHS)('round 8 → 10: %s while a follow-up renders stops it; its draft never lands', async path => {
   const { hook } = await openSet('make every photo brighter', 3);
@@ -212,16 +214,6 @@ it.each(LIFECYCLE_PATHS)('round 8 → 10: %s while a follow-up renders stops it;
   const { a, renders } = await startHeldFollowUp(hook, 'make #2 warmer', running.accept);
   if (path === 'stop') act(() => hook.result.current.stop());
   if (path === 'close') act(() => hook.result.current.close());
-  if (path === 'changeScope') {
-    rememberProjectPhotoSelection('project', ['photo-1', 'photo-2', 'photo-3']);
-    // Preparation turns `preparing` on only after its first read, so wait for every photo to be read again.
-    const readsBefore = [1, 2, 3].map(n => storage.calls.get(`tile-${n}`) ?? 0);
-    act(() => hook.result.current.changeScope('selection'));
-    await waitFor(() => {
-      expect([1, 2, 3].every((n, i) => (storage.calls.get(`tile-${n}`) ?? 0) > readsBefore[i]!)).toBe(true);
-      expect(hook.result.current.view.preparing).toBe(false);
-    });
-  }
   if (path === 'startSetDraft') await act(() => hook.result.current.startSetDraft(request('make every photo brighter', 3)));
   // retire: the project the set is bound to leaves the library.
   if (path === 'retire') act(() => useLibraryStore.setState({ projects: [], hubProjectId: null }));
@@ -231,6 +223,21 @@ it.each(LIFECYCLE_PATHS)('round 8 → 10: %s while a follow-up renders stops it;
   expect(running.sent).toEqual([]);
   const tiles = hook.result.current.view.tiles;
   if (tiles.length > 0) expect(tiles.find(tile => tile.id === 'photo-2')!.warmthScore).toBe(before[1]![1]);
+});
+
+it('round 15: changeScope while a follow-up renders is refused; the follow-up finishes', async () => {
+  const { hook } = await openSet('make every photo brighter', 3);
+  const before = hook.result.current.view.tiles.map(tile => [tile.id, tile.warmthScore]);
+  const running = recorder();
+  const { a, renders } = await startHeldFollowUp(hook, 'make #2 warmer', running.accept);
+  rememberProjectPhotoSelection('project', ['photo-1', 'photo-2', 'photo-3']);
+  const scope = hook.result.current.view.scope;
+  act(() => hook.result.current.changeScope('selection'));
+  expect(hook.result.current.view.scope).toBe(scope);
+  renders.release();
+  await act(async () => { expect(await a).toBe(true); });
+  expect(running.sent).toHaveLength(1);
+  expect(hook.result.current.view.tiles.find(tile => tile.id === 'photo-2')!.warmthScore).toBeGreaterThan(before[1]![1] as number);
 });
 
 /**

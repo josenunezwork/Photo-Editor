@@ -867,6 +867,18 @@ export function useAskSetController(options: {
   /** A photo whose preparation failed: it takes the words in effect when its Retry lands. */
   const isAwaitingRetry = useCallback((tile: AskSetTileView): boolean =>
     Boolean(internalMapRef.current.get(tile.id)?.prepFailed) && (tile.status === 'error' || tile.status === 'preparing'), []);
+  /**
+   * Whether whole-set words reach this photo: its draft now, or the draft its preview Retry or product choice makes.
+   * The one predicate for "make them all …": the log leaves out every other photo, and only these are redrafted and
+   * named in the reply, so the log and the photos the words changed cannot disagree. Kept, skipped, reference,
+   * scene, engine-queued and engine photos (a draft, a failure, a spent allowance) never take them.
+   */
+  const setWordsReach = useCallback((tile: AskSetTileView): boolean => {
+    const internal = internalMapRef.current.get(tile.id);
+    if (!internal || isTileFrozen(tile.id) || tile.skipped || tile.isReferenceSource || tile.engineDraft) return false;
+    if (tile.status === 'error' || tile.status === 'preparing') return isAwaitingRetry(tile);
+    return tile.status === 'ready' && (internal.drafted || tile.subjectReview === 'choose-product');
+  }, [isAwaitingRetry, isTileFrozen]);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const reviewRevisionRef = useRef(0);
   /** The project the review was bound to before the pending new set bound it to its own (its first read needs that). */
@@ -954,34 +966,11 @@ export function useAskSetController(options: {
    * but they are locked: typed messages, per-photo actions and Retry are refused, never applied to them.
    */
   const newSetPendingRef = useRef<object | null>(null);
-  /** Work of the old set held while a new set is pending (engine dispatch); woken when the window ends. */
-  const newSetWindowWaitersRef = useRef(new Set<() => void>());
-  /** Ends the new-set window (the new tiles show, or Stop, close or retire cancelled it) and wakes held work. */
+  /** Ends the new-set window: the new tiles show, or Stop, close or retire cancelled it. */
   const endNewSetWindow = useCallback(() => {
     newSetPendingRef.current = null;
     bindingBeforeNewSetRef.current = null;
-    const waiters = [...newSetWindowWaitersRef.current];
-    newSetWindowWaitersRef.current.clear();
-    for (const wake of waiters) wake();
   }, []);
-  /**
-   * Holds the old set's paid engine work while a new set is pending. It resumes when the window ends: after a commit
-   * the old set's engine fence has moved (tearDownReplacedSet runs before the window ends), so nothing continues
-   * into a replaced set; Stop, close and retire abort the run, which also wakes it.
-   */
-  const holdWhileNewSetPending = useCallback((signal: AbortSignal) => new Promise<void>(resolve => {
-    if (!newSetPendingRef.current || signal.aborted) {
-      resolve();
-      return;
-    }
-    const wake = () => {
-      signal.removeEventListener('abort', wake);
-      newSetWindowWaitersRef.current.delete(wake);
-      resolve();
-    };
-    newSetWindowWaitersRef.current.add(wake);
-    signal.addEventListener('abort', wake, { once: true });
-  }), []);
   /**
    * An old-set write (a Keep, an Undo) may land only while its review is current and no new set is pending: a new
    * set's lifecycle moment refuses it until the window ends; a new set stopped or closed before its tiles show
@@ -1106,6 +1095,35 @@ export function useAskSetController(options: {
       markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
     }
   }, [abortPrepRetries, isTileFrozen, markDraftNotUpdated, markPreparing]);
+
+  /**
+   * Stops the set's engine work: every Run's abort and every open task's stop. Stop calls it, and so does a new set's
+   * or scope's lifecycle moment, so nothing of the old set's engine work goes on while the new set is read (no paid
+   * call, capture or ledger check waits for it to end). A photo whose stopped task left nothing to keep goes back to
+   * waiting for the engine, detached from that task: the next Run sends it again on the set's assignment and spend
+   * line, which stay until a new set's tiles replace the set (tearDownReplacedSet). A stopped task stays in
+   * engineControllersRef until then, so its stop settles and teardown disposes it.
+   */
+  const stopEngineWork = useCallback(() => {
+    abortEngineRuns(engineAbortsRef.current);
+    for (const controller of engineControllersRef.current) controller.stop();
+    const released = new Set<string>();
+    for (const tile of tilesRef.current) {
+      const internal = internalMapRef.current.get(tile.id);
+      const controller = internal?.engineController;
+      if (!internal || !controller || tile.status !== 'needs-engine' || controller.getSnapshot().candidates.length > 0) continue;
+      internal.engineController = undefined;
+      internal.engineAbort = undefined;
+      internal.refreshEngineTile = undefined;
+      internal.engineDispatchCurrent = undefined;
+      released.add(tile.id);
+    }
+    if (!released.size) return;
+    commitTiles(tiles => tiles.map(tile => released.has(tile.id) && tile.status === 'needs-engine' ? {
+      ...tile, engineTaskOpen: false, engineQuestion: undefined, engineWholePhotoQuestion: undefined, note: COPY.noteWaitingForEngine,
+    } : tile));
+    setEngineStarted(false);
+  }, [commitTiles]);
 
   /**
    * The one place a new set tears the old one down: called only at the commit point, when the new set's tiles
@@ -1432,9 +1450,6 @@ export function useAskSetController(options: {
       void poll();
       await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, async () => {
         while (current()) {
-          // A new set pending: no next photo is captured or charged until it is cancelled (a commit ends this run).
-          await holdWhileNewSetPending(abort.signal);
-          if (!current()) return;
           const tile = targets[next++];
           if (!tile) return;
           const internal = internalMapRef.current.get(tile.id);
@@ -1561,11 +1576,8 @@ export function useAskSetController(options: {
                 return callback(canvas, target, () => internal.engineExpectedTarget === target && useEditorStore.getState().document === document);
               },
             });
-            const dispatchCurrent = async () => {
-              // Every paid call of the old set waits out a pending new set; after a commit current() is false.
-              await holdWhileNewSetPending(abort.signal);
-              return current() && await sourceCurrent() && current();
-            };
+            // A new set's lifecycle moment stops this Run (stopEngineWork), so current() is false from then on.
+            const dispatchCurrent = async () => current() && await sourceCurrent() && current();
             const taskWorker = { ...pinnedWorker,
               async propose(request: Parameters<typeof pinnedWorker.propose>[0], signal: AbortSignal) {
                 if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
@@ -1593,7 +1605,7 @@ export function useAskSetController(options: {
             let lastCandidate = '';
             let lastCandidatePixels = '';
             const update = () => {
-              if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal) return;
+              if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal || internal.engineController !== controller) return;
               const task = controller.getSnapshot();
               const candidate = task.candidates.find(item => item.id === task.selectedCandidateId);
               const candidateId = candidate?.id ?? '';
@@ -1693,7 +1705,7 @@ export function useAskSetController(options: {
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [commitTiles, holdWhileNewSetPending, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
+  }, [commitTiles, intent, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate]);
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
@@ -2122,18 +2134,20 @@ export function useAskSetController(options: {
         });
       }
       // The lifecycle moment. The message, Keep, point fix, Retry or set run in progress on the old set ends as Stop
-      // ends it, and the window marker locks the old tiles (messages and per-photo actions are refused) until the
-      // new tiles show. Nothing of the old set's engine state or Retry context is touched here: that teardown
-      // happens only when the new tiles replace the old ones (tearDownReplacedSet below). A Stop or close during
-      // the read ends the window and leaves the old set exactly as it was.
+      // ends it, the old set's engine Run included (stopEngineWork, the same abort Stop uses), and the window marker
+      // locks the old tiles (messages and per-photo actions are refused) until the new tiles show. The old set's
+      // assignment, spend line and Retry context are not touched here: that teardown happens only when the new tiles
+      // replace the old ones (tearDownReplacedSet below). A Stop or close during the read ends the window and leaves
+      // the old set with its engine photos waiting for the next Run.
       const turnRunning = followUpTurnRef.current !== null;
       const windowOpen = newSetPendingRef.current !== null;
       beginSetLifecycleEvent('prepare');
       haltSetChanges(turnRunning);
+      stopEngineWork();
       // From here until the window ends, an old-set write still in flight (a Keep, an Undo) is refused at its next
-      // write point (oldSetWritable), and the old set's engine work is held (holdWhileNewSetPending); the message,
-      // Keep All, point fix and Retry were aborted above. The review itself moves only at the commit point, so a new
-      // set stopped or closed before its tiles show leaves every old-set action working.
+      // write point (oldSetWritable); the message, Keep All, point fix, Retry and engine Run were stopped above. The
+      // review itself moves only at the commit point, so a new set stopped or closed before its tiles show leaves
+      // every old-set action working.
       const newSetToken = {};
       newSetPendingRef.current = newSetToken;
       markPreparing(true);
@@ -2560,7 +2574,7 @@ export function useAskSetController(options: {
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
     [applySetBlur, beginSetLifecycleEvent, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
-      prepareSetTile, readWorkingPixelsForTarget, tearDownReplacedSet],
+      prepareSetTile, readWorkingPixelsForTarget, stopEngineWork, tearDownReplacedSet],
   );
 
   const commitTileDraftChange = useCallback(
@@ -4076,20 +4090,23 @@ export function useAskSetController(options: {
         // The words go on the log before the first render, so a Retry landing while the siblings render drafts
         // with them. Kept photos never take them. A logged entry stays in effect until Undo marks it: what the
         // renders showed never withdraws it, so a failed photo takes the words when its Retry lands.
+        // Which photos the words reach is decided once (setWordsReach): the log excludes every other photo, and only
+        // these are redrafted, so "undo that" and the next Retry see exactly the photos the words were given to.
         const { words } = resolved;
-        const keptOrdinals = tilesRef.current.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
-        if (keptOrdinals.length === tilesRef.current.length) {
-          reply?.(COPY.replyKeptUnchanged(keptOrdinals), false);
+        const reached = tilesRef.current.filter(setWordsReach);
+        if (reached.length === 0) {
+          const keptOrdinals = tilesRef.current.filter(tile => isTileFrozen(tile.id)).map(tile => tile.ordinal);
+          reply?.(keptOrdinals.length === tilesRef.current.length ? COPY.replyKeptUnchanged(keptOrdinals) : COPY.replyNoAdjustments, false);
           return;
         }
-        appendSetFollowUpWords(log, 'all', words, keptOrdinals);
+        const reachedIds = new Set(reached.map(tile => tile.id));
+        appendSetFollowUpWords(log, 'all', words, tilesRef.current.filter(tile => !reachedIds.has(tile.id)).map(tile => tile.ordinal));
         // "undo that" next takes these words back from every photo they apply to and that is still in the set.
-        const appliedOrdinals = tilesRef.current.filter(tile => !keptOrdinals.includes(tile.ordinal) && !skippedAsSent(tile, seq)).map(tile => tile.ordinal);
-        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: appliedOrdinals };
-        const failedOrdinals = tilesRef.current.filter(tile => !skippedAsSent(tile, seq) && isAwaitingRetry(tile)).map(tile => tile.ordinal);
-        const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}));
+        followUpStateRef.current = { ...followUpStateRef.current, lastChangedOrdinals: reached.map(tile => tile.ordinal) };
+        const failedOrdinals = reached.filter(isAwaitingRetry).map(tile => tile.ordinal);
+        const changed = await syncAll((_internal, _effective, item) => (item.noChange ? { checked: true, note: words } : {}), reachedIds);
         if (reviewRevisionRef.current !== activeReviewRevision || signal.aborted) return;
-        const updatedOrdinals = [...new Set([...changed.filter(tile => !skippedAsSent(tile, seq)).map(tile => tile.ordinal), ...failedOrdinals])]
+        const updatedOrdinals = [...new Set([...changed.map(tile => tile.ordinal), ...failedOrdinals])]
           .sort((a, b) => a - b);
         replyWith(updatedOrdinals.length > 0 ? COPY.replyAdjustedTiles(updatedOrdinals, words) : notUpdated.length > 0 ? '' : COPY.replyNoAdjustments,
           updatedOrdinals.length > 0);
@@ -4223,7 +4240,7 @@ export function useAskSetController(options: {
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, skippedAsSent,
+    [applySkipInclude, commitTiles, describeTiles, engineStarted, intent, isAwaitingRetry, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles],
   );
   /**
@@ -4279,12 +4296,17 @@ export function useAskSetController(options: {
   /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
 
+  /**
+   * A scope change is a set-changing action like Keep or Undo: refused while any change runs (refuseWhileBusy).
+   * It carries the kept photos over (preserveKept), so it must never start while a Keep or Undo is between its
+   * stored write and its kept record: the rescoped set would read a stored edit as unkept and draft it again.
+   */
   const changeScope = useCallback(
     (nextScope: AskSetResolvedScope) => {
-      if (!intent || keepingAll) return;
+      if (!intent || refuseWhileBusy()) return;
       void runPreparation(intent, nextScope, undefined, { preserveKept: true });
     },
-    [intent, keepingAll, runPreparation],
+    [intent, refuseWhileBusy, runPreparation],
   );
 
   /**
@@ -4300,8 +4322,7 @@ export function useAskSetController(options: {
     const pendingBinding = newSetPendingRef.current ? bindingBeforeNewSetRef.current : null;
     const turnRunning = followUpTurnRef.current !== null;
     beginSetLifecycleEvent('stop');
-    abortEngineRuns(engineAbortsRef.current);
-    for (const controller of engineControllersRef.current) controller.stop();
+    stopEngineWork();
     // This also aborts the pending new set's preparation (it holds prepAbortRef while it reads).
     haltSetChanges(turnRunning);
     if (pendingBinding) {
@@ -4309,7 +4330,7 @@ export function useAskSetController(options: {
       const exists = useLibraryStore.getState().projects.some(item => item.id === pendingBinding.projectId);
       if (pendingBinding.projectId !== null && (currentTargetProjectId() !== pendingBinding.projectId || !exists)) retire();
     }
-  }, [beginSetLifecycleEvent, currentTargetProjectId, haltSetChanges, retire]);
+  }, [beginSetLifecycleEvent, currentTargetProjectId, haltSetChanges, retire, stopEngineWork]);
 
   const resumeEnginePhoto = async (
     tileId: string,
