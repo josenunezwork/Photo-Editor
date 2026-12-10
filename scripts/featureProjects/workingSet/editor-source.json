@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8d8480a86465097f360164e5cd46d82673bc8c0e",
-  "editorRevision": "8d8480a86465097f360164e5cd46d82673bc8c0e",
+  "qualifiedBase": "81f23180174dd17a424fafe28b5797917d1305e0",
+  "editorRevision": "81f23180174dd17a424fafe28b5797917d1305e0",
   "files": [
     {
       "path": "index.html",
@@ -6898,6 +6898,21 @@
       "path": "src/lib/automation/project/aiTreatmentRunApproval.ts",
       "sha256": "c4ce27e24ddd277c2a2bfc75dd5bbdc25929f7cbe65a04e737a1dc68037a6dc8",
       "bytes": 17136
+    },
+    {
+      "path": "src/lib/automation/project/context/contextTypes.ts",
+      "sha256": "64231cccdbddf5d20770c68de0a35ea51e53c9b5a60ee4bbc7ac7c6c426a5d5d",
+      "bytes": 7988
+    },
+    {
+      "path": "src/lib/automation/project/context/photoContext.ts",
+      "sha256": "a7cbe6e53019b6c38f4184dfd6234918ca147a053b503eeb0d68252d9c05f6df",
+      "bytes": 2809
+    },
+    {
+      "path": "src/lib/automation/project/context/projectContext.ts",
+      "sha256": "b3f81d003b5754704acec783007ac009397e376e0e1ecbbfb1d64e12f72338af",
+      "bytes": 3556
     },
     {
       "path": "src/lib/automation/project/jobs/adaptiveCanary.ts",
