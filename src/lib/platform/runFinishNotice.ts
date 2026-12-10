@@ -159,7 +159,7 @@ export interface RunFinishNoticeEnvironment {
 
 export interface RunFinishNotifier {
   /** Marks the title and, with permission, sends the notice; only while the tab is hidden. True when it marked. */
-  notify(runId: string, ending: RunFinishEnding, projectName?: string | null): boolean;
+  notify(runId: string, ending: RunFinishEnding, projectName?: string | null, open?: () => void): boolean;
   /** Closes the notice and removes the title marker (the person came back, or a new run started here). */
   clear(): void;
   dispose(): void;
@@ -185,7 +185,7 @@ export function createRunFinishNotifier(environment: RunFinishNoticeEnvironment)
     if (!environment.document.hidden) clear();
   }
   return {
-    notify(runId, ending, projectName) {
+    notify(runId, ending, projectName, open) {
       if (!environment.document.hidden) return false;
       closeNotice();
       environment.document.title = runDoneTitle(environment.document.title, true);
@@ -197,6 +197,10 @@ export function createRunFinishNotifier(environment: RunFinishNoticeEnvironment)
         const sent = environment.createNotice(content.title, { body: content.body, tag: content.tag });
         sent.onclick = () => {
           environment.focusWindow();
+          // Where the person lands is the opener's job; whatever it does, the notice still clears.
+          if (open) {
+            try { open(); } catch { /* A failed route leaves the tab focused, as before. */ }
+          }
           clear();
         };
         notice = sent;
