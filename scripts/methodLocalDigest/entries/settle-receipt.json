@@ -1,14 +1,14 @@
 {
-  "base": "5381bbf449c069b8a8165f3a7169b585d9cb7437f3a0d6e2a3cfa3d7e3c94c07",
-  "accepted": "c0e5143fd4d32595751d5eccdfe5a1cb3905bd06b34e572973ef265777d46252",
+  "base": "c0e5143fd4d32595751d5eccdfe5a1cb3905bd06b34e572973ef265777d46252",
+  "accepted": "09107c9038397e9b5f8d4ff8bf3ae309e46973cf4a3fb0800ec8004d8d6d0909",
   "declarations": [
     {
-      "lane": "w-decodeproxy",
+      "lane": "revert-1cf8c05d1",
       "files": [
         "scripts/marketplaceBatch/decode.ts"
       ],
-      "kind": "equivalent",
-      "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device."
+      "kind": "identity-change",
+      "reason": "Automatic revert of 1cf8c05d1 (Merge branch cx/w-decodeproxy) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []
