@@ -48,12 +48,10 @@ it.each(['capacity', 'unsupported'] as const)('keeps the successful draft descri
   const onReply = vi.fn();
   const props = { ...input(view), onReply };
   const mounted = render(<AskExperience {...props} />);
-  // The bar's per-cents carry no space.
-  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description.replace(' %', '%'));
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
   const failure = { ...view, reply: null, refusal, viewRevision: view.viewRevision + 1 };
   mounted.rerender(<AskExperience {...props} view={failure} messages={[request, { id: 'failed', role: 'user', text: 'make it fill the frame', replyDrafted: false }]} />);
-  // The bar's per-cents carry no space.
-  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description.replace(' %', '%'));
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
   const line = ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY[refusal]);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(onReply).toHaveBeenLastCalledWith(line, false);
@@ -63,8 +61,7 @@ it.each(['capacity', 'unsupported'] as const)('keeps the successful draft descri
     { ...request, reply: description, replyDrafted: true },
     { id: 'failed', role: 'user', text: 'make it fill the frame', replyDrafted: false },
   ]} />);
-  // The bar's per-cents carry no space.
-  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description.replace(' %', '%'));
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
 });
 
 it('answers the latest failure even when an earlier request retains an editor tool suggestion', async () => {
@@ -110,8 +107,7 @@ it.each([
   const line = `${describeFailure(target)} ${ASK_COPY.retouchTools(target, offerEngine)}`;
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(line);
   expect(screen.getByRole('status').textContent).toBe(line);
-  // The bar's per-cents carry no space.
-  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description.replace(' %', '%'));
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
   expect((document.querySelector('[data-ask-keep="bar"]') as HTMLButtonElement).disabled).toBe(false);
   expect(document.querySelector('[data-ask-keep="panel"]')).toBeNull();
   expect(onConnectEngine).not.toHaveBeenCalled();
@@ -197,8 +193,7 @@ it('says a hint about the draft in view verbatim and keeps the not-applied line 
   mounted.rerender(<AskExperience {...input(hinted)} />);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(hint);
   expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY.unsupported);
-  // The bar's per-cents carry no space.
-  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description.replace(' %', '%'));
+  expect(document.querySelector('[data-ask-full-draft-name]')?.textContent).toBe(description);
   mounted.rerender(<AskExperience {...input({ ...hinted, reply: null, viewRevision: hinted.viewRevision + 1 })} />);
   expect(document.querySelector('[data-ask-reply]')?.textContent).toBe(ASK_COPY.requestNotApplied(ASK_REFUSAL_COPY.unsupported));
 });

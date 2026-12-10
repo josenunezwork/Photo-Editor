@@ -149,7 +149,7 @@ it('reads one edit named with its amount as one edit, never as "…and 1 more"',
 
 it('remeasures the full reply on one line and keeps it available when the visible summary fits', () => {
   const { bar, props, rendered, resize } = mountBar(572);
-  const name = ['Balanced the light: brighter +1 EV', 'warmer +6%', 'more contrast +20%'].join(', ');
+  const name = ['Balanced the light: brighter +1 EV', 'warmer +6 %', 'more contrast +20 %'].join(', ');
   const visible = bar.querySelector<HTMLElement>('[data-ask-draft-name]')!;
   Object.defineProperty(visible, 'clientWidth', { configurable: true, value: 180 });
   rendered.rerender(<AskDraftBar {...props} name={name} />);

@@ -155,9 +155,9 @@ it('fits above visible portal and canvas seats before, during and after a draft'
   expect(state.canvasSize.transientFitBottom).toBe(0);
   await act(async () => { host.append(draft); });
   act(() => { vi.advanceTimersByTime(20); });
-  // The view bar fills the bottom row; rather than stack over it, the bar takes the row and the view bar yields. The
-  // photo fitted above the strip ends at 692, clear of the bar at 748, so the bar adds nothing.
-  expect(host.style.getPropertyValue('--canvas-draft-bottom')).toBe('12px');
+  // The view bar fills the bottom row, so the bar is lifted above it; the photo fitted above the strip ends at 692,
+  // clear of the bar at 702, so the bar adds nothing.
+  expect(host.style.getPropertyValue('--canvas-draft-bottom')).toBe('58px');
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
   await act(async () => { draft.remove(); });
   act(() => { vi.advanceTimersByTime(20); });
@@ -170,29 +170,15 @@ it('fits above visible portal and canvas seats before, during and after a draft'
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 108 });
 });
 
-it('takes the bottom row from a centred view bar, which fades while the draft shows, and keeps the same fit', async () => {
+it('lifts the bar above a centred view bar and reserves it when it then covers the photo', async () => {
   const { host, draft, state } = setup(true, false, false);
-  let viewBar!: HTMLElement;
-  await act(async () => { viewBar = addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
-  const cancel = vi.fn();
-  const animate = vi.fn(() => ({ cancel }) as unknown as Animation);
-  viewBar.animate = animate;
+  await act(async () => { addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 58 });
-  expect(animate).not.toHaveBeenCalled();
-  await act(async () => { host.append(draft); });
-  act(() => { vi.advanceTimersByTime(20); });
-  expect(seat(host)).toEqual(['12px', '400px', '640px']);
-  // The view bar keeps its box and only fades (leaving the tab order); the inset grows by the bar's 2 px over the row.
-  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 60 });
-  expect(animate).toHaveBeenCalledTimes(1);
-  expect((animate.mock.calls[0] as unknown as [Keyframe[]])[0]).toEqual([{ opacity: 1, visibility: 'visible' }, { opacity: 0, visibility: 'hidden' }]);
-  await act(async () => { draft.remove(); });
-  act(() => { vi.advanceTimersByTime(20); });
-  expect(cancel).toHaveBeenCalled();
   expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 58 });
   await act(async () => { host.append(draft); });
   act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)).toEqual(['58px', '400px', '640px']);
+  expect(state.canvasSize.fitInsets).toEqual({ top: 0, bottom: 106 });
   // A bell beside the view bar is a row seat too, but it reserves no fit space of its own.
   await act(async () => { draft.remove(); addSeat('data-canvas-notification-seat', 750, host, 600, 640); });
   act(() => { vi.advanceTimersByTime(20); });
@@ -283,7 +269,7 @@ it('lifts the draft bar again over a selection bar that sits one row up, above t
   const { host } = setup(true, false, true);
   await act(async () => { addSeat('data-canvas-bottom-controls', 750, host, 300, 500); });
   act(() => { vi.advanceTimersByTime(20); });
-  expect(seat(host)[0]).toBe('12px');
+  expect(seat(host)[0]).toBe('58px');
   await act(async () => { addSeat('data-selection-hud', 702, host, 12, 400); });
   act(() => { vi.advanceTimersByTime(20); });
   expect(Number.parseFloat(seat(host)[0]!)).toBeGreaterThanOrEqual(800 - 702);
