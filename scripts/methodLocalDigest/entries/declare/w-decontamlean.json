@@ -1,0 +1,6 @@
+{
+  "lane": "w-decontamlean",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "Memory-only change to decontaminateSubjectForeground (planes allocated later or not at all, Int32 distance planes with a Float64 fallback, enclosed mask reuses its diff plane). subjectBackgroundFill.leanPlanes.test.ts proves foreground, alpha, glassModified and bodyAltered byte-identical to a private copy of the old function on 200 seeded synthetic frames plus reach-edge and wide-strip frames."
+}
