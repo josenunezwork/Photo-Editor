@@ -1,6 +1,6 @@
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import type { GeneralImageCandidate, GeneralImageTaskPhase, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from '@/automationRuntime/generalImage/generalImageModelRoutingCopy';
@@ -60,9 +60,8 @@ export function generalImageFailureCause(view: GeneralImageTaskView): string | n
   if (view.imageServiceFailure && (view.phase === 'failed' || view.phase === 'partial')) return GENERAL_IMAGE_SERVICE_FAILURE_COPY[view.imageServiceFailure];
   if (view.phase === 'partial') return view.modelRefusalCause ? MODEL_COPY.refusal[view.modelRefusalCause] : null;
   if (view.phase !== 'failed') return null;
-  // `internal` is several closed ends; the two the view tells apart are named, the rest share one plain sentence.
-  if (view.terminalReason === 'internal' && view.modelRefusalCause) return MODEL_COPY.refusal[view.modelRefusalCause];
-  if (view.terminalReason === 'internal' && view.ledgerState === 'unreadable') return GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE;
+  // `internal` says one plain sentence: a refusal cause or an unreadable ledger on the view may be left from an earlier
+  // stop (a failed Keep or Start does not clear them), so neither is named as this end's cause.
   return (view.terminalReason ? GENERAL_IMAGE_FAILURE_CAUSE_COPY[view.terminalReason] : undefined) ?? GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN;
 }
 
@@ -83,12 +82,11 @@ export function generalImageFailureReassurance(view: GeneralImageTaskView): stri
 }
 
 /**
- * The stopped-request card's tone: neutral when nothing was lost or spent, the warning tone when money was charged,
- * the person's photo changed underneath the request, or a publication is in doubt.
+ * The stopped-request card's tone: the warning tone only when the photo itself is in question (the person's photo
+ * changed underneath the request, or a publication is in doubt). Ordinary spend on a stopped request stays neutral.
  */
 export function generalImageFailureTone(view: GeneralImageTaskView): 'neutral' | 'warn' {
-  return view.modelCostMicros > 0 || view.imageCostMicros > 0 || view.notice?.kind === 'publication-uncertain'
-    || view.terminalReason === 'source-changed' ? 'warn' : 'neutral';
+  return view.notice?.kind === 'publication-uncertain' || view.terminalReason === 'source-changed' ? 'warn' : 'neutral';
 }
 
 /**

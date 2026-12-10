@@ -3,7 +3,7 @@ import { GENERAL_IMAGE_MODEL_ROUTING_COPY as ROUTING } from '@/automationRuntime
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { generalImageFailureHelp } from './generalImageFailureHelp';
 import { generalImageFailureCause, generalImageFailureReassurance, generalImageRecoveryGuidance } from './generalImageRecoveryContext';
-import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 
 describe('rate-limit and quota advice', () => {
   it('tells a busy service to wait, and never mentions a quota', () => {
@@ -40,7 +40,7 @@ describe('catch-all failures', () => {
     }
   });
   it('never lists more than one cause in what happened, and never says internal', () => {
-    for (const text of [COPY.safeError, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE, ...Object.values(GENERAL_IMAGE_FAILURE_CAUSE_COPY)]) {
+    for (const text of [COPY.safeError, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, ...Object.values(GENERAL_IMAGE_FAILURE_CAUSE_COPY)]) {
       // The first sentence says what happened; a later one may offer a choice of next steps.
       const happened = text.split(/(?<=\.)\s/u)[0]!;
       expect(happened).not.toMatch(CAUSE_LIST);

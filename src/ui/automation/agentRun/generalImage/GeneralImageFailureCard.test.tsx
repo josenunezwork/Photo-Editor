@@ -77,22 +77,22 @@ describe('a stopped request reads one headline, the reassurance where it is true
     expect(region.querySelector('[data-general-image-failure-reassurance="true"]')).toBeNull();
   });
 
-  it('names the one cause the view tells apart inside an internal end, never the old list', () => {
-    expect(renderStopped(makeView({ terminalReason: 'internal' })).querySelector('[data-general-image-attention]')?.textContent)
-      .toBe(GENERAL_IMAGE_FAILURE_CAUSE_COPY.internal);
-    cleanup();
-    const ledger = renderStopped(makeView({ terminalReason: 'internal', ledgerState: 'unreadable' })).querySelector('[data-general-image-attention]')?.textContent ?? '';
-    expect(ledger).toMatch(/spending record/u);
-    expect(ledger).not.toMatch(CAUSE_LIST);
+  it('says one plain sentence for an internal end, never a refusal cause or ledger state left from an earlier stop', () => {
+    // A request that ended partial on a refused turn, then failed its Keep check: the Keep failure is internal.
+    for (const stale of [{ modelRefusalCause: 'provider-quota' }, { modelRefusalCause: 'turn-deadline' }, { ledgerState: 'unreadable' }] as const) {
+      const said = renderStopped(makeView({ terminalReason: 'internal', ...stale })).querySelector('[data-general-image-attention]')?.textContent;
+      expect(said).toBe(GENERAL_IMAGE_FAILURE_CAUSE_COPY.internal);
+      cleanup();
+    }
   });
 
-  it('keeps a neutral surface when nothing was spent, and the warning surface once money was charged', () => {
-    renderStopped(makeView({ terminalReason: 'provider-unavailable' }));
+  it('keeps the neutral bordered surface through ordinary spend, and the warning surface only when the photo is in question', () => {
+    renderStopped(makeView({ terminalReason: 'provider-unavailable', modelCostMicros: 12_000, imageCostMicros: 40_000 }));
     let region = screen.getByRole('region', { name: COPY.title });
     expect(region.className).not.toMatch(/warn|danger/u);
-    expect(region.className).not.toMatch(/\bborder\b/u);
+    expect(region.className).toContain('border-border');
     cleanup();
-    region = renderStopped(makeView({ terminalReason: 'provider-unavailable', modelCostMicros: 12_000 }));
+    region = renderStopped(makeView({ terminalReason: 'source-changed' }));
     expect(region.className).toContain('bg-warn-surface');
   });
 });

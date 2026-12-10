@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -8,8 +9,8 @@ import { generalImageFailureReassurance, generalImageFailureTone } from './gener
 
 export type GeneralImageFinishTool = 'heal' | 'clone';
 
-/** One surface, no border, when nothing was lost or spent; the warning surface only when money or the photo is at stake. */
-const NEUTRAL_SURFACE_CLASS = 'rounded-md bg-panel-raised p-3';
+/** Ask's raised card surface; the warning surface only when the photo itself is in question. */
+const NEUTRAL_SURFACE_CLASS = 'rounded border border-border bg-panel-raised p-3';
 const WARN_SURFACE_CLASS = 'rounded-md border border-warn-border bg-warn-surface p-3';
 /** A secondary action as quiet text: 28 px on fine pointers, the 44 px floor kept on coarse ones. */
 const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center rounded px-0.5 text-[12px] leading-4 text-secondary underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
@@ -50,7 +51,7 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     {checkHistory ? <p className="break-words text-[12px] leading-4 text-secondary">{checkHistory}</p> : null}
   </>;
   const actions = <>
-    {retry ? <div id={retryDescriptionId} className="grid gap-1 break-words text-[12px] leading-4 text-secondary">
+    {retry ? <div id={retryDescriptionId} className="grid gap-1 break-words text-[11px] leading-4 text-secondary">
       {retryHold}
       {retryDisclosure ? <p>{retryDisclosure}</p> : null}
       {retryBlockedReason ? <p>{retryBlockedReason}</p> : null}
@@ -66,13 +67,15 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
       </> : null}
     </div> : null}
     {/* The diagnostic is a support file, never a next step, so it always waits behind a closed disclosure. */}
-    <details data-general-image-diagnostic-disclosure="true">
-      <summary className="focus-ring w-fit cursor-pointer text-[12px] leading-4 text-secondary hover:text-primary">{COPY.supportDetails}</summary>
+    <details data-general-image-diagnostic-disclosure="true" className="group">
+      <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 text-[12px] leading-4 text-secondary hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
+        <ChevronRight aria-hidden="true" size={12} className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{COPY.supportDetails}
+      </summary>
       <div className="pt-1">{diagnostic}</div>
     </details>
   </>;
   if (part === 'sentence') return <div data-general-image-failure-sentence="true" data-general-image-failure-tone={generalImageFailureTone(view)} className={`grid gap-1 ${surface}`}>{said}</div>;
-  return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2' : `grid gap-2 ${surface}`}>
+  return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2 px-3' : `grid gap-2 ${surface}`}>
     {part === 'actions' ? null : <div className="grid gap-1">{said}</div>}
     {actions}
   </section>;

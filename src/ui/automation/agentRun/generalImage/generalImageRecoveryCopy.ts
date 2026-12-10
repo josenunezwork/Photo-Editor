@@ -61,7 +61,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     continuationRefused: 'The follow-up did not start: the current photo or selection could not be carried forward safely. Review them, then choose New Request.',
     modelCallLimit: 'This request has used all of its model calls, and changing what is shared does not restore them. Look over any result it kept, or carry on with the editor’s own tools.',
     modelAllowanceLimit: 'The spending limit is fully set aside (an upper estimate, not an invoice). Look over any result it kept, or carry on with the editor’s own tools.',
-    needsInput: 'Answer the question with the missing detail. If your request already answers it, choose “Use my original request”, then Answer.',
+    needsInput: 'Answer the question with the missing detail. If your request already answers it, choose “Use My Original Request”, then Answer.',
     unsupported: 'Change what the request asks for, or narrow it, then choose New Request.',
     modelRefusal: {
       'request-too-large': 'Shorten the request or use a smaller photo, then choose New Request.',
@@ -90,11 +90,11 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
   taskSummary: 'Latest summary',
   candidateCritique: 'Selected result review',
   rejectedCritiques: 'Rejected result reviews',
-  useOriginal: 'Use my original request',
+  useOriginal: 'Use My Original Request',
   referenceAnswer: 'Use the attached reference photo.',
   referenceSharing: 'Answer sends the attached reference to the engine using this request’s sharing choices and spending limits.',
   draftMeaning: 'This fills the answer draft. Review it, then choose Answer to submit.',
-  viewWorking: 'View working result',
+  viewWorking: 'View Working Result',
 } as const;
 
 /**
@@ -121,10 +121,8 @@ export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralIm
   'people-unchecked': 'People could not be checked automatically — review faces and skin before keeping.',
   expired: 'The time limit was reached before a result was ready.',
   'source-changed': 'The photo changed after this request started; choose New Request, capture the current photo, then start again.',
-  // `internal` covers several closed ends the view does not tell apart; it says one plain thing. The ends the view does
-  // distinguish (a refused model turn, an unreadable spending record) are said by generalImageFailureCause instead.
+  // `internal` covers several closed ends; it says one plain thing. A refused model turn or an unreadable spending record
+  // can outlive the end that set it on the view, so neither is ever named here as the cause.
   internal: 'The editor hit an unexpected problem and stopped this request.',
 });
 export const GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN = 'This request stopped before it finished.';
-/** An `internal` end while the spending record could not be read: the one cause of that end the view names. */
-export const GENERAL_IMAGE_FAILURE_CAUSE_LEDGER_UNREADABLE = 'The spending record couldn’t be read, so this request stopped.';
