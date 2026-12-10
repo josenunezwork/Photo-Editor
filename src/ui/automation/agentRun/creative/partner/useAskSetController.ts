@@ -308,11 +308,11 @@ interface AskSetPrepContext {
   inputs: AskSetPrepInputs | null;
   readonly loadInputs: (signal: AbortSignal) => Promise<AskSetPrepInputs | null>;
   /**
-   * The set's tone target is frozen (`frozenToneTargetRef`, over `collectedToneSamples`): every reached sibling was
-   * rendered with it, so every Retry is matched to it. Set by the run's settle pass, by the first Retry after a Stop
-   * that came before it (settleRetryTone), or carried over by a scope change that brings back only kept photos.
+   * The set's lifecycle generation: each preparation run's context takes the next one. The set's settled judgement
+   * (setJudgementRef) is keyed by it, and every "is this still the set on screen" check compares it, never the
+   * context object, so a Retry's copy of the context (retryCtx) reads the same judgement.
    */
-  toneSettled: boolean;
+  readonly generation: number;
   /** The set's tone pool, one sample per photo id: whatever path measures a photo, it never counts twice. */
   readonly collectedToneSamples: AskSetTonePool;
   /** Photos whose place in the tone pool is decided (measured, set aside, failed, or kept), in the run's order. */
@@ -328,7 +328,27 @@ interface AskSetPrepContext {
  */
 type AskSetPrepOutcome = 'aborted' | 'dropped' | 'set-aside' | 'choose' | 'drafted' | 'failed';
 
+/** The set's settled judgement for one generation (setJudgementRef). */
+interface AskSetSettledJudgement {
+  readonly generation: number;
+  /** The sharpness median the set's blur check is judged on; null until a photo could be measured. */
+  readonly median: number | null;
+  /** The whole-set tone target (final plan): a Retry is matched to it, not to a new median. */
+  readonly toneTarget: ToneTarget | null;
+  /** The tone target is final: every reached sibling was rendered with it, so every Retry is matched to it. */
+  readonly toneSettled: boolean;
+}
+
 const sameWords = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word, i) => word === b[i]);
+
+/**
+ * An engine task waiting on the person's question with nothing in flight: no request out, no transition pending.
+ * Stop leaves it as it is (stopEngineWork); its answer is the next paid call.
+ */
+function engineTaskIdleOnQuestion(controller: GeneralImageTaskController): boolean {
+  const task = controller.getSnapshot();
+  return task.phase === 'needs-input' && task.question !== null && task.activeRequest === null && !task.transitionPending;
+}
 
 function abortEngineRuns(runs: Set<AbortController>): void {
   for (const run of runs) run.abort();
@@ -912,8 +932,27 @@ export function useAskSetController(options: {
   const prepAbortRef = useRef<AbortController | null>(null);
   /** The last preparation run's shared inputs, for a preparation Retry of one photo. */
   const prepContextRef = useRef<AskSetPrepContext | null>(null);
-  /** The sharpness median the last preparation run settled its blur check on; a retried photo is judged against it. */
-  const prepSettledSharpRef = useRef<{ readonly ctx: AskSetPrepContext; readonly median: number } | null>(null);
+  /** The generation the next preparation context takes (AskSetPrepContext.generation). */
+  const prepGenerationRef = useRef(0);
+  /**
+   * The set's one settled judgement, stored on the set by its generation: the sharpness median its blur check is
+   * judged on (null until settled) and the tone target every reached sibling was rendered with (`toneSettled` once
+   * it is final). The run's settle pass writes it; a Stop before that pass leaves it to the first Retry
+   * (settleRetryJudgement); a scope change that brings back only kept photos carries the tone target over.
+   */
+  const setJudgementRef = useRef<AskSetSettledJudgement | null>(null);
+  /** The set's settled judgement, if it belongs to this context's generation. */
+  const judgementOf = useCallback((ctx: { readonly generation: number }): AskSetSettledJudgement | null => {
+    const judgement = setJudgementRef.current;
+    return judgement?.generation === ctx.generation ? judgement : null;
+  }, []);
+  /** Whether this context is still the set on screen's: its generation is the current context's. */
+  const isCurrentPrep = useCallback((ctx: { readonly generation: number }) => prepContextRef.current?.generation === ctx.generation, []);
+  /** Settles part of the set's judgement; a context that is no longer the set on screen's settles nothing. */
+  const settleJudgement = useCallback((ctx: { readonly generation: number }, patch: Partial<Omit<AskSetSettledJudgement, 'generation'>>) => {
+    if (!isCurrentPrep(ctx)) return;
+    setJudgementRef.current = { ...(judgementOf(ctx) ?? { generation: ctx.generation, median: null, toneTarget: null, toneSettled: false }), ...patch };
+  }, [isCurrentPrep, judgementOf]);
   /**
    * One abort per preparation Retry in flight. A Retry owns its controller rather than hanging off the finished
    * run's, so Stop after a run cannot strand Retry: Stop, closing and a fresh run abort only the retries still running.
@@ -955,6 +994,8 @@ export function useAskSetController(options: {
   /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it. */
   const engineAssignmentRef = useRef<{ readonly epoch: number; readonly limits: string; readonly id: string } | null>(null);
   const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
+  /** Photos whose answer to an engine question is being sent: in flight, so Stop stops them. */
+  const engineRepliesInFlightRef = useRef(new Set<string>());
   const engineSourceGateRef = useRef<Promise<void>>(Promise.resolve());
   const enginePollFenceRef = useRef(0);
   const engineValidityEpochRef = useRef(0);
@@ -979,8 +1020,6 @@ export function useAskSetController(options: {
   }, []);
   const referenceProfileRef = useRef<ReferenceLookProfile | null>(null);
   const frozenToneSamplesRef = useRef<ReadonlyMap<string, ProductToneSample>>(new Map());
-  /** The whole-set tone target the set settled to (final plan); a Retry is matched to it, not to a new median. */
-  const frozenToneTargetRef = useRef<ToneTarget | null>(null);
   const followUpStateRef = useRef<SetFollowUpConversationState>({
     lastFocusedOrdinals: [],
     pendingClarification: null,
@@ -1087,7 +1126,7 @@ export function useAskSetController(options: {
     // targets, each matched to a different partial median: none of them is finished.
     const ctx = prepContextRef.current;
     const unsettledRun = Boolean(ctx && prepAbortRef.current === ctx.abort && !ctx.abort.signal.aborted
-      && ctx.compiled.toneMatch !== 'none' && !ctx.toneSettled);
+      && ctx.compiled.toneMatch !== 'none' && !judgementOf(ctx)?.toneSettled);
     prepAbortRef.current?.abort();
     abortPrepRetries();
     keepAbortRef.current?.abort();
@@ -1120,24 +1159,36 @@ export function useAskSetController(options: {
       }
       markDraftNotUpdated(tile.id, COPY.noteStoppedDraft);
     }
-  }, [abortPrepRetries, isTileFrozen, markDraftNotUpdated, markPreparing]);
+  }, [abortPrepRetries, isTileFrozen, judgementOf, markDraftNotUpdated, markPreparing]);
 
   /**
-   * Stops the set's engine work: every Run's abort and every open task's stop. Stop calls it, and so does a new set's
-   * or scope's lifecycle moment, so nothing of the old set's engine work goes on while the new set is read (no paid
-   * call, capture or ledger check waits for it to end). A photo whose stopped task left nothing to keep goes back to
-   * waiting for the engine, detached from that task: the next Run sends it again on the set's assignment and spend
-   * line, which stay until a new set's tiles replace the set (tearDownReplacedSet). A stopped task stays in
-   * engineControllersRef until then, so its stop settles and teardown disposes it.
+   * Stops the set's engine work in flight: every Run's dispatch, and every task with a call in flight. Stop calls it,
+   * and so does a new set's or scope's lifecycle moment, so nothing of the old set's engine work goes on while the new
+   * set is read (no paid call, capture or ledger check waits for it to end). A task idle on the person's question
+   * (engineTaskIdleOnQuestion) is not in flight: it keeps its task, controller and question, which the person paid
+   * for, and stays answerable, so a cancelled new set brings it back and nothing is proposed or captured again. A
+   * photo whose stopped task left nothing to keep goes back to waiting for the engine, detached from that task: the
+   * next Run sends it again on the set's assignment and spend line, which stay until a new set's tiles replace the
+   * set (tearDownReplacedSet). A stopped task stays in engineControllersRef until then, so its stop settles and
+   * teardown disposes it.
    */
   const stopEngineWork = useCallback(() => {
     abortEngineRuns(engineAbortsRef.current);
-    for (const controller of engineControllersRef.current) controller.stop();
+    const idle = new Set<GeneralImageTaskController>();
+    for (const tile of tilesRef.current) {
+      const internal = internalMapRef.current.get(tile.id);
+      const controller = internal?.engineController;
+      if (internal && controller && engineTaskIdleOnQuestion(controller) && !engineRepliesInFlightRef.current.has(tile.id)) idle.add(controller);
+    }
+    for (const controller of engineControllersRef.current) if (!idle.has(controller)) controller.stop();
+    for (const internal of internalMapRef.current.values()) {
+      if (internal.engineController && !idle.has(internal.engineController)) internal.engineAbort?.abort();
+    }
     const released = new Set<string>();
     for (const tile of tilesRef.current) {
       const internal = internalMapRef.current.get(tile.id);
       const controller = internal?.engineController;
-      if (!internal || !controller || tile.status !== 'needs-engine' || controller.getSnapshot().candidates.length > 0) continue;
+      if (!internal || !controller || idle.has(controller) || tile.status !== 'needs-engine' || controller.getSnapshot().candidates.length > 0) continue;
       internal.engineController = undefined;
       internal.engineAbort = undefined;
       internal.refreshEngineTile = undefined;
@@ -1170,7 +1221,7 @@ export function useAskSetController(options: {
     clearPendingEngineReply();
     abortPrepRetries();
     prepContextRef.current = null;
-    prepSettledSharpRef.current = null;
+    setJudgementRef.current = null;
     pendingReferenceRef.current = null;
     if (!preserveKept) keptRecordsRef.current.clear();
     revokeAllUrls(preserveKept);
@@ -1181,7 +1232,6 @@ export function useAskSetController(options: {
     followUpLogRef.current = emptySetFollowUpLog();
     referenceProfileRef.current = null;
     frozenToneSamplesRef.current = new Map();
-    frozenToneTargetRef.current = null;
     setInspection(null);
     setStorageNotice(null);
   }, [abortPrepRetries, clearPendingEngineReply, revokeAllUrls]);
@@ -1572,8 +1622,18 @@ export function useAskSetController(options: {
             if (!stillQueued()) continue;
             if (!capture || !await sourceCurrent()) throw new Error(COPY.noteSaveFailed);
             captured = true;
+            // The task's own abort: Stop and a new set's lifecycle moment (stopEngineWork) abort it only while the task
+            // has a call in flight. A task idle on the person's question outlives the Run that opened it, so its
+            // answer is still sent (no paid call or capture is repeated for it).
+            const taskAbort = new AbortController();
+            if (abort.signal.aborted) taskAbort.abort();
+            const taskCurrent = () => {
+              const workerStatus = generalImageConnection.get().worker;
+              return !taskAbort.signal.aborted && witnessCurrent() && generalImageSessionSetup.get() === setup
+                && Boolean(workerStatus && askSetEngineConsentKey(setup, workerStatus) === consentKey);
+            };
             const canvas = createAskSetEngineCanvas({
-              captured: capture, captureOptions, previewSignal: abort.signal, sourceCurrent,
+              captured: capture, captureOptions, previewSignal: taskAbort.signal, sourceCurrent,
               withPreviewSource: visitSource,
               withKeepTarget: async callback => {
                 const liveCanvas = actionsRef.current?.generalImage;
@@ -1602,8 +1662,7 @@ export function useAskSetController(options: {
                 return callback(canvas, target, () => internal.engineExpectedTarget === target && useEditorStore.getState().document === document);
               },
             });
-            // A new set's lifecycle moment stops this Run (stopEngineWork), so current() is false from then on.
-            const dispatchCurrent = async () => current() && await sourceCurrent() && current();
+            const dispatchCurrent = async () => taskCurrent() && await sourceCurrent() && taskCurrent();
             const taskWorker = { ...pinnedWorker,
               async propose(request: Parameters<typeof pinnedWorker.propose>[0], signal: AbortSignal) {
                 if (!await dispatchCurrent() || signal.aborted) throw new DOMException('Source changed.', 'AbortError');
@@ -1618,7 +1677,7 @@ export function useAskSetController(options: {
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;
-            internal.engineAbort = abort;
+            internal.engineAbort = taskAbort;
             internal.engineDispatchCurrent = dispatchCurrent;
             commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, engineTaskOpen: true } : item));
             internal.engineDocumentId = documentId ?? undefined;
@@ -1671,7 +1730,7 @@ export function useAskSetController(options: {
                 void createGeneralImagePreview(candidate.pixels, candidate.id, 'candidate').then(preview => {
                   const latest = controller.getSnapshot();
                   const selected = latest.candidates.find(item => item.id === latest.selectedCandidateId);
-                  if (!abort.signal.aborted && witnessCurrent() && internalMapRef.current.get(tile.id) === internal
+                  if (!taskAbort.signal.aborted && witnessCurrent() && internalMapRef.current.get(tile.id) === internal
                     && selected?.id === candidate.id && selected.pixels.rgbaBase64 === candidatePixels) {
                     internal.enginePreviewPixels = candidatePixels;
                     commitTiles(existing => existing.map(item => item.id === tile.id
@@ -1735,9 +1794,14 @@ export function useAskSetController(options: {
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
-  /** The set-level blur check the run's settle pass applies: every photo not kept, judged against one median. */
-  const applySetBlur = useCallback((median: number) => commitTiles(current => current.map(tile => {
-    if (isTileFrozen(tile.id)) return tile;
+  /**
+   * The set-level blur check, applied once when the set's median settles (the run's settle pass, or the first Retry
+   * after a Stop that came before it): every ready photo not kept is judged against the median. It sets only isBlurry
+   * and leaves everything else alone; a photo still preparing or showing Retry is judged when it lands
+   * (settleTilePrepared), against the same median.
+   */
+  const judgeSetBlur = useCallback((median: number) => commitTiles(current => current.map(tile => {
+    if (tile.status !== 'ready' || isTileFrozen(tile.id)) return tile;
     const internal = internalMapRef.current.get(tile.id);
     const blurry = Boolean(internal && isBlurryAgainstSet(internal.sharpnessScore, median));
     return blurry === tile.isBlurry ? tile : { ...tile, isBlurry: blurry };
@@ -1746,10 +1810,11 @@ export function useAskSetController(options: {
   /**
    * The one place a photo's preparation ends ready (drafted, a product choice, a scene photo, set aside): its
    * preparation Retry flags are cleared, so its next Retry is routed by what it is now (an engine failure goes back
-   * to the engine), and it gets the set's blur check. During the run and its stopped-run settle the blur check waits
-   * for the set-level pass over the settled median (applySetBlur); a Retry is judged at once against that median.
+   * to the engine), and it gets the set's blur check. During the run the blur check waits for the set-level pass over
+   * the settled median (judgeSetBlur); a Retry is judged at once against the median the set settled (setJudgementRef,
+   * by generation: a Retry's context copy reads it). A set with no settled median leaves the flag as it is.
    */
-  const settleTilePrepared = useCallback((tileId: string, ctx: AskSetPrepContext, mode: 'set' | 'retry', drafted: boolean) => {
+  const settleTilePrepared = useCallback((tileId: string, ctx: AskSetPrepContext, drafted: boolean) => {
     const internal = internalMapRef.current.get(tileId);
     if (!internal) return;
     internal.prepFailed = false;
@@ -1761,9 +1826,7 @@ export function useAskSetController(options: {
       internal.operations = [];
       internal.toneAdjustment = null;
     }
-    const settled = prepSettledSharpRef.current;
-    const median = settled?.ctx === ctx ? settled.median
-      : mode === 'retry' ? setSharpnessMedian(internalMapRef.current.values()) : null;
+    const median = judgementOf(ctx)?.median ?? null;
     commitTiles(current => current.map(item => {
       if (item.id !== tileId) return item;
       const isBlurry = median === null ? item.isBlurry : isBlurryAgainstSet(internal.sharpnessScore, median);
@@ -1771,7 +1834,7 @@ export function useAskSetController(options: {
       return item.prepRetry || item.isBlurry !== isBlurry || stale
         ? { ...item, prepRetry: false, isBlurry, ...(drafted ? {} : { toneOutcome: undefined, noChange: false }) } : item;
     }));
-  }, [commitTiles]);
+  }, [commitTiles, judgementOf]);
 
   /**
    * Reads one photo of the set and analyses it as its preparation would, and decides what the photo is (set aside,
@@ -1891,16 +1954,17 @@ export function useAskSetController(options: {
   );
 
   /**
-   * The settle pass's measure of a photo Stop left unprepared: the tone sample the run would have pooled for it, or
-   * null (set aside, a product choice or scene photo, or a failed read). Read only: it never patches a tile nor
-   * writes the photo's internal state, so a skip, a note or a Retry flag the person sees stays as it is.
+   * The settle pass's measure of a photo Stop left unprepared: the sharpness the run would have read and the tone
+   * sample it would have pooled (null when set aside, a product choice or scene photo), or null for a failed read.
+   * Read only: it never patches a tile nor writes the photo's internal state, so a skip, a note or a Retry flag the
+   * person sees stays as it is.
    */
   const measureSetTile = useCallback(
     async (entry: AskSetPrepTarget, ctx: AskSetPrepContext, inputs: AskSetPrepInputs, signal: AbortSignal) => {
       try {
         const read = await analyzeSetTarget(entry, ctx, inputs, signal, 'measure', undefined);
         if (read === 'aborted') return 'aborted' as const;
-        return read.kind === 'draft' ? { sample: read.toneSample, sharpness: read.analyzed.sharpnessScore } : null;
+        return { sample: read.kind === 'draft' ? read.toneSample : null, sharpness: read.analyzed.sharpnessScore };
       } catch {
         return signal.aborted ? 'aborted' as const : null;
       }
@@ -1975,7 +2039,7 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note: skipNote,
           }));
-          settleTilePrepared(entry.id, ctx, mode, false);
+          settleTilePrepared(entry.id, ctx, false);
           return 'set-aside';
         }
 
@@ -1992,7 +2056,7 @@ export function useAskSetController(options: {
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
             note,
           }));
-          settleTilePrepared(entry.id, ctx, mode, false);
+          settleTilePrepared(entry.id, ctx, false);
           return 'choose';
         }
 
@@ -2010,7 +2074,7 @@ export function useAskSetController(options: {
           // once (retryPreparedTile settles it first after a Stop that came before the run's settle pass). The set is
           // not rewritten, so no other draft or kept photo moves, and the fresh sample never joins that target.
           provisionalTone = toneAgainstFrozenSet(toneMatchMod.planSetToneMatch, [...frozenToneSamplesRef.current.values()], internal.toneSample, compiled, true,
-            frozenToneTargetRef.current);
+            judgementOf(ctx)?.toneTarget ?? null);
         }
         internal.toneAdjustment = provisionalTone;
         const renderDraft = (operations: readonly CreativeAssignmentOperationValueV1[]) => askPreparationWorkerClient.renderSetTilePreview(
@@ -2073,7 +2137,7 @@ export function useAskSetController(options: {
         let checked = Boolean(afterUrl) && framingConfidence !== 'low';
         let deliveredNoChange = noChange;
         let toneOutcome: AskSetTileView['toneOutcome'];
-        if (mode === 'retry' && toneMatchMod && afterUrl && ctx.toneSettled) {
+        if (mode === 'retry' && toneMatchMod && afterUrl && judgementOf(ctx)?.toneSettled) {
           // The set's target is frozen (retryPreparedTile settles it first if Stop came before the run did): this
           // photo gets the same tone note and outcome its siblings got from the settle pass.
           const delivered = deliveredTileTone(internal, compiled, referenceProfile);
@@ -2105,7 +2169,7 @@ export function useAskSetController(options: {
           // The same caption a photo that never failed shows: its default note and the words given to it by number.
           note: draftNote(internal),
         }));
-        settleTilePrepared(entry.id, ctx, mode, true);
+        settleTilePrepared(entry.id, ctx, true);
       } catch {
         if (signal.aborted) return 'aborted';
         internal.prepFailed = true;
@@ -2121,7 +2185,7 @@ export function useAskSetController(options: {
       }
       return 'drafted';
     },
-    [analyzeSetTarget, draftNote, makePngUrl, settleTilePrepared],
+    [analyzeSetTarget, draftNote, judgementOf, makePngUrl, settleTilePrepared],
   );
 
   /**
@@ -2131,31 +2195,36 @@ export function useAskSetController(options: {
    */
   const freezeSetTone = useCallback((ctx: AskSetPrepContext, toneMatchMod: NonNullable<AskSetPrepInputs['toneMatchMod']>) => {
     const plan = toneMatchMod.planSetToneMatch([...ctx.collectedToneSamples.values()], ctx.toneBounds);
-    if (prepContextRef.current === ctx) {
+    if (isCurrentPrep(ctx)) {
       frozenToneSamplesRef.current = ctx.collectedToneSamples;
-      frozenToneTargetRef.current = { targetLuminance: plan.targetLuminance, targetNeutralPoint: plan.targetNeutralPoint,
-        referenceCount: plan.referenceCount };
+      settleJudgement(ctx, { toneTarget: { targetLuminance: plan.targetLuminance, targetNeutralPoint: plan.targetNeutralPoint,
+        referenceCount: plan.referenceCount } });
     }
     return plan;
-  }, []);
+  }, [isCurrentPrep, settleJudgement]);
 
   /**
-   * Before a Retry renders, the set's tone target must exist. If Stop ended the run before its settle pass, the
-   * Retry finishes what the run would have done first: every photo the run never reached is measured in the run's
-   * order (measureSetTile: read only, no draft), then the target is frozen over the whole pool, exactly as the run's
-   * settle pass would have frozen it. A run whose every photo failed froze nothing (its pool was empty): there the
-   * first Retry measures every photo it can read and settles the target from those. Every later Retry finds it
-   * settled. Never a partial median, so a Retry never reproduces the run's unsettled provisional draft. A skipped
-   * photo is not measured; a photo whose measure fails just gives no sample. Stopped part-way, what it measured
-   * stays measured and the next Retry continues.
+   * Before a Retry renders, the set's judgement must be settled: its sharpness median and, in a tone set, its tone
+   * target. If Stop ended the run before its settle pass (tone set or not), the Retry finishes what the run would have
+   * done first: every photo the run never reached is measured in the run's order (measureSetTile: read only, no
+   * draft), then the median is settled over every photo it can measure and the tone target is frozen over the whole
+   * pool, exactly as the run's settle pass would have settled them. Every ready photo is then judged once against
+   * that median (judgeSetBlur, isBlurry only); the retried photo is judged when it lands. A run whose every photo
+   * failed settled nothing: there the first Retry measures every photo it can read. Every later Retry finds the
+   * judgement settled. Never a partial median, so a Retry never reproduces the run's unsettled provisional draft. A
+   * skipped photo is not measured; a photo whose measure fails just gives no sample. Stopped part-way, what it
+   * measured stays measured and the next Retry continues.
    */
-  const settleRetryTone = useCallback(async (ctx: AskSetPrepContext, inputs: AskSetPrepInputs, signal: AbortSignal): Promise<boolean> => {
-    if (ctx.toneSettled || !inputs.toneMatchMod) return true;
+  const settleRetryJudgement = useCallback(async (ctx: AskSetPrepContext, inputs: AskSetPrepInputs, signal: AbortSignal): Promise<boolean> => {
+    const settled = judgementOf(ctx);
+    const toneDue = Boolean(inputs.toneMatchMod) && !settled?.toneSettled;
+    const medianDue = settled?.median === null || settled?.median === undefined;
+    if (!toneDue && !medianDue) return true;
     const measuredSharpness: number[] = [];
     for (const entry of ctx.targets) {
-      if (signal.aborted || prepContextRef.current !== ctx) return false;
-      // Only photos without a sample are measured: one the run pooled before Stop (Stop during its draft render) is
-      // already in the pool, exactly as the run's settle pass would see it.
+      if (signal.aborted || !isCurrentPrep(ctx)) return false;
+      // Only photos the run never reached are measured: one the run read before Stop (Stop during its draft render)
+      // already has its sharpness and its pooled sample, exactly as the run's settle pass would see it.
       if (ctx.reached.has(entry.id) || ctx.collectedToneSamples.has(entry.id)) {
         ctx.reached.add(entry.id);
         continue;
@@ -2164,31 +2233,36 @@ export function useAskSetController(options: {
       const live = tilesRef.current.find(tile => tile.id === entry.id);
       if (internal && (isTileFrozen(entry.id) || (live && showsOwnState(live, internal)))) {
         // Read only: a kept photo, or one that already shows a draft, a product choice or the engine queue (a kept
-        // photo undone after Stop, say), gives the sample it was drafted from. Its draft state and view stay as they
-        // are, so later words still reach it.
-        if (internal.toneSample) ctx.collectedToneSamples.set(entry.id, internal.toneSample);
+        // photo undone after Stop, say), gives the sample it was drafted from and its own sharpness. Its draft state
+        // and view stay as they are, so later words still reach it.
+        if (toneDue && internal.toneSample) ctx.collectedToneSamples.set(entry.id, internal.toneSample);
       } else if (internal && live && !live.skipped) {
         // The photo is still the run's placeholder: measured as the run would have measured it, writing nothing.
         const measured = await measureSetTile(entry, ctx, inputs, signal);
-        if (measured === 'aborted' || signal.aborted || prepContextRef.current !== ctx) return false;
+        if (measured === 'aborted' || signal.aborted || !isCurrentPrep(ctx)) return false;
         if (measured) {
-          ctx.collectedToneSamples.set(entry.id, measured.sample);
+          if (toneDue && measured.sample) ctx.collectedToneSamples.set(entry.id, measured.sample);
           if (Number.isFinite(measured.sharpness)) measuredSharpness.push(measured.sharpness);
         }
       }
       ctx.reached.add(entry.id);
     }
-    freezeSetTone(ctx, inputs.toneMatchMod);
-    const pooledSharpness = [...internalMapRef.current.values()].map(item => ({ sharpnessScore: item.sharpnessScore }))
-      .concat(measuredSharpness.map(sharpnessScore => ({ sharpnessScore })));
-    if (prepSettledSharpRef.current?.ctx !== ctx && pooledSharpness.some(item => Number.isFinite(item.sharpnessScore))) {
-      prepSettledSharpRef.current = { ctx, median: setSharpnessMedian(pooledSharpness) };
+    if (toneDue && inputs.toneMatchMod) {
+      freezeSetTone(ctx, inputs.toneMatchMod);
+      settleJudgement(ctx, { toneSettled: true });
     }
-    // The run's set-level blur check, which Stop kept the run from applying, over the same median.
-    if (prepSettledSharpRef.current?.ctx === ctx) applySetBlur(prepSettledSharpRef.current.median);
-    ctx.toneSettled = true;
+    if (medianDue) {
+      // The run's set-level blur check, which Stop kept the run from applying, over the median it would have settled.
+      const pooled = [...internalMapRef.current.values()].map(item => item.sharpnessScore).concat(measuredSharpness)
+        .map(sharpnessScore => ({ sharpnessScore }));
+      if (pooled.some(item => Number.isFinite(item.sharpnessScore))) {
+        const median = setSharpnessMedian(pooled);
+        settleJudgement(ctx, { median });
+        judgeSetBlur(median);
+      }
+    }
     return true;
-  }, [applySetBlur, freezeSetTone, isTileFrozen, measureSetTile]);
+  }, [freezeSetTone, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf, measureSetTile, settleJudgement]);
 
   const runPreparation = useCallback(
     async (
@@ -2348,8 +2422,9 @@ export function useAskSetController(options: {
       const preserveKept = Boolean(prepOptions?.preserveKept);
       // The kept photos a scope change brings back were rendered with the old set's frozen tone target. If they are
       // all it brings back, the new context carries that target, so a later Retry is matched to it.
-      const carriedTone = preserveKept && prepContextRef.current?.toneSettled
-        ? { samples: [...frozenToneSamplesRef.current.values()], target: frozenToneTargetRef.current } : null;
+      const carriedJudgement = prepContextRef.current ? judgementOf(prepContextRef.current) : null;
+      const carriedTone = preserveKept && carriedJudgement?.toneSettled
+        ? { samples: [...frozenToneSamplesRef.current.values()], target: carriedJudgement.toneTarget } : null;
       tearDownReplacedSet(preserveKept);
       if (requestedScopeOverride || compiled.scope !== 'auto') {
         chosenScopeRef.current = { projectId: project?.id ?? null, scope: chosenScope, hubFocusRequest };
@@ -2438,13 +2513,13 @@ export function useAskSetController(options: {
         if (signal.aborted) return null;
         const loaded: AskSetPrepInputs = { segmentationMod, toneMatchMod, referenceProfile, unchangedReferenceTileId };
         ctx.inputs = loaded;
-        if (prepContextRef.current === ctx) referenceProfileRef.current = referenceProfile;
+        if (isCurrentPrep(ctx)) referenceProfileRef.current = referenceProfile;
         return loaded;
       };
       // The prep context exists before any tile shows as preparing, so every photo Stop leaves unprepared offers a
       // Retry that can run. A set that must first ask which photo is the reference has none: nothing ran yet.
       const ctx: AskSetPrepContext = {
-        abort, compiled: activeCompiled, project, targets: rawTargets, toneBounds, inputs: null, loadInputs, toneSettled: false,
+        abort, compiled: activeCompiled, project, targets: rawTargets, toneBounds, inputs: null, loadInputs, generation: ++prepGenerationRef.current,
         collectedToneSamples, reached: new Set<string>(), provisionalAdjustments, patchTile,
         noteFirstPreview: () => {
           if (recordedFirstMs !== null) return;
@@ -2550,7 +2625,7 @@ export function useAskSetController(options: {
       if (newSetPendingRef.current === newSetToken) endNewSetWindow();
 
       if (rawTargets.length === 0 || unkeptTargetCount === 0 || engineOnly) {
-        if (unkeptTargetCount === 0 && carriedTone && prepContextRef.current === ctx && activeCompiled.toneMatch !== 'none') {
+        if (unkeptTargetCount === 0 && carriedTone && isCurrentPrep(ctx) && activeCompiled.toneMatch !== 'none') {
           // Every photo is a kept one: nothing is measured again. The context carries the target they were rendered
           // with, and their samples under their new ids, so a photo later undone and retried is matched to it.
           const remapped = carriedTone.samples.map(sample => {
@@ -2563,9 +2638,8 @@ export function useAskSetController(options: {
             }
           }
           for (const sample of remapped) collectedToneSamples.set(sample.id, sample);
-          frozenToneTargetRef.current = carriedTone.target;
           for (const entry of rawTargets) ctx.reached.add(entry.id);
-          ctx.toneSettled = true;
+          settleJudgement(ctx, { toneTarget: carriedTone.target, toneSettled: true });
         }
         markPreparing(false);
         if (engineOnly && unkeptTargetCount > 0) {
@@ -2614,12 +2688,11 @@ export function useAskSetController(options: {
 
       // Settle provisional drafts once all reference measurements are available.
       const medSharp = setSharpnessMedian(internalMapRef.current.values());
-      // A set whose every photo failed before analysis measured nothing: no median is frozen, and each Retry is
-      // judged against the photos measured by then, never the unmeasured fallback.
+      // A set whose every photo failed before analysis measured nothing: no median is settled. The first Retry
+      // measures every photo it can read (settleRetryJudgement) and settles the median from those.
       const measured = [...internalMapRef.current.values()].some(item => Number.isFinite(item.sharpnessScore));
-      prepSettledSharpRef.current = measured ? { ctx, median: medSharp } : null;
       // Likewise a tone set whose every photo failed pooled nothing: no target is frozen over the empty pool. The
-      // first Retry measures every photo it can read (settleRetryTone) and settles the target from those samples.
+      // first Retry measures every photo it can read and settles the target from those samples.
       const toneAllFailed = Boolean(toneMatchMod) && ctx.collectedToneSamples.size === 0
         && ctx.targets.some(entry => internalMapRef.current.get(entry.id)?.prepFailed);
 
@@ -2657,13 +2730,16 @@ export function useAskSetController(options: {
         }));
       }
       // From here a Retry is matched to the settled target and labelled as its siblings are.
-      if (toneAllFailed) {
+      if (toneAllFailed || !measured) {
         for (const entry of ctx.targets) if (internalMapRef.current.get(entry.id)?.prepFailed) ctx.reached.delete(entry.id);
-      } else ctx.toneSettled = true;
+      }
+      if (!toneAllFailed) settleJudgement(ctx, { toneSettled: true });
 
       if (abort.signal.aborted) return;
 
-      const settledTiles = applySetBlur(medSharp);
+      // The median settles with the blur check over it, in one step: a Stop before here leaves both to the first Retry.
+      if (measured) settleJudgement(ctx, { median: medSharp });
+      const settledTiles = judgeSetBlur(medSharp);
       const outcomes = countAskSetOutcomes(settledTiles);
       const toneSummary = askSetToneSummary(settledTiles);
 
@@ -2675,8 +2751,8 @@ export function useAskSetController(options: {
       replyPending = false;
       reply?.(COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [applySetBlur, beginSetLifecycleEvent, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isTileFrozen, makePngUrl, markDraftNotUpdated, markPreparing,
-      prepareSetTile, readWorkingPixelsForTarget, stopEngineWork, tearDownReplacedSet],
+    [beginSetLifecycleEvent, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
+      makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleJudgement, stopEngineWork, tearDownReplacedSet],
   );
 
   const commitTileDraftChange = useCallback(
@@ -3628,7 +3704,7 @@ export function useAskSetController(options: {
     const entry = ctx?.targets.find(target => target.id === tileId);
     // The context must belong to the set on screen; a Stop that ended its run (or the work after it) does not matter
     // here. A new set's context replaces it only when that set's tiles show; until then Retry is refused.
-    if (!internal || !tile || !ctx || !entry || ctx !== prepContextRef.current || newSetPendingRef.current
+    if (!internal || !tile || !ctx || !entry || newSetPendingRef.current
       || preparingRef.current || keepAbortRef.current || engineRunActiveRef.current || isTileFrozen(tileId)
       || tile.status !== 'error' || tile.skipped || tile.busyAction !== null) return false;
     const retry = new AbortController();
@@ -3640,7 +3716,8 @@ export function useAskSetController(options: {
     } : item));
     // A skip typed or clicked while the photo prepares is the person's choice: however the retry ends (drafted,
     // failed, or needing a product choice), the photo stays skipped with its skip note.
-    // Read when the Retry renders, after its tone settle: the settled flag is the shared context's, not a copy's.
+    // The copy carries the context's generation, so it reads the set's settled judgement (setJudgementRef) as the
+    // context itself does.
     const retryCtx = (): AskSetPrepContext => ({
       ...ctx,
       patchTile: (id, updater) => ctx.patchTile(id, prev => {
@@ -3664,8 +3741,8 @@ export function useAskSetController(options: {
       try {
         // A Retry that comes before the run loaded its inputs (Stop during the warm-up) loads them itself.
         const inputs = ctx.inputs ?? await ctx.loadInputs(retry.signal);
-        // The set's tone target first (settled once, if Stop came before the run settled it), then this photo.
-        const settled = inputs !== null && !retry.signal.aborted && await settleRetryTone(ctx, inputs, retry.signal);
+        // The set's judgement first (settled once, if Stop came before the run settled it), then this photo.
+        const settled = inputs !== null && !retry.signal.aborted && await settleRetryJudgement(ctx, inputs, retry.signal);
         outcome = inputs && settled && !retry.signal.aborted ? await prepareSetTile(entry, retryCtx(), inputs, retry.signal, 'retry') : 'aborted';
       } catch {
         outcome = 'dropped';
@@ -3682,7 +3759,7 @@ export function useAskSetController(options: {
       latestPrepRetryRef.current.delete(tileId);
     })();
     return true;
-  }, [commitTiles, isTileFrozen, prepareSetTile, settleRetryTone]);
+  }, [commitTiles, isTileFrozen, prepareSetTile, settleRetryJudgement]);
 
   const retryTile = useCallback((tileId: string) => {
     if (refuseWhileBusy()) return false;
@@ -3906,10 +3983,13 @@ export function useAskSetController(options: {
         }
         if (!cut.seed || analyzed.matteConfidence === 'low') return;
 
+        // The sample the fix stores (the worker's measure with the photo's product group) is the one it plans tone
+        // from, so a Retry of the point-fixed photo, which plans from the stored sample, reproduces the fix exactly.
+        const toneSample: ProductToneSample = { ...analyzed.toneSample, productGroup: internal.toneSample?.productGroup };
         let toneAdjustment = internal.toneAdjustment;
         if (activeIntent.toneMatch !== 'none') {
           const { planSetToneMatch } = await import('@/lib/marketplace/toneMatch');
-          toneAdjustment = toneAgainstFrozenSet(planSetToneMatch, [...frozenToneSamplesRef.current.values()], analyzed.toneSample, activeIntent);
+          toneAdjustment = toneAgainstFrozenSet(planSetToneMatch, [...frozenToneSamplesRef.current.values()], toneSample, activeIntent);
         }
         const candidate: InternalTileData = {
           ...internal,
@@ -3917,7 +3997,7 @@ export function useAskSetController(options: {
           statsSample: { width: analyzed.statsWidth, height: analyzed.statsHeight, rgba: analyzed.statsRgba },
           statistics: analyzed.statistics,
           sharpnessScore: analyzed.sharpnessScore,
-          toneSample: { ...analyzed.toneSample, productGroup: internal.toneSample?.productGroup },
+          toneSample,
           toneAdjustment,
           cutout: { ...cut.seed, hasFace: pointedHasFace, matteConfidence: analyzed.matteConfidence, sourceBorderContact: analyzed.sourceBorderContact },
           steerWords: wordsFor(internal.ordinal, followUpLogRef.current),
@@ -4456,6 +4536,7 @@ export function useAskSetController(options: {
       : !question.canAuthorizeWholePhoto || requested.taskId !== reply.question.taskId) return;
     setEngineRepliesRunning(count => count + 1);
     engineRepliesRunningRef.current += 1;
+    engineRepliesInFlightRef.current.add(tileId);
     let release: (() => void) | null = null;
     try {
       const { acquireGeneralImageActiveItemSlot } = await import('@/automationRuntime/generalImage/generalImageActiveItemSlots');
@@ -4474,6 +4555,7 @@ export function useAskSetController(options: {
       }
     } finally {
       release?.();
+      engineRepliesInFlightRef.current.delete(tileId);
       engineRepliesRunningRef.current -= 1;
       setEngineRepliesRunning(count => count - 1);
     }
