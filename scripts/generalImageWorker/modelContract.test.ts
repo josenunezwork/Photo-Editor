@@ -49,8 +49,9 @@ describe('provider-neutral admitted model contract', () => {
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
     // tl5-vocabtraps: the logo copy pairs box:null with contain only, since corner-inset takes no box.
     // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
+    // q4-reframepad: the crop hint pads with the backdrop when the whole subject must stay, instead of refusing by default.
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('2cc1d00ef17d68f30e56ec28590cdb467e3d00adec2a2afbb324f3d99935dae7');
+      .toBe('af082bbf82c803d58a407225ebac1ecb5386b35c6a2d22f54bc4da6fa38722f4');
     // tl10-defshoist: plan turns share part refs, rects and rgb under $defs; the schema accepts the same values.
     // tl10-offertrim: blend left the patch layer schema.
     // tl11-personselgate: this scene has no hasUserMask, so the person-selection query left the query menu.
