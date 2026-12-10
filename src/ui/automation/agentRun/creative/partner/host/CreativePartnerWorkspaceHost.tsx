@@ -116,6 +116,7 @@ import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner
 import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixelsAsync } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
@@ -155,6 +156,22 @@ const SAVED_SERIES_PROJECT_LIMIT = 24;
 const UNDO_ADMISSION_DELAY_MS = 250;
 const generalImageTasksAvailable = __AGENTIC_PROVIDERS__;
 const subscribeNoEngine = () => () => undefined;
+/**
+ * One request to the engine's panel: its review (`openRequest`), an express send, a continuation of a kept result, or
+ * the connection setup with the words waiting. Only an automatic hand-off can be held while the engine keeps failing.
+ */
+type EngineHandOff = Readonly<{ sink: 'review'; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }>
+  | Readonly<{ sink: 'continue'; goal: string; send?: false }>
+  | Readonly<{ sink: 'express' | 'setup'; goal: string }>;
+/**
+ * A hand-off held while the engine keeps failing, owned by the request that made it: `id` is that request's, and the
+ * paused line's button opens only the hand-off with its id. `ownsReply`: the request never reached Ask's session (the
+ * host routed it), so the held line is its whole reply and Ask shows no earlier draft as its answer.
+ */
+type HeldEngineHandOff = Readonly<{ id: number; handOff: EngineHandOff; ownsReply: boolean }>;
+/** Inputs that are not a new turn from the person: a source reconcile, Stop, or a preview dismissed. */
+const NOT_A_NEW_TURN: ReadonlySet<CreativeAssignmentInputV1['type']> = new Set(['reconcile-source', 'stop', 'dismiss-preview']);
+type EngineHandOffSource = 'automatic' | 'person';
 const absentEngineConnection = { phase: 'absent' as const, worker: null, working: false };
 const getAbsentEngineConnection = (): ReturnType<typeof generalImageConnection.get> => absentEngineConnection;
 const getNullEngineValue = () => null;
@@ -430,6 +447,18 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const paidImageChoice = usePaidImageGenerationPreference(preference => preference.choice);
   const engineOffer = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.getOffer : getNullEngineValue);
+  // The engine kept failing on its provider: `handOffToEngine` holds Ask's automatic hand-offs until the person
+  // retries, the provider recovers or the pause lifts.
+  const engineAutoOpenPaused = useSyncExternalStore(engineFailFastGuard.subscribe, engineFailFastGuard.isPaused, engineFailFastGuard.isPaused);
+  // Only a connected worker says whether its provider is ready; a dropped connection says nothing about the provider.
+  // So the pause lifts when a connected worker that reported the provider down reports it ready, never on a reconnect.
+  const engineProviderReady = connection.phase === 'connected' ? connection.worker?.providerReady === true : null;
+  const engineProviderWasReady = useRef(engineProviderReady);
+  useEffect(() => {
+    if (engineProviderReady === null) return;
+    if (engineProviderReady && engineProviderWasReady.current === false) engineFailFastGuard.clear();
+    engineProviderWasReady.current = engineProviderReady;
+  }, [engineProviderReady]);
   // The review sheet covers the canvas; the desktop column already shows the photo and needs no second capture.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -507,7 +536,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
   const [connectionGoal, setConnectionGoal] = useState<string | null>(null);
+  // A hand-off Ask was about to make on its own while the engine keeps failing; Open in engine beside the paused line
+  // opens it for review. A new send, another photo or the engine's panel opening drops it. The pause lifting (its
+  // minute, or the provider recovering) keeps it: the line then says the engine is available again, with the same
+  // button, so the request is never lost (its words may not be in the transcript, and the composer was cleared).
+  const [heldHandOff, setHeldHandOff] = useState<HeldEngineHandOff | null>(null);
+  const heldHandOffRef = useRef<HeldEngineHandOff | null>(null);
+  heldHandOffRef.current = heldHandOff;
+  const heldHandOffIds = useRef(0);
+  /** Any new turn from the person drops a held hand-off: it belongs to the request that made it. */
+  const dropHeldHandOff = () => { heldHandOffRef.current = null; setHeldHandOff(null); };
   useEffect(() => {
+    heldHandOffRef.current = null;
+    setHeldHandOff(null);
     setEngineSetupRequest(0);
     setEngineKeepState(null);
     setEngineContinueRequest(null);
@@ -520,7 +561,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
   const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
-  const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
+  const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string; send?: false }> | null>(null);
   const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
   const localFrameAttempt = useRef<AbortController | null>(null);
   useEffect(() => () => localFrameAttempt.current?.abort(), []);
@@ -1527,6 +1568,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     replayAbort.current?.abort();
+    if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff();
     const live = sessionRef.current;
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
     if (input.type === 'submit' || input.type === 'steer') {
@@ -1708,6 +1750,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           ? { type: 'steer', text: completed.text, context: liveView.inputContext }
           : { type: 'submit', text: completed.text, context: liveView.inputContext };
         endAudition();
+        dropHeldHandOff();
         setSubjectSourceFailure(null);
         retireInitialRequest();
         setUndone(false);
@@ -1767,6 +1810,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ?? useLibraryStore.getState().hubProjectId;
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
+    if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff();
     if (input.type === 'submit' || input.type === 'steer') {
       const triage = parsePhotoTriageRequest(input.text);
       if (triage) {
@@ -1887,14 +1931,15 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setFailure(null);
         recordMessage(input.text);
         changeDraft({ text: '', context: null });
-        openEngine(input.text);
+        // Naming the engine is the person's own request; glass realism is Ask's routing, so its hand-off may be held.
+        openEngine(input.text, isExplicitImageEngineRequest(input.text) ? 'person' : 'automatic', true);
         return { code: 'accepted' as const };
       }
     }
     const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
     if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
       && generalImageUpscaleRequestForSource(input.text, upscaleSource)) {
-      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text, localUpscale: true }));
+      handOffToEngine({ sink: 'review', goal: input.text, localUpscale: true }, 'automatic');
       changeDraft({ text: '', context: null });
       return { code: 'accepted' as const };
     }
@@ -1904,9 +1949,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
         // Retouch starts on the device. The optional engine gets its own explicit send review.
         && !readRetouchRemoveTarget(input.text)) {
-        if (liveEngineKeep) setEngineContinueRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
-        else if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
-        else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        handOffToEngine(liveEngineKeep ? { sink: 'continue', goal: input.text } : engineHandOffFor(input.text), 'automatic');
         changeDraft({ text: '', context: null });
         return;
       }
@@ -1923,9 +1966,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setInstantUnserved(null);
         setFailure(null);
         if (generalImageSessionSetup.get() || generalImageSessionSetup.getOffer()) {
-          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+          handOffToEngine({ sink: 'review', goal: input.text }, 'automatic');
         } else {
-          openEngine(input.text);
+          openEngine(input.text, 'automatic');
         }
         changeDraft({ text: '', context: null });
         return { code: 'accepted' as const };
@@ -1945,7 +1988,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             retireInitialRequest();
             setInstantUnserved(null);
             setFailure(null);
-            setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text, localFrameCapture: capture }));
+            handOffToEngine({ sink: 'review', goal: input.text, localFrameCapture: capture }, 'automatic');
             changeDraft({ text: '', context: null });
             return;
           }
@@ -2091,27 +2134,79 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       phase = next;
     });
   }, [changePeek, regionReview]);
+  /** Makes a hand-off: the one place each request reaches the engine's panel or its setup. */
+  const deliverHandOff = (handOff: EngineHandOff) => {
+    if (handOff.sink === 'setup') {
+      setConnectionGoal(handOff.goal);
+      setEngineSetupRequest(value => value + 1);
+    } else if (handOff.sink === 'express') setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: handOff.goal }));
+    else if (handOff.sink === 'continue') setEngineContinueRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: handOff.goal, ...(handOff.send === false ? { send: false as const } : {}) }));
+    else {
+      const { sink: _sink, ...request } = handOff;
+      setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, ...request }));
+    }
+  };
   /**
-   * Opens the engine's panel with these words in its request box, by the person's click. It never starts a request:
+   * The engine's pause applies here and nowhere else: every route decides its hand-off exactly as it does unpaused, and
+   * only an automatic one (Ask acting on a send, never the person's click, engine words or Send) is held while the
+   * engine keeps failing. A held hand-off shows the one paused line with Open in engine (`openHeldHandOff`). Handing off
+   * never clears the failure streak: only the person's Start in the engine's panel, a provider-served result or the
+   * provider's recovery does. An on-device request in the engine's panel (a local upscale or frame) never reaches the
+   * provider, so it is never held.
+   */
+  const handOffToEngine = (handOff: EngineHandOff, how: EngineHandOffSource, ownsReply = false) => {
+    const onDevice = handOff.sink === 'review' && (handOff.localUpscale === true || handOff.localFrameCapture !== undefined);
+    if (how === 'automatic' && !onDevice && engineFailFastGuard.isPaused()) {
+      heldHandOffIds.current += 1;
+      const held = { id: heldHandOffIds.current, handOff, ownsReply };
+      heldHandOffRef.current = held;
+      setHeldHandOff(held);
+      return;
+    }
+    dropHeldHandOff();
+    deliverHandOff(handOff);
+  };
+  /**
+   * Open in engine beside the paused (or available again) line: the held request opens in the engine's review with the
+   * same goal and setup. A send that would have started on its own (express, or a continuation that sends) opens its
+   * Start card instead, so this button only ever opens the engine, as its label says; the person's Start sends.
+   */
+  const reviewedHandOff = (handOff: EngineHandOff): EngineHandOff => handOff.sink === 'express' ? { sink: 'review', goal: handOff.goal }
+    // A continuation stays one, so the kept task and its allowance stay, but it only fills in the direction.
+    : handOff.sink === 'continue' ? { sink: 'continue', goal: handOff.goal, send: false } : handOff;
+  /** The paused line's button: it opens only the hand-off it was shown for. A stale one (another request's) does nothing. */
+  const openHeldHandOff = (id: number) => {
+    const held = heldHandOffRef.current;
+    if (held === null || held.id !== id) return;
+    handOffToEngine(reviewedHandOff(held.handOff), 'person');
+  };
+  /**
+   * The one place an engine request is built from words plus Ask's context: whether a marked area makes the words a
+   * region removal decides, with retouch, glass, compound perspective and explicit engine words, that the request opens
+   * its sharing review even with remembered settings. Every other request with a remembered setup is an express send.
+   */
+  const engineHandOffFor = (text: string): EngineHandOff => {
+    if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) return { sink: 'setup', goal: text };
+    if (generalImageSessionSetup.get() !== null && !engineRequestIsRemoval(text)
+      && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text) && typeof (readPerspectiveStraightenRequest(text) ?? false) !== 'object') {
+      return { sink: 'express', goal: text };
+    }
+    return { sink: 'review', goal: text };
+  };
+  /** A removal, read with Ask's marked area ("Remove this" over a brushed or pointed mark is one). */
+  const engineRequestIsRemoval = (text: string) => readRetouchRemoveTarget(text) !== null
+    || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(resolveActiveAskArea(useEditorStore.getState().document)) }) !== null;
+  /**
+   * Opens the engine's panel with these words in its request box. By the person's click it never starts a request:
    * `GeneralImageTaskEntry`'s `openRequest` opens the ordinary panel as its launch control does, so the first request
    * still needs the person's Start (ADR 0097), and a kept setup or offered link prefills pairing without repeating it.
    */
-  const openEngine = (text: string) => {
+  const openEngine = (text: string, how: EngineHandOffSource = 'person', ownsReply = false) => {
     void generalImageConnection.discover();
-    if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) {
-      setConnectionGoal(text);
-      setEngineSetupRequest(value => value + 1);
-      return;
-    }
-    // Retouch, glass reconstruction and explicit engine requests open sharing review even with remembered settings.
-    // A removal with a keep sentence is still a retouch, though its words no longer read as a single removal target.
-    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !readMarkRemovalRequest(text)
-      && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
-      setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
-      return;
-    }
-    setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+    handOffToEngine(engineHandOffFor(text), how, ownsReply);
   };
+  /** Ask's Open in engine and its automatic open: a removal keeps its own words; otherwise words waiting for setup win. */
+  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => openEngine(engineRequestIsRemoval(text) ? text : connectionGoal ?? text, how);
   /**
    * A removal the device declined, handed to the engine's review with the person's words. Only a paired or offered
    * engine qualifies, so this never starts the connect flow, and it only opens the review: the person chooses Send.
@@ -2119,21 +2214,24 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const reviewDeclinedRemoval = (text: string) => {
     if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) return;
     void generalImageConnection.discover();
-    setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+    handOffToEngine({ sink: 'review', goal: text }, 'automatic');
   };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
     if (!open) {
       setConnectionGoal(null);
       setEngineOpenRequest(previous => previous?.localFrameCapture ? { id: previous.id, goal: previous.goal } : previous);
     }
-    else setEngineSetupRequest(0);
+    else {
+      setEngineSetupRequest(0);
+      dropHeldHandOff();
+    }
     setGeneralImageOpen(open);
     setLocalUpscaleOpen(open && localUpscale);
     onEnginePanelOpenChange(open);
     if (open) setBody('conversation');
   };
   openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? text => {
-    setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+    handOffToEngine({ sink: 'review', goal: text }, 'person');
   } : undefined;
   const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
     : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
@@ -2352,7 +2450,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         imageRouteNote={imageRouteBlocker === null ? null : ASK_IMAGE_ROUTE_BLOCKED_COPY[imageRouteBlocker]}
         engineNeedsReconnect={engineNeedsReconnect}
         engineSetupOpen={engineSetupRequest > 0}
-        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? openEngine : undefined}
+        onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? text => openEngine(text) : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
@@ -2384,14 +2482,17 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           else void generalImageConnection.discover();
         } : undefined}
         onReviewCompoundEngine={generalImageTasksAvailable && !generalImageOpen ? text => {
-          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+          handOffToEngine({ sink: 'review', goal: text }, 'person');
         } : undefined}
         onOpenCompoundUpscale={generalImageTasksAvailable && !generalImageOpen ? text => {
-          setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text, localUpscale: true }));
+          handOffToEngine({ sink: 'review', goal: text, localUpscale: true }, 'person');
         } : undefined}
-        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) || readMarkRemovalRequest(text) ? text : connectionGoal ?? text) : undefined}
+        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngineFromAsk(text, 'person') : undefined}
+        onAutoOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngineFromAsk(text, 'automatic') : undefined}
+        engineAutoOpenPaused={engineAutoOpenPaused}
+        enginePaused={heldHandOff ? { id: heldHandOff.id, goal: heldHandOff.handOff.goal, express: reviewedHandOff(heldHandOff.handOff).sink === 'express', available: !engineAutoOpenPaused, ownsReply: heldHandOff.ownsReply, onOpen: () => openHeldHandOff(heldHandOff.id) } : null}
         onReviewDeclinedRemoval={engineOffered ? reviewDeclinedRemoval : undefined}
-        onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
+        onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { handOffToEngine({ sink: 'express', goal: text }, 'person'); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
@@ -2402,7 +2503,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         messages={messages} composerRef={composerRef} onMarkArea={markArea}
         slots={{ conversationNote: currentDocumentId && !projectWorkspace?.thread && (photoStorageFailed || messages.length > 0 && keptUndo.available && !undone) ? <p data-ask-conversation-note="true" className={photoStorageFailed ? 'mt-2 text-[11px] text-secondary' : 'mt-1 px-1 text-[11px] leading-4 text-muted'}>{photoStorageFailed ? ASK_PROJECT_COPY.storageFailed : documentWorkspace.storageKey ? ASK_PROJECT_COPY.local : ASK_PROJECT_COPY.notSaved}</p> : null,
           project: projectWorkspace?.controls, engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
-          engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
+          engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
           engineEstimate: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring cursor-pointer">{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);
