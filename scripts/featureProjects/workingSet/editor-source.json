@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "da90e5901e9bf2866a792e98f538060041aecfbf",
-  "editorRevision": "da90e5901e9bf2866a792e98f538060041aecfbf",
+  "qualifiedBase": "ae6c53cd908db697e6f394a5c73c07a88ffd384f",
+  "editorRevision": "ae6c53cd908db697e6f394a5c73c07a88ffd384f",
   "files": [
     {
       "path": "index.html",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "b5f507676ddcdbd3565422d72745d39b12b26afa64d983c44a123e53b0a28449",
-      "bytes": 51059
+      "sha256": "efd50575ed95ada5f4ae5cdbe0e45f473bfc4b5a650a98bbbbc1af6983c860e2",
+      "bytes": 52383
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -9776,8 +9776,8 @@
     },
     {
       "path": "src/lib/platform/runFinishNotice.ts",
-      "sha256": "61833558938d259d9cd9bb380ae9d6b6f8b6e7e0713b0ff681080faede41a5bf",
-      "bytes": 10382
+      "sha256": "7582a3a6285706a765f643de38575d283e7dfed2f33d369a6b2543a87a46e402",
+      "bytes": 10635
     },
     {
       "path": "src/lib/platform/runWakeLock.ts",
@@ -10461,8 +10461,8 @@
     },
     {
       "path": "src/lib/shell/projectHub.ts",
-      "sha256": "6121d2970c5f23ae623e96a90c8800ccca8c3f748080929b15e325039e3d7096",
-      "bytes": 2825
+      "sha256": "5f24201ab565224e8c133a953505f769fd86a1266b04a465c69091c4ecb86cce",
+      "bytes": 3014
     },
     {
       "path": "src/lib/shell/propertiesPanelState.ts",
