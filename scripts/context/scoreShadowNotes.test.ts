@@ -47,4 +47,15 @@ describe('scoreShadowNotes script', () => {
     expect(lines.join('\n')).not.toContain('secret');
     expect(JSON.parse(readFileSync(join(dir, 'o.json'), 'utf8')).notes).toBe(3);
   });
+
+  it('refuses to overwrite the source dump when --json names the input path', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shadow-same-'));
+    const input = join(dir, 'd.json');
+    const original = JSON.stringify(dump());
+    writeFileSync(input, original);
+    const lines: string[] = [];
+    expect(run([input, '--json', input], l => lines.push(l))).toBe(2);
+    expect(readFileSync(input, 'utf8')).toBe(original);
+    expect(lines.join('\n')).toMatch(/overwrite/i);
+  });
 });
