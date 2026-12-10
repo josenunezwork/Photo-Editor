@@ -164,3 +164,47 @@ describe('before and after divider on the photo', () => {
     expect(layer()).toBeNull();
   });
 });
+
+describe('the divider at rest and its one-time peek', () => {
+  it('rests fully inside the photo with a short stretch of line through the handle', () => {
+    render(<ResultSplitCompare before={beforePicture()} />);
+    expect(slider().style.left).toBe('104px');
+    const stub = workspace.querySelector<HTMLElement>('[data-result-split-compare-stub="true"]')!;
+    expect(stub).not.toBeNull();
+    // Centred on the 24 px handle, inside the photo's left edge at 100.
+    expect(stub.style.left).toBe('115px');
+  });
+
+  it('opens to 35 % showing Before and After, then rests again, once', () => {
+    vi.useFakeTimers();
+    try {
+      const onPeek = vi.fn();
+      const view = render(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} />);
+      expect(onPeek).toHaveBeenCalledOnce();
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(slider().getAttribute('aria-valuenow')).toBe('35');
+      expect(workspace.querySelector('[data-result-split-compare-label="before"]')).not.toBeNull();
+      expect(workspace.querySelector('[data-result-split-compare-label="after"]')).not.toBeNull();
+      act(() => { vi.advanceTimersByTime(420 + 700); });
+      expect(slider().getAttribute('aria-valuenow')).toBe('0');
+      act(() => { vi.advanceTimersByTime(2000); });
+      view.rerender(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} paused />);
+      view.rerender(<ResultSplitCompare before={beforePicture()} peek onPeek={onPeek} />);
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(onPeek).toHaveBeenCalledOnce();
+      expect(slider().getAttribute('aria-valuenow')).toBe('0');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('stops the peek where it began when the person takes the handle', () => {
+    vi.useFakeTimers();
+    try {
+      render(<ResultSplitCompare before={beforePicture()} peek />);
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(slider().getAttribute('aria-valuenow')).toBe('35');
+      fireEvent.keyDown(slider(), { key: 'Home' });
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(slider().getAttribute('aria-valuenow')).toBe('0');
+    } finally { vi.useRealTimers(); }
+  });
+});
