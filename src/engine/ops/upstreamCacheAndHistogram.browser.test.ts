@@ -311,8 +311,16 @@ describe('upstream effect caching and fast histogram readback', () => {
           const elapsedMs = performance.now() - t0;
           const retainedAfterHistogram = ops.layerCacheRetainedBytes();
 
+          // The same capture at full size, timed on the same machine: the sample-size run must be far cheaper.
+          // A ratio holds on a slow CI runner where a fixed millisecond limit does not.
+          ops.invalidateAll();
+          const t1 = performance.now();
+          compositor.captureLayerHistogram(effected, 256, Math.max(width, height));
+          const fullElapsedMs = performance.now() - t1;
+
           return {
             elapsedMs,
+            fullElapsedMs,
             retainedAfterHistogram,
             sampleCount: hist?.sampleCount ?? 0,
             maxBin: hist?.max ?? 0,
@@ -325,7 +333,7 @@ describe('upstream effect caching and fast histogram readback', () => {
       expect(report.sampleCount).toBe(192 * 128);
       expect(report.maxBin).toBeGreaterThan(0);
       expect(report.retainedAfterHistogram).toBe(0);
-      expect(report.elapsedMs).toBeLessThan(30);
+      expect(report.elapsedMs).toBeLessThan(report.fullElapsedMs / 3);
     } finally {
       await page.close();
     }
