@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, generalImageQuietSpend, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, generalImageQuietSpend, generalImageRepairNote, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 
 describe('the compact result copy', () => {
   it('shows only the review’s first sentence, falling back when it has none', () => {
@@ -71,4 +71,12 @@ describe('spend labels', () => {
     expect(generalImageEnhancedToggleLabel(0, 130_000)).toBe('Enhanced · about $0.13');
     expect(generalImageEnhancedToggleLabel(0, null)).toBe(COPY.enhancedDraftReady);
   });
+});
+
+it('names the engine’s fix in one plain line, with the full finding in its accessible name', () => {
+  expect(generalImageRepairNote('  A seam   shows near the strap.  ')).toBe('A seam shows near the strap');
+  expect(COPY.repairOne('A seam shows near the strap.')).toBe('Fix: A seam shows near the strap');
+  expect(COPY.repairMany(2)).toBe('Fix 2 Issues');
+  expect(COPY.repairName('Refine this highlighted area', 'A seam shows.', 1)).toBe('Fix: A seam shows (Refine this highlighted area)');
+  expect(COPY.repairName('Refine this edit step', 'A seam shows.', 2)).toBe('Fix 2 Issues, starting with: A seam shows (Refine this edit step)');
 });

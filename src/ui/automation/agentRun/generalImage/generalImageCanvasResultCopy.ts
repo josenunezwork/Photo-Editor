@@ -1,6 +1,11 @@
 import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { generalImageMoney } from './generalImageMoney';
 
+/** A finding as one line: spaces collapsed and the closing full stop dropped, so it reads after "Fix:". */
+export function generalImageRepairNote(note: string): string {
+  return note.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
+}
+
 /** Copy for the result layer shown over the photo. */
 export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   region: 'Result on your photo',
@@ -35,6 +40,13 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   /** The correction menu's button, on the photo and in the panel; Try Again stays the rerun after a failure. */
   fixSomething: 'Fix something…',
   discard: 'Discard',
+  /** The engine's own fix for what its check doubted, offered on the photo beside Keep. */
+  repairOne: (note: string) => `Fix: ${generalImageRepairNote(note)}`,
+  repairMany: (count: number) => `Fix ${String(count)} Issues`,
+  /** The fix button's accessible name: the visible words, the full note and the fix it runs; several name the first. */
+  repairName: (label: string, note: string, count: number) => count > 1
+    ? `Fix ${String(count)} Issues, starting with: ${generalImageRepairNote(note)} (${label})`
+    : `Fix: ${generalImageRepairNote(note)} (${label})`,
   reasons: 'What should change',
   reasonsMeaning: 'Choose what should change, or write a correction.',
   correction: 'Your correction',
