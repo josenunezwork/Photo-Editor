@@ -55,15 +55,21 @@ export function runFinishNoticeContent(runId: string, ending: RunFinishEnding): 
 /** The tab-title marker for a run that ended while the tab was hidden. */
 export const RUN_DONE_TITLE_PREFIX = '✓ Done — ';
 
+/** The run progress prefix (`42% · `) the coordinator's presence puts after Ask's ready marker. */
+const RUN_PROGRESS_TITLE_PREFIX = /^\d{1,3}% · /u;
+
 /**
  * Sets or removes the done marker. Same wrapping rule as the run progress prefix: Ask's ready marker stays in
- * front, and only the marker is touched, so a title the editor set meanwhile survives.
+ * front, and only the marker is touched, so a title the editor set meanwhile survives. A next run's progress
+ * prefix can land in front of the marker before it is cleared, so removal looks behind that prefix too.
  */
 export function runDoneTitle(title: string, done: boolean): string {
   const ready = title.startsWith(GENERAL_IMAGE_AWAY_TITLE_PREFIX) ? GENERAL_IMAGE_AWAY_TITLE_PREFIX : '';
-  const rest = title.slice(ready.length);
+  const afterReady = title.slice(ready.length);
+  const progress = done ? '' : (RUN_PROGRESS_TITLE_PREFIX.exec(afterReady)?.[0] ?? '');
+  const rest = afterReady.slice(progress.length);
   const base = rest.startsWith(RUN_DONE_TITLE_PREFIX) ? rest.slice(RUN_DONE_TITLE_PREFIX.length) : rest;
-  return done ? `${ready}${RUN_DONE_TITLE_PREFIX}${base}` : `${ready}${base}`;
+  return done ? `${ready}${RUN_DONE_TITLE_PREFIX}${base}` : `${ready}${progress}${base}`;
 }
 
 export type RunNoticePermission = NotificationPermission | 'unsupported';

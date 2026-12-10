@@ -33,6 +33,12 @@ describe('runDoneTitle', () => {
     expect(runDoneTitle(`${GENERAL_IMAGE_AWAY_TITLE_PREFIX}Photos`, true)).toBe(`${GENERAL_IMAGE_AWAY_TITLE_PREFIX}${RUN_DONE_TITLE_PREFIX}Photos`);
     expect(runDoneTitle(`${GENERAL_IMAGE_AWAY_TITLE_PREFIX}${RUN_DONE_TITLE_PREFIX}Edited`, false)).toBe(`${GENERAL_IMAGE_AWAY_TITLE_PREFIX}Edited`);
   });
+
+  it('removes the marker from behind a run progress prefix, keeping the prefix', () => {
+    expect(runDoneTitle(`0% · ${RUN_DONE_TITLE_PREFIX}Photos`, false)).toBe('0% · Photos');
+    expect(runDoneTitle(`${GENERAL_IMAGE_AWAY_TITLE_PREFIX}42% · ${RUN_DONE_TITLE_PREFIX}Photos`, false))
+      .toBe(`${GENERAL_IMAGE_AWAY_TITLE_PREFIX}42% · Photos`);
+  });
 });
 
 function fakeEnvironment(options: { hidden: boolean; permission: RunNoticePermission }) {

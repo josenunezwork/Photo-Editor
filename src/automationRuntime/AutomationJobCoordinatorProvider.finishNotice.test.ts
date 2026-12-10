@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
-import { createRunFinishWatch, runFinishEnding, runningHereJobId } from './AutomationJobCoordinatorProvider';
+import { createRunFinishNotifier } from '@/lib/platform/runFinishNotice';
+import { createRunFinishWatch, createRunPresence, runFinishEnding, runningHereJobId } from './AutomationJobCoordinatorProvider';
 
 function job(patch: Record<string, unknown>): AutomationJobRecord {
   return {
@@ -73,5 +74,37 @@ describe('createRunFinishWatch', () => {
     watch.update('job-1');
     watch.update(null);
     expect(notifier.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('done marker with two queued runs (review round 1)', () => {
+  it('is gone once the person is back and the second run has ended', () => {
+    const listeners = new Set<() => void>();
+    const doc = {
+      hidden: true, title: 'GIMPshop Web',
+      addEventListener: (_t: 'visibilitychange', l: () => void) => { listeners.add(l); },
+      removeEventListener: (_t: 'visibilitychange', l: () => void) => { listeners.delete(l); },
+    };
+    const jobs: Record<string, AutomationJobRecord> = { a: job({ id: 'a' }), b: job({ id: 'b' }) };
+    const presence = createRunPresence({
+      wakeLock: { acquire: () => undefined, release: () => undefined } as never,
+      window: { addEventListener: () => undefined, removeEventListener: () => undefined } as never,
+      document: doc,
+    });
+    const notifier = createRunFinishNotifier({ document: doc, permission: () => 'default', createNotice: () => { throw new Error('no'); }, focusWindow: () => undefined });
+    const watch = createRunFinishWatch((id) => jobs[id], notifier);
+    // Same order as the provider's effects: presence first, then the finish watch.
+    const commit = (progress: number | null, id: string | null): void => { presence.update(progress); watch.update(id); };
+
+    commit(10, 'a');
+    commit(null, null);
+    expect(doc.title).toBe('✓ Done — GIMPshop Web');
+    commit(0, 'b');
+    expect(doc.title).toBe('0% · GIMPshop Web');
+    doc.hidden = false;
+    for (const listener of [...listeners]) listener();
+    commit(50, 'b');
+    commit(null, null);
+    expect(doc.title).toBe('GIMPshop Web');
   });
 });
