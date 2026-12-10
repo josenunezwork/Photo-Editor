@@ -7,14 +7,14 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { decideOnePhoto, groupDecisionRowKey, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { groupNeedCheckRows, needCheckCardDetail, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
 export interface CatalogueCheckEntry {
   readonly row: ProjectMethodResultRow;
   /** The reason in plain words (`title`) and what usually fixes it (`fix`), as Review groups it. */
-  readonly group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'title' | 'fix'>;
+  readonly group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'groupKey' | 'title' | 'fix'>;
   readonly detail: string | null;
   /** Use the original and Leave it out can be recorded for this photo here. */
   readonly decidable: boolean;
@@ -25,6 +25,24 @@ export interface CatalogueCheckDecision {
   readonly kind: 'original' | 'left-out';
   /** The saved delivery decision, when the row was eligible for one; Undo removes exactly this record. */
   readonly record: GroupDecisionRecord | null;
+}
+
+/** One press for a whole reason group: the photos it settled (one Undo takes them all back) and the ones it skipped. */
+export type CatalogueCheckGroupResult = { readonly ok: true; readonly decisions: readonly CatalogueCheckDecision[]; readonly skipped: number }
+  | { readonly ok: false };
+
+/**
+ * The photos a group decision would settle: the open, decidable photos held for the same reason as `entry`. Empty
+ * when Review offers no delivery choice for that reason, and when fewer than two are left (one is the one-key case).
+ */
+export function catalogueCheckGroupMembers(entries: readonly CatalogueCheckEntry[], entry: CatalogueCheckEntry): {
+  readonly decidable: readonly CatalogueCheckEntry[];
+  readonly skipped: number;
+} {
+  const members = entries.filter(item => item.group.groupKey === entry.group.groupKey);
+  const decidable = members.filter(item => item.decidable && Boolean(item.row.recordedHead));
+  if (decidable.length < 2 || needCheckDeliveryChoices(entry.group.kind).length === 0) return { decidable: [], skipped: 0 };
+  return { decidable, skipped: members.length - decidable.length };
 }
 
 type Rows = { readonly jobId: string; readonly rows: readonly ProjectMethodResultRow[] } | { readonly jobId: string; readonly failed: true };
@@ -84,7 +102,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
       const photo = refs.get(row.documentRefId);
       return {
         row,
-        group: { kind: group.kind, title: group.title, fix: group.fix },
+        group: { kind: group.kind, groupKey: group.groupKey, title: group.title, fix: group.fix },
         detail: needCheckCardDetail(row, group, terminal),
         decidable: partition.eligible.has(row) && Boolean(row.recordedHead) && Boolean(photo && photo.source.kind !== 'placeholder'),
       };
@@ -102,11 +120,49 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     const read = store.load(jobId);
     return { row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null };
   }, [clear, jobId, record, store]);
-  /** Review's Undo for a decision plus the menu's Clear Recorded Fix: the photo needs a check again. */
-  const undo = useCallback((decision: CatalogueCheckDecision): boolean => {
-    if (decision.record && !store.undo({ jobId, entries: [decision.record] }).ok) return false;
-    clear(decision.row);
-    return true;
+  /**
+   * The same two records for every decidable photo held for the entry's reason, all or nothing: the ledger records
+   * one by one, then every delivery decision in one store write; any failure takes back what was written.
+   */
+  const decideGroup = useCallback((entry: CatalogueCheckEntry, kind: 'original' | 'left-out'): CatalogueCheckGroupResult => {
+    const { decidable, skipped } = catalogueCheckGroupMembers(entries ?? [], entry);
+    if (decidable.length === 0) return { ok: false };
+    const written: ProjectMethodResultRow[] = [];
+    const takeBack = () => { for (const row of written) clear(row); };
+    for (const { row } of decidable) {
+      if (!record(row, kind)) { takeBack(); return { ok: false }; }
+      written.push(row);
+    }
+    const saved = store.setGroupDecision(captureGroupDecision(jobId, 'fix-this-photo', kind === 'original' ? 'original' : 'omit',
+      decidable.map(({ row }) => ({ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead! }))));
+    if (!saved.ok) { takeBack(); return { ok: false }; }
+    const read = store.load(jobId);
+    return {
+      ok: true, skipped,
+      decisions: decidable.map(({ row }) => ({ row, kind, record: read.ok ? read.records.get(groupDecisionRowKey(row)) ?? null : null })),
+    };
+  }, [clear, entries, jobId, record, store]);
+  /**
+   * Review's Undo for one press's decisions plus the menu's Clear Recorded Fix: those photos need a check again.
+   * Only a photo whose saved decision is still the one the press wrote is taken back; a photo decided again since
+   * (Review, another tab) keeps both of its records. Returns how many photos were taken back; 0 means none were.
+   */
+  const undo = useCallback((decisions: readonly CatalogueCheckDecision[]): number => {
+    const withRecord = decisions.filter(decision => decision.record);
+    let current: readonly CatalogueCheckDecision[] = decisions;
+    if (withRecord.length > 0) {
+      const read = store.load(jobId);
+      if (!read.ok) return 0;
+      const unchanged = new Set(withRecord.filter(({ record }) => {
+        const saved = read.records.get(groupDecisionRowKey(record!));
+        return saved && saved.kind === record!.kind && saved.decidedAt === record!.decidedAt
+          && saved.documentRefId === record!.documentRefId;
+      }));
+      if (unchanged.size === 0 || !store.undo({ jobId, entries: [...unchanged].map(({ record }) => record!) }).ok) return 0;
+      current = decisions.filter(decision => !decision.record || unchanged.has(decision));
+    }
+    for (const decision of current) clear(decision.row);
+    return current.length;
   }, [clear, jobId, store]);
   /** The menu's Ask on This Photo: the fix is recorded only once the photo has a new saved head. */
   const beginAsk = useCallback((entry: CatalogueCheckEntry) => begin(entry.row, 'ask'), [begin]);
@@ -116,6 +172,6 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     entries,
     unavailable: Boolean(current && 'failed' in current) || !job || !scope || fixes.unreadable || !decisions.read.ok,
     live: Boolean(job) && !terminal,
-    decide, undo, beginAsk,
+    decide, decideGroup, undo, beginAsk,
   };
 }

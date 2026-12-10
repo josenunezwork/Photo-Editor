@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 
@@ -44,7 +45,8 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
   }
 }
 
-/** The check strip under the project's status band: one flagged photo at a time, one key per decision. */
+/** The check strip under the project's status band: one flagged photo at a time, one key per decision,
+ * Shift with it for every photo held for the same reason. */
 export const CATALOGUE_CHECK_STRIP_COPY = {
   region: (position: number, total: number, reason: string) => `Check ${position} of ${total}: ${reason}`,
   progress: (position: number, total: number) => `Check ${position} of ${total}`,
@@ -77,4 +79,12 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   notSaved: PROJECT_METHOD_FIX_COPY.notSaved,
   undoChanged: 'That decision changed since. Open the full review to see it.',
   legend: 'Keys',
+  // One press for every open photo held for the same reason.
+  group: 'Every photo like this',
+  groupOriginal: (count: number) => `Use Original for all ${count} like this`,
+  groupLeftOut: (count: number) => `Leave Out all ${count}`,
+  groupDecided: (count: number, kind: 'original' | 'left-out', skipped: number) =>
+    `${count} set to ${kind === 'original' ? 'Use Original' : 'Leave Out'}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}. Press U to undo.`,
+  groupUndone: (count: number, changed = 0) => `${countNoun(count, 'photo')} ${count === 1 ? 'needs' : 'need'} a check again.${changed > 0
+    ? ` ${countNoun(changed, 'photo')} decided again since ${changed === 1 ? 'was' : 'were'} left as ${changed === 1 ? 'it is' : 'they are'}.` : ''}`,
 } as const;
