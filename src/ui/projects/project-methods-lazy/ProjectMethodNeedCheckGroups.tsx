@@ -41,6 +41,8 @@ import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { projectMethodCheckListName } from './projectMethodCheckListName';
+import { ProjectContextWhyLine } from './ProjectContextWhyLine';
+import { useProjectContextNotes } from './useProjectContextNotes';
 import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
@@ -61,7 +63,7 @@ import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
-import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
+import { captureGroupDecision, groupDecisionRowKey, holdFailureReason, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
@@ -372,6 +374,7 @@ export function ProjectMethodNeedCheckGroups({
   storageRelease,
 }: ProjectMethodNeedCheckGroupsProps) {
   const groupId = useId();
+  const contextNotes = useProjectContextNotes(project.id, jobId);
   const [activeOrdinal, setActiveOrdinal] = useState<number | null>(null);
   // The group in view: its chip in the control row is the current one.
   const [viewGroupKey, setViewGroupKey] = useState<string | null>(null);
@@ -939,6 +942,8 @@ export function ProjectMethodNeedCheckGroups({
               {showsOriginal && metaDetail ? ' · ' : null}
               {metaDetail ? <span>{metaDetail}</span> : null}
             </p> : null}
+            <ProjectContextWhyLine note={contextNotes.get(row.ordinal)} holdReason={holdFailureReason(row.failure)} needsCheck={row.state === 'needs-check'}
+              documentRefId={row.documentRefId} id={`${groupId}-why-${row.ordinal}`} indented={tickable} />
           </div>
         </figure>
         {!pointCutoutOpen && inspectableMask ? (
