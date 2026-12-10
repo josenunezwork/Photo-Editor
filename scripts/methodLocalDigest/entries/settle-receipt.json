@@ -1,14 +1,14 @@
 {
-  "base": "30a5870a234711237df9bbc7a7aa80f830557b5fa94577adc8cc2f530294fbe8",
-  "accepted": "ff5d39e9706ca47356a9f23bdf7c241664c2840960e13763b832041a6a591ed0",
+  "base": "ff5d39e9706ca47356a9f23bdf7c241664c2840960e13763b832041a6a591ed0",
+  "accepted": "17e5a6fd735403916f0dd44065cceda98eb07bdf017beface7e10de73be584ae",
   "declarations": [
     {
-      "lane": "w-methodzip",
+      "lane": "w-dtfast",
       "files": [
-        "src/lib/automation/generalImage/methodOutputs.ts"
+        "src/lib/marketplace/morphology.ts"
       ],
       "kind": "equivalent",
-      "reason": "result.png bytes and every unzipped result.gimpshop entry are byte-identical to main (pinned sha256 in methodOutputs.encode.test.ts); only the zip container's compression method for PNG entries changes (stored instead of deflated). Nothing recomputes a .gimpshop and compares it with a saved hash: methodRun.ts resume compares files on disk with their own journal hashes, so earlier journals and proofs stay valid; pixels, mattes, tones and holds are untouched."
+      "reason": "Speed only: the distance transform's column pass is two linear sweeps and erode transforms only the mask's bounds grown by one. src/lib/marketplace/morphology.exact.test.ts proves squaredDistanceTransform Object.is-equal per element, and dilate/erode byte-equal for radii 0, 1, 2.5, 7, 40, against a private copy of the previous code on 2,000 seeded masks (1x1 to 257x193; empty, sparse, half, full, single row, single column, frame-edge sites, blobs). No output or hold can change."
     }
   ],
   "legacyIdentity": []

@@ -1,6 +1,0 @@
-{
-  "lane": "w-dtfast",
-  "files": ["src/lib/marketplace/morphology.ts"],
-  "kind": "equivalent",
-  "reason": "Speed only: the distance transform's column pass is two linear sweeps and erode transforms only the mask's bounds grown by one. src/lib/marketplace/morphology.exact.test.ts proves squaredDistanceTransform Object.is-equal per element, and dilate/erode byte-equal for radii 0, 1, 2.5, 7, 40, against a private copy of the previous code on 2,000 seeded masks (1x1 to 257x193; empty, sparse, half, full, single row, single column, frame-edge sites, blobs). No output or hold can change."
-}
