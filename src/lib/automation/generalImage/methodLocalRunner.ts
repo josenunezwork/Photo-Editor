@@ -871,11 +871,38 @@ interface LocalContactCast {
   readonly rampUp: boolean;
 }
 
-function castLocalContactShadow(
+/**
+ * True where the kept subject layer's bilinear mask reaches an output pixel the area-filtered preview may leave at
+ * zero coverage. Background checks keep skipping only the shadow pixels that lie off this footprint.
+ */
+function touchesLocalSourceMask(mask: Uint8Array, { scale, translateX, translateY }: LayoutTransform, source: Size, x: number, y: number): boolean {
+  const sourceX = (x + 0.5 - translateX) / scale, sourceY = (y + 0.5 - translateY) / scale;
+  if (sourceX < 0 || sourceX >= source.width || sourceY < 0 || sourceY >= source.height) return false;
+  const u = Math.max(0, Math.min(source.width - 1, sourceX - 0.5));
+  const v = Math.max(0, Math.min(source.height - 1, sourceY - 0.5));
+  const x0 = Math.floor(u), x1 = Math.ceil(u);
+  const row0 = Math.floor(v) * source.width, row1 = Math.ceil(v) * source.width;
+  return !!(mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]);
+}
+
+/** Fades a cast shadow to nothing at the frame over a band that scales with its blur, so it never stops dead at the edge. */
+function localShadowFrameFade(x: number, y: number, width: number, height: number, band: number): number {
+  const distance = Math.min(x, y, width - 1 - x, height - 1 - y);
+  if (distance >= band) return 1;
+  const t = Math.max(0, distance / band);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Casts shade under every pixel the product does not fully cover, its soft edge included, so the backdrop share of
+ * that edge is darkened like the floor beside it instead of leaving a light line between product and shadow.
+ */
+export function castLocalContactShadow(
   { width, height, alpha }: Raster, candidate: LocalMethodRasterCandidate, source: Size, cast: LocalContactCast,
 ): Uint8Array | null {
-  const { mask, transform: { placedBox, scale, translateX, translateY } } = candidate;
+  const { transform: { placedBox } } = candidate;
   const { feet, sideFloor, reachLeft, reachRight, sigma, horizontalReach, horizontalSigma, upReach, rampUp } = cast;
+  const frameBand = Math.max(3, Math.ceil(sigma * 2));
   const left = Math.max(0, Math.floor(placedBox.left));
   const right = Math.min(width, Math.ceil(placedBox.right));
   const nearestRight = new Int32Array(width);
@@ -895,22 +922,14 @@ function castLocalContactShadow(
     if (reachLeft && reachRight && distance > (x < contact ? reachLeft[contact]! : reachRight[contact]!)) continue;
     const floor = distance ? sideFloor[contact]! : feet[contact]!;
     const horizontalFalloff = Math.exp(-0.5 * (distance / horizontalSigma) ** 2);
-    const sourceX = (x + 0.5 - translateX) / scale;
-    const u = Math.max(0, Math.min(source.width - 1, sourceX - 0.5));
-    const x0 = Math.floor(u), x1 = Math.ceil(u);
     for (let y = Math.max(0, floor - upReach); y < Math.min(height, floor + Math.ceil(sigma * 2.7)); y++) {
       const i = y * width + x;
-      if (alpha[i]! > 0) continue;
-      const sourceY = (y + 0.5 - translateY) / scale;
-      // The kept layer uses a bilinear mask even where the area-filtered preview has zero coverage.
-      if (sourceX >= 0 && sourceX < source.width && sourceY >= 0 && sourceY < source.height) {
-        const v = Math.max(0, Math.min(source.height - 1, sourceY - 0.5));
-        const row0 = Math.floor(v) * source.width, row1 = Math.ceil(v) * source.width;
-        if (mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]) continue;
-      }
+      // The kept stack puts the same plane under the subject layer, so shade under a soft edge shows only through its gaps.
+      if (alpha[i]! >= 1) continue;
       const dy = (y - floor) / sigma;
       const climb = rampUp ? (y < floor ? Math.max(0, 1 + (y - floor) / Math.max(1, upReach)) : 1) : Math.min(1, 1 + dy);
-      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * climb);
+      const fade = localShadowFrameFade(x, y, width, height, frameBand);
+      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * climb * fade);
       if (opacity > 0) {
         shadow ??= new Uint8Array(width * height);
         shadow[i] = opacity;
@@ -920,15 +939,24 @@ function castLocalContactShadow(
   return shadow;
 }
 
-function compositeLocalContactShadow({ rgba, addedShadowAlpha }: Raster, background: LocalMethodRasterCandidate['background']) {
+export function compositeLocalContactShadow({ rgba, alpha, addedShadowAlpha }: Raster, background: LocalMethodRasterCandidate['background']) {
   if (!addedShadowAlpha) return;
   // A black layer with this opacity multiplies the backdrop in linear light when the result is kept.
   const channels = background.map(value => Uint8Array.from({ length: 256 }, (_, opacity) =>
     Math.round(255 * linearToSrgbChannel(srgbToLinearChannel(value / 255) * (1 - opacity / 255)))));
+  const backgroundLinear = background.map(value => srgbToLinearChannel(value / 255));
   for (let i = 0; i < addedShadowAlpha.length; i++) {
-    const opacity = addedShadowAlpha[i]!;
-    if (!opacity) continue;
-    for (let c = 0; c < 3; c++) rgba[i * 4 + c] = channels[c]![opacity]!;
+    const opacity = addedShadowAlpha[i]!, a = alpha[i]!;
+    if (!opacity || a >= 1) continue;
+    if (a <= 0) {
+      for (let c = 0; c < 3; c++) rgba[i * 4 + c] = channels[c]![opacity]!;
+      continue;
+    }
+    // The pixel is already a·product + (1 − a)·backdrop; the subject over the darkened backdrop only loses backdrop share.
+    for (let c = 0; c < 3; c++) {
+      const p = i * 4 + c, shade = backgroundLinear[c]! * (1 - a) * (opacity / 255);
+      rgba[p] = Math.round(255 * linearToSrgbChannel(Math.max(0, srgbToLinearChannel(rgba[p]! / 255) - shade)));
+    }
   }
 }
 
@@ -1015,7 +1043,8 @@ function inspectLocalMethodRaster(rendered: Raster, plan: LocalMethodDeferredRas
   const footprint = rendered.shadowFootprint;
   for (let y = 0; y < rendered.height; y++) for (let x = 0; x < rendered.width; x++) {
     const i = y * rendered.width + x;
-    if (rendered.alpha[i]! > 0.005 || footprint?.[i] || rendered.addedShadowAlpha?.[i]) continue;
+    if (rendered.alpha[i]! > 0.005 || footprint?.[i] || rendered.addedShadowAlpha?.[i] && rendered.alpha[i] === 0
+      && !touchesLocalSourceMask(candidate.mask, candidate.transform, cleanSource, x, y)) continue;
     const tile = Math.min(7, Math.floor(y * 8 / rendered.height)) * 8 + Math.min(7, Math.floor(x * 8 / rendered.width));
     for (let c = 0; c < 3; c++) { const d = rendered.rgba[i * 4 + c]! - background[c]!; square += d * d; tileSquares[tile]! += d * d; count++; tileCounts[tile]!++; }
   }
