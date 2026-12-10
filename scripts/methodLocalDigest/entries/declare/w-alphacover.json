@@ -1,0 +1,6 @@
+{
+  "lane": "w-alphacover",
+  "files": ["src/lib/automation/generalImage/methodLocalSubject.ts"],
+  "kind": "identity-change",
+  "reason": "deriveClassicalSubject admits a source-alpha cut-out (>= 1% of the frame at alpha <= 16) whose matte covers more than MASK_COVERAGE_MAX; such photos were held with 'mask covers ... of the frame' and now pass the source-alpha route. Opaque sources and the remaining sanity checks are unchanged."
+}

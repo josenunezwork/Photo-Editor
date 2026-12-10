@@ -25,7 +25,7 @@ import { chooseMarketplaceCutout, estimateStudioSweepField, sampleStudioSweepAt,
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
-import { maskSanity } from '@/lib/marketplace/subject';
+import { judgeMaskSanity, MASK_COVERAGE_MAX, maskSanity } from '@/lib/marketplace/subject';
 import { dilate, erode, labelComponents, type MaskComponent } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
 import { assessSubjectMatteConfidenceV1, assessSubjectMattePlacementV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -146,6 +146,19 @@ export function quietBusyScene(scene: BusySubjectSceneEvidence | null): boolean 
   return !!scene && scene.studioBorder && !scene.variedBackdrop && (scene.contrastFrameContact ?? 0) <= METHOD_CLIPPED_CONTACT;
 }
 
+/** Source alpha at or below this is genuinely transparent, not a stray non-255 pixel of an opaque photo. */
+export const SOURCE_CUTOUT_TRANSPARENT_ALPHA = 16;
+/** At least this fraction of the source frame must be genuinely transparent for its alpha to count as a cut-out. */
+export const SOURCE_CUTOUT_MIN_TRANSPARENT = 0.01;
+
+/** Whether an RGBA source is a real cut-out: enough of its frame is genuinely transparent. */
+export function sourceHasTransparentExterior(rgba: Uint8Array): boolean {
+  const pixels = rgba.length >> 2, need = Math.ceil(pixels * SOURCE_CUTOUT_MIN_TRANSPARENT);
+  let clear = 0;
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! <= SOURCE_CUTOUT_TRANSPARENT_ALPHA && ++clear >= need) return true;
+  return false;
+}
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
@@ -200,7 +213,11 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   if (clearedMark && route === 'plain-background' && width === source.width && height === source.height) {
     clearDetachedMarkBackdropSpecks(source, alpha, clearedMark);
   }
-  const sanity = maskSanity(alpha, { width, height });
+  let sanity = maskSanity(alpha, { width, height });
+  // A real cut-out's own matte may fill most of a tight frame; the coverage ceiling catches flood fills on opaque photos.
+  if (hasAlpha && sanity.coverage > MASK_COVERAGE_MAX && sourceHasTransparentExterior(source.rgba)) {
+    sanity = judgeMaskSanity(sanity.borderContact, MASK_COVERAGE_MAX);
+  }
   const borderContact = Math.max(sanity.borderContact, measureMaxSourceEdgeContact(alpha, { width, height }));
   const clipped = borderContact > METHOD_CLIPPED_CONTACT;
   // The source's own matte explicitly supplies the product. An opaque clipped scene still needs product evidence.
