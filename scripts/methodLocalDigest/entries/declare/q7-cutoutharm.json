@@ -1,0 +1,6 @@
+{
+  "lane": "q7-cutoutharm",
+  "files": ["src/lib/automation/generalImage/harmonizeAppearance.ts"],
+  "kind": "identity-change",
+  "reason": "harmonize-appearance now solves to identity when its scene ring is a flat neutral backdrop below studio white (L* spread < 2, >= 90% neutral) around a textured subject (L* spread >= 4); before, the Lab transfer read the backdrop level as exposure. A saved Look that harmonizes an object on such a sweep changes output; every other input is byte-identical."
+}
