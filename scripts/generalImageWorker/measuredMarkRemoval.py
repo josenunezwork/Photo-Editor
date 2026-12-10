@@ -857,6 +857,8 @@ def edit(images, context):
             writable = mask & ~opaque_ink
             output[writable, :3] = recovered[writable, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
+            if fit.get("thinStrokeFit"):
+                measurements["measuredThinStrokeFit"] = 1
             return finish("Recovered detail from the fitted translucent overlay.")
 
         fallback = recover_refused_overlay(source, mask, _measured_evidence=evidence)

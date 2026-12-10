@@ -251,6 +251,28 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.source[..., :3] = np.random.default_rng(3).integers(60, 180, size=(184, 220, 1))
         self.assertEqual(self.run_edit(self.source)["measurements"]["removalMethod"], 0)
 
+    def test_thin_strokes_are_removed_only_with_a_corroborated_thin_fit(self):
+        y, x = np.indices(self.mask.shape)
+        stroke = np.zeros(self.mask.shape, dtype=bool)
+        for row in range(40, 140, 12):
+            stroke[row:row + 2, 30:190] = True
+        self.mask = ndimage.binary_dilation(stroke, iterations=4)
+        for name, low in (("two tones", ((y // 24 + x // 24) % 2).astype(bool)), ("one tone", (x * 7 + y * 13) % 10 == 0)):
+            with self.subTest(name):
+                source = np.full((*self.mask.shape, 4), 255, dtype=np.uint8)
+                source[..., :3] = 205
+                source[low, :3] = 120
+                marked = source.copy()
+                marked[stroke, :3] = np.rint(0.6 * np.array([200, 40, 40]) + 0.4 * source[stroke, :3])
+                measurements = self.run_edit(marked)["measurements"]
+                if name == "two tones":
+                    self.assertEqual(measurements["removalMethod"], 2)
+                    self.assertEqual(measurements["measuredThinStrokeFit"], 1)
+                    self.assertAlmostEqual(measurements["overlayAlpha"], 0.6, delta=0.03)
+                else:
+                    self.assertNotEqual(measurements["removalMethod"], 2)
+                    self.assertNotIn("measuredThinStrokeFit", measurements)
+
     def test_translucent_text_over_a_visible_join_recovers_a_measured_opacity(self):
         self.source[:, :114, :3] = 210
         self.source[:, 114:, :3] = 157

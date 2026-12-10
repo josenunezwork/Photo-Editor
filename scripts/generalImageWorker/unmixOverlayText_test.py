@@ -62,7 +62,76 @@ def make_scene_with_translucent_red(
     return clean, composited, stroke
 
 
+def make_thin_stroke_scene(low_tone, *, speckled=False, width=2, alpha=0.6, ink=(200.0, 40.0, 40.0)):
+    """Thin translucent strokes over a 24 px checker of 205 and low_tone: no stroke has a uniform 7x7 core.
+
+    speckled=True instead puts sparse low_tone specks on one 205 tone, which defeats the wide-window estimate too.
+    """
+    h, w = 160, 240
+    y, x = np.indices((h, w))
+    clean = np.full((h, w, 4), 255, dtype=np.uint8)
+    clean[..., :3] = 205
+    low = (x * 7 + y * 13) % 10 == 0 if speckled else ((y // 24 + x // 24) % 2).astype(bool)
+    clean[low, :3] = low_tone
+    stroke = np.zeros((h, w), dtype=bool)
+    for row in range(40, 130, 12):
+        stroke[row:row + width, 30:210] = True
+    marked = clean.copy()
+    mixed = alpha * np.array(ink) + (1.0 - alpha) * clean[stroke, :3].astype(np.float64)
+    marked[stroke, :3] = np.rint(mixed).astype(np.uint8)
+    return clean, marked, stroke, ndimage.binary_dilation(stroke, iterations=4)
+
+
 class UnmixOverlayTextTests(unittest.TestCase):
+    def test_measured_removal_fits_thin_strokes_over_two_tones_only_when_corroborated(self):
+        ns = {}
+        with open(HELPER, encoding="utf-8") as fh:
+            exec(compile(fh.read(), HELPER, "exec"), ns)
+        unmix = ns["unmix_overlay_text"]
+        clean, marked, stroke, mask = make_thin_stroke_scene(120)
+        evidence = {}
+        res = unmix(marked, mask, edit_mask=mask, report_opacity_evidence=True,
+                    _measured_evidence=evidence, _require_measured_fit=True)
+        m = res["measurements"]
+        self.assertEqual(m["thinStrokeFit"], 1)
+        self.assertEqual(m["isTranslucent"], 1)
+        self.assertGreaterEqual(m["pairedSurfaceSpan"], 25)
+        self.assertLessEqual(m["fitMae"], 3)
+        self.assertAlmostEqual(m["overlayAlpha"], 0.6, delta=0.03)
+        self.assertGreater(m["changedPixels"], 0)
+        self.assertLessEqual(len(m), 20)
+        error = np.abs(res["pixels"][stroke, :3].astype(float) - clean[stroke, :3])
+        self.assertLess(float(error.mean()), 2.0)
+        # The corroborated thin fit is what later measured steps read from the shared cache.
+        (fits,) = [entry[2] for entry in evidence.values()]
+        self.assertTrue(fits["without_shadow"]["thinFit"])
+        # Callers outside measured removal never see the thin estimator.
+        plain = unmix(marked, mask, edit_mask=mask)
+        np.testing.assert_array_equal(plain["pixels"], marked)
+        self.assertNotIn("thinStrokeFit", plain["measurements"])
+
+    def test_thin_stroke_fit_on_one_tone_is_refused_and_never_shared(self):
+        ns = {}
+        with open(HELPER, encoding="utf-8") as fh:
+            exec(compile(fh.read(), HELPER, "exec"), ns)
+        _, marked, _, mask = make_thin_stroke_scene(120, speckled=True)
+        rgb = marked[..., :3].astype(np.float32)
+        seed = np.zeros(mask.shape, dtype=bool)
+        for row in range(40, 130, 12):
+            seed[row:row + 2, 30:210] = True
+        thin = ns["_uot_estimate_overlay_thin"](rgb, seed, seed, None)
+        self.assertTrue(thin["thinFit"])
+        self.assertLess(thin["pairedSurfaceSpan"], 25)
+        self.assertFalse(ns["_uot_corroborated_fit"](thin))
+        evidence = {}
+        res = ns["unmix_overlay_text"](marked, mask, edit_mask=mask, report_opacity_evidence=True,
+                                       _measured_evidence=evidence, _require_measured_fit=True)
+        np.testing.assert_array_equal(res["pixels"], marked)
+        self.assertNotIn("thinStrokeFit", res["measurements"])
+        (fits,) = [entry[2] for entry in evidence.values()]
+        self.assertIn("without_shadow", fits)
+        self.assertIsNone(fits["without_shadow"])
+
     def test_recovers_original_metal_and_hardware_where_a_soft_stroke_crosses_them(self):
         unmix = load_helper()
         h, w = 424, 600
