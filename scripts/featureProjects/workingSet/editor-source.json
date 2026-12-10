@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "67df6365d956f713d5a2e7b9d390dfe264217ceb",
-  "editorRevision": "67df6365d956f713d5a2e7b9d390dfe264217ceb",
+  "qualifiedBase": "cb81bddcfd005758b711e6c815dd076620b69091",
+  "editorRevision": "cb81bddcfd005758b711e6c815dd076620b69091",
   "files": [
     {
       "path": "index.html",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "e5e7b7cc846be9ee667cff4673ed8e971d5598fd3873b250ff5c9acd29e4c972",
-      "bytes": 50208
+      "sha256": "b5f507676ddcdbd3565422d72745d39b12b26afa64d983c44a123e53b0a28449",
+      "bytes": 51059
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -9776,8 +9776,8 @@
     },
     {
       "path": "src/lib/platform/runFinishNotice.ts",
-      "sha256": "3caba237de861a14765792f6c4b82afa9733ab72c99e0a13cdc9caf5ebab4798",
-      "bytes": 7528
+      "sha256": "61833558938d259d9cd9bb380ae9d6b6f8b6e7e0713b0ff681080faede41a5bf",
+      "bytes": 10382
     },
     {
       "path": "src/lib/platform/runWakeLock.ts",
@@ -18636,8 +18636,8 @@
     },
     {
       "path": "src/ui/projects/useProjectBatchExportWorkflow.ts",
-      "sha256": "bb1af09b92c00ffd911cc5b286d0a0f180f63cde0d11d29d5b66dec20ef4966e",
-      "bytes": 14774
+      "sha256": "5d0683dff39bf6ee8476115e98a0a3f9b95df599ecc303bf22e4ccfc59455567",
+      "bytes": 15848
     },
     {
       "path": "src/ui/projects/useProjectCollectionAppendWorkflow.ts",
