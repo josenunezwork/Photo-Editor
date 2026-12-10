@@ -420,7 +420,7 @@ export function createGeneralImageTaskController(
       const { selectedCandidateId: _kept, ...rest } = next;
       next = rest;
     }
-    view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null } : {}) };
+    view = { ...view, ...next, ...(terminal ? { holdRequested: false, partialPreview: null, imageEditDispatch: null } : {}) };
     if (localAlternative && !localAlternativeIsCurrent(localAlternative)) localAlternative = null;
     view = {
       ...view,
@@ -491,7 +491,7 @@ export function createGeneralImageTaskController(
     if (disposed || lifecycle.epoch !== intentEpoch) return null;
     candidateEffectiveMasks.clear();
     candidateDeliveryTargets.clear();
-    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, partialPreview: null, notice: null });
+    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, partialPreview: null, imageEditDispatch: null, notice: null });
     if (disposed || lifecycle.epoch !== intentEpoch) return null;
     return revision;
   };
@@ -1875,6 +1875,7 @@ export function createGeneralImageTaskController(
           phase: 'stopped',
           terminalReason: 'stopped',
           partialPreview: null,
+          imageEditDispatch: null,
           imageHeldMicros: spend.state.imageHeldMicros,
           imageUnconfirmedMicros: spend.state.imageUnconfirmedMicros,
           unconfirmedHolds: spend.state.unconfirmedHolds,

@@ -1717,7 +1717,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     });
 
     // ── 3. Review and draft retention ──────────────────────────────────
-    const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => {
+    // The staged draft each reviewed raster belongs to, by object identity: the flow reviews `execution.raster` of the
+    // execution it just staged, so a critic turn can name the draft it checks. A raster never staged has no entry.
+    const stagedDraftIds = new WeakMap<object, string>();
+    const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[], reviewedCandidateId?: string) => {
       const confirmsGrounding = Boolean(review.groundingQuestions?.length);
       const reviewRequirements = ports.view().requirements
         .filter(({ id }) => !id.startsWith('method-req-'))
@@ -1763,7 +1766,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         }],
         step: ports.view().step,
       };
-      return ports.modelTurns.propose(runEpoch, lpRequest);
+      return ports.modelTurns.propose(runEpoch, lpRequest, reviewedCandidateId);
     };
 
     const rankLayerCandidates: CandidateRankerFn = async input => {
@@ -1795,8 +1798,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         && overview.before.width === overview.after.width && overview.before.height === overview.after.height
         && crops.every(({ before, after }) => before.width === after.width && before.height === after.height);
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
+      const reviewedCandidateId = stagedDraftIds.get(overview.after);
       if (delta) {
-        return runDeltaReview({ overview, delta, paired, layerKinds, proposeReview });
+        return runDeltaReview({ overview, delta, paired, layerKinds, proposeReview: (review, previews) => proposeReview(review, previews, reviewedCandidateId) });
       }
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const groundingPreviews: GeneralImagePreview[] = [];
@@ -1879,7 +1883,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                 : evidenceInstructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),
-            }, reviewPreviews);
+            }, reviewPreviews, reviewedCandidateId);
             if (reply && reply.kind === 'layer-program-review') {
               groundingPicks = reply.groundingPicks;
               return { findings: reply.findings };
@@ -2254,13 +2258,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         // A preview can arrive between trace events for the same pass.
         paidRescueTrace: prog.steerEpoch === flowEpoch ? paidRescueTrace : undefined,
         steerEpoch: prog.steerEpoch,
-        partialPreview: null,
+        partialPreview: null, imageEditDispatch: null,
         groundingQuestion: null,
         experiments: ports.view().experiments + 1,
       });
       if (!stageCurrent()) return candidate;
       if (ports.deliveryGate && generalImageDeliveryStaticIneligibility(candidate) === null) void ports.gateOf(candidate);
       stagedCandidates.set(execution, candidate);
+      stagedDraftIds.set(execution.raster, candidate.id);
       latestCandidate = candidate;
       return candidate;
     };
@@ -2445,7 +2450,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             layerProgram: safeProgram,
             layerProgramVerdict: verdict,
             steerEpoch: steerEpochAtStart,
-            partialPreview: null,
+            partialPreview: null, imageEditDispatch: null,
           });
           return true;
         }
@@ -2485,7 +2490,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               layerProgram: steered,
               layerProgramVerdict: vetoVerdict,
               steerEpoch: steerEpochAtStart,
-              partialPreview: null,
+              partialPreview: null, imageEditDispatch: null,
               delivery: null,
               requirements: ports.candidateRequirements([], reviewed.id),
               selectedCandidateId: reviewed.id,
@@ -2508,7 +2513,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           layerProgram: steered,
           layerProgramVerdict: verdict,
           steerEpoch: steerEpochAtStart,
-          partialPreview: null,
+          partialPreview: null, imageEditDispatch: null,
           requirements: ports.candidateRequirements(metIds, reviewed.id),
           delivery: ports.deliveryOf(reviewed, isClean ? 'accepted' : 'minor', isClean ? null : 'look', {
             gate: ports.settledGate(reviewed),
@@ -2869,6 +2874,10 @@ export function createGeneralImageProgramTask<RequestToken>(
               index: frame.index,
               total: frame.total,
               pixels: frame.pixels,
+              origin: 'layer-step' as const,
+              layerId: frame.layerId,
+              stepIndex: frame.index,
+              stepTotal: frame.total,
             }),
           });
         },
@@ -2905,7 +2914,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (!current() || !candidate) return;
           activeSession.bestReviewedDraft = { revision, candidateId: candidate.id };
           if (restored && ports.view().selectedCandidateId === latestCandidate?.id) {
-            ports.set({ selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id, partialPreview: null });
+            ports.set({ selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id, partialPreview: null, imageEditDispatch: null });
           }
         },
         onDraftArrived: async arrival => {

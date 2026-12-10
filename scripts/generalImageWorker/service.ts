@@ -52,6 +52,7 @@ import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
+import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
@@ -150,7 +151,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_LIMITS, generalImageModelCallCap, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImagePartialPreviewListener, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageImageEditDispatch, parseGeneralImageImageServiceDescriptor, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, receiptMatchesRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionDetectionUnion, GeneralImageRegionOutcome, GeneralImageRegionPrompt, GeneralImageRegionRefusalReason, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -3004,6 +3005,23 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         nextPartialIndex = partial.index + 1;
         writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: blendRepair(masked.pixels) });
       } : undefined;
+      // One display-only 'dispatched' line per call, for a page that asked for it: written once the disclosure is
+      // recorded and the upload is about to start, under the same grant fence as a partial. Nothing sent changes.
+      const acceptsDispatch = acceptsNdjson && /application\/x-ndjson;\s*events=dispatched/.test(String(request.headers.accept));
+      let sentSize: ImageDispatchSize | null = null;
+      let dispatchWritten = false;
+      const emitDispatched = (crop: Readonly<{ x: number; y: number; width: number; height: number }>): void => {
+        if (!acceptsDispatch || dispatchWritten || ndjsonStarted || !sentSize) return;
+        if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
+        const whole = crop.x === 0 && crop.y === 0 && crop.width === outbound.source.width && crop.height === outbound.source.height;
+        const fact = parseGeneralImageImageEditDispatch({
+          rect: { x: crop.x, y: crop.y, width: crop.width, height: crop.height },
+          sentWidth: sentSize.width, sentHeight: sentSize.height, provider: imageService.provider, scope: whole ? 'whole-photo' : 'area',
+        }, outbound.source);
+        if (!fact) return;
+        dispatchWritten = true;
+        writeNdjson({ kind: 'dispatched', ...fact });
+      };
       const releaseOnEditAbort = () => {
         releaseSlot?.(); releaseSlot = null;
         releaseTask?.(); releaseTask = null;
@@ -3026,20 +3044,24 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withImageEscalationAudit(imageService, async (body, signal) => current() && await reservationLedger.recordImageEscalation({
-              ...body,
-              reservationId,
-              consent: {
-                intentEpoch: parsed.intentEpoch,
-                editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
-                originalReference: referenceCall !== null,
-                approvedReferences: approvedReferencesOf(outbound).length,
-              },
-            }, signal) && current(), () => timeImageWorkerPhase('image-service', () => referenceCall
+            return withImageDispatchSize(size => { sentSize = size; }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+              const recorded = current() && await reservationLedger.recordImageEscalation({
+                ...body,
+                reservationId,
+                consent: {
+                  intentEpoch: parsed.intentEpoch,
+                  editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
+                  originalReference: referenceCall !== null,
+                  approvedReferences: approvedReferencesOf(outbound).length,
+                },
+              }, signal) && current();
+              if (recorded) emitDispatched(body.crop);
+              return recorded;
+            }, () => timeImageWorkerPhase('image-service', () => referenceCall
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal)));
+                : options.backend.imageEdit(outbound, dispatchSignal))));
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },

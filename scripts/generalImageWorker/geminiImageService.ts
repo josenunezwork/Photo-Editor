@@ -26,6 +26,7 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINI
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence, carryAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
+import { reportImageDispatchSize } from './imageDispatchSize';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -1426,6 +1427,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       await setImmediate();
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
+      reportImageDispatchSize(canvas.width, canvas.height);
       await recordImageEscalation({
         recipient: INTERACTIONS, model, executionRevision, requestBytes: Buffer.byteLength(body, 'utf8'), quotedMicros: boundMicros,
         crop: focus ? { x: focus.x, y: focus.y, width: focus.width, height: focus.height }

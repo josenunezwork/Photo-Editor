@@ -57,7 +57,7 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageImageEditDispatchListener, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 import { parseGeneralImageWorkerSpendCaps, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, type GeneralImageWorkerSpendCaps } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -350,8 +350,10 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error('The image worker returned an invalid response.');
     }
   }
-  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<unknown> {
-    if (!onPartial) return request(path, body, signal);
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener): Promise<unknown> {
+    if (!onPartial && !onDispatch) return request(path, body, signal);
+    // The media parameter asks for the dispatch fact; an older worker matches the bare type and never sends one.
+    const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
     let payload = packet ? new Blob([packet.bytes as Uint8Array<ArrayBuffer>]) : JSON.stringify(body);
@@ -361,7 +363,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       Authorization: `Bearer ${pairing!.token}`,
       ...correlationHeaders(body),
       'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json',
-      Accept: packet ? `${IMAGE_PACKET_TYPE}, application/x-ndjson, application/json` : 'application/x-ndjson, application/json',
+      Accept: packet ? `${IMAGE_PACKET_TYPE}, ${ndjsonType}, application/json` : `${ndjsonType}, application/json`,
     };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
@@ -416,17 +418,27 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         throwResponseError(path, response.status, value);
       }
       const decoder = new TextDecoder('utf-8', { fatal: true });
-      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false;
+      let size = 0; let buffer = ''; let nextPartialIndex = 0; let finalResult: unknown; let hasResult = false; let dispatchSeen = false;
       const consumeLine = (rawLine: string) => {
         const line = rawLine.trim();
         if (!line) return;
         if (line.length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
-        const event = parseGeneralImageServiceStreamEvent(JSON.parse(line) as unknown, expected);
+        const raw = JSON.parse(line) as unknown;
+        const event = parseGeneralImageServiceStreamEvent(raw, expected);
+        // The dispatch fact is display-only and arrives after the upload began: a malformed, late or repeated one is
+        // dropped, never turned into a failure that would lose the paid result.
+        if (!event && isExactDataRecord(raw) && raw.kind === 'dispatched') return;
         if (!event) throw new Error('The image worker returned an invalid response.');
+        if (event.kind === 'dispatched') {
+          if (dispatchSeen || hasResult || nextPartialIndex > 0) return;
+          dispatchSeen = true;
+          if (!requestSignal.aborted) onDispatch?.(event.dispatch);
+          return;
+        }
         if (event.kind === 'partial') {
           if (hasResult || event.partial.index < nextPartialIndex || event.partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) throw new Error('The image worker returned an invalid response.');
           nextPartialIndex = event.partial.index + 1;
-          if (!requestSignal.aborted) onPartial(event.partial);
+          if (!requestSignal.aborted) onPartial?.(event.partial);
           return;
         }
         if (event.kind === 'error') throwResponseError(path, event.status, event.body);
@@ -658,7 +670,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const sent = sendable(parseGeneralImageSceneSamRequest(input));
       return admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', sent, signal)));
     },
-    async imageEdit(input, signal, onPartial) {
+    async imageEdit(input, signal, onPartial, onDispatch) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
         && input.approvedReferenceDigests === undefined && input.samePhotoReference === undefined
@@ -669,7 +681,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),
         ...(localCriticAdvertised ? [GENERAL_IMAGE_LOCAL_CRITIC_FEATURE] : [])];
       const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(
-        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial,
+        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch,
       )));
       if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.');
       return result;
