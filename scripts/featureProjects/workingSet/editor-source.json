@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fac1abd340d3bb2b7629a460b64cd78618597bf7",
-  "editorRevision": "fac1abd340d3bb2b7629a460b64cd78618597bf7",
+  "qualifiedBase": "da90e5901e9bf2866a792e98f538060041aecfbf",
+  "editorRevision": "da90e5901e9bf2866a792e98f538060041aecfbf",
   "files": [
     {
       "path": "index.html",
@@ -11471,8 +11471,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaState.ts",
-      "sha256": "5d35ea7bdcbb07f5b19f0b76124a63f7f272a8f748d9373ad6a0798a4f5adaf1",
-      "bytes": 18902
+      "sha256": "5472aeac9d9bf08769928243d2f735115a31621ff0a8af1c02bdad209084c71f",
+      "bytes": 19598
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaWording.ts",
@@ -15581,8 +15581,8 @@
     },
     {
       "path": "src/ui/layout/askAreaHint.ts",
-      "sha256": "3018147d467129f53324d2ec8a44901689b765db35918504d5557adeac1c8192",
-      "bytes": 4995
+      "sha256": "c66b4c5bd3ef5528b31cbe37d71f56957f44307e50d62059734e0eb3ed7efcd9",
+      "bytes": 5025
     },
     {
       "path": "src/ui/layout/askWorkspaceLoadCopy.ts",
