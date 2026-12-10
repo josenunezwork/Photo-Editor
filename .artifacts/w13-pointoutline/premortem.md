@@ -34,7 +34,13 @@ Where the time went on main (worker trace, warm model): subject matte inference 
 subject cutouts, which ran in the same worker and cannot yield (1.4-3.3 s picks at 3 s with a shared worker).
 
 Fix: the matte is computed once per photo revision and shared (prepare on Point/Brush hover or arm, reuse on every
-click); Point picks run in their own worker, whose model loads when Ask shows a photo.
+click); Point picks run in their own worker.
+
+Review follow-up (2026-12-10): the point worker's model now loads only on Point/Brush hover or arm (as on main), not
+whenever Ask shows a photo, so photo open never pays for a second model load. The table above was measured with the
+earlier show-time warm: the 3 s and 15 s rows still hold (model and matte ready by then); the 0.4 s and 1 s rows
+were not re-measured and can be slower when the click follows arming without a hover. The timings come from an
+uncommitted ad-hoc Playwright script, 2-5 samples per cell under load 25-70: treat the medians as indicative.
 
 Not verified: real-GPU Chrome (headless has no GPU; the object finder took ~50 s there and is not measured).
 Pre-mortem outcome: 4 happened (shared worker contention, found by measuring and fixed by the separate worker).

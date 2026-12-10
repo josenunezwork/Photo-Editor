@@ -28,7 +28,8 @@ const retainedCutout = (source: Parameters<typeof computeSubjectCutout>[0], sign
 async function preparePointObject(data: Extract<SubjectCutoutWorkerRequest, { kind: 'point-object-prepare' }>): Promise<SubjectCutoutWorkerResponse> {
   try {
     const job = await import('./pointObjectWorkerJob');
-    // Taken before any other await, as a pick's are, so a pick posted right after finds these pixels.
+    // Taken right after the job module loads (the only await before it), as a pick's are, so a pick posted right after
+    // finds these pixels; one that still wins the race answers sample-missing and the client resends them.
     if (!job.admitPointObjectSample(data.job)) return { id: data.id, ok: true, kind: 'point-object-prepare', prepared: false };
     configure(data.wasmUrl);
     await configureSubjectCutoutRuntime(data.wasmUrl);
@@ -45,8 +46,8 @@ async function runPointObject(
   signal: AbortSignal,
 ): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
   try {
-    // Loaded on the first pick. The pixels are taken before any other await, so picks posted back to back find each
-    // other's pixels in order.
+    // Loaded on the first pick. The pixels are taken right after it, before any other await, so picks posted back to
+    // back find each other's pixels in order.
     const job = await import('./pointObjectWorkerJob');
     const sample = job.admitPointObjectSample(data.job);
     if (!sample) return { response: { id: data.id, ok: true, kind: 'point-object', pick: 'sample-missing' }, transfer: [] };

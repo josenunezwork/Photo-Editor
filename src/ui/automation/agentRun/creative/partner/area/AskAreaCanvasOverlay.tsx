@@ -474,9 +474,10 @@ export function AskAreaCanvasOverlay({
     return () => abort.abort();
   }, [warmKey]);
 
-  // The quick pick's worker loads its subject model (bundled, about a second, once per session) as soon as Ask shows a
-  // photo; its subject matte for this photo starts when Point or Brush is on, or hovered in the composer. The dashed
-  // outline of the first click then waits only for its colour regions. Picks with a supplied cutout skip both.
+  // The quick pick's worker loads its subject model (bundled, about a second, once per session) and starts this
+  // photo's subject matte when Point or Brush is on, or hovered in the composer; never on a photo merely shown, so
+  // photo open is not slowed by a second model load. The dashed outline of the first click then waits only for its
+  // colour regions. Picks with a supplied cutout skip both.
   const quickPhotoKey = openDocument && sampleMergedPixels && !computeCutout
     ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
   const quickPhotoDocument = openDocument?.id ?? null;
@@ -484,7 +485,7 @@ export function AskAreaCanvasOverlay({
   useEffect(() => {
     if (!quickPhotoKey || !quickPhotoDocument) return undefined;
     const photo = { sampleKey: quickPhotoKey, documentId: quickPhotoDocument, read: () => sampleRef.current?.(ASK_AREA_PICK_SAMPLE_EDGE) ?? null };
-    warmAskAreaQuickPick(marking ? photo : undefined);
+    if (marking) warmAskAreaQuickPick(photo);
     return provideAskAreaQuickPickPhoto(() => photo);
   }, [marking, quickPhotoDocument, quickPhotoKey]);
 

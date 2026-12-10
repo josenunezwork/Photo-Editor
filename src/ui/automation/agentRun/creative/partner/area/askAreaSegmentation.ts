@@ -180,7 +180,7 @@ export function warmAskAreaQuickPick(photo?: AskAreaQuickPickPhoto): void {
     // A prepared photo loads the model on its way; without readable pixels, the model alone is warmed.
     if (photo && client.preparePointObjectWorker(photo, photo.read)) return;
     quickPickWarm ??= client.warmPointObjectWorker();
-  }, () => undefined);
+  }).catch(() => undefined);
 }
 
 /** The open photo's quick-pick warm-up, set by the canvas overlay while a photo is open; null otherwise. */
