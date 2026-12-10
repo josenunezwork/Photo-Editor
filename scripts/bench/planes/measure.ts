@@ -90,7 +90,7 @@ function instrument(): void {
     natives.set(name, Native);
     const proxy: typeof Native = new Proxy(Native, {
       construct(targetCtor, args, newTarget) {
-        const made = Reflect.construct(targetCtor, args, newTarget === proxy ? targetCtor : newTarget) as unknown;
+        const made = Reflect.construct(targetCtor, args, newTarget === proxy ? targetCtor : newTarget) as object;
         // A view over an existing buffer allocates nothing.
         const first = args[0];
         if (!(first instanceof ArrayBuffer) && !(typeof SharedArrayBuffer !== 'undefined' && first instanceof SharedArrayBuffer)) record(made, `new ${name}`);
@@ -127,8 +127,8 @@ performance.measure = ((name: string, options?: PerformanceMeasureOptions) => {
 }) as typeof performance.measure;
 
 // --- the per-photo path (methodWorker.executeMethodWorkInner without logo or caption retries) ---------------------
-const method = await localMethodFixture();
-method.artifact.targetProfile = { ...method.artifact.targetProfile, width: target, height: target };
+const fixture = await localMethodFixture();
+const method: typeof fixture = { ...fixture, artifact: { ...fixture.artifact, targetProfile: { ...fixture.artifact.targetProfile, width: target, height: target } } };
 async function runPhoto(bytes: Uint8Array) {
   const prepareStart = performance.now();
   const result = await prepareCatalogueMethod({ bytes, method, parameters: {} });
