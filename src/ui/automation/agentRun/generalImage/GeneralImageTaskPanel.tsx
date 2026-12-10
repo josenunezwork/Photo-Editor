@@ -56,6 +56,8 @@ import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImage
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
+import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -569,6 +571,22 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
+  // Ask's fail-fast guard hears each task's outcome once: a provider failure, or a delivered candidate.
+  const failFastFailureTask = useRef<string | null>(null);
+  const failFastSuccessTask = useRef<string | null>(null);
+  // The engine's status header (quota, rate limit, sign-out, halt) is what makes a stop with no cause the provider's.
+  const providerLimited = currentGeneralImageProviderState((connection.phase === 'connected' ? connection.worker?.providerState : undefined) ?? state.worker?.providerState ?? null, Date.now()) !== null;
+  const providerOutcome = engineProviderOutcome(state.view, providerLimited);
+  useEffect(() => {
+    if (liveTaskId === null) return;
+    if (providerOutcome === 'failure' && failFastFailureTask.current !== liveTaskId) {
+      failFastFailureTask.current = liveTaskId;
+      engineFailFastGuard.recordFailure();
+    } else if (providerOutcome === 'success' && failFastFailureTask.current !== liveTaskId && failFastSuccessTask.current !== liveTaskId) {
+      failFastSuccessTask.current = liveTaskId;
+      engineFailFastGuard.recordSuccess();
+    }
+  }, [liveTaskId, providerOutcome]);
   const selectedCandidateId = presentedSelected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
@@ -1110,6 +1128,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const effectiveStartDisabled = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
     if (!controller || startingRef.current || effectiveStartDisabled !== null || !source || !sourceCapture) return;
     if (expressActive && allowImageServices) return;
+    // Start never clears Ask's failure streak: only a provider-served result does (or the provider's recovery), never a
+    // press that may still end in a local refusal below.
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const pointed = pointedCapture.current?.capture === sourceCapture && isAskPointableRemovalV1(goal) ? pointedCapture.current.pointer : null;
     const removalSeed = pointed ? pointedCapture.current!.seed : null;
@@ -1201,7 +1221,15 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           allowImageServices: imageServiceChosen, maxImageCostMicros: imageServiceChosen ? nextAllowance : 0, imageServiceName: imageServiceChosen ? imageServiceName : null,
           ...(!imageServiceChosen && usePaidImageGenerationPreference.getState().choice !== false ? { imageServiceChoiceUnset: true } : {}) });
       }
-    } catch {
+    } catch (error) {
+      // One failure per attempt, and only the provider's: a start that threw after its task already reported the provider
+      // failure is not counted twice, and a local bug or a capture or read failure is not counted at all.
+      const snapshotTask = controller.getSnapshot().taskId;
+      const failedTask = snapshotTask === request.previousTaskId ? null : snapshotTask;
+      if (isEngineProviderError(error) && (failedTask === null || failFastFailureTask.current !== failedTask)) {
+        if (failedTask !== null) failFastFailureTask.current = failedTask;
+        engineFailFastGuard.recordFailure();
+      }
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
       if (startingRef.current === request) {
