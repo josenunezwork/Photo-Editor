@@ -4,9 +4,9 @@
  * Usage: vite-node scripts/context/scoreShadowNotes.ts <dump.json> [--json <out.json>]
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { readContextNotes } from '../../src/lib/automation/project/context/contextNotesStore';
-import { scoreShadowNotes, type ScoredDecisionInput, type ScoredNoteInput, type ShadowScore } from '../../src/lib/automation/project/context/shadowNoteScore';
-import { createProjectMethodGroupDecisions } from '../../src/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
+import { readContextNotes } from '@/lib/automation/project/context/contextNotesStore';
+import { scoreShadowNotes, type ScoredDecisionInput, type ScoredNoteInput, type ShadowScore } from '@/lib/automation/project/context/shadowNoteScore';
+import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 
 const NOTES_PREFIX = 'gimpshop.projectContextNotes.v1:';
 const DECISIONS_PREFIX = 'gimpshop.projectMethodGroupDecisions:';
