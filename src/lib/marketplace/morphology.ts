@@ -154,7 +154,20 @@ export function erode(mask: Uint8Array, width: number, height: number, radius: n
 export function nearestSiteIndex(sites: Uint8Array, width: number, height: number, maxSteps: number): Int32Array {
   const nearest = new Int32Array(sites.length).fill(-1);
   let frontier: number[] = [];
-  for (let i = 0; i < sites.length; i += 1) if (sites[i]) { nearest[i] = i; frontier.push(i); }
+  // Only a site with a non-site 8-neighbour in the frame can claim anything: every neighbour of any other site is a
+  // site, already claimed. Leaving those out of the first frontier skips no-op visits and keeps scan order, so every
+  // pixel gets the same index (morphology.exact.test.ts compares it element-wise with the all-sites seed).
+  for (let i = 0; i < sites.length; i += 1) if (sites[i]) nearest[i] = i;
+  for (let y = 0; y < height; y += 1) {
+    const top = y > 0 ? -width : 0, bottom = y < height - 1 ? width : 0;
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      if (!sites[i]) continue;
+      const left = x > 0 ? -1 : 0, right = x < width - 1 ? 1 : 0;
+      if (!sites[i + top + left] || !sites[i + top] || !sites[i + top + right] || !sites[i + left]
+        || !sites[i + right] || !sites[i + bottom + left] || !sites[i + bottom] || !sites[i + bottom + right]) frontier.push(i);
+    }
+  }
   for (let step = 0; step < maxSteps && frontier.length; step += 1) {
     const next: number[] = [];
     for (const i of frontier) {
