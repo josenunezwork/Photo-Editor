@@ -21,8 +21,9 @@ A photo with a person or a hand in it is held as a lifestyle photo (room-scene:l
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
---concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32). Defaults follow this
-  machine's cores and memory, capped at 8. Neither is part of the saved run, so a resume may change them.
+--concurrency N  Prepare photos at a time (1-8). --jobs N  Method workers (1-32), and person-check workers up
+  to 4 where memory allows. Defaults follow this machine's cores and memory, capped at 8. Neither is part of the saved
+  run, so a resume may change them.
 --dry-run  Validates the input, Look and output folder, prints the plan as JSON, writes nothing to --out.
 --paid-outline --spend-cap USD  Off by default. For photos Method holds because no on-device outline separates the
   product, sends one 1K copy of the photo to Google (gemini-nano-banana-3) and uses only the outline of the reply;
