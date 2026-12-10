@@ -62,7 +62,7 @@ async function clickHeld({ refusalReason, plain, face, badMatte, faceGrid, perso
   if (plain) s.project.documents[0] = withPlainBackdrop(s.project.documents[0]!);
 
   const working = localMethodWorkingSource(source);
-  let alpha = badMatte
+  let alpha: Uint8Array = badMatte
     ? new Uint8Array(working.width * working.height).fill(255)
     : Uint8Array.from({ length: working.width * working.height }, (_, i) => working.data[i * 4 + 3]!);
   // The product's bounding box in normalised coordinates, so a weak face can sit on it or off it.
