@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_METHOD_FIX_COPY } from '@/ui/projects/project-methods-lazy/projectMethodFixCopy';
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 
@@ -84,5 +85,5 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   groupLeftOut: (count: number) => `Leave Out all ${count}`,
   groupDecided: (count: number, kind: 'original' | 'left-out', skipped: number) =>
     `${count} set to ${kind === 'original' ? 'Use Original' : 'Leave Out'}${skipped > 0 ? ` · ${skipped} could not be decided here` : ''}. Press U to undo.`,
-  groupUndone: (count: number) => `${count} photos need a check again.`,
+  groupUndone: (count: number) => `${countNoun(count, 'photo')} need a check again.`,
 } as const;
