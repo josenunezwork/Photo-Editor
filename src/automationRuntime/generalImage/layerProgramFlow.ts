@@ -128,6 +128,7 @@ import {
   LayerSourceRefusedError,
   limitLocalRemovalWrites,
   localRemovalTarget,
+  paidWaitDraftFrom,
   readNativeLayerRoi,
   renderNativeLayerRoi,
   resolveNativeLayerRoi,
@@ -4309,6 +4310,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             retainedReframe: input.retainedReframe,
             upscaleReframe: input.upscaleReframe,
             onPartialPreview: replayingRecipe || pendingPaidRepair || surgicalModelCheck || resumedLocalExecution ? undefined : onPartialPreview,
+            // The paid render's own steps stay hidden until it wins its comparison. The on-device draft it replaces
+            // is shown once while the image-service call runs.
+            ...(pendingPaidRepair && !replayingRecipe && !surgicalModelCheck && !resumedLocalExecution && onPartialPreview ? {
+              paidWaitDraft: paidWaitDraftFrom(pendingPaidRepair.localExecution, pendingPaidRepair.layer.id,
+                pendingPaidRepair.section, pendingPaidRepair.memberLayerIds),
+              onPaidWaitPreview: onPartialPreview,
+            } : {}),
             signal,
             isSteerEpochCurrent,
           });
