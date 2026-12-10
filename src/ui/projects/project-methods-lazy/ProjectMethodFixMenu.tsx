@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { MoreHorizontal } from 'lucide-react';
-import { projectMethodFixHead, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { projectMethodFixHead, type ProjectMethodFix, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import { clearFix, clearFixes, loadFixes, recordFix, recordFixes, subscribeFixes, type RecordProjectMethodFixEntry } from '@/ui/projects/projectMethodFixes';
 import { projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
 import { classifyNeedCheckRow } from './projectMethodNeedCheckModel';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
@@ -114,8 +114,38 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
     setFailedOrdinal(clearFix({ id, createdAt }, jobId, row.ordinal) ? null : row.ordinal);
   };
+  /** `record` for several photos in one ledger write, all or nothing. Returns the records written, or null. */
+  const recordMany = (rows: readonly ProjectMethodResultRow[], kind: 'original' | 'left-out'): readonly ProjectMethodFix[] | null => {
+    const entries: RecordProjectMethodFixEntry[] = [];
+    let unrecordable = null as number | null;
+    for (const row of rows) {
+      const photo = photoOf(project, row.documentRefId);
+      const recordedHead = fixHeadOf(row.recordedHead);
+      pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
+      if (photo && recordedHead) entries.push({ fix: { jobId, ordinal: row.ordinal, kind, recordedHead }, photo });
+      else unrecordable ??= row.ordinal;
+    }
+    const written = unrecordable === null ? recordFixes({ id, createdAt }, entries) : null;
+    setFailedOrdinal(written ? null : unrecordable ?? rows[0]?.ordinal ?? null);
+    return written;
+  };
+  /**
+   * `clear` for several photos in one ledger write. With `written`, only the records listed there are cleared, and
+   * each only while it is still that record (same kind and time); a fix made since under the same photo stays.
+   */
+  const clearMany = (rows: readonly ProjectMethodResultRow[], written?: readonly ProjectMethodFix[]): boolean => {
+    for (const row of rows) pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
+    const matches = rows.flatMap(row => {
+      if (!written) return [{ ordinal: row.ordinal }];
+      const fix = written.find(entry => entry.jobId === jobId && entry.ordinal === row.ordinal);
+      return fix ? [{ ordinal: fix.ordinal, kind: fix.kind, decidedAt: fix.decidedAt }] : [];
+    });
+    const ok = matches.length === 0 || clearFixes({ id, createdAt }, jobId, matches);
+    setFailedOrdinal(ok ? null : rows[0]?.ordinal ?? null);
+    return ok;
+  };
   const failed = (row: ProjectMethodResultRow) => failedOrdinal === row.ordinal;
-  return { unreadable: !read.ok, ledger: read.ok ? { jobId, fixes: read.fixes } : null, failed, recorded, recordable, begin, record, clear };
+  return { unreadable: !read.ok, ledger: read.ok ? { jobId, fixes: read.fixes } : null, failed, recorded, recordable, begin, record, clear, recordMany, clearMany };
 }
 
 export type ProjectMethodFixes = ReturnType<typeof useProjectMethodFixes>;
