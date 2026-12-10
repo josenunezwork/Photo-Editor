@@ -61,9 +61,14 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async im
     connect: async () => {
       if (!effects.connection) return real.connect();
       effects.log.push('CONNECT');
-      // Connected, but the provider not yet reported ready: the recovery path does not lift the pause on its own here.
+      // Paired first, with the provider's own readiness reported a moment later (its recovery may then lift the pause):
+      // what the click itself made is decided before that.
       effects.connection = { phase: 'connected', worker: { ...status, providerReady: false }, needsReconnect: false };
       for (const listener of effects.connectionListeners) listener();
+      setTimeout(() => {
+        effects.connection = { phase: 'connected', worker: status, needsReconnect: false };
+        for (const listener of effects.connectionListeners) listener();
+      }, 0);
     } } };
 });
 vi.mock('@/lib/automation/generalImage/client', async importOriginal => {
