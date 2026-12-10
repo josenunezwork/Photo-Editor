@@ -2,7 +2,7 @@
  * Planner replay grounding: does the planner's run-to-run noise in query nouns reach the pixels?
  *
  *   npx vite-node scripts/engine-eval/plannerReplayGround.ts -- --replay <plannerReplay out dir> --bank <capture bank> \
- *     --cache <private SAM text cache dir> [--only cap-a,cap-b]
+ *     --cache <private SAM text cache dir> [--only cap-a,cap-b] [--arm A]
  *
  * For every admitted reply in `<replay>/private-replies.jsonl`, the capture's source pixels are read from the bank and
  * every query of the reply is grounded through the engine's own path: `groundLayerProgramQueries` with
@@ -139,8 +139,21 @@ export function layerRoles(program: Pick<LayerProgram, 'queries' | 'pre' | 'post
 interface ReplyLine {
   readonly outcome?: string;
   readonly captureId?: string;
+  readonly arm?: string;
   readonly repeat?: number;
   readonly reply?: unknown;
+}
+
+/**
+ * Keeps the admitted replies of one arm. A two-arm replay (`--variant`) writes the same capture and repeat numbers
+ * for both arms; without this the later arm's reply would overwrite the earlier one's masks and pairs would mix arms.
+ * A file with several arms and no `arm` is refused rather than guessed.
+ */
+export function selectReplyLines<T extends ReplyLine>(lines: readonly T[], arm: string | undefined, only: ReadonlySet<string> | null): T[] {
+  const arms = new Set(lines.map(line => line.arm).filter((name): name is string => typeof name === 'string'));
+  if (!arm && arms.size > 1) throw new Error(`The replay holds arms ${[...arms].sort().join(', ')}; pass --arm <name>.`);
+  return lines.filter(line => line.outcome === 'admitted' && typeof line.captureId === 'string'
+    && (!arm || line.arm === arm) && (!only || only.has(line.captureId)));
 }
 
 async function loadSource(bank: string, captureId: string) {
@@ -232,15 +245,14 @@ export function summarize(captures: readonly CaptureGround[], cache: Pick<SamTex
 async function main(): Promise<void> {
   const { values } = parseArgs({
     args: process.argv.slice(2).filter(arg => arg !== '--'),
-    options: { replay: { type: 'string' }, bank: { type: 'string' }, cache: { type: 'string' }, only: { type: 'string' } },
+    options: { replay: { type: 'string' }, bank: { type: 'string' }, cache: { type: 'string' }, only: { type: 'string' }, arm: { type: 'string' } },
   });
   if (!values.replay || !values.bank || !values.cache) throw new Error('--replay, --bank and --cache are required.');
   const replay = await assertPrivateOutDir(values.replay);
   const bank = await assertDevelopmentPath(values.bank);
   const only = values.only ? new Set(values.only.split(',')) : null;
-  const lines = (await readFile(join(replay, 'private-replies.jsonl'), 'utf8')).split('\n').filter(Boolean)
-    .map(line => JSON.parse(line) as ReplyLine)
-    .filter(line => line.outcome === 'admitted' && typeof line.captureId === 'string' && (!only || only.has(line.captureId)));
+  const lines = selectReplyLines((await readFile(join(replay, 'private-replies.jsonl'), 'utf8')).split('\n').filter(Boolean)
+    .map(line => JSON.parse(line) as ReplyLine), values.arm, only);
   const settings = await readEngineSettings(engineSettingsPath(process.env));
   const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
   if (!python || !checkpoint || !codeRoot) throw new Error(`No SAM 3.1 runtime in ${engineSettingsPath(process.env).replace(homedir(), '~')}.`);
