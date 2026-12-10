@@ -166,9 +166,10 @@ describe('component-local reach', () => {
     const replay = local.nativeReplay;
     if (replay?.kind !== 'component-local' || !replay.donorRegion) throw new Error(`mixed patch replay: ${replay?.kind}`);
     expect(replay.declined).toBe(donor.nativeReplay);
-    const keep = (candidate: typeof local, replayed = true) => applyRetainedMaskedPatch(native.baseRaster, {
+    const keep = (candidate: typeof local, replayed = true, nativeProtection?: () => Uint8Array | null) => applyRetainedMaskedPatch(native.baseRaster, {
       sourceSize: s.baseRaster, roi: s.roi, patch: candidate.crop, mask: candidate.alpha, detail: candidate.proposal.detail, featherPx: 0, workingSource: s.baseRaster,
       ...(replayed && candidate.nativeReplay ? { nativeReplay: candidate.nativeReplay } : {}),
+      ...(nativeProtection ? { nativeProtection } : {}),
     });
     const kept = keep(local), donorKept = keep(donor), resampled = keep(local, false);
     let regionPx = 0, regionOffDonor = 0, regionOffResample = 0, strayPx = 0, healedPx = 0;
@@ -190,6 +191,10 @@ describe('component-local reach', () => {
     expect(regionOffResample).toBeGreaterThan(0);
     expect(healedPx).toBeGreaterThan(0);
     expect(strayPx).toBe(0);
+    // Protection that cannot answer for the step refuses both halves: neither the donor replay nor the heal writes.
+    expect(keep(local, true, () => null).data).toEqual(native.baseRaster.data);
+    // Protection over the whole step leaves every pixel as it was.
+    expect(keep(local, true, () => new Uint8Array(400 * 280).fill(255)).data).toEqual(native.baseRaster.data);
   });
 
   it('(2) declines a partial heal when no other candidate passes', async () => {
