@@ -273,6 +273,12 @@ export interface LocalMethodRunOptions {
   readonly expectedCapabilityRuntimeDigest?: string;
   /** This keep-logo run is the catalogue's release retry of a remove Look, so corner marks are still set aside. */
   readonly releaseRetryOfRemoveLook?: boolean;
+  /**
+   * The caller guarantees `input.rgba` is not shared and is not written until the run settles, so the run reads it in
+   * place instead of snapshotting it (one source-sized copy less). Only a caller that decoded the buffer itself and
+   * holds the sole reference may set it (the CLI's `prepareCatalogueMethod`); an open document never does.
+   */
+  readonly sourceOwned?: boolean;
 }
 export interface LocalMethodCapabilityVerdictRecord {
   readonly capabilityId: string;
@@ -1266,8 +1272,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       || input.profile !== 'srgb' || !input.decoder || !input.identity || !input.revision || !Number.isSafeInteger(input.orientation) || input.orientation < 1 || input.orientation > 8) return refuse('unsupported-source-intake');
     if (n > artifact.limits.pixels || input.rgba.byteLength > artifact.limits.bytes || (input.originalByteLength ?? 0) > artifact.limits.bytes
       || n * 112 + outN * 32 > artifact.limits.memoryBytes) return refuse('source-resource-limit');
-    // Snapshot before yielding; an open document may change while capability digests resolve.
-    input = { ...input, rgba: input.rgba.slice() };
+    // Snapshot before yielding; an open document may change while capability digests resolve. An owned source cannot.
+    if (options?.sourceOwned !== true) input = { ...input, rgba: input.rgba.slice() };
     parameters = { ...parameters };
     const catalog = await localMethodCatalogForArtifact(artifact);
     const resolved: Record<string, number | boolean | string> = {};

@@ -198,7 +198,8 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       ...(subject ? { evidence: subject.evidence } : {}),
       ...(markEvidence ? { markEvidence } : {}),
       decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' };
-    const run = (method: unknown) => runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, capabilityOptions);
+    // The decoded buffer is this call's alone and nothing writes it, so every run reads it in place.
+    const run = (method: unknown) => runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, { ...capabilityOptions, sourceOwned: true });
     let result: CatalogueMethodResult = await run(input.method);
     if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
