@@ -1,16 +1,15 @@
 {
-  "base": "09107c9038397e9b5f8d4ff8bf3ae309e46973cf4a3fb0800ec8004d8d6d0909",
-  "accepted": "00ea7cc2eb24a35692d62f26426b0e147c70c1661c56e8b24e34bcaa3bcb012a",
+  "base": "00ea7cc2eb24a35692d62f26426b0e147c70c1661c56e8b24e34bcaa3bcb012a",
+  "accepted": "dd34406a38981ab8d86b242d85c9c1624cd1f9b87b1f42005fa9ba7438f059d1",
   "declarations": [
     {
-      "lane": "w-decodeproxy",
+      "lane": "w-qualifyfast",
       "files": [
-        "scripts/marketplaceBatch/decode.ts",
-        "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-        "src/lib/automation/project/jobs/projectMethodCandidate.ts"
+        "src/lib/marketplace/qualification.ts",
+        "src/lib/marketplace/morphology.ts"
       ],
       "kind": "equivalent",
-      "reason": "The browser colour decoder reaches only its own loopback origin through a dropping proxy instead of a route handler; decoded rgba, width, height and alphaInput are byte-identical (pinned sha256 of a 16-bit PNG decode), and nothing new leaves the device. Candidate checks now re-hash the current plane bytes instead of reusing pack-time digests: valid records validate identically, only mutated ones are newly refused, and no stored value changes."
+      "reason": "Speed only. qualifyEncodedProductImage reuses its any-alpha distance for the border band (<= 4 is what dilate(anyAlpha, 2) computed), builds u8Alpha in a plain loop, reads the integer border p99 from 256 counts with the same nearest-rank rule, and sorts the three float sample sets natively (no NaN or -0 in them). nearestSiteIndex seeds its search with boundary sites only, in scan order, which gives the same index for every pixel. Evidence: qualification.equivalence.test.ts deep-equals the full result object captured on main for 10 synthetic canvases and checks percentileFromCounts against percentileSorted on 1,000 arrays; morphology.exact.test.ts compares nearestSiteIndex element-wise with the all-sites seed over 202 masks at 4 step limits. Method output and holds do not change."
     }
   ],
   "legacyIdentity": []
