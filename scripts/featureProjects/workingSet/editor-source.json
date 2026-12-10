@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a79102cee96a0760c31b6234f736bad8b146e8ea",
-  "editorRevision": "a79102cee96a0760c31b6234f736bad8b146e8ea",
+  "qualifiedBase": "4755dcac75b278194a5452c13f72df6390f563a5",
+  "editorRevision": "4755dcac75b278194a5452c13f72df6390f563a5",
   "files": [
     {
       "path": "index.html",
@@ -6930,6 +6930,11 @@
       "bytes": 4919
     },
     {
+      "path": "src/lib/automation/project/context/reviewLedgerStore.ts",
+      "sha256": "5831e4d2ab95c0749bf173ed71826c81ad8166f26b4a8e39f0e966c1bfab7b55",
+      "bytes": 7996
+    },
+    {
       "path": "src/lib/automation/project/context/shadowNoteScore.ts",
       "sha256": "18e60f4541002c6e3b1d77f2027082b7066b538b85080147b6982b15c31d7648",
       "bytes": 4834
@@ -7126,8 +7131,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "sha256": "6e3edad534abe7c6dc9dda57610f1d44bf288a599b7f2e425834f50a4dd69ea1",
-      "bytes": 60564
+      "sha256": "d3ad937a7ffa0ef7c5ba5ced744e75b2849f83bfe05f8c5e5f6db2aa6c121d29",
+      "bytes": 63561
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorageReclaim.ts",
@@ -17901,8 +17906,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectContextSources.ts",
-      "sha256": "78bdb5d782cf994c3128f5e954cee80d656956c564712ae2a03b26610aa9ac2d",
-      "bytes": 8298
+      "sha256": "b708dd9f818230e0569d5526ea0cab5405c5a0ff7ccc861c58f4e6f721664b57",
+      "bytes": 9599
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectContextWhyCopy.ts",
