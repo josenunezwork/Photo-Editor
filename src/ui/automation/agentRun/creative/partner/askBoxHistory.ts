@@ -22,3 +22,11 @@ export function askEmptyBoxHistory(event: KeyboardEvent<HTMLElement>, box: HTMLT
   const key = event.key.toLowerCase();
   return key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey ? 'redo' : null;
 }
+
+/** The photo's own enabled Undo or Redo for a press in Ask's empty box (askEmptyBoxHistory), if there is one. */
+export function askEmptyBoxPhotoStep<C extends { readonly id: string; readonly enabled: boolean }>(
+  event: KeyboardEvent<HTMLElement>, box: HTMLTextAreaElement | null, commands: readonly C[] | undefined,
+): C | undefined {
+  const history = askEmptyBoxHistory(event, box);
+  return history ? commands?.find(command => command.id === `editor.edit.${history}` && command.enabled) : undefined;
+}

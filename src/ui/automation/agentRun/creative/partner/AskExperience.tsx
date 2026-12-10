@@ -27,7 +27,7 @@ import {
   setAskAreaToolMode,
   useActiveAskArea,
 } from './area/askAreaState';
-import { askEmptyBoxHistory, watchAskBox } from './askBoxHistory';
+import { askEmptyBoxPhotoStep, watchAskBox } from './askBoxHistory';
 import { AskConversation, AskRefusalChips, AskRequestOptions, useAskWorkingLine, askReplyLineV1 } from './AskConversation';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -979,8 +979,7 @@ export function AskExperience(props: AskExperienceProps) {
       : onConnectEngine ? { label: ASK_COPY.connectEngine, open: () => onConnectEngine(latestWords) } : null}
     starters={askRankedStarters({ area: areaStarters, measuredEnhance: photo?.measuredEnhance, ranked: starterThumbnails?.ranked, looks: starterThumbnails?.looks })
       .leadingTiles.filter(starter => normalizeStarterWords(starter.text) !== normalizeStarterWords(latestWords)).slice(0, ASK_REFUSAL_STARTER_COUNT).map(starterButton)} />;
-  const removalHintChips = threadRefusalChips(removalHint && replyLine !== null);
-  const replyActionWithArea = replyLine !== null && (areaRefusalChips || removalHintChips) ? <>{replyAction}{areaRefusalChips}{removalHintChips}</> : replyAction;
+  const removalHintChips = threadRefusalChips(removalHint && replyLine !== null), replyActionWithArea = replyLine !== null && (areaRefusalChips || removalHintChips) ? <>{replyAction}{areaRefusalChips}{removalHintChips}</> : replyAction;
   // MAGIC1 A2 item 3: the likely next words while a draft is unkept. Each sends through the box's own path; a chip the
   // view would answer with a hint stays (the hint explains), except Undo That with nothing to take back.
   const unkeptDraft = !setReviewOpen && !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision
@@ -1135,9 +1134,8 @@ export function AskExperience(props: AskExperienceProps) {
     : replacementNotice ? status(replacementNotice) : requestReply ? status(requestReply, `reply-${replyRequestKey}`)
     : hasTools ? status(onSendToEngine ? ASK_COPY.engineReply : ASK_COPY.editorTools) : showProgressive ? status(ASK_COPY.progressiveShown, progressive.displayId)
     : view.announcement ? status(ASK_ANNOUNCEMENT_COPY[view.announcement.code], view.announcement.id) : null;
-  // ASKTOUR2: a request that ended without a draft (a failure or refusal, or Stopped) is answered under its words, where
-  // the working line stood; the band keeps the sentence for assistive technology and the composer's reason only.
-  // A refusal before the photo was admitted still answers the request, so it is said there too.
+  // ASKTOUR2: a request that ended without a draft (a failure or refusal, even before the photo was admitted, or Stopped)
+  // is answered under its words, where the working line stood; the band keeps it for assistive tech and the composer's reason.
   const outcomeInConversation = !setReviewOpen && !taskWorkspaceActive && hasRequests && !questionInConversation && workingLine === null && (view.source !== null || unboundRefusal !== null && hasOpenPhoto)
     // A reply line already answers the request there (with its own action, such as Keep on a retained draft).
     && replyLine === null;
@@ -1185,9 +1183,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
-    // Cmd+Z in an empty box has no words to undo, so it undoes the photo's last step, as it does on the canvas.
-    const history = view.currentDraft !== null && view.publication !== 'committed' ? null : askEmptyBoxHistory(event, inputRef.current);
-    const photoStep = history ? props.getEditorCommands?.().find(command => command.id === `editor.edit.${history}` && command.enabled) : undefined;
+    // Cmd+Z in an empty box undoes the photo's last step, as on the canvas (an open draft's Undo is Discard instead).
+    const photoStep = view.currentDraft !== null && view.publication !== 'committed' ? undefined : askEmptyBoxPhotoStep(event, inputRef.current, props.getEditorCommands?.());
     if (photoStep) { event.preventDefault(); void photoStep.run(); return; }
     const keyEvent = { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode };
