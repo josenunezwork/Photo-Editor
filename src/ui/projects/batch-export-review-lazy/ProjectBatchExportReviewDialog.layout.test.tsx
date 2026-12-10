@@ -74,14 +74,19 @@ describe('project export dialog layout', () => {
     expect(document.querySelector('[data-batch-export-appearance]')!.textContent).toContain('30 photos with a kept look');
   });
 
-  it('wears the primary class on the ZIP action and the secondary class on the folder action', () => {
+  it('ends in Cancel, one Where choice and one primary export action', () => {
     vi.stubGlobal('showDirectoryPicker', vi.fn());
     show();
-    const zip = screen.getByRole('button', { name: COPY.zip(30) });
-    const folder = screen.getByRole('button', { name: COPY.saveToFolder(30) });
-    expect(zip.className).toContain('bg-action');
-    expect(folder.className).not.toContain('bg-action');
-    expect(folder.className).toContain('bg-input');
+    const footer = document.querySelector('[data-batch-export-confirm]')!.closest('[data-batch-export-where]')!.parentElement!;
+    const buttons = [...footer.querySelectorAll('button')];
+    expect(buttons.map(button => button.getAttribute('role') ?? button.textContent)).toEqual([
+      COPY.cancel, 'combobox', COPY.zip(30),
+    ]);
+    const primary = screen.getByRole('button', { name: COPY.zip(30) });
+    expect(primary.className).toContain('bg-action');
+    expect(screen.getByRole('combobox', { name: COPY.whereLabel }).textContent).toContain(COPY.whereOptions.zip);
+    expect(screen.queryByRole('button', { name: COPY.saveToFolder(30) })).toBeNull();
+    expect(document.querySelectorAll('footer button.bg-action, [data-batch-export-where] button.bg-action').length).toBe(1);
   });
 
   it('hints at the clipped scroll edge', () => {

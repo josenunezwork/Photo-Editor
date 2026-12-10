@@ -66,6 +66,9 @@ const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackgrou
   value, label: COPY.backgrounds[value],
 }));
 
+/** Where the export goes; each maps to today's `submit({ kind })` or `pickFolder()`. */
+type WhereKind = 'downloads' | 'zip' | 'folder';
+
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
 function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
   const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
@@ -191,6 +194,7 @@ export function ProjectBatchExportReviewDialog({
   const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined } | null>(null);
   const picking = folderPick !== null;
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -213,6 +217,10 @@ export function ProjectBatchExportReviewDialog({
   const canPickFolder = typeof window.showDirectoryPicker === 'function';
   const resumeFolder = resume?.destination === 'folder' && canPickFolder;
   const individual = count <= INDIVIDUAL_BATCH_EXPORT_LIMIT && resume?.destination !== 'zip' && !resumeFolder;
+  // The same defaults the separate buttons had; a choice that stops being possible falls back to them.
+  const defaultWhere: WhereKind = resumeFolder ? 'folder' : individual ? 'downloads' : 'zip';
+  const where: WhereKind = whereChoice === 'downloads' && !individual || whereChoice === 'folder' && !canPickFolder
+    ? defaultWhere : whereChoice ?? defaultWhere;
   const appearance = useMemo(() => {
     let kept = 0;
     let edited = 0;
@@ -299,6 +307,7 @@ export function ProjectBatchExportReviewDialog({
     if (!open) {
       setScopeId(null);
       setIncludeFixed(true);
+      setWhereChoice(null);
     }
   }, [open]);
 
@@ -432,6 +441,17 @@ export function ProjectBatchExportReviewDialog({
     })),
     [],
   );
+  const downloadsRefusal = resume?.destination === 'zip' || resumeFolder ? COPY.whereDownloadsResumeRefused
+    : COPY.whereDownloadsRefused(INDIVIDUAL_BATCH_EXPORT_LIMIT);
+  const whereSelectOptions = [
+    { value: 'downloads', label: individual ? COPY.whereOptions.downloads : downloadsRefusal, disabled: !individual },
+    { value: 'zip', label: COPY.whereOptions.zip },
+    { value: 'folder', label: canPickFolder ? COPY.whereOptions.folder : COPY.whereFolderRefused, disabled: !canPickFolder },
+  ];
+  const confirmWhere = () => {
+    if (where === 'folder') void pickFolder();
+    else submit({ kind: where }, captureAuditContext());
+  };
   const scopeSelectOptions = useMemo(() => {
     const options = [...(scopeOptions ?? [])];
     if (keptScope.documents.length > 0 || scopeId === 'kept') options.push(keptScope);
@@ -450,27 +470,24 @@ export function ProjectBatchExportReviewDialog({
           <button className={`${GHOST} ${DIALOG_ACTION_HEIGHT_CLASS}`} disabled={picking} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
-          <div className="flex min-w-0 flex-wrap justify-end gap-2">
-          {canPickFolder ? (
-            <button className={resumeFolder ? `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : `${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
-              {COPY.saveToFolder(count)}
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2" data-batch-export-where="true">
+            <Select
+              className={`${DIALOG_ACTION_HEIGHT_CLASS} w-40 border-border`}
+              disabled={picking}
+              label={COPY.whereLabel}
+              onChange={(value) => setWhereChoice(value as WhereKind)}
+              options={whereSelectOptions}
+              value={where}
+            />
+            <button
+              className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
+              data-batch-export-confirm="true"
+              disabled={picking || !mayExport}
+              onClick={confirmWhere}
+              type="button"
+            >
+              {where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count)}
             </button>
-          ) : null}
-          <button
-            className={resumeFolder ? `${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}` : `${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
-            data-batch-export-confirm="true"
-            disabled={picking || !mayExport}
-            onClick={() => submit({ kind: individual ? 'downloads' : 'zip' }, captureAuditContext())}
-            type="button"
-          >
-            {individual ? COPY.confirm(count) : COPY.zip(count)}
-          </button>
-          {individual ? (
-            <button className={`${SECONDARY} ${DIALOG_ACTION_HEIGHT_CLASS}`} disabled={picking || !mayExport}
-              data-batch-export-zip="true" onClick={() => submit({ kind: 'zip' }, captureAuditContext())} type="button">
-              {COPY.zipInstead}
-            </button>
-          ) : null}
           </div>
         </div>
       }

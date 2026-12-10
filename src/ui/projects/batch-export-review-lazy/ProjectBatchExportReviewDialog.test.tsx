@@ -240,12 +240,13 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     expect(screen.getByText(COPY.lookStatus.unavailable)).toBeTruthy();
-    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
     const zip = screen.getByRole<HTMLButtonElement>('button', { name: COPY.zip(3) });
-    expect(folder.disabled).toBe(true);
     expect(zip.disabled).toBe(true);
-    await user.click(folder);
     await user.click(zip);
+    await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
+    const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
+    expect(folder.disabled).toBe(true);
+    await user.click(folder);
     expect(picker).not.toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
 
@@ -534,6 +535,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       </TooltipPrimitive.Provider>,
     );
 
+    await chooseSelectOption(userEvent.setup(), COPY.whereLabel, COPY.whereOptions.folder);
     const folder = screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) });
     fireEvent.click(folder);
     expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
@@ -569,6 +571,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
     const user = userEvent.setup();
     await user.click(auditCheckbox());
+    await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     lookStates.set('a', 'kept');
     rerender(<ProjectBatchExportReviewDialog {...settings} lookStatus="ready" lookStates={new Map([['a', 'kept'], ['b', 'ready']])} />);
@@ -1343,6 +1346,7 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     await user.click(screen.getByRole('button', { name: COPY.exportOnlyKept(3) }));
+    await chooseSelectOption(user, COPY.whereLabel, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     const refreshed = new Map(keptStates);
     if (undone) refreshed.delete('c');
@@ -1355,12 +1359,16 @@ describe('ProjectBatchExportReviewDialog', () => {
       })));
       return;
     }
-    const confirm = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.confirm(2) });
-    expect(confirm.disabled).toBe(false);
+    // The person chose Folder, so the narrowed export stays on Folder.
+    const confirm = await screen.findByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(2) });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
     expect(screen.getByRole('alert').textContent).toBe(COPY.keptScopeChanged);
     expect(onConfirm).not.toHaveBeenCalled();
     await user.click(confirm);
-    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: photos.slice(0, 2) }));
+    finishPicking!(directory);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: photos.slice(0, 2), destination: { kind: 'folder', directory },
+    })));
   });
 
   it('rechecks which remaining photos are still kept when resuming a kept-only export', async () => {

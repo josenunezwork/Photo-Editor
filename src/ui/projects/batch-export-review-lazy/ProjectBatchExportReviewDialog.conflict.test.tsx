@@ -37,6 +37,10 @@ async function choose(user: ReturnType<typeof userEvent.setup>, optionLabel: str
   await user.click(screen.getByRole('combobox', { name: COPY.conflictLabel }));
   await user.click(await screen.findByRole('option', { name: optionLabel }));
 }
+async function chooseWhere(user: ReturnType<typeof userEvent.setup>, optionLabel: string) {
+  await user.click(screen.getByRole('combobox', { name: COPY.whereLabel }));
+  await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
 
 beforeEach(() => {
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
@@ -70,6 +74,7 @@ describe('export dialog: folder choices', () => {
     const user = userEvent.setup();
     const onConfirm = open(3);
     await choose(user, COPY.conflictPolicies.skip);
+    await chooseWhere(user, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
     expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('skip');
@@ -81,6 +86,7 @@ describe('export dialog: folder choices', () => {
     const onConfirm = open(3);
     await choose(user, COPY.conflictPolicies.replace);
     expect(screen.getByText(COPY.conflictReplaceWarning)).toBeTruthy();
+    await chooseWhere(user, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
     expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('replace');
@@ -106,14 +112,16 @@ describe('export dialog: folder choices', () => {
     expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies.skip);
   });
 
-  it('offers a folder and a ZIP for one or two photos, with separate downloads still the main action', async () => {
+  it('defaults one or two photos to separate downloads and offers ZIP and Folder under Where', async () => {
     const user = userEvent.setup();
     const onConfirm = open(2);
-    expect(screen.getByRole('button', { name: COPY.confirm(2) })).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.saveToFolder(2) })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm.mock.calls[0]![0].destination).toEqual({ kind: 'downloads' });
-    await user.click(screen.getByRole('button', { name: COPY.zipInstead }));
+    await chooseWhere(user, COPY.whereOptions.zip);
+    await user.click(screen.getByRole('button', { name: COPY.zip(2) }));
     expect(onConfirm.mock.calls[1]![0].destination).toEqual({ kind: 'zip' });
+    await chooseWhere(user, COPY.whereOptions.folder);
+    await user.click(screen.getByRole('button', { name: COPY.saveToFolder(2) }));
+    await vi.waitFor(() => expect(onConfirm.mock.calls[2]![0].destination).toEqual({ kind: 'folder', directory: { kind: 'directory' } }));
   });
 });
