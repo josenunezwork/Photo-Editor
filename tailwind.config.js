@@ -59,6 +59,13 @@ export default {
         warn: 'var(--warn)',
         'warn-surface': 'var(--warn-surface)',
         'warn-border': 'var(--warn-border)',
+        // AI states (src/theme/tokens.css): one name per meaning, so Ask's surfaces say the same thing the same way.
+        'ai-working': 'var(--ai-working)',
+        'ai-ready': 'var(--ai-ready)',
+        'ai-advisory': 'var(--ai-advisory)',
+        'ai-advisory-surface': 'var(--ai-advisory-surface)',
+        'ai-error': 'var(--ai-error)',
+        'ai-error-raised': 'var(--ai-error-raised)',
       },
       borderRadius: {
         DEFAULT: 'var(--radius)',
@@ -78,6 +85,13 @@ export default {
       },
       transitionTimingFunction: {
         pro: 'var(--ease-out)',
+        ai: 'var(--ease-ai)',
+        'ai-settle': 'var(--ease-ai-settle)',
+      },
+      transitionDuration: {
+        'ai-enter': 'var(--motion-ai-enter)',
+        'ai-reveal': 'var(--motion-ai-reveal)',
+        'ai-region': 'var(--motion-ai-region)',
       },
       keyframes: {
         'fade-in': {

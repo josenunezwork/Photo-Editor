@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
 import { energyIsLit, type EnergyTints, type EnergyView } from './energy';
 
@@ -69,6 +69,29 @@ export function playEnergyDrain(from: Readonly<{ x: number; y: number }>, to: El
   return true;
 }
 
+/** How long an edge that has stopped stays mounted to fade out: `--energy-settle` in `src/theme/energy.css`. */
+export const ENERGY_LEAVE_MS = 240;
+
+const sameView = (first: EnergyView | null, second: EnergyView) =>
+  first !== null && first.state === second.state && first.level === second.level && first.progress === second.progress;
+
+/**
+ * The view to draw: the current one while lit, and for `ENERGY_LEAVE_MS` after work ends the last lit one, so
+ * the light fades instead of vanishing in one frame. Null once that has passed, or if it was never lit.
+ */
+function useLeavingView(view: EnergyView, lit: boolean): { shown: EnergyView | null; leaving: boolean } {
+  const [last, setLast] = useState<EnergyView | null>(lit ? view : null);
+  // Compared by value: callers build a new view object on every render.
+  if (lit && !sameView(last, view)) setLast(view);
+  const leaving = !lit && last !== null;
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const timer = window.setTimeout(() => { setLast(null); }, ENERGY_LEAVE_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [leaving]);
+  return { shown: lit ? view : last, leaving };
+}
+
 /** How much of the edge an unknown-progress light covers: longer as the phase advances, never a full turn. */
 export function energyArc(view: EnergyView): number {
   return view.progress ?? 0.12 + 0.33 * view.level;
@@ -111,17 +134,20 @@ export interface EnergyEdgeProps {
 
 /**
  * Light around a frame while Ask works on what is inside it. It is drawn outside the frame, lays no colour
- * on the frame's pixels, takes no pointer input and is not mounted at all at rest or when drained, so nothing
- * animates unless work is running. Position it inside a `position: relative|absolute` parent.
+ * on the frame's pixels and takes no pointer input. At rest it is not mounted; when work ends it stays for
+ * `ENERGY_LEAVE_MS` as a fading, no-longer-live copy, then unmounts, so nothing animates unless work is running
+ * or has just stopped. Position it inside a `position: relative|absolute` parent.
  */
 export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', outline = null, size = 'full', ask = true, className, style }: EnergyEdgeProps) {
   const lit = energyIsLit(view);
   useEnergyPresence(lit && ask);
-  if (!lit) return null;
+  const { shown, leaving } = useLeavingView(view, lit);
+  if (!shown) return null;
   const outlined = outline ? { '--energy-outline': outline } as CSSProperties : null;
-  return <span aria-hidden="true" data-energy={view.state} data-energy-live="true" data-energy-progress={view.progress === null ? 'unknown' : 'known'}
+  return <span aria-hidden="true" data-energy={leaving ? 'leaving' : shown.state} data-energy-live={leaving ? undefined : 'true'} data-energy-leaving={leaving ? 'true' : undefined}
+    data-energy-progress={shown.progress === null ? 'unknown' : 'known'}
     data-energy-tone={tints?.source ?? 'accent'} data-energy-on={on} data-energy-shape={outline ? 'outline' : shape} data-energy-size={size === 'small' ? 'small' : undefined}
-    className={className ? `energy-edge ${className}` : 'energy-edge'} style={{ ...style, ...energyEdgeStyle(view, tints), ...outlined }}>
+    className={className ? `energy-edge ${className}` : 'energy-edge'} style={{ ...style, ...energyEdgeStyle(shown, tints), ...outlined }}>
     <span className="energy-edge-halo" />
     <span className="energy-edge-ring" data-energy-ring="bloom"><span className="energy-edge-light" /></span>
     <span className="energy-edge-ring" data-energy-ring="core"><span className="energy-edge-light" /></span>

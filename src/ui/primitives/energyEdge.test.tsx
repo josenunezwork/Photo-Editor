@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { energyView } from './energy';
-import { EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
+import { ENERGY_LEAVE_MS, EnergyEdge, EnergyMark, playEnergyDrain, useEnergyLive } from './energyEdge';
 
 afterEach(() => { cleanup(); document.body.replaceChildren(); vi.useRealTimers(); });
 
@@ -27,6 +27,35 @@ describe('energy presence', () => {
     expect(live(view.container)).toBe('true');
     view.rerender(<Probe />);
     expect(live(view.container)).toBe('false');
+  });
+});
+
+describe('energy leaving', () => {
+  it('fades out for the settle time as a no-longer-live copy, then unmounts; relighting cancels the exit', () => {
+    vi.useFakeTimers();
+    const view = render(<><Probe /><EnergyEdge view={energyView('working')} /></>);
+    const edge = () => view.container.querySelector<HTMLElement>('.energy-edge');
+    view.rerender(<><Probe /><EnergyEdge view={energyView('drained')} /></>);
+    expect(live(view.container)).toBe('false');
+    expect(view.container.querySelector('[data-energy-live]')).toBeNull();
+    expect(edge()?.dataset.energyLeaving).toBe('true');
+    expect(edge()?.dataset.energy).toBe('leaving');
+    expect(edge()?.style.getPropertyValue('--energy-arc')).toBe(edge() ? String(0.12 + 0.33 * 0.75) : '');
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS - 1); });
+    view.rerender(<><Probe /><EnergyEdge view={energyView('planning')} /></>);
+    expect(edge()?.dataset.energyLeaving).toBeUndefined();
+    expect(edge()?.dataset.energyLive).toBe('true');
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS * 2); });
+    expect(edge()?.dataset.energy).toBe('planning');
+    view.rerender(<><Probe /><EnergyEdge view={energyView('rest')} /></>);
+    act(() => { vi.advanceTimersByTime(ENERGY_LEAVE_MS); });
+    expect(edge()).toBeNull();
+  });
+
+  it('does not re-render forever when the caller builds a new view object each time', () => {
+    const view = render(<EnergyEdge view={{ ...energyView('working') }} />);
+    view.rerender(<EnergyEdge view={{ ...energyView('working') }} />);
+    expect(view.container.querySelector<HTMLElement>('[data-energy-live]')?.dataset.energy).toBe('working');
   });
 });
 
