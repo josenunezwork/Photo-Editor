@@ -101,17 +101,23 @@ function isOneOf<T extends string>(values: readonly T[], value: unknown): value 
   return typeof value === 'string' && (values as readonly string[]).includes(value);
 }
 
+// Anything a Windows or POSIX resolver could read as leaving the grant: a colon (drive letters,
+// drive-relative `C:x`, NTFS streams `a:x`), a backslash, NUL or another control character.
+const UNSAFE_PATH_CHARACTER = /[:\\\u0000-\u001f\u007f]/u;
+// Windows device names (with any extension) and a trailing dot or space, which Windows strips, so
+// `a.jpg.` or `a.jpg ` would name a different file than the one checked.
+const UNSAFE_SEGMENT = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)|[. ]$/iu;
+
 /**
- * A relative POSIX path inside a granted folder: 1 to 1,024 characters, no leading slash, no
- * backslash, no NUL, no empty, `.` or `..` segment, and no drive-letter first segment.
+ * A relative POSIX path inside a granted folder: 1 to 1,024 characters, no leading slash (so no
+ * absolute or UNC path), no colon, backslash, NUL or control character, no empty segment, no
+ * segment ending in a dot or space (which covers `.` and `..`), and no Windows device name.
  */
 export function isSafeRelativePath(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (value.length === 0 || value.length > DESKTOP_MAX_PATH_LENGTH) return false;
-  if (value.includes('\0') || value.includes('\\') || value.startsWith('/')) return false;
-  const segments = value.split('/');
-  if (/^[A-Za-z]:$/u.test(segments[0]!)) return false;
-  return segments.every(segment => segment !== '' && segment !== '.' && segment !== '..');
+  if (UNSAFE_PATH_CHARACTER.test(value) || value.startsWith('/')) return false;
+  return value.split('/').every(segment => segment !== '' && !UNSAFE_SEGMENT.test(segment));
 }
 
 /** Grant and hold ids are 32 lowercase hex characters minted by main. */

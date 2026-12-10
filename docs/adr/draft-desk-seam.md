@@ -40,7 +40,14 @@ focused with `window.focus()`, which a desktop shell ignores while the app is in
 - A drift check (`platformSeam.contract.test.ts`) fails when a file outside the host folder names
   the bridge global, Electron, `ipcRenderer` or a platform flag, when feature code compares a host
   `kind`, when `desktop/` imports anything from `src/` but the bridge contract or holds UI files,
-  or when a channel lacks a parser.
+  or when a channel lacks a parser. It also fails when feature code tests the web host's identity
+  (`webPlatformHost`), installs or reads a host (`installPlatformHost`, `readDesktopBridge`), tests
+  the desktop origin (a `gimpshop:` protocol test, a `gimpshop://` URL, `DESKTOP_APP_ORIGIN`), or
+  imports the desktop host or the contract's runtime (type imports are allowed). The check is
+  name-based: a computed name such as `window['gimpshop' + 'Desktop']` evades it.
+- A relative path on the bridge never contains a colon (drive letters, drive-relative `C:x`, NTFS
+  streams), a backslash, NUL or another control character, a leading slash, an empty segment, a
+  segment ending in a dot or space (so no `.` or `..`), or a Windows device name (`CON`, `NUL.jpg`). A file whose own name holds a colon is therefore not listed in a grant.
 
 ## What does not change
 
