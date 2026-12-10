@@ -13,9 +13,12 @@ import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTyp
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
-import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
+import {
+  decodeSourceSrgbCached, decodedSourceCacheForkEnv, openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError,
+  type CatalogueSubjectSupport,
+} from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
-import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
@@ -165,7 +168,7 @@ export async function prepareMethodSetPhoto(
   photo: MethodSetPhoto,
   colorDecoder: () => Promise<BrowserColorDecoder>,
 ): Promise<PreparedMethodSetPhoto | null> {
-  const decoded = await decodeSourceSrgb(photo.bytes, colorDecoder).catch(() => null);
+  const decoded = await decodeSourceSrgbCached(photo.bytes, colorDecoder).catch(() => null);
   if (!decoded?.ok) return null;
   const { width, height, rgba } = decoded.source;
   return {
@@ -383,7 +386,9 @@ export interface MethodWorkerOptions {
 
 function forkMethodWorker(): MethodWorkerChild {
   return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-    [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] }) as MethodWorkerChild;
+    [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
+      // Workers share the parent's decoded-source cache, so a photo decoded in one pass is read back in the next.
+      env: { ...process.env, ...decodedSourceCacheForkEnv() } }) as MethodWorkerChild;
 }
 
 function launchMethodWorker(options: MethodWorkerOptions) {
