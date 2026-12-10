@@ -10,7 +10,6 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
 import { useAskSetController } from './useAskSetController';
 
@@ -165,12 +164,6 @@ afterEach(() => {
 
 const request = (words: string, count: number) => readAskSetRequest(words, { hasOpenDocument: false, availableSetCount: count })!;
 const opaqueOf = (value: number) => Uint8Array.from({ length: 1600 }, (_, i) => (i % 4 === 3 ? 255 : value));
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>(resolve => { open = resolve; });
-  return { opened, open };
-}
 
 type Hook = ReturnType<typeof renderHook<ReturnType<typeof useAskSetController>, unknown>>;
 
