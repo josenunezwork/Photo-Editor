@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e47fd5e5dbaa051b97da820b230c5c7fa0cc6827",
-  "editorRevision": "e47fd5e5dbaa051b97da820b230c5c7fa0cc6827",
+  "qualifiedBase": "fc0a0952c5468f081bcb6085bf059eaf9bef8133",
+  "editorRevision": "fc0a0952c5468f081bcb6085bf059eaf9bef8133",
   "files": [
     {
       "path": "index.html",
@@ -12156,8 +12156,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFailureCard.tsx",
-      "sha256": "f1c5879350fcc0af4c8837087577078c8dbf6ccd668a9abc1dbb46bd0c9c34be",
-      "bytes": 5952
+      "sha256": "4c90b13a053db603ad7e90fb138684e019740e441d72783c76c3c9d25cdec1f2",
+      "bytes": 5949
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx",
