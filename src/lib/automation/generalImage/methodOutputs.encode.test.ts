@@ -27,12 +27,13 @@ function fixture() {
   return { candidate, method, receipt };
 }
 
-// Pinned from main (before the change) on this synthetic pair.
+// Pinned from main (before the change) on this synthetic pair; the two hidden-layer PNG entries were re-pinned by
+// w-archiveencode (level-1 source, direct mask writer), with decoded pixels proven equal in methodOutputs.layerEncode.test.ts.
 const MAIN_RESULT_PNG_SHA256 = '61401426bd021a75b7aa86f729c7b7350890224323b7eb963621c0b826eeb977';
 const MAIN_ENTRY_SHA256: Record<string, string> = {
   'layers/result.png': '61401426bd021a75b7aa86f729c7b7350890224323b7eb963621c0b826eeb977',
-  'layers/source.png': '4d895ef350a051f91f81a84178ae51a6d8adb91a4e4afba16f544961ee1b545a',
-  'masks/source.png': '751e7d175802a32093f0813071cd68ed81c98cb02f248131babb24352868d30c',
+  'layers/source.png': 'a8f62593f9476046e55faa803b78acabb26f63d959b0b0987d71eddfe51bbfe3',
+  'masks/source.png': 'dd7caeeaee2a7d9d48cfbbc03f0c08e23bc09413b3a7f889e16e82abefe673c9',
   'manifest.json': '9f0e863c87fc3cf8c6ed9fe5a5acc2869aa41ffd3cec9f7d52ef0a258d89f5fc',
   'method.json': 'df9fdf735567d7f07f1c763c3766133372077bc8b43d6ef162e36e35ccfd6f90',
   'method-receipt.json': '433018739001b84b75835d2ab63dff24dfa575cc111f401318e0266e50aea6d2',
