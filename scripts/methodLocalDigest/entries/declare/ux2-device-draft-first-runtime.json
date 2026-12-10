@@ -1,6 +1,0 @@
-{
-  "lane": "ux2-device-draft-first-runtime",
-  "files": ["src/lib/automation/generalImage/layerProgramRunner.ts"],
-  "kind": "equivalent",
-  "reason": "Adds an optional display-only frame (paidWaitDraft / onPaidWaitPreview) that executeLayerProgram emits once before a generative layer's image-service call when the caller passes a local draft. It reads the current raster and never writes it, the cache, retained patches, traces or the result; catalogue and Method runs never pass paidWaitDraft, so no saved Look can produce different output or holds."
-}
