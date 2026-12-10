@@ -49,7 +49,7 @@ export function catalogueThroughInkPrint(native: Raster, support: Pick<Removal['
 
 /**
  * Any draft, from any stage, keeps the product's own print seen through a see-through overlay
- * (docs/adr/draft-bannerprint.md). A draft that changed it, or any draft under lettering too thin to read through, is
+ * (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md). A draft that changed it, or any draft under lettering too thin to read through, is
  * refused and never written, so the photo is held with the overlay intact rather than half removed.
  */
 export function guardProductPrint(attempt: Attempt, print: ThroughInkPrint | null): Attempt {

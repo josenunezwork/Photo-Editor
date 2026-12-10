@@ -4,7 +4,7 @@ import type { CohortInk } from './cohortGhostSuppression';
 
 /**
  * The product's own print seen through a see-through seller overlay (a translucent "Custom Colors Available" banner),
- * and the check that a removal draft kept it (docs/adr/draft-bannerprint.md).
+ * and the check that a removal draft kept it (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md).
  *
  * Under the overlay's ink footprint the source is C = (1 - a) * B + a * ink, so the product beneath is
  * B = (C - a * ink) / (1 - a). Pixels of B with strong local contrast are print (door numbers, labels, plate edges).

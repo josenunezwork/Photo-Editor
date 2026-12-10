@@ -25,7 +25,7 @@ import { seeThroughInk } from './throughInkPrint';
 
 const CLEAN_PLATE_BRIEF = { taskClass: 'remove-mark', target: 'marking', surface: 'untinted factory finish' } as const;
 const CLEAN_PLATE_REFERENCE_PARTS = 'the hardware, matching Image 3';
-/** Asked of every plate under see-through ink (docs/adr/draft-bannerprint.md): the product's print beneath is kept. */
+/** Asked of every plate under see-through ink (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md): the product's print beneath is kept. */
 export const CLEAN_PLATE_PRINT_PRESERVE = 'the product\'s own printed labels, numbers and plates that show through the marking';
 /** The same ask beside a same-photo reference, where the full wording would overrun the prompt's length limit. */
 export const CLEAN_PLATE_PRINT_PRESERVE_SHORT = 'the product\'s own print beneath the marking';

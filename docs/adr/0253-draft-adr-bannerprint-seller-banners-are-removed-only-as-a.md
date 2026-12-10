@@ -1,4 +1,4 @@
-# Draft ADR bannerprint: seller banners are removed only as a targeted step that keeps the product's print
+# ADR 0253 — Draft ADR bannerprint: seller banners are removed only as a targeted step that keeps the product's print
 
 Status: draft (lane sellerbanner, 2026-12-09). Amends the draft ADR catnb3 (what the class cascade's paid clean plate
 asks for) and the class cascade's acceptance (ADR 0196).
