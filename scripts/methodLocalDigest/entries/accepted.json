@@ -5,7 +5,7 @@
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
       "row": "c1ebdc7e557f73e5b5fecf0c490df20f4076069e34a094573d6da43585f23824",
-      "accepted": "c1ebdc7e557f73e5b5fecf0c490df20f4076069e34a094573d6da43585f23824"
+      "accepted": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
@@ -650,7 +650,7 @@
     {
       "file": "scripts/catalogue/localMethod.ts",
       "row": "751736d477e0eef87144d94833b76cb67470a4e4568c41fad195c0daa242be4e",
-      "accepted": "2ed7e1689b8869cf94bb72f8dc1df68335f7e872bfe587c7c3cfa50838ce2fc9"
+      "accepted": "f0204a3db835560ccabe16a9841f3b3310ffe195d77ec5bb747a3d5fdf5d8479"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",

@@ -1,14 +1,15 @@
 {
-  "base": "0a35641232ff91427ad8c15e7c6afe9e2093c414e0aad241d9b89008b7e9bb3e",
-  "accepted": "6b1761c61d50e0481ab83a7dabb929ed02cfa9b1cfeee6866cdde7974387777f",
+  "base": "6b1761c61d50e0481ab83a7dabb929ed02cfa9b1cfeee6866cdde7974387777f",
+  "accepted": "e67dd0046a1fd98f9caf140de96ce159692760d07bc664850f660934c05ab63a",
   "declarations": [
     {
-      "lane": "w-decodefree",
+      "lane": "w-snapshotskip",
       "files": [
-        "scripts/marketplaceBatch/decode.ts"
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "scripts/catalogue/localMethod.ts"
       ],
       "kind": "equivalent",
-      "reason": "Decoded pixels, width, height and orientation are byte-identical for orientations 1-8 (decode.memory.test.ts compares each against a private reference copy of the old path); the only change detaches the dead pre-orientation raster after an oriented copy replaced it."
+      "reason": "New opt-in LocalMethodRunOptions.sourceOwned skips the source snapshot copy only; default still copies. methodLocalRunner.ownedSource.test.ts proves result.png, result.gimpshop, preview, source and mask sha256 equal with and without the option at 3 sizes and that the run never writes the input buffer; the 12 MP plane audit gives identical result.png/result.gimpshop sha256 before and after."
     }
   ],
   "legacyIdentity": []

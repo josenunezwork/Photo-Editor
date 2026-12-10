@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ecc0c9ba59f3d18ee91771e8f6a299aa4f9e1779",
-  "editorRevision": "ecc0c9ba59f3d18ee91771e8f6a299aa4f9e1779",
+  "qualifiedBase": "d73b26f76c41024434ea682d15b4385fc25aad4f",
+  "editorRevision": "d73b26f76c41024434ea682d15b4385fc25aad4f",
   "files": [
     {
       "path": "index.html",
@@ -5901,8 +5901,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "c1ebdc7e557f73e5b5fecf0c490df20f4076069e34a094573d6da43585f23824",
-      "bytes": 113242
+      "sha256": "63d1fc94f5884346fd2eb0788aff5aed578f8e134cd94571d2affaeb2c0e08e1",
+      "bytes": 113691
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
