@@ -206,16 +206,8 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk), clickFixable)}</p>
         {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
-        <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
-      </div>
-      <div className="cq-check-actions">
-        <div className="grid min-w-0 gap-1.5">
-        <ul aria-label={COPY.legend} className="cq-check-keys">
-          {action('original', COPY.original, entry.decidable)}
-          {action('left-out', COPY.leftOut, entry.decidable)}
-          {onOpenInAsk ? action('ask', COPY.ask, askAvailable, askAvailable ? COPY.askNote : COPY.askNotConnected, askAvailable ? undefined : askReasonId) : null}
-        </ul>
-        {groupMembers >= 2 ? <div aria-label={COPY.group} className="flex min-w-0 flex-col items-start" data-catalogue-check-group={entry.group.groupKey} role="group">
+        {/* Every open photo held for this reason, one press: one line, so the strip keeps its height at 720 px. */}
+        {groupMembers >= 2 ? <div aria-label={COPY.group} className="-mx-1 flex min-w-0 flex-wrap items-center gap-x-2" data-catalogue-check-group={entry.group.groupKey} role="group">
           {needCheckDeliveryChoices(entry.group.kind).map(choice => {
             const kind = choice === 'original' ? 'original' : 'left-out';
             const letter = CATALOGUE_CHECK_SHIFT_KEYS[kind === 'original' ? 'original-group' : 'left-out-group'].toUpperCase();
@@ -226,6 +218,15 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
             </button>;
           })}
         </div> : null}
+        <p aria-atomic="true" className="mt-auto min-h-4 text-secondary" data-catalogue-check-message="true" role={message?.alert ? 'alert' : 'status'}>{message?.text ?? ''}</p>
+      </div>
+      <div className="cq-check-actions">
+        <div className="grid min-w-0 gap-1.5">
+        <ul aria-label={COPY.legend} className="cq-check-keys">
+          {action('original', COPY.original, entry.decidable)}
+          {action('left-out', COPY.leftOut, entry.decidable)}
+          {onOpenInAsk ? action('ask', COPY.ask, askAvailable, askAvailable ? COPY.askNote : COPY.askNotConnected, askAvailable ? undefined : askReasonId) : null}
+        </ul>
         {onOpenInAsk && !askAvailable ? <p id={askReasonId} className="text-[11px] text-secondary" data-catalogue-check-ask-reason="true">{COPY.askNotConnected}</p> : null}
         </div>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-secondary" data-catalogue-check-legend="true">
