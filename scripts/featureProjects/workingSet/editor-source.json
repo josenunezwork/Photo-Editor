@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fc0a0952c5468f081bcb6085bf059eaf9bef8133",
-  "editorRevision": "fc0a0952c5468f081bcb6085bf059eaf9bef8133",
+  "qualifiedBase": "6ac1fb3a53d7c77b92aec1badf7ae64fdea974d3",
+  "editorRevision": "6ac1fb3a53d7c77b92aec1badf7ae64fdea974d3",
   "files": [
     {
       "path": "index.html",
@@ -10501,8 +10501,8 @@
     },
     {
       "path": "src/lib/shell/toolHints.ts",
-      "sha256": "936a31ce3c41956b09dd1f1bbf88e99410144870c3dfcde1079810b5bcc5904f",
-      "bytes": 10571
+      "sha256": "229b8ec2f342f8008c3e44766ac821132b7cbd375a3b135e1ab92982007a86d7",
+      "bytes": 13217
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
@@ -11441,8 +11441,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload.ts",
-      "sha256": "43d673a183385be006215e40f8ee81fcc374a2bd987affde0e77cbfde04f6299",
-      "bytes": 1737
+      "sha256": "edd5a46aa19d29da56a45392f4a07a6db0e3984fa7823c3b22ec93ded48db00d",
+      "bytes": 1889
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaState.ts",
@@ -15521,8 +15521,8 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "caae2fdf496aabf8dd0322edcd61cc65c1baafdce7325e21859fed3839573797",
-      "bytes": 22219
+      "sha256": "6646cb90ebec666dcdc3aa87f9556cefb129d9909e48bde04c1638e0e2c8e33e",
+      "bytes": 22792
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -15531,13 +15531,13 @@
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
-      "sha256": "e227e33cf4cbb9803fa7675b979f0da5d563f0645661d96a453f7e649469521f",
-      "bytes": 109538
+      "sha256": "49e001e91a6b65c5659875a9fbd098a187fad8b8ebe3a6a0d58a67370ecc1e52",
+      "bytes": 111280
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "0a74e2360d41eb4248b7681825011b4a4f0ff1f4637c12a90d96e09bc69ed63b",
-      "bytes": 31837
+      "sha256": "4e2d4d53b920a399ea25f0ad4997367f0b1bf465190ec65cb380ff4b569c28a9",
+      "bytes": 32759
     },
     {
       "path": "src/ui/layout/VectorAnchorGeometryHost.tsx",
@@ -15548,6 +15548,11 @@
       "path": "src/ui/layout/appShellHistoryCopy.ts",
       "sha256": "21e5d8e34fe6f61587062c658ee4b732fae64d98e0fca29fd5bad24dfabb1514",
       "bytes": 1255
+    },
+    {
+      "path": "src/ui/layout/askAreaHint.ts",
+      "sha256": "3018147d467129f53324d2ec8a44901689b765db35918504d5557adeac1c8192",
+      "bytes": 4995
     },
     {
       "path": "src/ui/layout/askWorkspaceLoadCopy.ts",
@@ -15666,8 +15671,8 @@
     },
     {
       "path": "src/ui/layout/toolOptionsBarCopy.ts",
-      "sha256": "5d74a8d1d942a55567b69da464e92d7c6606cbaeea8c64985cff2ef968791300",
-      "bytes": 7171
+      "sha256": "92ca7989b4fa0e92500cc53386989572ee2433f03d36de3bc591ba75df848d3e",
+      "bytes": 7669
     },
     {
       "path": "src/ui/layout/toolOptionsOverflow.ts",
