@@ -6,7 +6,7 @@ import { homedir, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Encoder, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, isVerifiedSam31Source, parseSam31Request, parseSam31Response, type Sam31Encoder, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
 import { currentWorkerRequestId, recordWorkerStage } from './requestReceipt';
 
@@ -94,6 +94,8 @@ export class Sam31Runner {
   private pending: Pending | null = null;
   private stale: Stale | null = null;
   private encodedSourceKey: string | null = null;
+  /** The one source whose base64 length and sha256 were already checked; later requests carrying the same bytes skip both. */
+  private verifiedSource: Sam31Source | null = null;
   private ready: Ready | null = null;
   private initialized: Promise<boolean> | null = null;
   private unavailable = false;
@@ -133,9 +135,17 @@ export class Sam31Runner {
   async prewarmPhoto(source: Sam31Source, signal: AbortSignal, shutdownSignal = new AbortController().signal): Promise<void> {
     signal.throwIfAborted();
     const request: Sam31Request = { version: SAM31_VERSION, requestId: 'photo-warmup', source, mode: 'interactive', prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
-    if (!parseSam31Request(request) || createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex') !== source.sha256) throw new Error('sam31-invalid-source');
+    if (!parseSam31Request(request, { verifiedSource: this.verifiedSource })) throw new Error('sam31-invalid-source');
+    this.verifySourceDigest(source, 'sam31-invalid-source');
     if (this.snapshot().state === 'ready' && this.encodedSourceKey === `${source.sha256}:${source.width}x${source.height}`) return;
     await this.segment(request, shutdownSignal);
+  }
+
+  /** Hashes the source once; a repeat of the last verified source (same bytes, size and digest) is accepted without hashing. */
+  private verifySourceDigest(source: Sam31Source, failure: string): void {
+    if (isVerifiedSam31Source(source, this.verifiedSource)) return;
+    if (createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex') !== source.sha256) throw new Error(failure);
+    this.verifiedSource = source;
   }
 
   async segmentShared(value: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response> {
@@ -158,17 +168,17 @@ export class Sam31Runner {
   }
 
   private async send(values: readonly Sam31Request[], signal: AbortSignal): Promise<readonly Sam31Response[]> {
-    const first = parseSam31Request(values[0]);
+    const first = parseSam31Request(values[0], { verifiedSource: this.verifiedSource });
     if (!first) throw new Error('sam31-invalid-request');
     const source = first.source;
     const requests = [first];
     for (const value of values.slice(1)) {
       if (value.source !== values[0]!.source || value.mode !== 'text' || first.mode !== 'text') throw new Error('sam31-invalid-request');
-      const parsed = parseSam31Request(value);
+      const parsed = parseSam31Request(value, { verifiedSource: this.verifiedSource });
       if (!parsed || requests.some(request => request.requestId === parsed.requestId)) throw new Error('sam31-invalid-request');
       requests.push(parsed);
     }
-    if (createHash('sha256').update(Buffer.from(source.rgbaBase64, 'base64')).digest('hex') !== source.sha256) throw new Error('sam31-source-digest');
+    this.verifySourceDigest(source, 'sam31-source-digest');
     const correlationId = currentWorkerRequestId();
     const wireRequests = correlationId
       ? requests.map(request => ({ ...request, requestId: `${correlationId}-${++this.requestSequence}` }))
@@ -366,7 +376,7 @@ export class Sam31Runner {
     if (cause === 'failure') this.nextRestartDelayMs = RESTART_DELAYS_MS[this.failureCount++] ?? null;
     this.readyAt = null;
     this.modelReady = false;
-    this.encodedSourceKey = null;
+    this.encodedSourceKey = null; this.verifiedSource = null;
     const child = this.child; const pending = this.pending; const ready = this.ready;
     this.pending = null; this.ready = null; this.buffer = '';
     if (this.stale) { clearTimeout(this.stale.timer); this.stale.finish(); this.stale = null; }
