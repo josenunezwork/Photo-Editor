@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "9b5ea7b419e3d52080f5bb87a26eae7812a72042",
-  "editorRevision": "9b5ea7b419e3d52080f5bb87a26eae7812a72042",
+  "qualifiedBase": "b78b5b5d49db8f2a8cec8b498f47c4c185bf992a",
+  "editorRevision": "b78b5b5d49db8f2a8cec8b498f47c4c185bf992a",
   "files": [
     {
       "path": "index.html",
@@ -11856,8 +11856,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "ff8d70f42ad29b6015d4ea16da04036206efd3718a2b9392ac0a509191f559a7",
-      "bytes": 168468
+      "sha256": "3c93bf303d5b11abb90a7bdde5ddf9c919eb7c297b68f7bbc95652128973dce9",
+      "bytes": 169283
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
@@ -12286,8 +12286,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx",
-      "sha256": "75a52f641e71305c58f3d38681e7ff8cbdca59583a809c3bf4995f8313aa4402",
-      "bytes": 19556
+      "sha256": "ab7b8649d005b4bb461e5812a7a8384a2fb6eccb822f14ec13f574652a811ae6",
+      "bytes": 20858
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx",
@@ -12636,8 +12636,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageCopy.ts",
-      "sha256": "6c888eac9caf2a9bc98585b2aa83d5c06f0d63b0532ddb3765c961eb17cbda35",
-      "bytes": 17228
+      "sha256": "01fee87ebc380c936c442ce8261040ed098b32d8dce6f34bed6865e20bd86760",
+      "bytes": 17318
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts",
