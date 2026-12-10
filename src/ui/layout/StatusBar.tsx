@@ -279,6 +279,10 @@ export function StatusBar() {
   // An armed Ask Point or Brush takes the Hint field's place in the same box, so
   // the row does not move; it returns to the tool's hint when Ask goes idle.
   const askAreaHint = useAskAreaHint();
+  // An accent dot marks the one hint that is not the tool's own: Ask has the canvas.
+  const askAreaDot = askAreaHint.askAreaToolMode === 'idle'
+    ? null
+    : <span aria-hidden="true" className="mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-ask-area-hint-dot="" />;
   const hintMeta = toolHintStatusMeta(activeTool, {
     ...askAreaHint,
     transformMode,
@@ -328,7 +332,7 @@ export function StatusBar() {
         </span>
         <AutosaveProtectionIndicator />
         <div className={'hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center min-[760px]:flex ' + FACT_DOT}>
-          <StatusValue className="truncate text-secondary" meta={hintMeta} />
+          {askAreaDot}<StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
         {hasSelection ? (
           <span className={'hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex ' + FACT_DOT}>
@@ -372,7 +376,7 @@ export function StatusBar() {
           (measured 2026-09-16). Between 1024 and 1279 the sentence truncates
           like every other field; the 640 px cap hands the surplus back. */}
       <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center ' + FACT_DOT}>
-        <StatusValue className="truncate text-secondary" meta={hintMeta} />
+        {askAreaDot}<StatusValue className="truncate text-secondary" meta={hintMeta} />
       </span>
       <StatusBarColorPipelineField colorSettings={document.colorSettings} />
       <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}>{dimensionText(document.width, document.height)}</span>

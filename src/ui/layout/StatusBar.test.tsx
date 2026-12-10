@@ -36,7 +36,8 @@ import { publishCanvasPointer } from '@/state/canvasPointerStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { resetAskAreaState, setAskAreaFinding, setAskAreaToolMode, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from '@/ui/automation/agentRun/creative/partner/area/askAreaSelectorDownload';
 import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
@@ -374,12 +375,16 @@ describe('StatusBar', () => {
 
   describe('while Ask marks the photo', () => {
     const MOVE_HINT = 'Tool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.';
-    const POINT_HINT = 'Tool hint: Click an object to mark it for Ask · Esc to finish';
+    const POINT_HINT = 'Tool hint: ' + askAreaHintText('point');
     // jsdom reports a non-Mac platform, so the take-away key is spelled by the same helper the bar uses.
     const BRUSH_HINT = 'Tool hint: ' + askAreaHintText('brush');
 
     afterEach(() => {
-      act(() => setAskAreaToolMode('idle'));
+      act(() => {
+        setAskAreaFinding(false);
+        setAskAreaToolMode('idle');
+        resetAskAreaState();
+      });
       useAgentWorkspaceStore.setState({ open: false, retained: false });
     });
 
@@ -399,6 +404,64 @@ describe('StatusBar', () => {
 
       act(() => setAskAreaToolMode('idle'));
       expectStatusField(MOVE_HINT);
+    });
+
+    it('says finding, not a download, while a Point click is looked up with the finder on this device', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      act(() => setAskAreaToolMode('point'));
+      await screen.findByText(POINT_HINT);
+
+      act(() => setAskAreaFinding(true));
+      expectStatusField('Tool hint: ' + askAreaHintText('point', { finder: 'finding' }));
+      expect(screen.queryByText(/getting the object finder ready/i)).toBeNull();
+      act(() => setAskAreaFinding(false));
+      expectStatusField(POINT_HINT);
+    });
+
+    it('follows the download store alone: a download that starts and ends without an area change', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      act(() => setAskAreaToolMode('brush'));
+      await screen.findByText(BRUSH_HINT);
+
+      const token = {};
+      act(() => noteAskAreaSelectorProgress(token, { loaded: 10, total: 100 }, () => undefined));
+      expectStatusField('Tool hint: ' + askAreaHintText('brush', { finder: 'downloading' }));
+      act(() => endAskAreaSelectorDownload(token));
+      expectStatusField(BRUSH_HINT);
+    });
+
+    it('offers the take-away drag in Brush only once this photo has a marked area', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      render(<StatusBar />);
+      act(() => setAskAreaToolMode('brush'));
+      await screen.findByText(BRUSH_HINT);
+
+      act(() => setAskMarkedArea({ documentId: document.id, revision: document.revision, width: 20, height: 10 }, new Float32Array(200).fill(1)));
+      expectStatusField('Tool hint: ' + askAreaHintText('brush', { hasMark: true }));
+    });
+
+    it('marks the Ask hint with the accent dot and gives the tool hint back once Ask is closed', async () => {
+      const document = createBlankDocument(20, 10, 'Ask marking', 300);
+      useEditorStore.setState({ activeTool: 'move', document, experienceMode: 'pro' });
+      useAgentWorkspaceStore.setState({ open: true });
+      const { container } = render(<StatusBar />);
+      expect(container.querySelector('[data-ask-area-hint-dot]')).toBeNull();
+      act(() => setAskAreaToolMode('point'));
+      await screen.findByText(POINT_HINT);
+      expect(container.querySelector('[data-ask-area-hint-dot]')).not.toBeNull();
+
+      // Closing Ask unmounts its shell, which never resets the leftover mode; the bar must not keep claiming it.
+      act(() => useAgentWorkspaceStore.setState({ open: false, retained: false }));
+      expectStatusField(MOVE_HINT);
+      expect(container.querySelector('[data-ask-area-hint-dot]')).toBeNull();
     });
 
     it('takes the place of every active tool hint, not a field beside it', async () => {

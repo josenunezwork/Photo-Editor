@@ -47,12 +47,20 @@ export interface ToolHintContext {
    * exact hint.
    */
   askAreaToolMode?: AskAreaHintMode;
-  /** The object finder Ask marks with is still loading (first download or a pick in flight). */
-  askObjectFinderLoading?: boolean;
+  /**
+   * What Ask's object finder is doing: downloading its model (the first mark
+   * on this device), finding the object a Point click named, or neither.
+   */
+  askAreaFinder?: AskAreaFinderState;
+  /** An Ask area is already marked on this photo, so a modifier drag in Brush takes away from it. */
+  askAreaHasMark?: boolean;
 }
 
 /** Ask's area marking mode; the same union as the Ask area state's tool mode. */
 export type AskAreaHintMode = 'idle' | 'point' | 'brush';
+
+/** Ask's object finder: only `downloading` may claim it is getting ready. */
+export type AskAreaFinderState = 'ready' | 'finding' | 'downloading';
 
 export interface ToolTooltipMeta {
   ariaLabel: string;
@@ -112,20 +120,32 @@ export const WAND_TOOL_HINT = 'Hover to preview. Click to select similar pixels.
 export const QUICK_MASK_PAINT_HINT =
   'Drag to paint the selection mask; ' + SHORTCUTS.quickMask + ' leaves quick mask.';
 
-/** What a click or drag does while Ask's Point or Brush is armed, with the platform's name for the take-away key. */
+/**
+ * What a click or drag does while Ask's Point or Brush is armed. The Esc words
+ * follow what Esc does there, as Ask's own composer line says them: a Point
+ * click ends the mode by itself, so Esc only cancels; Esc ends Brush and keeps
+ * what was brushed. Only a running download says the finder is getting ready.
+ */
 export function askAreaHintText(
   mode: Exclude<AskAreaHintMode, 'idle'>,
-  finderLoading = false,
+  state: Readonly<{ finder?: AskAreaFinderState; hasMark?: boolean }> = {},
   platform = currentPlatformLabel(),
 ): string {
-  if (finderLoading) {
-    return 'Getting the object finder ready for Ask · Esc to finish';
+  if (state.finder === 'downloading') {
+    // No Esc words: Esc ends the mode but not the download, which Ask's own Cancel stops.
+    return 'Getting the object finder ready for Ask (one time)…';
+  }
+  if (state.finder === 'finding') {
+    return 'Finding the object you clicked for Ask…';
   }
   if (mode === 'point') {
-    return 'Click an object to mark it for Ask · Esc to finish';
+    return 'Click an object or the background to mark it for Ask · Esc to cancel';
+  }
+  if (!state.hasMark) {
+    return 'Drag to mark an area for Ask · Esc when done';
   }
   const takeAway = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
-  return 'Drag to mark an area for Ask · ' + takeAway + '-drag to remove · Esc to finish';
+  return 'Drag to add to the area for Ask · hold ' + takeAway + ' and drag to take away · Esc when done';
 }
 
 function canEditRasterLayer(context: ToolHintContext): boolean {
@@ -148,7 +168,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   // An armed Ask mode takes the canvas's clicks and drags from every tool, so it
   // outranks quick mask and every per-tool branch below.
   if (context.askAreaToolMode !== undefined && context.askAreaToolMode !== 'idle') {
-    return askAreaHintText(context.askAreaToolMode, context.askObjectFinderLoading === true);
+    return askAreaHintText(context.askAreaToolMode, { finder: context.askAreaFinder, hasMark: context.askAreaHasMark });
   }
 
   // Quick mask changes what a stroke means, so it outranks every per-tool
