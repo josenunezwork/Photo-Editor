@@ -38,6 +38,10 @@ import type { OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentati
 import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { ProjectMethodReadPermission } from './projectMethodSourceReader';
 import type { ProjectMethodStorageHold } from './projectMethodApplyParallel';
+import type { ContextNoteV1, ContextWhyV1 } from '@/lib/automation/project/context/contextTypes';
+import { reasonPhrase } from '@/lib/automation/project/context/contextWhyCopy';
+import { buildPhotoContext, type PhotoContextInput } from '@/lib/automation/project/context/photoContext';
+import { adjustmentFor, type ProjectAdjustmentV1 } from '@/lib/automation/project/context/projectInference';
 
 const MARK_SET_CACHE_LIMIT = 8;
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -99,6 +103,51 @@ export interface ProjectMethodSubjectEvidenceOptions {
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
 }
 
+/** A run's shadow context: the project's adjustments for this run's Look, and where its notes go. Read-only for output. */
+export interface ProjectMethodContextShadow {
+  readonly adjustments: readonly ProjectAdjustmentV1[];
+  readonly recordContextNote: (note: ContextNoteV1) => void;
+}
+
+/** The note for one held photo: its hold reason, the override the project's history would apply (or none) and why. */
+export function projectMethodContextNote(jobId: string, ordinal: number, input: PhotoContextInput,
+  adjustments: readonly ProjectAdjustmentV1[]): ContextNoteV1 | null {
+  const photo = buildPhotoContext(input);
+  if (!photo) return null;
+  const holdReason = photo.holdReason ?? photo.refusalReason ?? 'unknown';
+  const adjustment = adjustmentFor(photo, adjustments);
+  // No adjustment: the photo stays as the run left it ('original'), backed by no counted decisions.
+  const why: ContextWhyV1 = adjustment?.why ?? {
+    sentence: `No earlier choice applies to photos held for ${reasonPhrase(holdReason)}.`,
+    evidence: { outcome: 'original', reason: holdReason, photos: 0, runs: 0 },
+  };
+  // A check-first adjustment changes nothing for a photo that is already held.
+  const wouldApply = adjustment?.kind === 'relax' && adjustment.override ? adjustment.override : 'none';
+  return { jobId, ordinal, holdReason, wouldApply, why };
+}
+
+/** The longest a finished run waits for its shadow notes before its terminal write; later notes are dropped. */
+export const CONTEXT_NOTES_SETTLE_MS = 5_000;
+
+/** Waits for the run's queued notes, at most `CONTEXT_NOTES_SETTLE_MS`; never throws. */
+async function settleContextNotes(notes: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([notes, new Promise<void>(resolve => { timer = setTimeout(resolve, CONTEXT_NOTES_SETTLE_MS); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function startContextShadow(ports: ProjectMethodExecutionPorts,
+  run: { readonly projectId: string; readonly lookId: string; readonly jobId: string }): Promise<ProjectMethodContextShadow | null> {
+  try {
+    return ports.contextShadow ? ports.contextShadow(run).catch(() => null) : Promise.resolve(null);
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+
 /** Device-only intake; deliberately has no provider, export or publication port. */
 export interface ProjectMethodExecutionPorts {
   readonly readSource: (project: LibraryProject, documentRefId: string) => Promise<LocalMethodSource>;
@@ -127,6 +176,13 @@ export interface ProjectMethodExecutionPorts {
   readonly openCapabilitySandbox?: (
     definition: CapabilityDefinition,
   ) => CapabilitySandboxSession | Promise<CapabilitySandboxSession>;
+  /**
+   * Shadow mode: built once per run, never awaited by the photo loop. The serial path records one note per held photo
+   * through it after the photo's own write, only while the run's lease is live; the run waits (bounded) for its notes
+   * before its terminal write and drops any later one. Nothing it returns or throws reaches a status, receipt or candidate.
+   */
+  readonly contextShadow?: (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string })
+    => Promise<ProjectMethodContextShadow | null>;
 }
 
 function requireWrite(result: AutomationJobMutationResult): AutomationJobRecord {
@@ -452,6 +508,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
     : [];
   let capabilitySessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle> = new Map();
   let firstReady = false;
+  // Shadow notes are written only while this run is open and its lease is live; closed when the run leaves this block.
+  const contextNotesGate = { open: true };
+  const contextNotesAllowed = () => {
+    if (!contextNotesGate.open) return false;
+    try { guard.assertActive(); return true; } catch { return false; }
+  };
   try {
     if (boundCapabilities.length > 0 && startOrdinal < scope.targets.length && markCheckError === null) {
       const openSandbox = await resolveBrowserCapabilitySandboxFactory(ports.openCapabilitySandbox);
@@ -492,6 +554,10 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       markCheckError = outcome.markCheckError;
     } else {
       const capabilityRunOptions = capabilitySessions.size > 0 ? { capabilitySessions } : undefined;
+      // Shadow context: started once, before the first photo; notes are chained after each held photo's own write.
+      const contextShadow = ports.contextShadow && startOrdinal < scope.targets.length && markCheckError === null
+        ? startContextShadow(ports, { projectId, lookId: job.plan.recipeId, jobId: job.id }) : null;
+      let contextNotes: Promise<void> = Promise.resolve();
       for (let ordinal = startOrdinal; ordinal < scope.targets.length; ordinal++) {
         await guard.checkpoint?.(); guard.assertActive();
         fresh = (await measureProjectMethodTiming('prepare.job-read', () => database.load(job.id))).job;
@@ -506,6 +572,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         }
         const target = scope.targets[ordinal]!;
         let prepared: PreparedProjectMethodItem = { kind: 'skip', reason: COPY.unavailableSource };
+        let photoContext = null as PhotoContextInput | null;
         try {
           const project = await measureProjectMethodTiming('prepare.head-read', () => getProject(projectId));
           if (!projectMethodTargetCurrent(project, scope, target)) prepared = { kind: 'skip', reason: COPY.staleSource };
@@ -521,6 +588,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
                   ? subjectEvidence(version.definition, photo, guard.signal, runOptions)
                   : subjectEvidence(version.definition, photo, guard.signal),
               } : {}),
+              ...(contextShadow ? { onPhotoContext: (context: PhotoContextInput) => { photoContext = context; } } : {}),
             });
           }
         } catch { guard.assertActive(); }
@@ -534,6 +602,14 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         }
         if (prepared.kind === 'skip') {
           requireWrite(await database.skipItem(job.id, fence, ordinal, prepared.reason, true, prepared.failureJson));
+          const held = photoContext;
+          if (contextShadow && held) {
+            contextNotes = contextNotes.then(async () => {
+              const shadow = await contextShadow;
+              const note = shadow ? projectMethodContextNote(job.id, ordinal, held, shadow.adjustments) : null;
+              if (shadow && note && contextNotesAllowed()) shadow.recordContextNote(note);
+            }).catch(() => undefined);
+          }
           continue;
         }
         const { result } = prepared;
@@ -576,8 +652,11 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           throw error;
         }
       }
+      // The notes reach storage before the run's terminal write (bounded, so a stuck source never holds the run).
+      await settleContextNotes(contextNotes);
     }
   } finally {
+    contextNotesGate.open = false;
     await closeMethodCapabilitySessions(capabilitySessions);
   }
   fresh = (await database.load(job.id)).job;

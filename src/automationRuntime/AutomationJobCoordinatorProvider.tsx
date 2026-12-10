@@ -7,6 +7,10 @@ import { getPreset } from '@/engine/ops/presets';
 import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
+import type { ProjectContextEvent } from '@/lib/automation/project/context/projectContext';
+import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { ProjectMethodContextShadow } from '@/lib/automation/project/jobs/projectMethodExecutor';
 import {
   AutomationJobCoordinator,
   automationJobsDatabase,
@@ -689,6 +693,45 @@ export function liveCaptureLibrarySnapshot(
  * fence remains the cross-tab authority; this provider merely supplies a
  * foreground runtime and refreshes the visual cache from IDs-only signals.
  */
+export interface ProjectMethodContextShadowDeps {
+  readonly loadProject: (projectId: string) => Promise<LibraryProject | null>;
+  readonly database: Pick<AutomationJobsDatabase, 'list' | 'listItems' | 'readMethodCandidate'>;
+  /** Defaults to `readProjectContextEvents` (lazy). */
+  readonly readEvents?: (project: LibraryProject, lookId: string,
+    deps: { readonly database: ProjectMethodContextShadowDeps['database'] }) => Promise<ProjectContextEvent[]>;
+  /** Defaults to `recordContextNote` in localStorage (lazy). */
+  readonly recordNote?: (projectId: string, note: ContextNoteV1, now: number) => boolean;
+  readonly now?: () => number;
+}
+
+/**
+ * The project run's shadow context port: once per run, the project's decisions for the run's own Look (the job's
+ * `plan.recipeId`) become adjustments, and held photos' notes go to the capped notes store. Reads only; nothing it
+ * returns decides output, and a failure anywhere is a run with no notes.
+ */
+export function createProjectMethodContextShadow(deps: ProjectMethodContextShadowDeps) {
+  const now = deps.now ?? Date.now;
+  return async (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string }):
+  Promise<ProjectMethodContextShadow | null> => {
+    const project = await deps.loadProject(run.projectId);
+    if (!project) return null;
+    const [{ buildProjectContext }, { inferProjectAdjustments }, readEvents, recordNote] = await Promise.all([
+      import('@/lib/automation/project/context/projectContext'),
+      import('@/lib/automation/project/context/projectInference'),
+      deps.readEvents ?? import('@/ui/projects/project-methods-lazy/projectContextSources').then(m => m.readProjectContextEvents),
+      deps.recordNote ?? import('@/lib/automation/project/context/contextNotesStore').then(m => m.recordContextNote),
+    ]);
+    const events = await readEvents(project, run.lookId, { database: deps.database });
+    const adjustments = inferProjectAdjustments(buildProjectContext(events, now()));
+    return {
+      adjustments,
+      recordContextNote: (note) => {
+        if (note.jobId === run.jobId) recordNote(run.projectId, note, now());
+      },
+    };
+  };
+}
+
 export function AutomationJobCoordinatorProvider({ children }: { children: ReactNode }) {
   const [runner, setRunner] = useState<AutomationJobRunnerState>(() => ({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null }));
   const canvasActions = useCanvasActions();
@@ -816,6 +859,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
             { useWorkers: true },
           );
         },
+        contextShadow: createProjectMethodContextShadow({ loadProject: loadProjectStrict, database: automationJobsDatabase }),
       },
       // CR9 — the session grant gate. Every dependency is read LIVE at call
       // time rather than captured here, because this coordinator is built once

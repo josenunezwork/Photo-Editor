@@ -2,6 +2,7 @@ import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automatio
 import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodResult, type LocalMethodReviewDraft, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import type { PhotoContextInput } from '@/lib/automation/project/context/photoContext';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { methodJobJson } from './projectMethodPlan';
 import { measureProjectMethodTiming } from './projectMethodTiming';
@@ -33,11 +34,23 @@ export async function prepareProjectMethodItem(input: {
   readonly assertActive: () => void;
   readonly runOptions?: LocalMethodRunOptions;
   readonly reviewDraft?: boolean;
+  /**
+   * Shadow context (read-only): receives the plain values `buildPhotoContext` needs, beside the result, for a held
+   * photo. Never measured anew and never part of the result, so the result (and the worker message) is unchanged; a
+   * throwing callback is ignored.
+   */
+  readonly onPhotoContext?: (context: PhotoContextInput) => void;
 }): Promise<PreparedProjectMethodItem> {
   const { source, expected, definition, parameters, markSet, subjectEvidence, assertActive, runOptions } = input;
+  const report = (context: PhotoContextInput) => {
+    try { input.onPhotoContext?.(context); } catch { /* Shadow only: the result never depends on it. */ }
+  };
   assertActive();
   const witness = await measureProjectMethodTiming('prepare.source-witness', () => methodSampleWitness(expected.id, source));
-  if (!witness || methodJobJson(witness) !== methodJobJson(expected)) return { kind: 'skip', reason: COPY.staleSource };
+  if (!witness || methodJobJson(witness) !== methodJobJson(expected)) {
+    report({ nativeWidth: source.width, nativeHeight: source.height, holdReason: COPY.staleSource });
+    return { kind: 'skip', reason: COPY.staleSource };
+  }
   let markEvidence: LocalMethodSource['markEvidence'];
   if (markSet) {
     try {
@@ -66,5 +79,18 @@ export async function prepareProjectMethodItem(input: {
   if (markFailure) return { kind: 'mark-error', error: markFailure };
   const reason = result.receipt.capabilityVerdicts?.find(verdict => !verdict.pass)?.name
     ?? result.receipt.failedCapability?.name ?? COPY.failedChecks;
+  if (input.onPhotoContext) {
+    // The hold reason as the run's own row reports it (`failures[0]`, then the capability code), as the context reader does.
+    const { receipt } = result;
+    report({
+      nativeWidth: source.width, nativeHeight: source.height,
+      ...(receipt.enlargementLimit !== undefined ? { enlargementLimit: receipt.enlargementLimit } : {}),
+      ...(evidence?.route !== undefined ? { evidenceRoute: evidence.route } : {}),
+      ...(evidence?.refusalReason !== undefined ? { refusalReason: evidence.refusalReason } : {}),
+      ...(evidence?.confidence !== undefined ? { confidence: evidence.confidence } : {}),
+      ...(markSet ? { markEvidence: markEvidence !== undefined } : {}),
+      holdReason: receipt.failures[0] ?? receipt.failedCapability?.code ?? reason,
+    });
+  }
   return { kind: 'skip', reason, failureJson: methodJobJson(result.receipt) };
 }
