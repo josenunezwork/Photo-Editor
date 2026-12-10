@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2497ac3a590ffa563a8dccee45975ebfb382c524",
-  "editorRevision": "2497ac3a590ffa563a8dccee45975ebfb382c524",
+  "qualifiedBase": "ecc0c9ba59f3d18ee91771e8f6a299aa4f9e1779",
+  "editorRevision": "ecc0c9ba59f3d18ee91771e8f6a299aa4f9e1779",
   "files": [
     {
       "path": "index.html",
@@ -6901,8 +6901,8 @@
     },
     {
       "path": "src/lib/automation/project/context/contextTypes.ts",
-      "sha256": "64231cccdbddf5d20770c68de0a35ea51e53c9b5a60ee4bbc7ac7c6c426a5d5d",
-      "bytes": 7988
+      "sha256": "a09dcf53e97ba613a6910accf3335f1f08cdf5b1c4b2363c976b1ce4c3420b80",
+      "bytes": 7929
     },
     {
       "path": "src/lib/automation/project/context/contextWhyCopy.ts",
@@ -17875,6 +17875,11 @@
       "bytes": 3527
     },
     {
+      "path": "src/ui/projects/project-methods-lazy/projectContextSources.ts",
+      "sha256": "878a71f2f9742aa7680fd94a9da0fba44f5c762127582ecad44f4b32915c33c4",
+      "bytes": 8338
+    },
+    {
       "path": "src/ui/projects/project-methods-lazy/projectMethodAffectedScope.ts",
       "sha256": "13fad00b811247afbc90921f8c1415cee80f779d10293ef67f99327329cf2766",
       "bytes": 2171
@@ -17966,8 +17971,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodGroupDecisions.ts",
-      "sha256": "b81602108516413b6a7e9a52f441940e0ab5afb2cb806da17bbbeed14c51e3fb",
-      "bytes": 9290
+      "sha256": "0541961efd7b5a12eb83d22f1ee3f0fd4e720cc758281d8d26313f3da867b2d3",
+      "bytes": 14018
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodGuides.tsx",
