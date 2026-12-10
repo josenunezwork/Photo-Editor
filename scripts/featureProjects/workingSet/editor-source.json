@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f27a73517dfff349df88dc757683181f63ef8a7a",
-  "editorRevision": "f27a73517dfff349df88dc757683181f63ef8a7a",
+  "qualifiedBase": "7e0534db252b99ffac300ecc553bc54079c0f6cb",
+  "editorRevision": "7e0534db252b99ffac300ecc553bc54079c0f6cb",
   "files": [
     {
       "path": "index.html",
@@ -17406,8 +17406,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueCheckQueue.ts",
-      "sha256": "871f6fc1bf226054770d7336e0a6568157f0c193d2ff4984f151e13b128fbd08",
-      "bytes": 10952
+      "sha256": "120cb14fd6a6fd5dbb88781bee3c21559d5ffa7b3ad64523e34a5551baee2881",
+      "bytes": 11948
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookChips.ts",
@@ -17686,8 +17686,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodFixMenu.tsx",
-      "sha256": "05946caac00889ed7c8f5911b4ea54fc487a1505001fcc8b0383e4a3a5cb82cb",
-      "bytes": 12858
+      "sha256": "94c89c186e32dc14bb3e4477336bb0df9515400afda6cc329cedbd27bc44e8cb",
+      "bytes": 14792
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodFormRows.tsx",
@@ -18371,8 +18371,8 @@
     },
     {
       "path": "src/ui/projects/projectMethodFixes.ts",
-      "sha256": "166d2ab0d3682599b87ae67c89054ba3cc19aa828ada09b33eddadc7618332dd",
-      "bytes": 7121
+      "sha256": "f949f196de8325f86f8daa2d73a73aa1a7fd7162f7465eacbdeaa30cd550904d",
+      "bytes": 9401
     },
     {
       "path": "src/ui/projects/projectMethodReviewHolds.ts",
