@@ -556,7 +556,16 @@ export type StandardLayerEdgeReplay =
    * Scattered specks healed per cluster from their own collar; Keep reruns `componentLocalFill` on native pixels.
    * `declined` is the replay Keep uses when the native heal declines (the matte-edge replay on an edge matte).
    */
-  | Readonly<{ kind: 'component-local'; declined?: StandardLayerEdgeReplay } & ComponentLocalReplay>
+  | Readonly<{
+      kind: 'component-local';
+      declined?: StandardLayerEdgeReplay;
+      /**
+       * A mixed patch: working-ROI cells (non-zero) another candidate filled. Keep runs that candidate's replay
+       * (`declined`, with that candidate's `donorDetail`) there and heals the rest of the step natively.
+       */
+      donorRegion?: Uint8Array;
+      donorDetail?: DetailTransferMode;
+    } & ComponentLocalReplay>
   /**
    * A guided-patch winner (LaMa's shading plus surround grain): Keep reruns `guidedPatchFill` against the native
    * surround inside the native hole, and keeps the resampled patch when the native fill declines.

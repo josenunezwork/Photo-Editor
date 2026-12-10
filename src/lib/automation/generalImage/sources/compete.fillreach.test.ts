@@ -142,6 +142,61 @@ describe('component-local reach', () => {
     expect(localMae).toBeLessThan(flatMae);
   });
 
+  it('(2) the mixed patch carries the large crumb\'s edge replay to native Keep instead of an upscaled patch', async () => {
+    const specks: Speck[] = [[24, 20, 3], [60, 24, 4], [176, 18, 3], [30, 112, 3], [96, 128, 2], [186, 120, 4]];
+    const crumb: Speck = [118, 72, 40];
+    // Native is 2x with its own grain; the working frame is its 2x2 box average.
+    const native = plant(400, 280, [...specks, crumb].map(([x, y, r]) => [x * 2, y * 2, r * 2] as const));
+    const s = plant(200, 140, []);
+    for (let i = 0; i < s.alpha.length; i++) {
+      const x = (i % 200) * 2, y = Math.floor(i / 200) * 2;
+      const cells = [0, 1, 400, 401].map(d => y * 400 + x + d);
+      s.alpha[i] = cells.some(n => native.alpha[n]) ? 255 : 0;
+      for (let c = 0; c < 3; c++) s.baseRaster.data[i * 4 + c] = Math.round(cells.reduce((sum, n) => sum + native.baseRaster.data[n * 4 + c]!, 0) / 4);
+    }
+    const matte = { roi: s.roi, alpha: s.alpha, band: computeRing(s.alpha, s.width, s.height, 6), reliable: true, edge: 'open' as const };
+    const lama: ProposedLayerCandidate = { id: 'specks:lama', label: 'A', source: { inpaint: 'lama' }, detail: 'preserve-hf', sourceKind: 'inpaint:lama', rationale: 'LaMa.' };
+    const result = (await compete(s, {
+      matte, proposals: [lama],
+      runSource: ((source, crop, alpha) => ({ ...crop, data: blurFill({ ...s, alpha: Uint8Array.from(alpha) }) })) as typeof runSource,
+    }))!;
+    const donor = result.candidates.find(candidate => candidate.proposal.id === 'specks:lama')!;
+    const local = result.candidates.find(candidate => candidate.proposal.id === 'specks:component-local')!;
+    expect(donor.nativeReplay?.kind).toBe('edge');
+    const replay = local.nativeReplay;
+    if (replay?.kind !== 'component-local' || !replay.donorRegion) throw new Error(`mixed patch replay: ${replay?.kind}`);
+    expect(replay.declined).toBe(donor.nativeReplay);
+    const keep = (candidate: typeof local, replayed = true, nativeProtection?: () => Uint8Array | null) => applyRetainedMaskedPatch(native.baseRaster, {
+      sourceSize: s.baseRaster, roi: s.roi, patch: candidate.crop, mask: candidate.alpha, detail: candidate.proposal.detail, featherPx: 0, workingSource: s.baseRaster,
+      ...(replayed && candidate.nativeReplay ? { nativeReplay: candidate.nativeReplay } : {}),
+      ...(nativeProtection ? { nativeProtection } : {}),
+    });
+    const kept = keep(local), donorKept = keep(donor), resampled = keep(local, false);
+    let regionPx = 0, regionOffDonor = 0, regionOffResample = 0, strayPx = 0, healedPx = 0;
+    for (let i = 0; i < native.alpha.length; i++) {
+      const w = (Math.floor(i / 400) >> 1) * 200 + ((i % 400) >> 1);
+      const differs = (a: Uint8Array | Uint8ClampedArray, b: Uint8Array | Uint8ClampedArray) => [0, 1, 2, 3].some(c => a[i * 4 + c] !== b[i * 4 + c]);
+      if (replay.donorRegion[w]) {
+        regionPx++;
+        if (differs(kept.data, donorKept.data)) regionOffDonor++;
+        if (differs(kept.data, resampled.data)) regionOffResample++;
+      } else if (differs(kept.data, native.baseRaster.data)) {
+        if (local.alpha[w]) healedPx++; else strayPx++;
+      }
+    }
+    console.info(`[fillreach.mixedKeep] region px=${regionPx} off donor Keep=${regionOffDonor} differs from resampled=${regionOffResample}`
+      + ` healed speck px=${healedPx} stray=${strayPx}`);
+    // The crumb's region is the donor's own native Keep byte for byte, not the resampled working patch.
+    expect(regionOffDonor).toBe(0);
+    expect(regionOffResample).toBeGreaterThan(0);
+    expect(healedPx).toBeGreaterThan(0);
+    expect(strayPx).toBe(0);
+    // Protection that cannot answer for the step refuses both halves: neither the donor replay nor the heal writes.
+    expect(keep(local, true, () => null).data).toEqual(native.baseRaster.data);
+    // Protection over the whole step leaves every pixel as it was.
+    expect(keep(local, true, () => new Uint8Array(400 * 280).fill(255)).data).toEqual(native.baseRaster.data);
+  });
+
   it('(2) declines a partial heal when no other candidate passes', async () => {
     const s = plant(200, 140, [[24, 20, 3], [60, 24, 4], [118, 72, 40]]);
     // The only proposal is refused, so no other candidate can answer for the large crumb.

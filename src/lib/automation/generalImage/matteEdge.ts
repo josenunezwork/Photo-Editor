@@ -471,7 +471,8 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay): StandardL
   }
   if (replay.kind === 'component-local') {
     return { ...replay, excluded: { rect: { ...replay.excluded.rect }, mask: replay.excluded.mask.slice() },
-      ...(replay.declined ? { declined: copyStandardLayerEdgeReplay(replay.declined) } : {}) };
+      ...(replay.declined ? { declined: copyStandardLayerEdgeReplay(replay.declined) } : {}),
+      ...(replay.donorRegion ? { donorRegion: replay.donorRegion.slice() } : {}) };
   }
   return {
     ...replay,
