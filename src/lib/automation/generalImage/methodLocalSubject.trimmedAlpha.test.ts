@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
-import { deriveClassicalSubject, localMethodWorkingSource, sourceHasTransparentExterior } from './methodLocalSubject';
+import { deriveClassicalSubject, deriveLocalSubjectEvidence, localMethodWorkingSource, sourceHasTransparentExterior } from './methodLocalSubject';
 
 /** A rounded box at full alpha whose outline sits `left/top/right/bottom` px inside the frame; `outside` alpha elsewhere. */
 function trimmedProduct(width: number, height: number, radius: number,
@@ -85,5 +85,47 @@ describe('deriveClassicalSubject on a cut-out trimmed to its own outline', () =>
     const classical = deriveClassicalSubject(source);
     expect(classical.evidence.reason).not.toBeNull();
     expect(classical.evidence.alpha).toBeNull();
+  });
+});
+
+describe('trimmed cut-out review round 1', () => {
+  it('F1: survives the admitted-matte recheck of its own classical evidence', () => {
+    const source = trimmedProduct(120, 160, 30);
+    const initial = deriveClassicalSubject(source).evidence;
+    expect(initial).toMatchObject({ reason: null, trimmedCutout: true });
+    const rechecked = deriveLocalSubjectEvidence(source, initial);
+    expect(rechecked).toMatchObject({ reason: null, route: 'source-alpha', trimmedCutout: true });
+    expect(rechecked.alpha?.every((value, i) => value === source.rgba[i * 4 + 3])).toBe(true);
+  });
+
+  it('F1: the recheck still refuses a source-alpha matte the camera cut on one edge', () => {
+    const source = trimmedProduct(400, 600, 30, { left: 60, right: 60, top: 60 });
+    const alpha = Uint8Array.from({ length: 400 * 600 }, (_, i) => source.rgba[i * 4 + 3]!);
+    const rechecked = deriveLocalSubjectEvidence(source, { alpha, confidence: 1, reason: null, route: 'source-alpha', borderContact: 0 });
+    expect(rechecked.reason).toBe('cropped-at-source-frame');
+    expect(rechecked.trimmedCutout).toBeUndefined();
+  });
+
+  it('F2: a full-bleed opaque photo with a transparent corner notch is not a whole product', () => {
+    const w = 200, h = 200, rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 0; y < 40; y += 1) for (let x = 0; x < 40; x += 1) rgba[(y * w + x) * 4 + 3] = 0;
+    const evidence = deriveClassicalSubject({ width: w, height: h, rgba }).evidence;
+    expect(evidence.reason).not.toBeNull();
+    expect(evidence.trimmedCutout).toBeUndefined();
+  });
+
+  it('F2: a full-bleed opaque photo with an interior transparent hole is not a whole product', () => {
+    const w = 200, h = 200, rgba = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 80; y < 120; y += 1) for (let x = 80; x < 120; x += 1) rgba[(y * w + x) * 4 + 3] = 0;
+    const evidence = deriveClassicalSubject({ width: w, height: h, rgba }).evidence;
+    expect(evidence.reason).not.toBeNull();
+    expect(evidence.trimmedCutout).toBeUndefined();
+  });
+
+  it('F2: a flat-bottomed cut-out with two clear top corners is still a trimmed cut-out', () => {
+    const source = trimmedProduct(400, 600, 80);
+    for (let i = 300 * 400; i < 600 * 400; i += 1) source.rgba[i * 4 + 3] = 255;
+    expect(sourceHasTransparentExterior(source.rgba)).toBe(true);
+    expect(deriveClassicalSubject(source).evidence).toMatchObject({ reason: null, route: 'source-alpha', trimmedCutout: true });
   });
 });

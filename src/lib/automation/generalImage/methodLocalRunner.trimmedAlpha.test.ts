@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runLocalMethod, type LocalMethodSource } from './methodLocalRunner';
 import { localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { resolveMethodSubject } from './methodLocalSam';
 
 async function whiteMethod(edgeClipped?: 'anchor-flush') {
   const catalog = await localMethodCatalog();
@@ -55,5 +56,18 @@ describe('runLocalMethod on a cut-out trimmed to its own outline', () => {
   it('still refuses a cut-out the camera cut on one edge', async () => {
     const result = await runLocalMethod(await whiteMethod(), cutout(120, 160, 12, { left: 20, right: 20, top: 20 }));
     expect(result.receipt.failures).toEqual(['cropped-at-source-frame']);
+  });
+});
+
+describe('runLocalMethod on a trimmed cut-out through the project path (review round 1, F1)', () => {
+  it('frames it when the subject evidence comes from resolveMethodSubject', async () => {
+    const method = await whiteMethod();
+    const source = cutout(120, 160, 30);
+    const { evidence } = await resolveMethodSubject(method.artifact as never, source);
+    expect(evidence.refusalReason).toBeUndefined();
+    const result = await runLocalMethod(method, { ...source, evidence });
+    if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join(', '));
+    expect(result.receipt.subject).toMatchObject({ route: 'source-alpha', reason: null, trimmedCutout: true });
+    expect(result.candidate.transform.placedBox).toMatchObject({ top: expect.closeTo(12, 6), bottom: 108, left: expect.closeTo(24, 6), right: 96 });
   });
 });

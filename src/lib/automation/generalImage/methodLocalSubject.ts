@@ -161,6 +161,15 @@ export function sourceHasTransparentExterior(rgba: Uint8Array): boolean {
   return false;
 }
 
+/** A trimmed cut-out leaves at least this many of the four frame corners genuinely transparent. */
+export const TRIMMED_CUTOUT_MIN_CLEAR_CORNERS = 2;
+
+/** How many of the source's four corner pixels are genuinely transparent. */
+function sourceClearCorners(source: { width: number; height: number; rgba: Uint8Array }): number {
+  const { width: w, height: h, rgba } = source;
+  return [0, w - 1, (h - 1) * w, h * w - 1].filter(i => rgba[i * 4 + 3]! <= SOURCE_CUTOUT_TRANSPARENT_ALPHA).length;
+}
+
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
@@ -219,7 +228,10 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
   const cutout = hasAlpha && sourceHasTransparentExterior(source.rgba);
   // A real cut-out whose matte reaches all four frame edges was trimmed to its own outline by the vendor: there the
   // frame edge is the trim, not where the camera cut the product. One or two edges still read as a camera cut.
-  const edges = cutout ? measureSourceEdgeContacts(alpha, { width, height }) : null;
+  // The trim also leaves clear frame corners where the outline turns away from the edges: at least two of the four.
+  // A full-bleed photo with a clear notch or an interior hole touches every edge but keeps fewer clear corners.
+  const edges = cutout && sourceClearCorners(source) >= TRIMMED_CUTOUT_MIN_CLEAR_CORNERS
+    ? measureSourceEdgeContacts(alpha, { width, height }) : null;
   const trimmedCutout = !!edges && edges.top > 0 && edges.bottom > 0 && edges.left > 0 && edges.right > 0;
   // A real cut-out's own matte may fill most of a tight frame; the coverage ceiling catches flood fills on opaque photos.
   if (cutout && (trimmedCutout || sanity.coverage > MASK_COVERAGE_MAX)) {
@@ -268,6 +280,15 @@ export function deriveLocalSubjectEvidence(source: { width: number; height: numb
     return deriveClassicalSubject(source, anchorClipped, clearedMark, undefined, undefined, setAsideCornerMarks).evidence;
   }
   if (admitted.alpha.length !== source.width * source.height || !Number.isFinite(admitted.confidence) || admitted.confidence < 0.95) return { alpha: null, confidence: 0, reason: 'matte-confidence-unavailable', route: admitted.route, borderContact: 1 };
+  // A source-alpha matte on a real cut-out is the source's own alpha: the classical cut-out judgement (coverage, trim)
+  // applies, not the generic admission. Its refusal stands; admitted, the supplied matte is kept within the classical one.
+  if (admitted.route === 'source-alpha' && sourceHasTransparentExterior(source.rgba)) {
+    const classical = deriveClassicalSubject(source, anchorClipped, clearedMark, undefined, undefined, setAsideCornerMarks).evidence;
+    if (classical.reason || !classical.alpha) return { ...classical, alpha: null };
+    const kept = admitted.alpha.slice();
+    for (let i = 0; i < kept.length; i += 1) kept[i] = Math.min(kept[i]!, classical.alpha[i]!);
+    return { ...classical, alpha: kept, confidence: admitted.confidence };
+  }
   if (admitted.route === CAPABILITY_SUBJECT_ROUTE) {
     const working = localMethodWorkingSource(source);
     const { width, height } = working;
