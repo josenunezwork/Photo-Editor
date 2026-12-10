@@ -28,7 +28,7 @@ export const ASK_AREA_COPY = Object.freeze({
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
   /** With an area already there, Brush refines it in place. */
   brushRefineHint: `Drag to add · ${takeAwayKeyLabel()}-drag to take away · Esc when done`,
-  firstRunHint: 'Click or brush the photo to change just that part.',
+  firstRunHint: 'Choose Point or Brush to change just one part of the photo.',
   clearedBySize: 'The marked area was cleared because the photo changed size.',
   composerQuestion: 'What would you like to change in this area?',
   pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
@@ -40,6 +40,8 @@ export const ASK_AREA_COPY = Object.freeze({
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
   keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc cancels',
+  /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
+  keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
 });

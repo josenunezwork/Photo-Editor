@@ -142,6 +142,16 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     expect(runPointObjectWorker).not.toHaveBeenCalled();
   });
 
+  it('runs the quick pick beside the selector until the selector has answered once, then skips it', async () => {
+    const object = objectMask();
+    selectAskObject.mockResolvedValue({ ok: true, mask: object });
+    const onQuickPick = vi.fn();
+    await expect(pick({ onQuickPick })).resolves.toBe(object);
+    expect(runPointObjectWorker).toHaveBeenCalledOnce();
+    await expect(pick({ onQuickPick })).resolves.toBe(object);
+    expect(runPointObjectWorker).toHaveBeenCalledOnce();
+  });
+
   it('entering Point or Brush prefetches and warms; a click on the photo marks the selector’s object, not the quick pick beside it', async () => {
     const object = objectMask();
     selectAskObject.mockResolvedValue({ ok: true, mask: object });
@@ -205,7 +215,7 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
       await waitFor(() => expect(prepare).toHaveBeenCalled());
       const surface = document.querySelector<HTMLElement>('[data-ask-area-surface]')!;
       act(() => surface.focus());
-      expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.keyboardMark);
+      expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.keyboardPoint);
       fireEvent.keyDown(surface, { key: 'ArrowRight' }); // the centred third: 67,50 67×50
       fireEvent.keyDown(surface, { key: 'Enter' });
     };

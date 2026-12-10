@@ -34,7 +34,9 @@ that the plan's "largest valid candidate" rule picked a part on most clicks.
 
 ## What the browser contacts, and what leaves the device
 
-- On the first Point or Brush object mark only (never at boot, never in the PWA precache), the browser requests
+- Only once the person hovers, focuses or arms Point or Brush, or makes the first Point or Brush object mark (never
+  at boot, never in the PWA precache, never just because Ask has a photo open, and never while the browser asks to
+  save data), the browser requests
   the three fixed file URLs from `https://huggingface.co` and follows each redirect to `https://us.aws.cdn.hf.co`.
   The requests carry no photo data, no prompt, no user identifier and no cookies (`credentials: 'omit'`, no
   referrer); they are the same three URLs for every person.

@@ -123,14 +123,18 @@ function withDeclined(signal: AbortSignal): { signal: AbortSignal; release: () =
 
 let prefetching: Promise<boolean> | null = null;
 
+/** Set once the selector has returned a mask this session; from then on a click skips the quick pick beside it. */
+let selectorAnswered = false;
+
 /**
- * Starts the selector's chunk and model on their way before the first mark (Point or Brush armed or hovered, or idle
- * time once Ask has a photo), so a click usually finds the selector warm. Once per session; a failed attempt (offline,
- * say) may be tried again later, a cancelled one never is. Download progress shows through askAreaSelectorDownload.ts
- * like a mark's. Resolves true when the model is ready on this device. Never throws.
+ * Starts the selector's chunk and model on their way before the first mark (Point or Brush hovered, focused or armed),
+ * so a click usually finds the selector warm; never while the browser asks to save data. Once per session; a failed
+ * attempt (offline, say) may be tried again later, a cancelled one never is. Download progress shows through
+ * askAreaSelectorDownload.ts like a mark's. Resolves true when the model is ready on this device. Never throws.
  */
 export function prefetchAskAreaSelector(): Promise<boolean> {
   if (!askAreaSelectorEnvironment() || declined.signal.aborted) return Promise.resolve(false);
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true) return Promise.resolve(false);
   return prefetching ??= (async () => {
     const token = {};
     try {
@@ -169,7 +173,7 @@ export function warmAskAreaQuickPick(): void {
 }
 
 /** Test seam: forgets a prefetch and a Cancel, so the next mark or prefetch starts again. */
-export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; declined = new AbortController(); }
+export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; declined = new AbortController(); selectorAnswered = false; }
 
 /** The on-device selector's mask, or null for "use the quick pick". Never throws. */
 async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>): Promise<Float32Array | null> {
@@ -214,16 +218,21 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
   }
   let quick: Promise<{ mask: Float32Array | null; fellBack: boolean } | null | undefined> | null = null;
   if (options.selector && selectorAvailable(options)) {
-    // The quick pick runs beside the selector only for a caller that shows it, and only from a reader (pixels handed
-    // over as an array move to the worker and could not be read again).
-    if (options.onQuickPick && typeof options.sample === 'function' && canPickInWorker(options)) {
+    // The quick pick runs beside the selector only for a caller that shows it, only from a reader (pixels handed over as
+    // an array move to the worker and could not be read again), and only until the selector has answered once: a warm
+    // selector beats it, and a pick nobody uses would hold the worker Brush shares. Cancelling it instead would drop
+    // the worker and leave the next quick pick cold.
+    if (!selectorAnswered && options.onQuickPick && typeof options.sample === 'function' && canPickInWorker(options)) {
       const onQuickPick = options.onQuickPick;
       quick = pickInWorker(options);
       void quick.then((picked) => { if (picked?.mask && !picked.fellBack && !signal.aborted) onQuickPick(picked.mask); });
     }
     const selected = await selectWithModel(options, options.selector);
     if (signal.aborted) return null;
-    if (selected) return selected;
+    if (selected) {
+      selectorAnswered = true;
+      return selected;
+    }
   }
   if (canPickInWorker(options)) {
     const picked = await (quick ?? pickInWorker(options));

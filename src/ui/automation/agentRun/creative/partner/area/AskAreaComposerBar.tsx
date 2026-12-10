@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Brush, MousePointerClick, X } from 'lucide-react';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -102,24 +101,9 @@ export function AskAreaComposerBar({
   const area = useActiveAskArea(openDocument);
   const rawDownload = useAskAreaSelectorDownload();
   const surfaceFocused = useAskAreaSurfaceFocused();
-  const hasPhoto = openDocument !== null;
-  // Ask is open with a photo: the object finder loads in idle time on a machine that can run it, unless the person
-  // asked the browser to save data.
-  useEffect(() => {
-    if (!hasPhoto) return undefined;
-    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-    if (saveData) return undefined;
-    const idle = globalThis.requestIdleCallback;
-    if (typeof idle !== 'function') {
-      const timer = setTimeout(warmSelector, 1500);
-      return () => clearTimeout(timer);
-    }
-    const handle = idle(warmSelector, { timeout: 4000 });
-    return () => globalThis.cancelIdleCallback?.(handle);
-  }, [hasPhoto]);
   if (!openDocument) return null;
 
-  // An idle-time download stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
+  // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
   const download = rawDownload && (area.toolMode !== 'idle' || area.finding) ? rawDownload : null;
   const percent = download ? Math.floor((100 * download.loaded) / Math.max(1, download.total)) : 0;
   const toolHint = download
@@ -129,7 +113,7 @@ export function AskAreaComposerBar({
     : area.pendingRequest !== null && area.toolMode !== 'idle'
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
       : area.toolMode !== 'idle' && surfaceFocused
-        ? ASK_AREA_COPY.keyboardMark
+        ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark)
         : area.toolMode === 'point'
           ? ASK_AREA_COPY.pointHint
           : area.toolMode === 'brush'

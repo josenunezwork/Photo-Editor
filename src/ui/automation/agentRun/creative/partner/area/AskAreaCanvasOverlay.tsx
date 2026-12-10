@@ -890,7 +890,7 @@ export function AskAreaCanvasOverlay({
         // Keyboard marking: the surface takes focus, arrows place a box, Shift+arrows size it, Enter marks it.
         tabIndex={interactive ? 0 : undefined}
         role={interactive ? 'application' : undefined}
-        aria-label={interactive ? ASK_AREA_COPY.keyboardMark : undefined}
+        aria-label={interactive ? (area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark) : undefined}
         className={`absolute ${interactive ? 'pointer-events-auto cursor-crosshair touch-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--ask)] focus-visible:ring-offset-0' : 'pointer-events-none'}`}
         style={frame}
         onKeyDown={handleKeyDown}
@@ -964,7 +964,7 @@ export function AskAreaCanvasOverlay({
         ) : null}
         {interactive ? (
           <p aria-hidden="true" className="pointer-events-none absolute left-2 top-2 hidden rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary shadow-md [[data-ask-area-surface]:focus-visible_&]:block">
-            {ASK_AREA_COPY.keyboardMark}
+            {area.toolMode === 'point' ? ASK_AREA_COPY.keyboardPoint : ASK_AREA_COPY.keyboardMark}
           </p>
         ) : null}
         {findingAt ? (
