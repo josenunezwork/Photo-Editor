@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "f5367b8992d8656da083e33accf2d37c7fc4fa6b",
-  "editorRevision": "f5367b8992d8656da083e33accf2d37c7fc4fa6b",
+  "qualifiedBase": "2851a2fe79884d1b1c52a0419fa42cdac8720df3",
+  "editorRevision": "2851a2fe79884d1b1c52a0419fa42cdac8720df3",
   "files": [
     {
       "path": "index.html",
@@ -2566,8 +2566,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "c05852167f307c0f95d32306ce9bc2e01eced99eef8c6a0ae1c19614bf75e6fe",
-      "bytes": 47283
+      "sha256": "e5e7b7cc846be9ee667cff4673ed8e971d5598fd3873b250ff5c9acd29e4c972",
+      "bytes": 50208
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -9773,6 +9773,11 @@
       "path": "src/lib/platform/retryableLazy.ts",
       "sha256": "039e254f1ea0c0fd4c4d843af3e2063f2664c9e45e3599be7c1828b4838a27a7",
       "bytes": 3191
+    },
+    {
+      "path": "src/lib/platform/runFinishNotice.ts",
+      "sha256": "3caba237de861a14765792f6c4b82afa9733ab72c99e0a13cdc9caf5ebab4798",
+      "bytes": 7528
     },
     {
       "path": "src/lib/platform/runWakeLock.ts",
@@ -17766,8 +17771,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodRunningView.tsx",
-      "sha256": "d937f314d3fe3a00262a691608aa4d8d3ae590c86975f41506ecf9e90a2b0eee",
-      "bytes": 6995
+      "sha256": "dc85a5304ec7ffa1a2574b82af9311af0177bae9fb6300facd54be98c8a68ace",
+      "bytes": 8738
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodSampleInspector.tsx",
@@ -18041,8 +18046,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodRunningCopy.ts",
-      "sha256": "b173b687294f8fe2059752e52112f22bed796ef97b69d4cb504a4ed0928e9e5f",
-      "bytes": 1062
+      "sha256": "55b62f6b2b65db0e61e78806727a47a8ee7f947467a279cf626707c7ab2522b5",
+      "bytes": 1259
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts",
