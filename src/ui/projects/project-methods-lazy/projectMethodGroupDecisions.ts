@@ -26,9 +26,28 @@ interface DecisionRecord extends GroupDecisionRow {
   readonly jobId: string;
   readonly kind: GroupDecisionKind;
   readonly decidedAt: number;
+  /**
+   * The snapshot's reason (Review's group key). Optional and additive: records written before it existed have none,
+   * and an existing record is never rewritten to gain one.
+   */
+  readonly reason?: string;
 }
 
-export type GroupDecisionRecord = Omit<DecisionRecord, 'jobId'>;
+export type GroupDecisionRecord = Omit<DecisionRecord, 'jobId' | 'reason'>;
+
+/** One stored decision across every run of the project; `reason` is `'unknown'` for records saved without one. */
+export interface GroupDecisionHistoryRecord extends GroupDecisionRecord {
+  readonly jobId: string;
+  readonly reason: string;
+}
+export type GroupDecisionHistoryRead = { readonly ok: true; readonly records: readonly GroupDecisionHistoryRecord[] }
+  | { readonly ok: false };
+
+/** The newest decisions kept by `loadProjectHistory`. */
+export const MAX_GROUP_DECISION_HISTORY = 200;
+const MAX_REASON_LENGTH = 512;
+const storableReason = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_REASON_LENGTH;
 export type GroupDecisionRead = { readonly ok: true; readonly records: ReadonlyMap<string, GroupDecisionRecord> }
   | { readonly ok: false };
 type WriteResult = { readonly ok: true } | { readonly ok: false; readonly reason: 'stale' | 'storage' };
@@ -73,9 +92,11 @@ function decodeRecords(raw: string | null): DecisionEnvelope {
       || typeof row.decidedAt !== 'number' || !Number.isSafeInteger(row.decidedAt) || row.decidedAt < 0 || row.decidedAt > envelope.lastDecidedAt) {
       throw new Error('Invalid decision record');
     }
-    const record = {
+    // An invalid reason reads as absent rather than failing the envelope: it is context, not a decision.
+    const record: DecisionRecord = {
       jobId: row.jobId, ordinal: row.ordinal, documentRefId: row.documentRefId,
       kind: row.kind, recordedHead: head, decidedAt: row.decidedAt,
+      ...(storableReason(row.reason) ? { reason: row.reason } : {}),
     };
     const key = recordKey(record);
     if (records.has(key)) throw new Error('Duplicate decision record');
@@ -107,6 +128,22 @@ export function createProjectMethodGroupDecisions(
     }
   }
 
+  /** Every run's decisions, newest first, capped; `load`, `update` and the storage key are unchanged by it. */
+  function loadProjectHistory(): GroupDecisionHistoryRead {
+    try {
+      const records = [...decodeRecords(storage().getItem(key)).records.values()]
+        .map(({ jobId, kind, ordinal, documentRefId, recordedHead, decidedAt, reason }): GroupDecisionHistoryRecord => ({
+          jobId, kind, ordinal, documentRefId, recordedHead, decidedAt, reason: reason ?? 'unknown',
+        }))
+        .sort((a, b) => b.decidedAt - a.decidedAt || (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0)
+          || a.ordinal - b.ordinal || (a.documentRefId < b.documentRefId ? -1 : a.documentRefId > b.documentRefId ? 1 : 0))
+        .slice(0, MAX_GROUP_DECISION_HISTORY);
+      return { ok: true, records };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   function update(change: (envelope: DecisionEnvelope) => WriteResult): WriteResult {
     try {
       const local = storage();
@@ -126,6 +163,7 @@ export function createProjectMethodGroupDecisions(
 
   return {
     load,
+    loadProjectHistory,
     snapshot(jobId: string): GroupDecisionRead {
       const cached = cache.get(jobId);
       if (cached) return cached;
@@ -150,7 +188,10 @@ export function createProjectMethodGroupDecisions(
             || previous && sameProjectMethodSourceHead(previous.recordedHead, recordedHead)) {
             return { ok: false, reason: 'stale' };
           }
-          records.set(key, { ordinal, documentRefId, recordedHead, jobId: snapshot.jobId, kind: snapshot.kind, decidedAt });
+          records.set(key, {
+            ordinal, documentRefId, recordedHead, jobId: snapshot.jobId, kind: snapshot.kind, decidedAt,
+            ...(storableReason(snapshot.reason) ? { reason: snapshot.reason } : {}),
+          });
         }
         envelope.lastDecidedAt = decidedAt;
         return { ok: true };

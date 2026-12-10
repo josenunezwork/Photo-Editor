@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  MAX_GROUP_DECISION_HISTORY, captureGroupDecision, createProjectMethodGroupDecisions,
+} from './projectMethodGroupDecisions';
+
+const project = { id: 'history-project', createdAt: 70 };
+const key = `gimpshop.projectMethodGroupDecisions:${JSON.stringify([project.id, project.createdAt])}`;
+const head = (id: string) => ({ headTileDocumentId: id, revisionAtAdd: 1, versionCount: 0 });
+const row = (ordinal: number, documentRefId: string) => ({ ordinal, documentRefId, recordedHead: head(documentRefId) });
+/** Exactly the entry shape main's `setGroupDecision` wrote before the reason field existed. */
+const mainEntry = (jobId: string, ordinal: number, documentRefId: string, kind: 'original' | 'omit', decidedAt: number) =>
+  ({ ordinal, documentRefId, recordedHead: head(documentRefId), jobId, kind, decidedAt });
+const saveEnvelope = (entries: readonly object[], lastDecidedAt: number) =>
+  localStorage.setItem(key, JSON.stringify({ version: 1, lastDecidedAt, entries }));
+const storedEntries = () => (JSON.parse(localStorage.getItem(key)!) as { entries: Record<string, unknown>[] }).entries;
+const history = () => {
+  const read = createProjectMethodGroupDecisions(project).loadProjectHistory();
+  if (!read.ok) throw new Error('Unreadable fixture history');
+  return read.records;
+};
+
+afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
+
+describe('group decision hold reasons and project history', () => {
+  it('stores the snapshot reason on a new decision and reads it back from history', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const store = createProjectMethodGroupDecisions(project);
+    expect(store.setGroupDecision(captureGroupDecision('job-1', 'logo-overlap', 'original', [row(0, 'a'), row(1, 'b')])))
+      .toEqual({ ok: true });
+    expect(storedEntries().map(entry => entry.reason)).toEqual(['logo-overlap', 'logo-overlap']);
+    expect(history().map(({ jobId, ordinal, reason, kind }) => [jobId, ordinal, reason, kind]))
+      .toEqual([['job-1', 0, 'logo-overlap', 'original'], ['job-1', 1, 'logo-overlap', 'original']]);
+  });
+
+  it('reads a record written by main without a reason as unknown and never rewrites it to gain one', () => {
+    saveEnvelope([mainEntry('old-job', 0, 'a', 'omit', 10)], 10);
+    expect(history()).toEqual([{ jobId: 'old-job', ordinal: 0, documentRefId: 'a', recordedHead: head('a'), kind: 'omit',
+      decidedAt: 10, reason: 'unknown' }]);
+    vi.spyOn(Date, 'now').mockReturnValue(500);
+    expect(createProjectMethodGroupDecisions(project).setGroupDecision(captureGroupDecision('new-job', 'margin-text', 'omit',
+      [row(0, 'b')]))).toEqual({ ok: true });
+    const [old, fresh] = storedEntries();
+    expect(old).toEqual(mainEntry('old-job', 0, 'a', 'omit', 10));
+    expect('reason' in old!).toBe(false);
+    expect(fresh!.reason).toBe('margin-text');
+  });
+
+  it('spans every job, newest first, and keeps only the newest 200', () => {
+    const entries = Array.from({ length: 250 }, (_, index) =>
+      mainEntry(index % 2 ? 'job-b' : 'job-a', index, `doc-${index}`, 'omit', index + 1));
+    saveEnvelope(entries, 250);
+    const records = history();
+    expect(records).toHaveLength(MAX_GROUP_DECISION_HISTORY);
+    expect(records[0]!.decidedAt).toBe(250);
+    expect(records.at(-1)!.decidedAt).toBe(51);
+    expect(new Set(records.map(record => record.jobId))).toEqual(new Set(['job-a', 'job-b']));
+    expect(records.every((record, index) => index === 0 || records[index - 1]!.decidedAt >= record.decidedAt)).toBe(true);
+  });
+
+  it('keeps load(jobId) output exactly as main returned it, with or without the new field', () => {
+    saveEnvelope([
+      mainEntry('job', 0, 'a', 'omit', 1),
+      { ...mainEntry('job', 1, 'b', 'original', 2), reason: 'overlay-text' },
+      { ...mainEntry('other', 0, 'c', 'omit', 3), reason: 'margin-text' },
+    ], 3);
+    const read = createProjectMethodGroupDecisions(project).load('job');
+    expect(read).toEqual({ ok: true, records: new Map([
+      [JSON.stringify([0, 'a']), { kind: 'omit', ordinal: 0, documentRefId: 'a', recordedHead: head('a'), decidedAt: 1 }],
+      [JSON.stringify([1, 'b']), { kind: 'original', ordinal: 1, documentRefId: 'b', recordedHead: head('b'), decidedAt: 2 }],
+    ]) });
+    expect(read.ok && [...read.records.values()].some(record => 'reason' in record)).toBe(false);
+  });
+
+  it.each([['a number', 42], ['empty', ''], ['too long', 'x'.repeat(513)], ['null', null]])(
+    'reads an invalid stored reason (%s) as absent without failing the envelope', (_label, reason) => {
+    saveEnvelope([{ ...mainEntry('job', 0, 'a', 'omit', 1), reason }], 1);
+    expect(history().map(record => record.reason)).toEqual(['unknown']);
+    expect(createProjectMethodGroupDecisions(project).load('job').ok).toBe(true);
+  });
+
+  it('still fails closed on a malformed envelope', () => {
+    localStorage.setItem(key, '{');
+    expect(createProjectMethodGroupDecisions(project).loadProjectHistory()).toEqual({ ok: false });
+  });
+});
