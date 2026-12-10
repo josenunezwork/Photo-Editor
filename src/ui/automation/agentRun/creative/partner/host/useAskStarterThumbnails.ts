@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { askStarterAvailableInArea } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
+import { askStarterAvailableInArea, withAskStarterPlainUrl } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { ASK_MORE_MOODS, ASK_STARTERS, ASK_SUBJECT_STARTERS, type AskStarter } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskStarterSubjectStatus, AskStarterThumbnailsView } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askStarterModelKey } from '@/ui/canvas/agent/partner/askStarterThumbnails';
@@ -29,6 +29,17 @@ interface CachedStarterThumbnails {
 }
 
 const SAME_DOCUMENT_EDIT_DEBOUNCE_MS = 60;
+/** A photo whose starters have not reported yet: the grid holds unlabelled tiles instead of guessing an order. */
+const PENDING_VIEW: AskStarterThumbnailsView = Object.freeze({ plainUrl: null, looks: Object.freeze({}) });
+
+function starterView(entry: Readonly<Pick<CachedStarterThumbnails, 'plainUrl' | 'looks' | 'ranked' | 'subjectStatus'>>): AskStarterThumbnailsView {
+  return {
+    plainUrl: entry.plainUrl,
+    looks: withAskStarterPlainUrl({ ...entry.looks }, entry.plainUrl),
+    ranked: entry.ranked,
+    subjectStatus: entry.subjectStatus,
+  };
+}
 
 export function useAskStarterThumbnails({
   active,
@@ -109,15 +120,7 @@ export function useAskStarterThumbnails({
         ) {
           return previous;
         }
-        return {
-          documentId,
-          view: {
-            plainUrl: cached.plainUrl,
-            looks: { ...cached.looks },
-            ranked: cached.ranked,
-            subjectStatus: cached.subjectStatus,
-          },
-        };
+        return { documentId, view: starterView(cached) };
       });
     }
 
@@ -142,14 +145,18 @@ export function useAskStarterThumbnails({
       const resolvedKey = session.peekStarterThumbnailKey?.() ?? liveKey;
       let entry = cacheRef.current;
       if (!entry || entry.contentKey !== resolvedKey || entry.documentId !== documentId) {
+        // After an edit to the same photo, its previous thumbnail stands in until the new one is sampled.
+        const previousPlain = entry?.documentId === documentId ? entry.plainUrl : null;
         entry = {
           contentKey: resolvedKey,
           documentId,
           enhanceSignature,
-          plainUrl: null,
+          plainUrl: previousPlain,
           looks: {},
         };
         cacheRef.current = entry;
+        const fresh = entry;
+        setRendered({ documentId, view: starterView(fresh) });
       } else {
         entry.enhanceSignature = enhanceSignature;
       }
@@ -158,15 +165,7 @@ export function useAskStarterThumbnails({
       const flush = () => {
         flushQueued = false;
         if (abort.signal.aborted || cacheRef.current !== entry) return;
-        setRendered({
-          documentId,
-          view: {
-            plainUrl: entry.plainUrl,
-            looks: { ...entry.looks },
-            ranked: entry.ranked,
-            subjectStatus: entry.subjectStatus,
-          },
-        });
+        setRendered({ documentId, view: starterView(entry) });
       };
       const scheduleFlush = () => {
         if (flushQueued) return;
@@ -240,6 +239,7 @@ export function useAskStarterThumbnails({
     setMoreMoodsOpen(open);
   }, []);
 
-  const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : null;
+  const rendering = active && startersVisible && documentId !== null && Boolean(session?.renderStarterThumbnails);
+  const starterThumbnails = rendered && rendered.documentId === documentId ? rendered.view : rendering ? PENDING_VIEW : null;
   return { starterThumbnails, onMoreMoodsOpenChange };
 }
