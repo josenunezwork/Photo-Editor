@@ -112,17 +112,17 @@ describe('CatalogueCheckStrip: one press for every photo held for the same reaso
     expect(shown()).toBe('p0');
   });
 
-  it('all or nothing: a ledger write that fails part way takes back the ones before it and writes no decision', async () => {
+  it('all or nothing: the one ledger write for the group fails, so no record and no decision is written', async () => {
     await setup(MIXED, [], 'p0');
     await waitFor(() => expect(shown()).toBe('p0'));
     const setItem = window.localStorage.setItem.bind(window.localStorage);
     let ledgerWrites = 0;
     vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
-      if (key.startsWith('gimpshop.projectMethodFixes.v1:') && ++ledgerWrites === 3) throw new Error('full');
+      if (key.startsWith('gimpshop.projectMethodFixes.v1:') && ++ledgerWrites === 1) throw new Error('full');
       setItem(key, value);
     });
     press('O', { shiftKey: true });
-    expect(ledgerWrites).toBeGreaterThanOrEqual(3);
+    expect(ledgerWrites).toBe(1);
     expect(fixes()).toEqual([]);
     expect(decisions()).toEqual([]);
     expect(screen.getByRole('alert').textContent).toBe(COPY.notSaved);
