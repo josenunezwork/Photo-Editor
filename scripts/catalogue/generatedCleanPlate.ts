@@ -21,9 +21,14 @@ import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
+import { seeThroughInk } from './throughInkPrint';
 
 const CLEAN_PLATE_BRIEF = { taskClass: 'remove-mark', target: 'marking', surface: 'untinted factory finish' } as const;
 const CLEAN_PLATE_REFERENCE_PARTS = 'the hardware, matching Image 3';
+/** Asked of every plate under see-through ink (docs/adr/draft-bannerprint.md): the product's print beneath is kept. */
+export const CLEAN_PLATE_PRINT_PRESERVE = 'the product\'s own printed labels, numbers and plates that show through the marking';
+/** The same ask beside a same-photo reference, where the full wording would overrun the prompt's length limit. */
+export const CLEAN_PLATE_PRINT_PRESERVE_SHORT = 'the product\'s own print beneath the marking';
 const DONOR_MIN_EDGE = 64;
 const DONOR_MIN_ASPECT = 0.45;
 const DONOR_GRADIENT_THRESHOLD = 14;
@@ -385,7 +390,7 @@ export interface CleanPlatePlan {
  * past one megapixel would price as a 2K image, and a crop of more than half the photo's area (a 512 px window on a small
  * photo) would send most of the photo where the owner approved a crop, so both keep the envelope, as does a mark an object touches or a shadow lying apart (the engine's own rule for this mask).
  */
-function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect): { plan: CleanPlatePlan } | { reason: CleanPlateEnvelopeReason } {
+function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect, preserve: string | undefined): { plan: CleanPlatePlan } | { reason: CleanPlateEnvelopeReason } {
   const identity = createGeminiFrameMapping(roi.width, roi.height, roi.width, roi.height);
   const window = identity && planGeminiHardMaskWindow({ sourceWidth: source.width, sourceHeight: source.height, ...roi, mapping: identity }, source.data);
   if (!window) return { reason: 'no-hard-mask-window' as const };
@@ -402,7 +407,7 @@ function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect):
     : plane.detachedShadow ? 'detached-shadow' as const : null;
   if (refused) return { reason: refused };
   const png = (data: Uint8Array) => Buffer.from(encodePngBytes({ width, height, data })).toString('base64');
-  const prompt = paidPatchPrompt({ kind: 'remove', width, height, ...CLEAN_PLATE_BRIEF });
+  const prompt = paidPatchPrompt({ kind: 'remove', width, height, ...CLEAN_PLATE_BRIEF, ...(preserve ? { preserve } : {}) });
   const payload: SingleCallPayload = { provider: 'gemini', model: CLEAN_PLATE_HARD_MASK_MODEL, prompt, patchKind: 'remove',
     carrierWidth: width, carrierHeight: height, ratio: 'native', imageSize: '1K', quality: 'low', hardMask: true,
     sourcePngBase64: png(reference.data), maskPngBase64: png(plane.rgba) };
@@ -416,6 +421,8 @@ function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect):
 export function prepareCleanPlate(source: Raster, permission: Uint8Array, options: {
   readonly footprint?: Uint8Array;
   readonly protectedPixels?: Uint8Array;
+  /** The mark's fitted ink. See-through ink asks the plate to keep the print beneath it (CLEAN_PLATE_PRINT_PRESERVE). */
+  readonly ink?: CohortInk;
   /** 'envelope' sends every plate the earlier way (Nano Banana 2.1), for a saved setup or a comparison. Default 'auto'. */
   readonly route?: 'auto' | 'envelope';
 } = {}): CleanPlatePlan | undefined {
@@ -435,17 +442,22 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   const roi = withContext(box, margin, source);
   const frame = prepareCleanPlateFrame(source, mask, roi);
   if (!frame) return;
-  const hard = options.route === 'envelope' ? { reason: 'forced' as const } : prepareHardMaskPlate(source, mask, roi);
+  // See-through ink: the plate is asked to keep the product's print beneath it.
+  const keepPrint = seeThroughInk(options.ink) ? CLEAN_PLATE_PRINT_PRESERVE : undefined;
+  const hard = options.route === 'envelope' ? { reason: 'forced' as const } : prepareHardMaskPlate(source, mask, roi, keepPrint);
   if ('plan' in hard) return hard.plan;
   const samePhotoReference = selectCleanPlateSamePhotoReference(source, permission, mask, box, footprint);
   const { carrierWidth, carrierHeight, ratio, carrier, maskCarrier, ...plan } = frame;
   const pngBase64 = (data: Uint8Array) => Buffer.from(encodePngBytes({ width: carrierWidth, height: carrierHeight, data })).toString('base64');
+  const preserve = samePhotoReference
+    ? keepPrint ? `${CLEAN_PLATE_REFERENCE_PARTS}, and ${CLEAN_PLATE_PRINT_PRESERVE_SHORT}` : CLEAN_PLATE_REFERENCE_PARTS
+    : keepPrint;
   const prompt = paidPatchPrompt({
     kind: 'remove',
     width: carrierWidth,
     height: carrierHeight,
     ...CLEAN_PLATE_BRIEF,
-    ...(samePhotoReference ? { preserve: CLEAN_PLATE_REFERENCE_PARTS } : {}),
+    ...(preserve ? { preserve } : {}),
   });
   const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt, patchKind: 'remove',
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',
