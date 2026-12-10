@@ -1,14 +1,14 @@
 {
-  "base": "ebaee92b2a740712193a6f274e5ed7926be1a2ddf70fa0678f0e346f20fdd93b",
-  "accepted": "2ba4952a633bff5ac478b862cebc550edaed280e6d301a3df3e046f5eec6a070",
+  "base": "2ba4952a633bff5ac478b862cebc550edaed280e6d301a3df3e046f5eec6a070",
+  "accepted": "7ad6ec56c25d1cf6df7cd8454fcfdf871722c026eb50399fbc64303fe4baf445",
   "declarations": [
     {
-      "lane": "k-relsmaller",
+      "lane": "q7-softbase",
       "files": [
-        "scripts/catalogue/localMethod.ts"
+        "src/lib/automation/generalImage/studioShadowRaster.ts"
       ],
-      "kind": "equivalent",
-      "reason": "prepareCatalogueMethod gains an optional catalogueRelease input that only narrows the existing allowSmaller fallback (a smaller frame under 1000 px on its shorter edge is not tried). Saved Looks run without allowSmaller and without catalogueRelease (Project Methods and Keep use their own fallback path), so no saved-Look output, hold or proof can change; first-pass results are returned untouched. localMethod.releaseMinimum.test.ts and localMethod.test.ts cover both settings."
+      "kind": "identity-change",
+      "reason": "studio-shadow floor samples that land inside a product matte's defocus ramp (nonzero coverage) move the same offset below the ramp's end. A studio shadow under an out-of-focus base that main refused now renders, and soft bases that already rendered get a backdrop colour from clear floor. Sharp and anti-aliased bases are byte-identical (default bank 320/320 rows, gaps-bank softedge 40/40)."
     }
   ],
   "legacyIdentity": []
