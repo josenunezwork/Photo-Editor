@@ -3,7 +3,7 @@
 // studio-sweep backdrop, floor shade) at 2 MP and 12 MP: median of 9 runs after 3 warm-ups. Synthetic pixels only;
 // numbers go to .tmp/bench/frame/<label>.json and stdout. `--plain` times the plain (pre-fast-path) computation.
 import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { decontaminateSubjectForeground, frameSubjectOnBackground, setFrameFastPathsForTest } from '@/lib/selection/subjectBackgroundFill';
@@ -60,6 +60,8 @@ function time(fn: () => void): number {
 
 async function main(): Promise<void> {
   const label = argValue('--label') ?? 'run';
+  // The label becomes a file name under .tmp/bench/frame: a plain name only, so it can never reach another path.
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u.test(label)) throw new Error(`Refusing --label ${JSON.stringify(label)}: use letters, digits, '.', '_' or '-' only.`);
   if (/holdout|heldout/iu.test(label)) throw new Error('Refusing a held-out label.');
   const plain = process.argv.includes('--plain');
   setFrameFastPathsForTest(!plain);
@@ -79,8 +81,10 @@ async function main(): Promise<void> {
     console.log(`${size.name} frame ${rows[size.name]!.frameMs} ms  decontaminate ${rows[size.name]!.decontaminateMs} ms  (sweep ${sweep ? 'yes' : 'no'})`);
   }
   const outDir = resolve(repoRoot, '.tmp/bench/frame');
+  const outFile = resolve(outDir, `${label}.json`);
+  if (dirname(outFile) !== outDir) throw new Error(`Refusing --label ${JSON.stringify(label)}: it leaves ${outDir}.`);
   await mkdir(outDir, { recursive: true });
-  await writeFile(resolve(outDir, `${label}.json`), `${JSON.stringify({ label, plain, warmups: WARMUPS, runs: RUNS, rows }, null, 2)}\n`);
+  await writeFile(outFile, `${JSON.stringify({ label, plain, warmups: WARMUPS, runs: RUNS, rows }, null, 2)}\n`);
 }
 
 await main();
