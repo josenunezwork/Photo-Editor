@@ -4,7 +4,7 @@ import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerP
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
-import type { GeneralImageModelRequest, GeneralImageProposal, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageModelRequest, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
