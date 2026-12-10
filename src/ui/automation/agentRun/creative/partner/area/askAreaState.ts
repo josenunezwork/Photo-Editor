@@ -322,6 +322,7 @@ export function setAskAreaFinding(finding: boolean): void {
 
 export function resetAskAreaState(): void {
   engineOverlayHolders = 0;
+  setAskAreaSurfaceFocused(false);
   state = {
     entry: null,
     ignoredSelection: null,
@@ -550,4 +551,23 @@ export function useActiveAskArea(
     { toolMode: raw.toolMode, finding: raw.finding, pendingRequest: raw.pendingRequest },
     Object.getOwnPropertyDescriptors(resolved),
   ) as AskAreaSnapshot;
+}
+
+let surfaceFocused = false;
+const surfaceFocusListeners = new Set<() => void>();
+
+/** The marking surface on the photo took or lost keyboard focus; the composer then says the keyboard sentence. */
+export function setAskAreaSurfaceFocused(focused: boolean): void {
+  if (surfaceFocused === focused) return;
+  surfaceFocused = focused;
+  for (const listener of [...surfaceFocusListeners]) listener();
+}
+
+function subscribeSurfaceFocus(listener: () => void): () => void {
+  surfaceFocusListeners.add(listener);
+  return () => surfaceFocusListeners.delete(listener);
+}
+
+export function useAskAreaSurfaceFocused(): boolean {
+  return useSyncExternalStore(subscribeSurfaceFocus, () => surfaceFocused, () => false);
 }

@@ -1,7 +1,17 @@
+/**
+ * The key that takes away while brushing, as this platform names it. Read the way shortcutLabels.ts reads it (a
+ * browser with a Mac platform string says Option; tests and scripts outside a browser say Option too), inlined so this
+ * copy module imports nothing.
+ */
+function takeAwayKeyLabel(): string {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'Option';
+  return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent) ? 'Option' : 'Alt';
+}
+
 export const ASK_AREA_COPY = Object.freeze({
   thisArea: 'This area',
-  removeArea: 'Remove This Area',
-  removeAreaTooltip: 'Remove the marked area',
+  removeArea: 'Clear mark',
+  removeAreaTooltip: 'Clear the mark from the photo',
   pointTool: 'Point at Object',
   pointToolShort: 'Point',
   /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
@@ -17,15 +27,15 @@ export const ASK_AREA_COPY = Object.freeze({
   pointHint: 'Click an object or background on the photo · Esc to cancel',
   brushHint: 'Drag across the photo to brush an area · Esc to cancel',
   /** With an area already there, Brush refines it in place. */
-  brushRefineHint: 'Drag to add to the area · hold Alt (Option on a Mac) and drag to take away · Esc when done',
+  brushRefineHint: `Drag to add · ${takeAwayKeyLabel()}-drag to take away · Esc when done`,
   firstRunHint: 'Click or brush the photo to change just that part.',
   clearedBySize: 'The marked area was cleared because the photo changed size.',
   composerQuestion: 'What would you like to change in this area?',
   pendingDragHint: (prompt: string) => `${prompt} · Esc to cancel`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
-  /** The object selector's one-time download (about 97 MB) on the first Point or Brush mark. */
-  selectorDownload: (percent: number) => `Getting the object finder ready (one time) · ${percent}%`,
+  /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
+  selectorDownload: (percent: number) => `Getting the object finder ready · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
