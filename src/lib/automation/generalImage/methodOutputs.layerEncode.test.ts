@@ -92,4 +92,15 @@ describe('measure.ts label validation', () => {
       expect(readFileSync(sentinel, 'utf8')).toBe('keep-this-record');
     } finally { rmSync(sentinel, { force: true }); }
   }, 120_000);
+
+  it('refuses to overwrite an existing record for a valid label', () => {
+    mkdirSync('.tmp/bench/methodOutputs', { recursive: true });
+    const record = '.tmp/bench/methodOutputs/review2-existing.json';
+    writeFileSync(record, 'preserve-this-record');
+    try {
+      const run = spawnSync('npx', ['vite-node', 'scripts/bench/methodOutputs/measure.ts', 'review2-existing'], { encoding: 'utf8' });
+      expect(run.status).not.toBe(0);
+      expect(readFileSync(record, 'utf8')).toBe('preserve-this-record');
+    } finally { rmSync(record, { force: true }); }
+  }, 120_000);
 });

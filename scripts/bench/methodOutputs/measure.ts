@@ -1,7 +1,7 @@
 // Hand-run: npx vite-node scripts/bench/methodOutputs/measure.ts [label]
 // Times encodeLocalMethodOutputs on synthetic inputs (median of 5 after one warm-up) and writes numbers only
 // under .tmp/bench/methodOutputs/. Synthetic pixels; no photo is read.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -10,6 +10,12 @@ const label = process.argv[2] ?? 'run';
 // The label becomes a file name under .tmp/bench/methodOutputs/; refuse anything that could leave that directory.
 if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(label) || label.includes('..')) {
   console.error(`measure.ts: invalid label "${label}" (use letters, digits, dot, dash, underscore)`);
+  process.exit(2);
+}
+// Never replace an earlier benchmark record: pick a new label (or delete the old file by hand).
+const outFile = `.tmp/bench/methodOutputs/${label}.json`;
+if (existsSync(outFile)) {
+  console.error(`measure.ts: ${outFile} already exists; use a new label or remove it first`);
   process.exit(2);
 }
 const SIZES: ReadonlyArray<readonly [string, number, number]> = [['2MP', 1600, 1200], ['4MP', 2400, 1700], ['12MP', 4000, 3000]];
@@ -57,4 +63,4 @@ for (const [name, w, h] of SIZES) {
   console.log(label, name, 'median', Math.round(times[2]!), 'ms', 'archive', archiveBytes);
 }
 mkdirSync('.tmp/bench/methodOutputs', { recursive: true });
-writeFileSync(`.tmp/bench/methodOutputs/${label}.json`, JSON.stringify({ label, rows }, null, 2));
+writeFileSync(outFile, JSON.stringify({ label, rows }, null, 2), { flag: 'wx' });
