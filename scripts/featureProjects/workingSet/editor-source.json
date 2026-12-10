@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a624bc56477621214410d6808f304929d716397",
-  "editorRevision": "0a624bc56477621214410d6808f304929d716397",
+  "qualifiedBase": "8c7c1ef43f4c6452ad210686be23c5e77a5befb7",
+  "editorRevision": "8c7c1ef43f4c6452ad210686be23c5e77a5befb7",
   "files": [
     {
       "path": "index.html",
@@ -17051,8 +17051,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "0a42acc038c8c21acbde0c94d28ab1731e2cf48a3a0a614f012ee05bd46d46f4",
-      "bytes": 218574
+      "sha256": "2a536a7254dd4510b96889fbdb074ff5f3cbc345d4b39358cad5e1a1343c99fc",
+      "bytes": 219656
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -17096,8 +17096,8 @@
     },
     {
       "path": "src/ui/projects/ProjectGridTile.tsx",
-      "sha256": "366c040862b3f859175a0ab1b50cc88be99083ccefa4ee9d3b0e06746f1a8182",
-      "bytes": 20789
+      "sha256": "de9e6d238499a4c4c6a37a86b80ce49090eddb4b17f7396d6543e9c728257cad",
+      "bytes": 22597
     },
     {
       "path": "src/ui/projects/ProjectGridViewControls.tsx",
@@ -17136,8 +17136,8 @@
     },
     {
       "path": "src/ui/projects/ProjectPhotoContextMenu.tsx",
-      "sha256": "fa832e067742a66fed5d1166395ba74ef29f065ca6607163305b2ad8e46da716",
-      "bytes": 1150
+      "sha256": "425c50e10cc23af2312b20a70feee79e7edaf5e8041089ac2675d8a0539917ec",
+      "bytes": 3949
     },
     {
       "path": "src/ui/projects/ProjectPhotoFilterBar.tsx",
@@ -18316,8 +18316,8 @@
     },
     {
       "path": "src/ui/projects/projectGridCopy.ts",
-      "sha256": "6bd589a72552facca445d2f4d21dc4c5acb627822ee0ee68f40b986401dfe32c",
-      "bytes": 2320
+      "sha256": "05490663d29186f09542798d522658ba02e66a770c7fbdf99df32fd57e27658b",
+      "bytes": 2700
     },
     {
       "path": "src/ui/projects/projectGridScrollState.ts",
