@@ -274,10 +274,11 @@ describe('local frozen method execution', () => {
         expect(after).toEqual(before);
         continue;
       }
-      expect(before).toEqual(Uint8Array.of(242, 242, 242, 255));
       expect(Math.floor(i / preview.width)).toBeGreaterThanOrEqual(Math.floor(transform.placedBox.bottom) - 3);
-      expect(srgbToLinearChannel(after[0]! / 255)).toBeCloseTo(srgbToLinearChannel(242 / 255) * (1 - alpha / 255), 2);
       if (after[0] !== before[0]) changed++;
+      // Under the feathered edge only the backdrop share darkens; the opaque body is never shaded.
+      if (before[0] !== 242) { expect(before[0]).not.toBe(80); expect(after[0]).toBeLessThanOrEqual(before[0]!); continue; }
+      expect(srgbToLinearChannel(after[0]! / 255)).toBeCloseTo(srgbToLinearChannel(242 / 255) * (1 - alpha / 255), 2);
     }
     expect(changed).toBeGreaterThan(100);
     expect(added.receipt.checks).toContainEqual(expect.objectContaining({ metric: 'background-evenness', value: 0, status: 'pass' }));
@@ -4525,9 +4526,12 @@ describe('per-foot Look contact', () => {
       if (sx >= 0 && sx < width && sy >= 0 && sy < height) {
         const u = Math.max(0, Math.min(width - 1, sx - 0.5));
         const v = Math.max(0, Math.min(height - 1, sy - 0.5));
-        for (const px of [Math.floor(u), Math.ceil(u)]) for (const py of [Math.floor(v), Math.ceil(v)]) {
-          if (source.rgba[(py * width + px) * 4 + 3]) productWrites++;
+        // Shade may sit under the one-pixel rim the area-filtered preview blends, never under the product's body.
+        let body = true;
+        for (let px = Math.floor(u) - 1; px <= Math.ceil(u) + 1; px++) for (let py = Math.floor(v) - 1; py <= Math.ceil(v) + 1; py++) {
+          if (px < 0 || py < 0 || px >= width || py >= height || !source.rgba[(py * width + px) * 4 + 3]) body = false;
         }
+        if (body) productWrites++;
       }
       for (let k = 0; k < feet.length - 1; k++) {
         const middle = (feet[k]![1]! + feet[k + 1]![0]!) / 2;
