@@ -23,7 +23,7 @@ afterEach(() => { cleanup(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 const head = { headTileDocumentId: 't-0', revisionAtAdd: null, versionCount: 0 };
 
-async function show(failures: string[], method: 'plain-background' | 'local-segmentation') {
+async function show(failures: string[], method: 'plain-background' | 'local-segmentation', opts: { readonly look?: 'none'; readonly twice?: boolean } = {}) {
   const ref = { id: 'p0', title: 'Photo 0', width: 320, height: 320, layerCount: 1, thumbnail: null, addedAt: 1,
     source: { kind: 'snapshot' as const, tileDocumentId: 't-0' } };
   const key = photoMeasurementSourceKey(ref);
@@ -33,10 +33,12 @@ async function show(failures: string[], method: 'plain-background' | 'local-segm
     colourCast: { red: 0, green: 0, blue: 0, strength: 0 },
     subject: { area: 0.3, x: 0.5, y: 0.5, method },
   } } }] } as unknown as LibraryProject;
+  // The same photo listed twice has left the project's method photos (`projectMethodPhotos`).
+  if (opts.twice) (project as { documents: unknown[] }).documents.push({ ...project.documents[0]! });
   items.value = [{ jobId: 'job', ordinal: 0, attachmentId: 'm:0', documentRefId: 'p0', startedAt: 1, endedAt: 2, exportCount: 0,
     status: 'skipped', needsCheck: true, skipReason: 'x', methodFailureSourceHead: head, methodFailureJson: JSON.stringify({ failures }) }];
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
-    plan: { projectMethod: { versionJson: JSON.stringify(await sampleTestVersion()), projectCreatedAt: 1,
+    plan: { projectMethod: { versionJson: opts.look === 'none' ? '{}' : JSON.stringify(await sampleTestVersion()), projectCreatedAt: 1,
       targets: [{ documentRefId: 'p0', ...head }] } } } as unknown as AutomationJobRecord] });
   render(<CatalogueCheckStrip project={project} jobId="job" onPosition={vi.fn()} onClose={vi.fn()} onOpenFullReview={vi.fn()} />);
   await screen.findByText(/^Check \d of \d$/);
@@ -64,5 +66,20 @@ describe('CatalogueCheckStrip: the click-the-product fix is the suggested step',
     const text = await show(['not-separated'], 'local-segmentation');
     expect(text).toContain('click the product');
     expect(fullReview()).toBe('suggested');
+  });
+
+  const ordinary = (text: string) => {
+    expect(text).not.toContain('click the product');
+    expect(fullReview()).toBe('true');
+    const keys = [...document.querySelectorAll('[data-catalogue-check-action]')].map(node => node.getAttribute('data-catalogue-check-action'));
+    expect(keys[0]).toBe('original');
+  };
+
+  it('a photo held under a Look that is not a current Look is not sent to a click Review will not offer', async () => {
+    ordinary(await show(['not-separated'], 'local-segmentation', { look: 'none' }));
+  });
+
+  it('a photo that has left the project\'s method photos is not sent to a click Review will not offer', async () => {
+    ordinary(await show(['not-separated'], 'local-segmentation', { twice: true }));
   });
 });

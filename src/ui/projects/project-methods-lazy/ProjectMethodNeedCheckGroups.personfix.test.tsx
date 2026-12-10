@@ -34,7 +34,7 @@ const personRow = (id: string): ProjectMethodResultRow => ({
 });
 
 async function renderCard(method: 'plain-background' | 'local-segmentation') {
-  const spy = vi.spyOn(needCheckModel, 'canRetryNeedCheckCutout');
+  const spy = vi.spyOn(needCheckModel, 'canPointCutoutFix');
   const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Review cutouts', request: 'Center the product' });
   render(<ProjectMethodNeedCheckGroups jobId="job-1" project={project('a', method)} lookDefinition={version.definition}
     rows={[personRow('a')]} busy={false} connected={false} terminal />);
@@ -44,13 +44,13 @@ async function renderCard(method: 'plain-background' | 'local-segmentation') {
 describe('person-or-animal cards and the click-the-product fix', () => {
   it('offers the click fix on a measured plain backdrop', async () => {
     const spy = await renderCard('plain-background');
-    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ documentRefId: 'a' }), true);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ documentRefId: 'a' }), true, true, expect.anything(), true);
     expect(screen.getByRole('button', { name: REVIEW_COPY.pointCutout })).toBeTruthy();
   });
 
   it('does not offer it on a busy backdrop', async () => {
     const spy = await renderCard('local-segmentation');
-    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ documentRefId: 'a' }), false);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ documentRefId: 'a' }), false, true, expect.anything(), true);
     expect(screen.queryByRole('button', { name: REVIEW_COPY.pointCutout })).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { canRetryNeedCheckCutout, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { canPointCutoutFix, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
 import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
@@ -167,7 +167,10 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   const photo = entry ? project.documents.find(ref => ref.id === entry.row.documentRefId) : undefined;
   const draft = useCatalogueCheckDraft(jobId, entries, entry);
   // Review fixes these with a click on the product; the strip points there instead of offering a picker.
-  const clickFixable = entry ? canRetryNeedCheckCutout(entry.row, needCheckPlainBackground(photo)) : false;
+  // ...and only where Review's button exists: the run has ended (entries need that), a v6 Look, a photo still in the project's method set.
+  const review = queue.pointCutout;
+  const clickFixable = entry && review
+    ? canPointCutoutFix(entry.row, needCheckPlainBackground(photo), true, review.lookDefinition, review.eligiblePhotoIds.has(entry.row.documentRefId)) : false;
   const name = entry ? title(entry.row.documentRefId) : '';
   const action = (kind: 'original' | 'left-out' | 'ask', label: string, enabled: boolean, note?: string, describedBy?: string) => <li>
     <button type="button" aria-describedby={describedBy} aria-disabled={!enabled || undefined} aria-keyshortcuts={keyLabel(kind)} className={`${SECONDARY_LIFTED} w-full justify-start gap-2 pl-1.5`}
