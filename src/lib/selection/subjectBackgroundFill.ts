@@ -1,4 +1,4 @@
-import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { encodeLinear as encodeLinearExact, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import { sampleStudioSweepAt, sweepShadowWeight, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
@@ -95,6 +95,51 @@ export interface FramedSubjectResult {
   readonly transform: LayoutTransform;
   /** Full source-grid product bounds including thin/translucent parts (`alpha >= 0.12`). */
   readonly sourceBbox: Rect;
+}
+
+/**
+ * `encodeLinear` without a `pow` per call: the 255 linear-light values where its rounded code steps up are found once
+ * by bisection on `encodeLinear` itself, and a value is placed between them through a bucket table. Within
+ * `ENCODE_GUARD` of a step the exact function decides, so the result is the same byte for every input.
+ */
+const ENCODE_BUCKETS = 16384, ENCODE_GUARD = 1e-12;
+const ENCODE_STEPS = new Float64Array(257), ENCODE_BUCKET_CODE = new Uint8Array(ENCODE_BUCKETS + 1);
+let frameFastPaths = (() => {
+  ENCODE_STEPS[0] = -Infinity;
+  ENCODE_STEPS[256] = Infinity;
+  for (let code = 1; code < 256; code += 1) {
+    let lo = code === 1 ? 0 : ENCODE_STEPS[code - 1]!, hi = 1;
+    for (;;) {
+      const mid = lo + (hi - lo) / 2;
+      if (mid <= lo || mid >= hi) break;
+      if (encodeLinearExact(mid) >= code) hi = mid; else lo = mid;
+    }
+    if (!(hi > ENCODE_STEPS[code - 1]!)) return false;
+    ENCODE_STEPS[code] = hi;
+  }
+  for (let bucket = 0, code = 0; bucket <= ENCODE_BUCKETS; bucket += 1) {
+    while (bucket / ENCODE_BUCKETS >= ENCODE_STEPS[code + 1]!) code += 1;
+    ENCODE_BUCKET_CODE[bucket] = code;
+  }
+  return true;
+})();
+const frameFastPathsAvailable = frameFastPaths;
+
+export function encodeLinearFrameFast(linear: number): number {
+  if (!frameFastPaths) return encodeLinearExact(linear);
+  if (!(linear > 0)) return 0;
+  if (linear >= 1) return 255;
+  let code = ENCODE_BUCKET_CODE[(linear * ENCODE_BUCKETS) | 0]!;
+  while (linear >= ENCODE_STEPS[code + 1]!) code += 1;
+  if (linear - ENCODE_STEPS[code]! < ENCODE_GUARD || ENCODE_STEPS[code + 1]! - linear < ENCODE_GUARD) return encodeLinearExact(linear);
+  return code;
+}
+
+const encodeLinear = encodeLinearFrameFast;
+
+/** Test hook: `false` routes every fast path in this file back to the plain computation it replaced. */
+export function setFrameFastPathsForTest(enabled: boolean): void {
+  frameFastPaths = enabled && frameFastPathsAvailable;
 }
 
 const ALPHA_SNAP = 1e-6;
@@ -1181,6 +1226,13 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         if (a === 0) continue;
         const di = dy * dw + dx, p = di * 4;
         outAlpha[di] = a;
+        if (a === 1 && frameFastPaths) {
+          // Opaque: `r + (1 - 1) * bg` is `r` and `min(1, r / 1)` encodes as `r` does, so both planes take one code.
+          outRgba[p] = outFg[p] = encodeLinear(r);
+          outRgba[p + 1] = outFg[p + 1] = encodeLinear(g);
+          outRgba[p + 2] = outFg[p + 2] = encodeLinear(b);
+          continue;
+        }
         outRgba[p] = encodeLinear(r + (1 - a) * bgLin[0]);
         outRgba[p + 1] = encodeLinear(g + (1 - a) * bgLin[1]);
         outRgba[p + 2] = encodeLinear(b + (1 - a) * bgLin[2]);
