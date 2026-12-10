@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
-import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { canRetryNeedCheckCutout, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
-import { downscaleRgba, RgbaView, type RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
+import { RgbaView } from '@/ui/projects/project-methods-lazy/RgbaView';
 import { GHOST, ICON_GHOST, SECONDARY_LIFTED } from '@/ui/projects/projectButtonStyles';
 import { CATALOGUE_CHECK_KEYS, CATALOGUE_CHECK_SHIFT_KEYS, catalogueCheckKeyAction, type CatalogueCheckGroupAction, type CatalogueCheckKeyAction } from './catalogueCheckKeys';
 import { CATALOGUE_CHECK_STRIP_COPY as COPY, catalogueCheckAdvice } from './catalogueCheckStripCopy';
-import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision, type CatalogueCheckEntry } from './useCatalogueCheckQueue';
+import { useCatalogueCheckDraft } from './useCatalogueCheckDraft';
+import { catalogueCheckGroupMembers, useCatalogueCheckQueue, type CatalogueCheckDecision } from './useCatalogueCheckQueue';
 
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
-const DRAFT_EDGE = 360;
 /** How long "All checked" stays for an Undo before the strip goes. */
 const END_STATE_MS = 10_000;
 const KBD = 'inline-flex h-5 min-w-5 items-center justify-center rounded border border-control bg-input px-1 font-sans text-[11px] font-medium text-primary';
@@ -166,7 +165,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
   };
 
   const photo = entry ? project.documents.find(ref => ref.id === entry.row.documentRefId) : undefined;
-  const draft = useCheckDraft(jobId, entry);
+  const draft = useCatalogueCheckDraft(jobId, entries, entry);
   // Review fixes these with a click on the product; the strip points there instead of offering a picker.
   const clickFixable = entry ? canRetryNeedCheckCutout(entry.row, needCheckPlainBackground(photo)) : false;
   const name = entry ? title(entry.row.documentRefId) : '';
@@ -195,9 +194,11 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       </button>
       <div className="cq-check-body min-w-0 flex-1">
       <div className="cq-check-photos flex shrink-0 gap-2" data-catalogue-check-photo={entry.row.documentRefId}>
-        <div className={PICTURE}><OriginalThumbnail label={draft ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
-        {draft ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`} data-catalogue-check-draft="true">
-          <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft} />
+        <div className={PICTURE}><OriginalThumbnail label={draft.expected ? COPY.beforeLabel : COPY.originalLabel} photo={photo} title={name} /></div>
+        {/* The run left a draft: its frame holds its place while it is read, so the row never changes width between photos. */}
+        {draft.expected ? <div className={`${PICTURE} relative flex items-center justify-center overflow-hidden rounded-lg bg-input`}
+          data-catalogue-check-draft={draft.pixels ? 'true' : 'pending'}>
+          {draft.pixels ? <RgbaView fit label={`${name}: ${COPY.draftLabel}`} pixels={draft.pixels} /> : null}
           <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm">{COPY.draftLabel}</span>
         </div> : null}
       </div>
@@ -263,20 +264,4 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
       {body}
     </section>
   );
-}
-
-/** The run's own unfinished result for a flagged photo, when it left one. The run is over, so reading it slows nothing. */
-function useCheckDraft(jobId: string, entry: CatalogueCheckEntry | null): RgbaPixels | null {
-  const ordinal = entry?.row.hasCandidate ? entry.row.ordinal : null;
-  const [draft, setDraft] = useState<{ readonly ordinal: number; readonly pixels: RgbaPixels } | null>(null);
-  useEffect(() => {
-    if (ordinal === null) return;
-    let active = true;
-    void automationJobsDatabase.readMethodCandidate(jobId, ordinal).then(stored => {
-      const preview = stored?.candidate.preview;
-      if (active && preview) setDraft({ ordinal, pixels: downscaleRgba(preview, DRAFT_EDGE) });
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [jobId, ordinal]);
-  return draft && draft.ordinal === ordinal ? draft.pixels : null;
 }
