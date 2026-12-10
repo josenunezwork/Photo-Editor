@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ac1fb3a53d7c77b92aec1badf7ae64fdea974d3",
-  "editorRevision": "6ac1fb3a53d7c77b92aec1badf7ae64fdea974d3",
+  "qualifiedBase": "27e74d03bbd794e65a87843f1eed57982b2d7609",
+  "editorRevision": "27e74d03bbd794e65a87843f1eed57982b2d7609",
   "files": [
     {
       "path": "index.html",
@@ -10161,8 +10161,8 @@
     },
     {
       "path": "src/lib/shell/askKeys.ts",
-      "sha256": "983f7f0f6ef4a7a32a512b87a4ff1b08ed6c8e743de55869d5de3b9ee7c49f7b",
-      "bytes": 5345
+      "sha256": "2d895a671cb192eca82fb55f1bc10171ac01194a6a823ea71784531b7dda44b7",
+      "bytes": 7714
     },
     {
       "path": "src/lib/shell/askPhotoOpen.ts",
@@ -10481,8 +10481,8 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "b81bbf596788dd4fd5e4c392fb82bddee331972b1c93da19f697e6647936cd03",
-      "bytes": 19943
+      "sha256": "8ea1abae5adba0f0bf48f000897107e7998708dd1e8ec9402aae937ca7bdbeed",
+      "bytes": 20066
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
@@ -11251,8 +11251,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "2554d06767c2303fffdccec430fc0b9ec69a4380e17cd277d3cf4d5d7cc2a9c1",
-      "bytes": 17146
+      "sha256": "d8b10510ad8a1af1778f56a9e61f56eccb77254ea0b7ba14eb62e1cab4e85b19",
+      "bytes": 25579
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -11406,8 +11406,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/AskAreaComposerBar.tsx",
-      "sha256": "e67c33f1cdc65cb8797c3709a3b427eddabd515c2e8edbde3ce018fd6a751117",
-      "bytes": 9645
+      "sha256": "c23a8a1e6a5f591147ccc1fcd7aed07088527bb3a4f222c875f6f780a375c92e",
+      "bytes": 10632
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/area/askAreaBrushObject.ts",
@@ -11526,8 +11526,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askReferenceAttachmentState.ts",
-      "sha256": "37ff06bb26469c281c3a00cd7d06bde7e72b2c52da1f69311e6f8cfbb17cbf37",
-      "bytes": 7704
+      "sha256": "02aeb9f11fe815893a905fbfbc0462700834f2063d52137a6f757d13efc1e7af",
+      "bytes": 7744
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askRequestParts.ts",
@@ -11831,8 +11831,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "e99dde56b6b4e9f10dc24e0ab300ff899c49d34247780b9773effcb5a3c0113a",
-      "bytes": 160825
+      "sha256": "481f915c55b3876392515d2729a6d0443f71e5d27b072dffef42ffa94db5142c",
+      "bytes": 160982
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/afterNextPaint.ts",
