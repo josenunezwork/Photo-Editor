@@ -29,6 +29,13 @@ vi.mock('@/lib/library/storageUsage', async (importOriginal) => ({
   estimateBrowserStorage: vi.fn(async () => null),
 }));
 
+// The project page can mount the suggested-look card, which reads the job coordinator. These tests never run a
+// job, so give it an inert one instead of depending on whether an earlier file published a real coordinator.
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/automationRuntime/automationJobCoordinatorStore')>()),
+  useAutomationJobCoordinator: () => ({}),
+}));
+
 const photo = (index: number): LibraryDocumentRef => ({
   id: `ref-${index.toString()}`, title: `Mailbox ${index.toString()}`, width: 8, height: 8, layerCount: 1,
   thumbnail: null, addedAt: 100 - index, source: { kind: 'snapshot', tileDocumentId: `tile-${index.toString()}` },
