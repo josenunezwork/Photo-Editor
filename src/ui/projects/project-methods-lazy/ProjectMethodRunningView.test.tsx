@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RunNoticePermission } from '@/lib/platform/runFinishNotice';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_RUNNING_COPY as COPY } from './projectMethodRunningCopy';
-import { nextRunPace, ProjectMethodRunningView, runningHoldReasons, runPaceText, type ProjectMethodRunningSummary } from './ProjectMethodRunningView';
+import { nextRunPace, ProjectMethodRunningView, RunFinishNoticeOptIn, runningHoldReasons, runPaceText, type ProjectMethodRunningSummary } from './ProjectMethodRunningView';
 
 afterEach(() => {
   cleanup();
@@ -107,4 +108,51 @@ it('shows Ready and Need a check as two chips with dots', () => {
     expect(chip.className).toContain('rounded-full');
     expect(chip.querySelector('[aria-hidden="true"]')!.className).toContain(dot);
   }
+});
+
+describe('RunFinishNoticeOptIn', () => {
+  const port = (initial: RunNoticePermission, answer: RunNoticePermission = initial) => ({
+    read: vi.fn(() => initial),
+    request: vi.fn(async () => answer),
+  });
+
+  it('offers one quiet button while the browser has not been asked, and asks only from the click', async () => {
+    const permission = port('default', 'granted');
+    render(<RunFinishNoticeOptIn permission={permission} />);
+    expect(permission.request).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.notifyMe }));
+    expect(permission.request).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(COPY.notifyOn)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.notifyMe })).toBeNull();
+  });
+
+  it('replaces the button with one plain line after a refusal', async () => {
+    render(<RunFinishNoticeOptIn permission={port('default', 'denied')} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.notifyMe }));
+    expect(await screen.findByText(COPY.notifyUnavailable)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('keeps the button when the prompt is dismissed without an answer', async () => {
+    render(<RunFinishNoticeOptIn permission={port('default', 'default')} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.notifyMe }));
+    await waitFor(() => expect((screen.getByRole('button', { name: COPY.notifyMe }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it.each([
+    ['granted', COPY.notifyOn],
+    ['denied', COPY.notifyUnavailable],
+    ['unsupported', COPY.notifyUnavailable],
+  ] as const)('shows no button and says so when the browser answer is already %s', (initial, line) => {
+    const permission = port(initial);
+    render(<RunFinishNoticeOptIn permission={permission} />);
+    expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(permission.request).not.toHaveBeenCalled();
+  });
+
+  it('sits beside the walk-away line in the running view', () => {
+    render(<ProjectMethodRunningView recent={[]} summary={summary()} />);
+    expect(screen.getByText(COPY.walkAway).parentElement?.querySelector('[data-run-finish-notice]')).toBeTruthy();
+  });
 });
