@@ -227,6 +227,12 @@ describe('engineProviderOutcome (fix round 1)', () => {
     }
     expect(checked).toBe(224);
   });
+  it('a candidate or a question the provider made is a success too (round 5)', () => {
+    expect(engineProviderOutcome(view({ phase: 'partial', terminalReason: 'accepted' }))).toBe('success');
+    expect(engineProviderOutcome(view({ phase: 'needs-input', terminalReason: null, candidates: [], question: { text: 'Which sign?', options: [] } } as unknown as Partial<GeneralImageTaskView>))).toBe('success');
+    expect(engineProviderOutcome(view({ phase: 'needs-input', terminalReason: null, candidates: [], question: { text: 'Which sign?', options: [] }, modelCalls: 0 } as unknown as Partial<GeneralImageTaskView>))).toBeNull();
+    expect(engineProviderOutcome(view({ phase: 'partial', terminalReason: 'provider-unavailable' }))).toBeNull();
+  });
   it('running, stopped or no view is neither', () => {
     expect(engineProviderOutcome(view({ phase: 'planning', terminalReason: null }))).toBeNull();
     expect(engineProviderOutcome(view({ phase: 'stopped' }))).toBeNull();
@@ -309,5 +315,45 @@ describe('engineFailFastGuard clock (round 4)', () => {
     await Promise.resolve();
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
+  });
+
+  it('a lift by a clock set forward is latched: setting the clock back does not pause again (round 5, Sonnet 5b)', async () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    vi.advanceTimersByTime(5_000);
+    vi.setSystemTime(Date.now() + 60 * MINUTE);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    await Promise.resolve();
+    vi.setSystemTime(Date.now() - 60 * MINUTE);
+    vi.advanceTimersByTime(1_000);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    // The streak is still inside the window: one new failure pauses again.
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it('a lift by the timer is latched too: a clock set back after it does not pause again (round 5)', () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    vi.advanceTimersByTime(ENGINE_FAIL_FAST.pauseMs + 1);
+    vi.setSystemTime(Date.now() - 30 * MINUTE);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+  });
+
+  it('a clock set forward between failures does not drop the streak: the window is real elapsed time (round 5, Sonnet 5c)', () => {
+    fakeClocks();
+    vi.setSystemTime(500 * MINUTE);
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    vi.setSystemTime(Date.now() + 11 * MINUTE);
+    vi.advanceTimersByTime(1_000);
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 });

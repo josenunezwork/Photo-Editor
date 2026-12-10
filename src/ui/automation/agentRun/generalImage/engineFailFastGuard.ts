@@ -66,21 +66,30 @@ export function isEngineProviderError(error: unknown): boolean {
 
 /**
  * What one task's latest view says about the model provider: it failed the request (exactly `isEngineProviderFailure`,
- * the one definition), it served it, or neither (still running, stopped, an on-device task that made no model call, or
+ * the one definition), it served it (a result, a candidate or a question of its own: the only thing that clears the
+ * streak besides the provider's recovery), or neither (still running, stopped, an on-device task that made no model call, or
  * a result on show after the provider failed: a kept best-effort draft, Original compared, a follow-up that fell back).
  */
 export function engineProviderOutcome(view: GeneralImageTaskView | null | undefined, providerLimited = false): 'failure' | 'success' | null {
   if (view == null) return null;
   if (isEngineProviderFailure(view, providerLimited)) return 'failure';
-  if (view.phase !== 'ready' && view.phase !== 'published' || view.terminalReason === 'provider-unavailable') return null;
-  return view.modelCalls > 0 ? 'success' : null;
+  if (view.modelCalls <= 0 || view.terminalReason === 'provider-unavailable') return null;
+  // Served by the provider: a delivered result, a candidate it made, or a question it asked the person.
+  if (view.phase === 'ready' || view.phase === 'published') return 'success';
+  if (view.phase === 'partial' && view.candidates.length > 0) return 'success';
+  if (view.phase === 'needs-input' && view.question != null) return 'success';
+  return null;
 }
 
 let current = EMPTY;
-/** Each failure's time on the monotonic clock, beside `current.failures`: a wall clock set back cannot keep it in the window. */
+/**
+ * Each failure's time on the monotonic clock, beside `current.failures`. The window is measured on this clock only, so a
+ * wall clock moved either way neither drops a streak nor stretches one.
+ */
 let failureMonotonic: readonly number[] = [];
+/** When the pause ends on the wall clock: a sleep or a clock set forward ends it early (it fails open). */
 let pausedUntil = 0;
-/** The same deadline on the monotonic clock: a wall clock set back can neither drop the pause nor stretch it. */
+/** When the pause ends on the monotonic clock, fixed when it tripped: a wall clock set back cannot stretch it. */
 let monotonicUntil = 0;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
@@ -89,16 +98,21 @@ const monotonicNow = () => globalThis.performance.now();
 let notifiedPaused = false;
 let notifyQueued = false;
 const notify = () => {
-  notifiedPaused = pausedAt(Date.now(), monotonicNow());
+  notifiedPaused = livePaused();
   for (const listener of listeners) listener();
 };
 /**
- * Read from the clocks each time, never from a stored flag. A tripped streak pauses until `pauseMs` after its newest
- * failure on both clocks: the wall clock (a sleep or a clock set forward ends it) and the monotonic clock fixed when it
- * tripped (a wall clock set back neither drops it nor keeps it past `pauseMs`).
+ * Read from the clocks each time. A tripped streak pauses until `pauseMs` after its newest failure on both clocks. Once
+ * either clock has ended it, the lift is latched: `current.paused` is cleared, so a wall clock set back afterwards
+ * cannot bring the pause back. The streak itself stays, so only a new failure can pause again.
  */
-function pausedAt(now: number, monotonic: number): boolean {
-  return current.paused && now < pausedUntil && monotonic < monotonicUntil;
+function livePaused(): boolean {
+  if (!current.paused) return false;
+  if (Date.now() < pausedUntil && monotonicNow() < monotonicUntil) return true;
+  current = { failures: current.failures, paused: false };
+  pausedUntil = 0;
+  monotonicUntil = 0;
+  return false;
 }
 /**
  * The timer is only a nudge for `useSyncExternalStore` readers. It is cleared and set again on each change, and when it
@@ -107,34 +121,38 @@ function pausedAt(now: number, monotonic: number): boolean {
 function nudge() {
   if (expiry !== null) clearTimeout(expiry);
   expiry = null;
-  const now = Date.now();
-  const monotonic = monotonicNow();
-  if (!pausedAt(now, monotonic)) return;
+  if (!livePaused()) return;
   expiry = setTimeout(() => {
     expiry = null;
-    if (pausedAt(Date.now(), monotonicNow())) nudge();
+    if (livePaused()) nudge();
     else notify();
-  }, Math.max(1, Math.min(pausedUntil - now, monotonicUntil - monotonic)));
+  }, Math.max(1, Math.min(pausedUntil - Date.now(), monotonicUntil - monotonicNow())));
 }
 function apply(event: EngineFailFastEvent) {
-  let monotonic: readonly number[] = [];
-  let next: EngineFailFastState;
-  if (event.kind === 'failure') {
+  if (event.kind !== 'failure') {
+    if (current.failures.length === 0 && !current.paused) return;
+    current = EMPTY;
+    failureMonotonic = [];
+    pausedUntil = 0;
+    monotonicUntil = 0;
+  } else {
     const now = Date.now();
     const nowMonotonic = monotonicNow();
-    // A stamp after now reads as a clock set back: it is now. Older failures leave the window by either clock.
+    // A stamp after now reads as a clock set back: it is now. An earlier stamp is that long ago on the monotonic clock.
     const at = Math.min(event.at, now);
-    const kept = current.failures.map((stamp, index) => ({ stamp: Math.min(stamp, at), monotonic: failureMonotonic[index] ?? nowMonotonic }))
-      .filter(failure => at - failure.stamp < ENGINE_FAIL_FAST.windowMs && nowMonotonic - failure.monotonic < ENGINE_FAIL_FAST.windowMs);
-    next = nextEngineFailFastState({ failures: kept.map(failure => failure.stamp), paused: current.paused }, { kind: 'failure', at });
-    monotonic = [...kept.map(failure => failure.monotonic), nowMonotonic - (now - at)];
-  } else next = nextEngineFailFastState(current, event);
-  if (next.paused === current.paused && next.failures.length === current.failures.length && next.failures.every((at, index) => at === current.failures[index])) return;
-  current = next;
-  failureMonotonic = monotonic;
-  pausedUntil = next.paused ? next.failures[next.failures.length - 1]! + ENGINE_FAIL_FAST.pauseMs : 0;
-  // What is left of the pause, never more than `pauseMs` (a failure stamped after now reads as a clock set back).
-  monotonicUntil = next.paused ? monotonicNow() + Math.min(ENGINE_FAIL_FAST.pauseMs, Math.max(0, pausedUntil - Date.now())) : 0;
+    const stamp = nowMonotonic - (now - at);
+    const kept = current.failures.map((wall, index) => ({ wall: Math.min(wall, at), monotonic: failureMonotonic[index] ?? stamp }))
+      .filter(failure => nowMonotonic - failure.monotonic < ENGINE_FAIL_FAST.windowMs);
+    const failures = [...kept.map(failure => failure.wall), at];
+    failureMonotonic = [...kept.map(failure => failure.monotonic), stamp];
+    const paused = failures.length >= ENGINE_FAIL_FAST.failures;
+    current = { failures, paused };
+    // What is left of the pause after the newest failure, never more than `pauseMs`.
+    const left = paused ? Math.min(ENGINE_FAIL_FAST.pauseMs, Math.max(0, stamp + ENGINE_FAIL_FAST.pauseMs - nowMonotonic)) : 0;
+    pausedUntil = paused ? now + left : 0;
+    monotonicUntil = paused ? nowMonotonic + left : 0;
+    if (paused && left === 0) current = { failures, paused: false };
+  }
   nudge();
   notify();
 }
@@ -145,12 +163,12 @@ export const engineFailFastGuard = {
   recordSuccess() { apply({ kind: 'success' }); },
   clear() { apply({ kind: 'clear' }); },
   isPaused(): boolean {
-    const paused = pausedAt(Date.now(), monotonicNow());
+    const paused = livePaused();
     // Readers hear any change on their next read, not only from the timer (a clock set forward lifts the pause at once).
     // Queued, never synchronous: this runs inside `useSyncExternalStore`'s snapshot read.
     if (paused !== notifiedPaused && !notifyQueued) {
       notifyQueued = true;
-      queueMicrotask(() => { notifyQueued = false; if (pausedAt(Date.now(), monotonicNow()) !== notifiedPaused) notify(); });
+      queueMicrotask(() => { notifyQueued = false; if (livePaused() !== notifiedPaused) notify(); });
     }
     return paused;
   },

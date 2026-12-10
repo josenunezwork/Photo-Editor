@@ -321,19 +321,33 @@ describe('GeneralImageTaskPanel fail-fast outcome recording', () => {
     expect(engineFailFastGuard.isPaused()).toBe(true);
   });
 
-  it('the person\'s Start while paused is the retry and lifts the pause; while not paused it keeps the streak (round 4)', async () => {
+  it('the person\'s Start never clears the streak, paused or not: only a provider-served result does (round 5)', async () => {
     engineFailFastGuard.recordFailure();
     engineFailFastGuard.recordFailure();
     engineFailFastGuard.recordFailure();
     expect(engineFailFastGuard.isPaused()).toBe(true);
+    // A Start that reaches the controller but nothing comes back from the provider.
     await startOne(async () => {});
-    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(engineFailFastGuard.isPaused()).toBe(true);
     cleanup();
+    engineFailFastGuard.clear();
     engineFailFastGuard.recordFailure();
     engineFailFastGuard.recordFailure();
     await startOne(async () => {});
     engineFailFastGuard.recordFailure();
     expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it('a candidate or a question the provider served clears the streak (round 5)', async () => {
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    engineFailFastGuard.recordFailure();
+    await startOne(async setView => {
+      setView({ ...idle, taskId: 'task-q', phase: 'needs-input', terminalReason: null, source, question: { text: 'Which sign?', options: ['Left', 'Right'] }, modelCalls: 1 });
+    });
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    engineFailFastGuard.recordFailure();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
   });
 
   it('an express start (no click) does not lift the pause (round 4)', async () => {

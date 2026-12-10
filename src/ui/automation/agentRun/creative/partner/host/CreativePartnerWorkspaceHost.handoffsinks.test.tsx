@@ -20,6 +20,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { ENGINE_FAIL_FAST_COPY, engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
@@ -37,6 +38,11 @@ const effects = vi.hoisted(() => ({
   imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(),
   log: [] as string[],
   seen: new Set<string>(),
+  inputs: [] as string[],
+  connection: null as null | { phase: 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
+  connectionListeners: new Set<() => void>(),
+  onKept: null as ((result: never) => void) | null,
+  keptBefore: null as (() => unknown) | null,
 }));
 
 const status: GeneralImageWorkerStatus = {
@@ -47,7 +53,18 @@ const status: GeneralImageWorkerStatus = {
 vi.mock('./afterNextPaint', () => ({ afterNextPaint: (work: () => void) => work() }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
-  return { ...actual, generalImageConnection: { ...actual.generalImageConnection, discover: effects.discover } };
+  const real = actual.generalImageConnection;
+  // `effects.connection`, when set, is the engine's connection state; Connect makes it connected and tells readers.
+  return { ...actual, generalImageConnection: { ...real, discover: effects.discover,
+    get: () => effects.connection ?? real.get(),
+    subscribe: (listener: () => void) => { effects.connectionListeners.add(listener); const stop = real.subscribe(listener); return () => { effects.connectionListeners.delete(listener); stop(); }; },
+    connect: async () => {
+      if (!effects.connection) return real.connect();
+      effects.log.push('CONNECT');
+      // Connected, but the provider not yet reported ready: the recovery path does not lift the pause on its own here.
+      effects.connection = { phase: 'connected', worker: { ...status, providerReady: false }, needsReconnect: false };
+      for (const listener of effects.connectionListeners) listener();
+    } } };
 });
 vi.mock('@/lib/automation/generalImage/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/client')>();
@@ -73,11 +90,15 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async imp
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry')>();
   return { GeneralImageTaskEntry: (props: Parameters<typeof actual.GeneralImageTaskEntry>[0]) => {
     // Each request once, in the order the host made it: the hand-offs a send ends in.
-    const record = (kind: string, request: { id: number; goal: string; localUpscale?: true } | null | undefined) => {
+    const record = (kind: string, request: { id: number; goal: string; localUpscale?: true; send?: false } | null | undefined) => {
       if (!request || effects.seen.has(`${kind}:${request.id}`)) return;
       effects.seen.add(`${kind}:${request.id}`);
-      effects.log.push(`${kind}:${request.goal}${request.localUpscale ? ':local-upscale' : ''}`);
+      effects.log.push(`${kind}:${request.goal}${request.localUpscale ? ':local-upscale' : ''}${request.send === false ? ':no-send' : ''}`);
     };
+    // The host's own Keep hand-back and the editor History mark a Keep starts from, for a kept engine result.
+    const keptUndo = useGeneralImageKeptUndo();
+    effects.onKept = props.onKept as never;
+    effects.keptBefore = keptUndo.before;
     record('open', props.openRequest);
     record('express', props.expressRequest);
     record('continue', props.continueRequest);
@@ -168,8 +189,10 @@ function realSession(photo: ReturnType<typeof createBlankDocument>, options?: { 
     const res = controller.client.dispatch({ type: 'reconcile-source', source });
     return res.code === 'refused' ? res : { code: 'admitted' as const };
   });
+  const client = controller.client;
   const session: CreativePartnerCanvasSessionV1 = {
-    client: controller.client,
+    // Every input Ask's session receives, by type (a later turn is a steer once a photo is admitted).
+    client: { ...client, dispatch: (input: Parameters<typeof client.dispatch>[0]) => { effects.inputs.push(input.type); return client.dispatch(input); } },
     getTasteReview: () => null,
     reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
     context: {
@@ -210,7 +233,11 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.useRealTimers();
+  effects.capture.mockReset();
+  effects.capture.mockResolvedValue(null);
   effects.log.length = 0;
+  effects.inputs.length = 0;
+  effects.connection = null;
   effects.seen.clear();
 });
 
@@ -263,6 +290,15 @@ const handOffs = () => [...effects.log];
 const asReviewed = (log: readonly string[]) => log.map(entry => entry.replace(/^(express|continue):/, 'open:'));
 /** Whether anything began a run: the photo captured for a send, or the provider called. */
 const started = () => effects.capture.mock.calls.length > 0 || effects.propose.mock.calls.length > 0;
+/** The paused line's Open in engine (the block itself, its request id, and its one button). */
+const pausedBlock = () => document.querySelector<HTMLElement>('[data-ask-engine-paused]');
+/** Sends words from Ask's composer, as the person does. */
+async function sendWords(words: string) {
+  const composer = screen.getByRole('textbox');
+  fireEvent.change(composer, { target: { value: words } });
+  fireEvent.click(composer.closest('form')!.querySelector('button[type="submit"]')!);
+  await settle();
+}
 /** Lets the engine's panel load and act on a request (its parts load lazily), so a started run would show. */
 async function settle(times = 12) {
   for (let i = 0; i < times; i += 1) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
@@ -282,7 +318,7 @@ async function run(family: Family, paused: boolean) {
   if (family.brushed) setAskMarkedArea({ documentId: photo.id, revision: photo.revision, width, height }, new Float32Array(width * height).fill(0.8));
   if (family.engine === 'remembered') generalImageSessionSetup.set(remembered);
   else generalImageSessionSetup.offer(token);
-  realSession(photo, family.declineText ? { declineText: family.declineText } : undefined);
+  realSession(photo, family.declineText ? { declineText: family.declineText } : undefined).controller;
   render(<EditorCommandRegistryProvider><TooltipProvider>
     <RegisteredTools />
     <CreativePartnerWorkspaceHost active presentation="column" />
@@ -298,6 +334,9 @@ async function run(family: Family, paused: boolean) {
 }
 function reset() {
   cleanup();
+  // A brushed family's capture must not leak into the next run.
+  effects.capture.mockReset();
+  effects.capture.mockResolvedValue(null);
   engineFailFastGuard.clear();
   generalImageSessionSetup.clear();
   resetAskAreaState();
@@ -395,5 +434,165 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
   it('between them the families reach both kinds of sink a send can end in: the review and an express send', () => {
     // The third kind, a continuation of a kept engine result, goes through the same helper; it needs a kept result.
     expect(new Set(FAMILY_SINKS)).toEqual(new Set(['open', 'express']));
+  });
+});
+
+describe('a held hand-off belongs to the request that made it (round 5)', () => {
+  for (const family of FAMILIES) {
+    it(`${family.name}: a later turn drops it, and its stale button opens nothing`, async () => {
+      await run(family, true);
+      await settle(20);
+      const stale = pausedBlock()!.querySelector('button')!;
+      effects.inputs.length = 0;
+      await sendWords('Make it warmer');
+      await settle();
+      // The later turn reached Ask's session (a steer once a photo is admitted, else a submit) and dropped the hold.
+      expect(effects.inputs.some(type => type === 'steer' || type === 'submit')).toBe(true);
+      expect(pausedBlock()).toBeNull();
+      expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(0);
+      fireEvent.click(stale);
+      await settle();
+      expect(handOffs().filter(entry => entry.includes(family.words.at(-1)!))).toEqual([]);
+      expect(started()).toBe(false);
+    });
+  }
+
+  it('a steer turn after a held send: the Open in engine under it never opens the abandoned request (Carbon finding 1)', async () => {
+    await run(FAMILIES.find(family => family.name === 'auto-open')!, true);
+    await settle(20);
+    expect(pausedBlock()).not.toBeNull();
+    effects.inputs.length = 0;
+    await sendWords('rotate left');
+    await settle();
+    expect(effects.inputs).toContain('steer');
+    expect(pausedBlock()).toBeNull();
+    for (const button of screen.queryAllByRole('button', { name: ASK_COPY.openInEngine })) fireEvent.click(button);
+    await settle();
+    expect(handOffs().filter(entry => entry.includes('Put it on a beach'))).toEqual([]);
+  });
+
+  it('a click on a button shown for an earlier held request does nothing once a newer one is held', async () => {
+    await run(FAMILIES.find(family => family.name === 'express')!, true);
+    await settle(20);
+    const first = pausedBlock()!.dataset.heldRequest;
+    await sendWords('Put it in a forest');
+    await settle(20);
+    const block = pausedBlock();
+    // Whatever this turn's route, the line on screen is never the first request's.
+    if (block) expect(block.dataset.heldRequest).not.toBe(first);
+    if (block) fireEvent.click(block.querySelector('button')!);
+    await settle();
+    expect(handOffs().filter(entry => entry.includes('Put it on a beach'))).toEqual([]);
+  });
+});
+
+describe('every way into the engine reads Ask\'s marked area (round 5, Carbon finding 2)', () => {
+  const family = FAMILIES.find(each => each.name === 'marked-area removal')!;
+  it('unpaused: Open in engine for "Remove this" over a mark opens its sharing review, never an express send', async () => {
+    await run(family, false);
+    expect(handOffs()).toEqual(['open:Remove this']);
+    // Back from the engine's review to Ask, whose reply keeps its own Open in engine (the path Carbon's finding took).
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to Ask' }, { timeout: 5_000 }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
+    await settle();
+    expect(handOffs()).toEqual(['open:Remove this', 'open:Remove this']);
+    expect(handOffs().some(entry => entry.startsWith('express:'))).toBe(false);
+  });
+  it('paused: the held request opens its sharing review, before and after the pause lifts', async () => {
+    await run(family, true);
+    await settle(20);
+    act(() => { engineFailFastGuard.clear(); });
+    await settle();
+    fireEvent.click(pausedBlock()!.querySelector('button')!);
+    await settle();
+    expect(handOffs()).toEqual(['open:Remove this']);
+  });
+});
+
+describe('a held glass request is answered by its held line, never by the previous draft (round 5, Carbon finding 4)', () => {
+  it('after an on-device draft, a paused glass request shows no earlier reply as its answer', async () => {
+    const glass: Family = { name: 'glass after a draft', engine: 'remembered', words: ['Make it brighter', 'Make the glass look realistic'] };
+    await run(glass, true);
+    await settle(20);
+    expect(occurrences(ENGINE_FAIL_FAST_COPY.paused)).toBe(1);
+    // The live reply line under the newest request is not the draft's description of "Make it brighter".
+    const live = document.querySelector('[data-ask-reply="true"]');
+    expect(live?.textContent ?? '').not.toMatch(/bright/iu);
+    expect(handOffs()).toEqual([]);
+  });
+});
+
+describe('a held continuation of a kept result stays a continuation that sends nothing (round 5)', () => {
+  async function keepAndSend(engine: 'remembered' | 'offered', paused: boolean) {
+    await run({ name: 'kept', engine, words: [] }, false);
+    effects.log.length = 0;
+    const before = effects.keptBefore!();
+    act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+    const layerId = useEditorStore.getState().activeLayerId!;
+    act(() => { effects.onKept!({ outcome: 'kept', before, layerId } as never); });
+    await settle();
+    if (paused) pause();
+    await sendWords('Put it on a beach');
+    await settle(20);
+  }
+  for (const engine of ['remembered', 'offered'] as const) {
+    it(`${engine}: unpaused it continues; paused, Open in engine continues the kept task without sending`, async () => {
+      await keepAndSend(engine, false);
+      expect(handOffs()).toEqual(['continue:Put it on a beach']);
+      reset();
+      await keepAndSend(engine, true);
+      expect(handOffs()).toEqual([]);
+      fireEvent.click(pausedBlock()!.querySelector('button')!);
+      await settle();
+      expect(handOffs()).toEqual(['continue:Put it on a beach:no-send']);
+      await settle(20);
+      // Nothing reaches the provider and no express chain runs. (The review's on-device photo warm-up may capture the
+      // photo locally once the panel's code has loaded; that sends nothing.)
+      expect(effects.propose).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    });
+  }
+});
+
+describe('engine copy changes only for a request that is held (round 5)', () => {
+  for (const words of ['Erase the stamp', 'Remove the label on the bottle', 'Remove the objects']) {
+    it(`"${words}" never hands off, so the pause leaves its reply as it is`, async () => {
+      const family: Family = { name: words, engine: 'remembered', words: [words] };
+      await run(family, false);
+      const unpaused = occurrences('or try the optional image engine');
+      expect(handOffs()).toEqual([]);
+      reset();
+      await run(family, true);
+      await settle(20);
+      expect(pausedBlock()).toBeNull();
+      expect(occurrences('or try the optional image engine')).toBe(unpaused);
+    });
+  }
+});
+
+describe('Connect Engine is the person\'s own click (round 5)', () => {
+  async function connectWithWords(paused: boolean) {
+    effects.connection = { phase: 'found', worker: null, needsReconnect: false };
+    await run({ name: 'connect', engine: 'remembered', words: [] }, false);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Put it on a beach' } });
+    await settle();
+    if (paused) pause();
+    const options = document.querySelector<HTMLDetailsElement>('details[data-ask-header-options]')!;
+    options.open = true;
+    fireEvent(options, new Event('toggle'));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Engine' }));
+    await settle();
+  }
+  it('paused or not, the words waiting in the composer go where the click sends them, never held', async () => {
+    await connectWithWords(false);
+    const unpaused = handOffs();
+    expect(unpaused).toEqual(['CONNECT', 'express:Put it on a beach']);
+    reset();
+    effects.connection = null;
+    await connectWithWords(true);
+    expect(handOffs()).toEqual(unpaused);
+    expect(pausedBlock()).toBeNull();
   });
 });

@@ -1123,14 +1123,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   function refuseCollectionSeed() {
     setSourceCapture(null); setSelectionNeedsRecapture(true); setError(revisionHandoff ? REVISION_COPY.stale : individualSource ? INDIVIDUAL_COPY.stale : LEARNING_COPY.stale);
   }
-  /** `how` is 'express' only for the remembered-setup start no one clicked; every other call is the person's Start. */
-  async function start(how: 'person' | 'express' = 'person') {
+  async function start() {
     const controller = state.controller;
     const effectiveStartDisabled = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
     if (!controller || startingRef.current || effectiveStartDisabled !== null || !source || !sourceCapture) return;
     if (expressActive && allowImageServices) return;
-    // The person's own Start is the retry Ask's paused line asks for; opening the panel is not, nor an express start.
-    if (how === 'person' && engineFailFastGuard.isPaused()) engineFailFastGuard.clear();
+    // Start never clears Ask's failure streak: only a provider-served result does (or the provider's recovery), never a
+    // press that may still end in a local refusal below.
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const pointed = pointedCapture.current?.capture === sourceCapture && isAskPointableRemovalV1(goal) ? pointedCapture.current.pointer : null;
     const removalSeed = pointed ? pointedCapture.current!.seed : null;
@@ -1607,7 +1606,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       setExpressActive(false); setCardActive(true); return undefined;
     }
     if (expressStep.current === 'capture') { expressStep.current = 'start'; void capturePhoto(selectionChoice); return undefined; }
-    if (expressStep.current === 'start' && startDisabledReason === null) { expressStep.current = 'done'; void start('express'); return undefined; }
+    if (expressStep.current === 'start' && startDisabledReason === null) { expressStep.current = 'done'; void start(); return undefined; }
     setExpressActive(false);
     return undefined;
   // The step functions are redeclared every render and read current state; the listed values are what moves a step on.

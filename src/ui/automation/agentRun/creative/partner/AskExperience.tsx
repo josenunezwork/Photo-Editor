@@ -105,13 +105,15 @@ export type AskExperienceProps = BaseAskExperienceProps & Readonly<{
   /** Ask's own automatic open after a send (no click); the host may hold it. Without it, `onOpenEngine` is used. */
   onAutoOpenEngine?: (words: string) => void;
   /**
-   * A hand-off the host held because the engine keeps failing; its `onOpen` opens it in the engine. `available` once the
-   * pause has lifted: the request stays, under a line saying the engine is available again.
+   * A hand-off the host held for the latest request because the engine keeps failing; its `onOpen` opens that request
+   * (and only it: `id`) in the engine. `available` once the pause has lifted: the request stays, under a line saying the
+   * engine is available again. `ownsReply`: the request never reached Ask's session, so the held line is its reply.
    */
-  enginePaused?: Readonly<{ goal: string; express: boolean; available?: boolean; onOpen: () => void }> | null;
+  enginePaused?: Readonly<{ id?: number; goal: string; express: boolean; available?: boolean; ownsReply?: boolean; onOpen: () => void }> | null;
   /**
-   * The engine keeps failing and the host holds Ask's automatic hand-offs. Known before the hand-off is held, so a
-   * removal's first settled reply (the one the transcript keeps) already leaves out the optional engine clause.
+   * The engine keeps failing and the host holds Ask's automatic hand-offs. Read only for a request whose route hands
+   * off on its own (a declined removal), so its first settled reply (the one the transcript keeps) already leaves out
+   * the optional engine clause; every other request's copy is unchanged.
    */
   engineAutoOpenPaused?: boolean;
   onReviewCompoundEngine?: (words: string) => void;
@@ -527,6 +529,9 @@ export function AskExperience(props: AskExperienceProps) {
   /** A held hand-off answers instead of the engine reply: its paused line and button replace Ask's own. */
   const engineHeld = props.enginePaused != null;
   const engineReplyShown = engineReply && !engineHeld;
+  /** The held line answers a request the host routed itself: no earlier draft is shown or kept as its reply. */
+  const heldReply = props.enginePaused?.ownsReply === true
+    ? props.enginePaused.available ? ENGINE_FAIL_FAST_COPY.available : ENGINE_FAIL_FAST_COPY.paused : null;
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
@@ -819,10 +824,11 @@ export function AskExperience(props: AskExperienceProps) {
   }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
-      // While a removal is held (or about to be), the paused line is the only engine copy: no "or try the optional image
-      // engine". The transcript keeps a request's first settled reply, which comes before the host holds the hand-off.
+      // While this removal is held (or about to be: its decline hands off on its own and the engine is paused), the paused
+      // line is the only engine copy: no "or try the optional image engine". The transcript keeps a request's first
+      // settled reply, which comes before the host holds the hand-off. A removal that never hands off keeps its clause.
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
-        canOfferEngine && !engineHeld && props.engineAutoOpenPaused !== true && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
+        canOfferEngine && !engineHeld && !(props.engineAutoOpenPaused === true && declinedRemoval && onReviewDeclinedRemoval !== undefined) && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? ASK_COPY.previousDraftStillReady
@@ -850,7 +856,7 @@ export function AskExperience(props: AskExperienceProps) {
   // A glare request drafts on the device as recovered highlights: say the glare is still there and offer the engine.
   const glareOffer = askGlareOffer({ requestText: latestMessage?.text, areaMarked: markedMask !== null, onOpenEngine, onConnectEngine,
     draftGraph: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft?.graph ?? null : null });
-  const askedReplyLine = setReviewOpen ? setReplyLine : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
+  const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null ? latestMessage?.reply ?? null : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? substituteReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)
     ?? (currentFailure && hasTools && !noStraightenLineHint ? engineFallbackReply ?? currentFailure : null)
@@ -873,9 +879,9 @@ export function AskExperience(props: AskExperienceProps) {
     : wholePhotoRefusalStarters.length > 0 ? <div key="refusal-examples" role="group" aria-label={ASK_COPY.starters}
       data-ask-refusal-examples="true" className="flex flex-wrap gap-2">{wholePhotoRefusalStarters.map(starterButton)}</div> : null;
   // Recording the answer before the recovered frame is reviewed would freeze a provisional reply in the transcript.
-  const retainedReplyLine = view.retainedDraftAfterRefusal && !unservedReply ? null
+  const retainedReplyLine = heldReply !== null && !setReviewOpen ? heldReply : view.retainedDraftAfterRefusal && !unservedReply ? null
     : question ?? replyLine ?? (!setReviewOpen && replySettled && toolOnlyReply ? ASK_COPY.editorTools : unboundRefusal);
-  const requestDrafted = !setReviewOpen && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
+  const requestDrafted = !setReviewOpen && heldReply === null && replySettled && !kept && !undone && currentRequestDrafted && view.reply?.kind === 'draft';
   useEffect(() => {
     if (!setReviewOpen && replySettled && retainedReplyLine && !undone && (question || questionSetAside || offTopic || !kept && (view.reply || currentFailure))) {
       onReply?.(retainedReplyLine, requestDrafted && !needsAnswer);
@@ -1350,7 +1356,7 @@ export function AskExperience(props: AskExperienceProps) {
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {/* A hand-off to the engine held while it keeps failing: the one paused line (or, once the pause lifts, the
             engine is available again), and Open in engine, which opens the held request in the engine for review. */}
-        {props.enginePaused ? <div className="grid gap-2" data-ask-engine-paused="true" data-express={String(props.enginePaused.express)}>
+        {props.enginePaused ? <div className="grid gap-2" data-ask-engine-paused="true" data-held-request={props.enginePaused.id} data-express={String(props.enginePaused.express)}>
           <p className="text-[12px] leading-5 text-primary">{props.enginePaused.available ? ENGINE_FAIL_FAST_COPY.available : ENGINE_FAIL_FAST_COPY.paused}</p>
           <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={props.enginePaused.onOpen}>{ASK_COPY.openInEngine}</button>
         </div> : null}
