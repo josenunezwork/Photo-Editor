@@ -328,8 +328,12 @@ function personFlagHoldOnPlainBackdrop(failureJson: string, photo: LibraryProjec
 /**
  * True only when a face the click cut still carries is print on the clicked product, not a person: the face lies on
  * the clicked cut-out and the selfie model calls most of that object background (`faceGridIsProductMarkV1`), and the
- * person-model region around the face neither leaves the clicked object (a real head joins a neck, shoulders or a body)
- * nor grows past a few face areas (hair and shoulders). Any missing or mis-sized input refuses.
+ * model finds no person anywhere in the frame beyond the face itself. Every person-matte pixel counts, wherever it
+ * lies and whether or not it touches the face: a real head brings hair, a neck, ears, shoulders, hands or legs, even
+ * when a carried product hides the torso and splits the body into separate pieces. Only a thin ring around the face
+ * (grid upsampling against the matte's own edge) is forgiven. Any missing or mis-sized input refuses.
+ * Residual, held by design elsewhere: a real face the model sees as face skin alone, with nothing else of the person
+ * in the frame, cannot be told from print here; it is released.
  */
 export function clickedFaceIsProductPrint(
   face: FaceConfidenceGridV1,
@@ -343,32 +347,41 @@ export function clickedFaceIsProductPrint(
   if (!faceGridIsProductMarkV1(face, width, height, clicked, personMatte)) return false;
   const faceMask = upsampleFaceConfidenceGridAlpha8V1(face, width, height);
   if (!faceMask) return false;
-  const reached = new Uint8Array(n);
-  const queue = new Int32Array(n);
-  let tail = 0;
+  let near = new Uint8Array(n);
   let faceArea = 0;
   for (let i = 0; i < n; i += 1) {
     if (faceMask[i]! < 128) continue;
     faceArea += 1;
-    if (personMatte[i]! >= 128 && !reached[i]) { reached[i] = 1; queue[tail++] = i; }
+    near[i] = 1;
   }
-  for (let head = 0; head < tail; head += 1) {
-    const cur = queue[head]!;
-    const x = cur % width;
-    const y = (cur - x) / width;
-    for (let dy = -1; dy <= 1; dy += 1) {
-      for (let dx = -1; dx <= 1; dx += 1) {
-        const nx = x + dx, ny = y + dy;
-        if ((dx || dy) && nx >= 0 && nx < width && ny >= 0 && ny < height) {
-          const next = ny * width + nx;
-          if (!reached[next] && personMatte[next]! >= 128) { reached[next] = 1; queue[tail++] = next; }
+  if (faceArea === 0) return false;
+  // The forgiven ring: about a twentieth of the face's side, one to four pixels.
+  const ring = Math.min(4, Math.max(1, Math.round(Math.sqrt(faceArea) * 0.05)));
+  for (let step = 0; step < ring; step += 1) {
+    const grown = near.slice();
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (!near[y * width + x]) continue;
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < width && ny >= 0 && ny < height) grown[ny * width + nx] = 1;
+          }
         }
       }
     }
+    near = grown;
   }
-  let outside = 0;
-  for (let i = 0; i < tail; i += 1) if (clicked[queue[i]!]! < 128) outside += 1;
-  return tail <= faceArea * 3 && outside <= tail * 0.02;
+  let person = 0;
+  let beyondFace = 0;
+  let offClicked = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (personMatte[i]! < 128) continue;
+    person += 1;
+    if (!near[i]) beyondFace += 1;
+    if (clicked[i]! < 128) offClicked += 1;
+  }
+  return beyondFace <= faceArea * 0.02 && offClicked <= person * 0.02;
 }
 
 async function pointCutoutEvidence(

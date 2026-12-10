@@ -6,7 +6,7 @@ import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodT
 import { photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import * as subjectCutout from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
-import { preparePointCutoutInReview } from './projectMethodReviewResolve';
+import { clickedFaceIsProductPrint, preparePointCutoutInReview } from './projectMethodReviewResolve';
 
 /** Face grid whose confident cells cover the normalised box [x0, x1) × [y0, y1) of the photo. */
 function faceAt(x0: number, y0: number, x1: number, y1: number, portraitEvidence: boolean | undefined): FaceConfidenceGridV1 {
@@ -331,5 +331,51 @@ describe('a real person in a clicked cut never leaves the hold', () => {
     expect(promoted).toBe(false);
     expect(after).toEqual(initial);
     expect(candidate).toBeFalsy();
+  });
+});
+
+// Fix round 1 (review finding 1): the person-model region joined to the face was the only part weighed, so a real
+// person whose torso a large product hides (face + short hair + neck inside the clicked silhouette, legs a separate
+// matte component) was released. Every person-matte pixel now counts, wherever it lies.
+describe('a real person carrying or standing behind a large product never leaves the hold', () => {
+  const W = 256, H = 256;
+  // A full-length model holds a big carton in front of the torso: a small weak face, short hair above, a neck down to
+  // the carton's top edge; the carton hides torso and arms; legs show below it.
+  const face = faceAt(0.465, 0.10, 0.535, 0.17, false);
+  const head = () => {
+    const m = Uint8Array.from(upsampleFaceConfidenceGridAlpha8V1(face, W, H)!, v => (v >= 128 ? 255 : 0));
+    fill(m, W, H, 0.455, 0.07, 0.545, 0.10); // short hair
+    fill(m, W, H, 0.48, 0.17, 0.52, 0.20); // neck
+    return m;
+  };
+  const faceOnly = () => Uint8Array.from(upsampleFaceConfidenceGridAlpha8V1(face, W, H)!, v => (v >= 128 ? 255 : 0));
+  const carton = () => fill(new Uint8Array(W * H), W, H, 0.25, 0.20, 0.75, 0.70);
+  const legs = (m: Uint8Array) => fill(m, W, H, 0.42, 0.70, 0.58, 0.98);
+  const withHead = (clicked: Uint8Array) => {
+    const h = head();
+    for (let i = 0; i < clicked.length; i++) if (h[i]) clicked[i] = 255;
+    return clicked;
+  };
+
+  it.each([
+    ['the click cut is the carton with the head joined to it (legs cut away)', () => withHead(carton()), () => legs(head())],
+    ['the click cut is the whole silhouette: head, carton and legs', () => withHead(legs(carton())), () => legs(head())],
+    ['a bare head (face, short hair, neck) rests inside a large clicked outline',
+      () => fill(new Uint8Array(W * H), W, H, 0.2, 0.03, 0.8, 0.9), head],
+    ['a bald head whose only other person pixels are a short neck',
+      () => fill(new Uint8Array(W * H), W, H, 0.2, 0.03, 0.8, 0.9), () => fill(faceOnly(), W, H, 0.485, 0.17, 0.515, 0.19)],
+    ['the face alone joins the product but the legs show below it',
+      () => fill(new Uint8Array(W * H), W, H, 0.2, 0.03, 0.8, 0.9), () => legs(faceOnly())],
+    ['the face alone joins the product but a hand shows at its edge, off the face',
+      () => fill(new Uint8Array(W * H), W, H, 0.2, 0.03, 0.8, 0.9), () => fill(faceOnly(), W, H, 0.20, 0.40, 0.24, 0.44)],
+  ] as const)('refuses when %s', (_name, clicked, personMatte) => {
+    // The share rule alone would pass: the product is most of the clicked object.
+    expect(faceGridIsProductMarkV1(face, W, H, clicked(), personMatte())).toBe(true);
+    expect(clickedFaceIsProductPrint(face, W, H, clicked(), personMatte())).toBe(false);
+  });
+
+  it('still releases a printed face the model calls face skin and nothing else, on a large product', () => {
+    const clicked = fill(new Uint8Array(W * H), W, H, 0.2, 0.03, 0.8, 0.9);
+    expect(clickedFaceIsProductPrint(face, W, H, clicked, faceOnly())).toBe(true);
   });
 });
