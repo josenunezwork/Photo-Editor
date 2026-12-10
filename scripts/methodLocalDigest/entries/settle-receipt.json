@@ -1,14 +1,17 @@
 {
-  "base": "8ff4e3a71b4872e493250f9892e20af942c02c9f3c03c8c2011433dcb1a771ac",
-  "accepted": "78910e6a985102e62f907c1a4680eec0205fecdb959d94ec6a7a799557057273",
+  "base": "78910e6a985102e62f907c1a4680eec0205fecdb959d94ec6a7a799557057273",
+  "accepted": "ec2d3c2e09c6ebafa174a7aed9cf4f59b675385149f4a62c20c0d2dcdb180402",
   "declarations": [
     {
-      "lane": "w-jpegrgba",
+      "lane": "w-samcoremlwire",
       "files": [
-        "scripts/marketplaceBatch/decode.ts"
+        "src/lib/segmentation/localSamIdentity.ts",
+        "src/lib/segmentation/sam31Protocol.ts",
+        "scripts/catalogue/methodSubjectAdmission.ts",
+        "scripts/generalImageWorker/sam31Runner.ts"
       ],
-      "kind": "equivalent",
-      "reason": "decode.ts now decodes baseline JPEGs through a vendored RGBA decoder (jpegDecodeRgba.ts) instead of jpeg-js plus an RGB-to-RGBA copy. jpegDecodeRgba.test.ts proves the output matches jpeg-js byte for byte on 160 seeded baseline JPEGs, including 1x1 and odd sizes, so no saved Look can produce different pixels."
+      "kind": "identity-change",
+      "reason": "SAM 3.1 image encoder can now run as a compiled Core ML fp16 model (sam31-coreml auto, when sam31CoremlConvert.py has set one up). Subject masks then differ by a few pixels from the MPS encoder (min IoU 0.99986 over 40 masks on 20 synthetic images through the product child, 259 pixels in all), so a saved Look whose proof used SAM subject masks can differ; the response and Method run admission now carry the encoder."
     }
   ],
   "legacyIdentity": []

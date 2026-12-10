@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8f8013535df26af66550bd15ce5cd7e5b3e4b5a5",
-  "editorRevision": "8f8013535df26af66550bd15ce5cd7e5b3e4b5a5",
+  "qualifiedBase": "9cfce9c9dee4a2057f757c038db9cea4c9c5d245",
+  "editorRevision": "9cfce9c9dee4a2057f757c038db9cea4c9c5d245",
   "files": [
     {
       "path": "index.html",
@@ -921,8 +921,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "12de85ed6bddbdb648bbfe9d36a3e7e8733118f84ac74f00d31641eb21e8a782",
-      "bytes": 11872
+      "sha256": "0e0d58a454aa71da3ae98915d15a91025ed6143a8d7537c5cd4af1dfee71386f",
+      "bytes": 12130
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1486,8 +1486,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "da04ed605820eb4b4b2d7d6170d765de018ff9242248f84e53be35d9f5895ce6",
-      "bytes": 48520
+      "sha256": "0aa3cfd5650eeee148081c7464cd52cadb6dc7aa9e4fda5dbcc5271899784fa7",
+      "bytes": 48536
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -1791,8 +1791,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Native.py",
-      "sha256": "cff724dcbb36b1457f34893639c27357a6a1bdbc0a878ef7c42281ad27b1fd43",
-      "bytes": 22428
+      "sha256": "99ceedc58e0ade1615cf72ade3c737d7e6daca589e717e46386bfc079c6d2f30",
+      "bytes": 27475
     },
     {
       "path": "scripts/generalImageWorker/sam31Native_scores_test.py",
@@ -1801,8 +1801,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
-      "sha256": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9",
-      "bytes": 20234
+      "sha256": "3d2684e764ac85a77c7760ae4cfe2f19b961ec410ed78d2622f168dbf5ac16ce",
+      "bytes": 25358
     },
     {
       "path": "scripts/generalImageWorker/samCleanup.ts",
@@ -5861,7 +5861,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "216fde0034a742140bcfdf9155b9c9eef42030248728baafa326861f60173e0e",
+      "sha256": "17954d294791b3a923bdfa7891a1c22dd0fb059b3389e8476ba0fc40b4404c29",
       "bytes": 19207
     },
     {
@@ -10016,8 +10016,8 @@
     },
     {
       "path": "src/lib/segmentation/localSamIdentity.ts",
-      "sha256": "349116a46fd8b1b11573309261fe772712b558c269b0d691256397ac4296b41b",
-      "bytes": 311
+      "sha256": "0430136636e7f6939a5d5d4e62ef4e4a1445eed9d8c2a8c8bc36821968e74469",
+      "bytes": 675
     },
     {
       "path": "src/lib/segmentation/localSamRaster.ts",
@@ -10061,8 +10061,8 @@
     },
     {
       "path": "src/lib/segmentation/sam31Protocol.ts",
-      "sha256": "244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e",
-      "bytes": 14914
+      "sha256": "2f4c9b5a9a1684708dd4b1c49008adb3d5fb82d1e4f269f0932f6f8c092366ae",
+      "bytes": 15330
     },
     {
       "path": "src/lib/segmentation/samSelectionProtocol.ts",

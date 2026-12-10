@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 26,
+  "epoch": 27,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -39,8 +39,8 @@
     },
     {
       "file": "src/lib/segmentation/localSamIdentity.ts",
-      "row": "349116a46fd8b1b11573309261fe772712b558c269b0d691256397ac4296b41b",
-      "accepted": "349116a46fd8b1b11573309261fe772712b558c269b0d691256397ac4296b41b"
+      "row": "0430136636e7f6939a5d5d4e62ef4e4a1445eed9d8c2a8c8bc36821968e74469",
+      "accepted": "0430136636e7f6939a5d5d4e62ef4e4a1445eed9d8c2a8c8bc36821968e74469"
     },
     {
       "file": "src/lib/segmentation/localSamRaster.ts",
@@ -49,8 +49,8 @@
     },
     {
       "file": "src/lib/segmentation/sam31Protocol.ts",
-      "row": "244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e",
-      "accepted": "244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e"
+      "row": "2f4c9b5a9a1684708dd4b1c49008adb3d5fb82d1e4f269f0932f6f8c092366ae",
+      "accepted": "2f4c9b5a9a1684708dd4b1c49008adb3d5fb82d1e4f269f0932f6f8c092366ae"
     },
     {
       "file": "src/lib/automation/generalImage/methodLocalPixels.ts",
@@ -389,7 +389,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
-      "row": "670ee518bd9311366b862c1bde937a2b47f9041185acc8c247fe78c75ce21f71",
+      "row": "181f20d24d3bb8343071076081d760d6de26d04cfa0581c199dbbb7e945612cf",
       "accepted": "181f20d24d3bb8343071076081d760d6de26d04cfa0581c199dbbb7e945612cf"
     },
     {
@@ -399,7 +399,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "row": "221d9733b0fac906ff772aafd483f92216fbba689a274fc4ceea28a3fe125993",
+      "row": "1e363faa37601e3f916f3621d3afc5e74d59f4a6e256cb949d6e3ab8b7c4354f",
       "accepted": "1e363faa37601e3f916f3621d3afc5e74d59f4a6e256cb949d6e3ab8b7c4354f"
     },
     {
@@ -664,8 +664,8 @@
     },
     {
       "file": "scripts/catalogue/methodSubjectAdmission.ts",
-      "row": "a0a4e6f9e6b2a35393d095f943247c714b402028c8aee0a60e6930a8b045bb2a",
-      "accepted": "a0a4e6f9e6b2a35393d095f943247c714b402028c8aee0a60e6930a8b045bb2a"
+      "row": "a04b3a6cd0fc8d6a133008425b7711d2e1ebeef918b96cdd9684b1beabcd61b4",
+      "accepted": "a04b3a6cd0fc8d6a133008425b7711d2e1ebeef918b96cdd9684b1beabcd61b4"
     },
     {
       "file": "scripts/catalogue/methodWorker.ts",
@@ -689,8 +689,8 @@
     },
     {
       "file": "scripts/generalImageWorker/sam31Runner.ts",
-      "row": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9",
-      "accepted": "e2a1015328caaa0b6d2c8892e5ee534352495c71a7dc9d3942a9bdf63598bfd9"
+      "row": "3d2684e764ac85a77c7760ae4cfe2f19b961ec410ed78d2622f168dbf5ac16ce",
+      "accepted": "3d2684e764ac85a77c7760ae4cfe2f19b961ec410ed78d2622f168dbf5ac16ce"
     },
     {
       "file": "scripts/generalImageWorker/samCleanup.ts",
@@ -704,7 +704,7 @@
     },
     {
       "file": "scripts/marketplaceBatch/decode.ts",
-      "row": "3ca44fb3f41de6d80791d946a28ce02af4ab952fb921546cc0dfd17e43583ce0",
+      "row": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c",
       "accepted": "a08f9dcda6df7c9862e1acd89934fc13c3001c2ce236ba5836711da0a036aa9c"
     },
     {
