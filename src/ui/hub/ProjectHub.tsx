@@ -43,6 +43,8 @@ import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
+import { HubOpeningPhoto } from './HubOpeningPhoto';
+import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
 import { noteLibraryHydrated } from './hubFirstRun';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
@@ -225,6 +227,7 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const actions = useOptionalCanvasActions();
+  const openingPhoto = useHubOpeningPhoto();
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -746,15 +749,16 @@ export function ProjectHub(props: ProjectHubProps) {
   return (
     <section
       aria-label="Project Hub"
-      aria-busy={props.documentTabsBusy ?? false}
+      aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
       className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
       onDragEnter={warmEditorEntry}
     >
-      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy} />
-      {props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
+      {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-lg border border-border bg-panel px-4 py-3 text-[13px] text-primary shadow-xl">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
