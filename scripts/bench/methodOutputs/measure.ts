@@ -1,7 +1,7 @@
 // Hand-run: npx vite-node scripts/bench/methodOutputs/measure.ts [label]
 // Times encodeLocalMethodOutputs on synthetic inputs (median of 5 after one warm-up) and writes numbers only
 // under .tmp/bench/methodOutputs/. Synthetic pixels; no photo is read.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -63,4 +63,8 @@ for (const [name, w, h] of SIZES) {
   console.log(label, name, 'median', Math.round(times[2]!), 'ms', 'archive', archiveBytes);
 }
 mkdirSync('.tmp/bench/methodOutputs', { recursive: true });
-writeFileSync(outFile, JSON.stringify({ label, rows }, null, 2), { flag: 'wx' });
+// Write the whole record to a private temp file, then publish it with a hard link: linkSync is atomic and fails if
+// outFile exists, so a crash never leaves a partial record at outFile and an existing record is never replaced.
+const tmpFile = `${outFile}.${process.pid}.tmp`;
+writeFileSync(tmpFile, JSON.stringify({ label, rows }, null, 2), { flag: 'wx' });
+try { linkSync(tmpFile, outFile); } finally { unlinkSync(tmpFile); }
