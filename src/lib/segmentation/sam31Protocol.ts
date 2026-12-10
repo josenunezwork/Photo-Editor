@@ -100,14 +100,21 @@ function prompts(value: unknown): Sam31InteractivePrompts | null {
   const first = point(record.box[0]); const second = point(record.box[1]);
   return first && second && first[0] < second[0] && first[1] < second[1] ? { foreground: foreground as Sam31Point[], background: background as Sam31Point[], box: [first, second] } : null;
 }
-function source(value: unknown): Sam31Source | null {
+/** A source whose exact bytes already passed the full length and digest checks; used only to skip repeating them. */
+export interface Sam31VerifiedSourceOption { readonly verifiedSource?: Sam31Source | null }
+/** True when `candidate` is the exact source (dimensions, digest and full base64 string) that was verified before. */
+export function isVerifiedSam31Source(candidate: { readonly width: unknown; readonly height: unknown; readonly sha256: unknown; readonly rgbaBase64: unknown }, verified: Sam31Source | null | undefined): boolean {
+  return !!verified && candidate.width === verified.width && candidate.height === verified.height && candidate.sha256 === verified.sha256
+    && typeof candidate.rgbaBase64 === 'string' && candidate.rgbaBase64.length === verified.rgbaBase64.length && candidate.rgbaBase64 === verified.rgbaBase64;
+}
+function source(value: unknown, verified?: Sam31Source | null): Sam31Source | null {
   const record = exact(value, ['width', 'height', 'rgbaBase64', 'sha256']);
   if (!record || !count(record.width, SAM31_MAX_DIMENSION) || !count(record.height, SAM31_MAX_DIMENSION) || record.width * record.height > SAM31_MAX_PIXELS || typeof record.rgbaBase64 !== 'string' || typeof record.sha256 !== 'string' || !HEX_256.test(record.sha256)) return null;
-  return byteLength(record.rgbaBase64) === record.width * record.height * 4 ? { width: record.width, height: record.height, rgbaBase64: record.rgbaBase64, sha256: record.sha256 } : null;
+  return (isVerifiedSam31Source(record as never, verified) || byteLength(record.rgbaBase64) === record.width * record.height * 4) ? { width: record.width, height: record.height, rgbaBase64: record.rgbaBase64, sha256: record.sha256 } : null;
 }
-export function parseSam31Request(value: unknown): Sam31Request | null {
+export function parseSam31Request(value: unknown, options?: Sam31VerifiedSourceOption): Sam31Request | null {
   if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId)) return null;
-  const parsedSource = source(value.source);
+  const parsedSource = source(value.source, options?.verifiedSource);
   if (!parsedSource) return null;
   if (value.mode === 'interactive') {
     const record = exact(value, ['version', 'requestId', 'source', 'mode', 'prompts']); const parsedPrompts = record ? prompts(record.prompts) : null;
