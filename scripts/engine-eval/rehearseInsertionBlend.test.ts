@@ -651,7 +651,8 @@ describe('studio-shadow shape score', () => {
     const metrics = score(input, render, truth, masks(region), false);
     expect(metrics.shadowShape!.correlation!).toBeGreaterThan(0.999);
     expect(metrics.shadowShape!.iou).toBe(1);
-    expect(metrics.shadowShape!.contactOffsetPx).toBe(0);
+    expect(metrics.shadowShape!.contactRowOffsetPx).toBe(0);
+    expect(metrics.shadowShape!.centroidColOffsetPx).toBeCloseTo(0, 9);
     expect(metrics.insideRgbMae!).toBeGreaterThan(0.5);
     expect(score(input, truth, truth, masks(region), false).insideRgbMae).toBe(0);
   });
@@ -660,14 +661,27 @@ describe('studio-shadow shape score', () => {
     const truth = make(blob(20, 15, 30));
     const render = make(blob(20, 20, 30));
     const shape = shadowShape(input, render, truth, region)!;
-    expect(shape.contactOffsetPx).toBe(5);
+    expect(shape.contactRowOffsetPx).toBe(5);
+    expect(shape.centroidColOffsetPx).toBeCloseTo(0, 9);
+    expect('contactOffsetPx' in shape).toBe(false);
     expect(shape.correlation!).toBeLessThan(1);
     expect(SHADOW_SHAPE_SUPPORT_THRESHOLD).toBe(2);
   });
 
+  it('scores a flat-profile shadow with render equal to truth up to noise as ~0 on both offsets', () => {
+    // Wide flat-topped shadow: every column in x 4..35 drops the same, so a column argmax is decided by noise.
+    const flatShadow = (noise: number) => (x: number, y: number) =>
+      250 - (x >= 4 && x < 36 && y >= 12 && y < 16 ? 30 + ((x * 7 + y * 3) % 3 === 0 ? noise : 0) : 0);
+    const truth = make(flatShadow(0));
+    const render = make(flatShadow(1));
+    const shape = shadowShape(input, render, truth, region)!;
+    expect(shape.contactRowOffsetPx!).toBeLessThanOrEqual(1);
+    expect(shape.centroidColOffsetPx!).toBeLessThan(0.5);
+  });
+
   it('returns null fields for flat maps and leaves existing fields unchanged', () => {
     const flat = shadowShape(input, input, input, region)!;
-    expect(flat).toEqual({ correlation: null, iou: null, contactOffsetPx: null });
+    expect(flat).toEqual({ correlation: null, iou: null, contactRowOffsetPx: null, centroidColOffsetPx: null });
     const truth = make(blob(20, 15, 20));
     const render = make(blob(21, 15, 25));
     const without = score(input, render, truth, masks(), false);
