@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "402b11c823a1724ee6b7ea642969996dff1561ef",
-  "editorRevision": "402b11c823a1724ee6b7ea642969996dff1561ef",
+  "qualifiedBase": "80f7dc417eeb32c94a638f103c005d648cd18791",
+  "editorRevision": "80f7dc417eeb32c94a638f103c005d648cd18791",
   "files": [
     {
       "path": "index.html",
@@ -9401,8 +9401,8 @@
     },
     {
       "path": "src/lib/marketplace/plainBackgroundCutout.ts",
-      "sha256": "a5887c99bf3267f261d82e59b5693a8c99ea2fb350ee72f791a62d7765b222ec",
-      "bytes": 59609
+      "sha256": "56d2ea4c0a8f676c49fc9a24d9823fba11fae00ce795299e864354194ba15d98",
+      "bytes": 63012
     },
     {
       "path": "src/lib/marketplace/pointProductBackdrop.ts",
@@ -18841,8 +18841,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "a7a3f5b099ce2514d5c9c2726379a36a17654aa8988172c3be24024831af7272",
-      "bytes": 156029
+      "sha256": "472f9d2b35ee1893562d6387ceeb70f73b39f6f2dd117917a875c30bcd166c7d",
+      "bytes": 157107
     }
   ]
 }
