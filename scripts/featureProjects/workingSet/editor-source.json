@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d91ddb160727df73ebce740816fd05e97c7fd167",
-  "editorRevision": "d91ddb160727df73ebce740816fd05e97c7fd167",
+  "qualifiedBase": "eda980d755253a9b082c0d18da3b8992ec1b2db6",
+  "editorRevision": "eda980d755253a9b082c0d18da3b8992ec1b2db6",
   "files": [
     {
       "path": "index.html",
@@ -17331,8 +17331,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueCheckStrip.tsx",
-      "sha256": "87ba1c468239405d06f346b09156a878aeaa9284d766e30e190c4d7e1ce946fd",
-      "bytes": 18312
+      "sha256": "9cd5390f752114458f9134109b3b27258bd017ec6a9c8a0010b5c74de97b5272",
+      "bytes": 18573
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
@@ -17406,8 +17406,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueCheckQueue.ts",
-      "sha256": "120cb14fd6a6fd5dbb88781bee3c21559d5ffa7b3ad64523e34a5551baee2881",
-      "bytes": 11948
+      "sha256": "e9572821755e2cf85f71ec523634a810d65cc4cd159f47ea82c257824b89510b",
+      "bytes": 12418
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookChips.ts",
@@ -17736,8 +17736,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx",
-      "sha256": "c6730ee590bf6bbc22319dd959eabc572445582d624d9d4e0a4212c640a546d0",
-      "bytes": 84308
+      "sha256": "cb032b345ba6081958460965dccb39895e6c05eb4e09ff7bf182957b51c2a06f",
+      "bytes": 84284
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodProof.tsx",
@@ -17991,8 +17991,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodNeedCheckModel.ts",
-      "sha256": "81d83712c2d661655070bda0ffbb7b98f4c896e746e9fd27d2c842a74f31f312",
-      "bytes": 40777
+      "sha256": "827321eded146dac31f674038efcdc67ff67157d63533940a536012cec6334da",
+      "bytes": 42043
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodPreviewThumb.ts",
