@@ -33,7 +33,7 @@ import { isRecord } from '@/lib/guards';
 import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { composeGeminiGraphicPrint, geminiGraphicMaskPlane, geminiGraphicPrintInput, geminiGraphicReferencePng, geminiGraphicReferenceTokens, isGeminiGraphicPrintRequest, placeGeminiGraphicWindow } from './geminiGraphicPrint';
-import { GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX, geminiHardMaskImageSize, geminiHardMaskPlane, planGeminiHardMaskWindow, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';
+import { GEMINI_HARD_MASK_PATCH_KINDS, GEMINI_HARD_MASK_REVISION_SUFFIX, geminiHardMaskImageSize, geminiHardMaskPlane, geminiHardMaskRequestBody, planGeminiHardMaskWindow, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   approvedReferencesOf,
@@ -1379,15 +1379,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
           const png = (data: Uint8Array) => Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data })).toString('base64');
           const maskPng = png(plane.rgba);
           plane.rgba.fill(0);
-          const parts = geminiEditInput({
-            width: canvas.width, height: canvas.height, focused: true, sourcePngBase64: png(preparedSource), maskPngBase64: maskPng,
-            context: [], prompt: editBrief, patchKind: resolvedPatchKind, regionalDefault: true,
-          });
-          let images = 0;
-          const input = parts.map(part => part.type !== 'image' ? part
-            : { ...part, annotations: [{ type: 'image_metadata', reference_type: images++ === 0 ? 'base_image' : 'mask' }] });
           abortIfNeeded(signal);
-          const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', image_size: effectiveImageSize, background: 'opaque' } });
+          const body = geminiHardMaskRequestBody({ model, width: canvas.width, height: canvas.height, basePngBase64: png(preparedSource), maskPngBase64: maskPng,
+            prompt: editBrief, patchKind: resolvedPatchKind, thinkingLevel, imageSize: effectiveImageSize });
           return { preparedSource, body, hardMaskFacts: { regionalHardMask: 1, hardMaskShadowPixels: plane.shadowPixels, hardMaskNeighbourPixels: plane.neighbourPixels } };
         }
         const preparedMask = mask ? (mapping ? prepareGeminiFullFrameMask(target.mask!, mapping) : maskGuide(mask, width, height, canvas, x, y)) : null;

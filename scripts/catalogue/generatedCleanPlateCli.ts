@@ -138,7 +138,8 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     });
     const classifierMs = performance.now() - start;
     const held = feasibility.feasibilityClass === 'needs-clean-source';
-    const prepared = !held && matte.reliable ? prepareCleanPlate(native, atlas.limit, support) : null;
+    // The review pilot keeps the earlier request: the move to the hard-mask crop covers the class cascade only.
+    const prepared = !held && matte.reliable ? prepareCleanPlate(native, atlas.limit, { ...support, route: 'envelope' }) : null;
     if (!prepared && !held) throw new Error(`No admitted crop for ${row.id}.`);
     const summary = { source: row.sourceSha256, mask: mask.maskSha256, local: control.after.png, reviewBoxes: boxes,
       ...(prepared ? { roi: prepared.roi, carrier: [prepared.payload.carrierWidth, prepared.payload.carrierHeight],
