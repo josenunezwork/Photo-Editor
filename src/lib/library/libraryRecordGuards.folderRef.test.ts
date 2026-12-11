@@ -61,7 +61,7 @@ describe('folder ref guards', () => {
     ['an upper-case grant id', { kind: 'folder', grantId: GRANT.toUpperCase(), path: 'a.jpg' }],
     ['a parent path', { kind: 'folder', grantId: GRANT, path: '../x.jpg' }],
     ['a nested parent path', { kind: 'folder', grantId: GRANT, path: 'a/../x.jpg' }],
-    ['an absolute path', { kind: 'folder', grantId: GRANT, path: '/Users/x.jpg' }],
+    ['an absolute path', { kind: 'folder', grantId: GRANT, path: '/tmp/x.jpg' }],
     ['a colon path', { kind: 'folder', grantId: GRANT, path: 'C:x.jpg' }],
     ['a backslash path', { kind: 'folder', grantId: GRANT, path: 'a\\x.jpg' }],
     ['an empty path', { kind: 'folder', grantId: GRANT, path: '' }],
