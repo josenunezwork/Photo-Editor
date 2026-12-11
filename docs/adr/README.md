@@ -262,3 +262,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0253 | [Draft ADR bannerprint: seller banners are removed only as a targeted step that keeps the product's print](0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md) |
 | 0254 | [Draft ADR: the .gimpshop reader opens what the writer saves](0254-draft-adr-the-gimpshop-reader-opens-what-the-writer-saves.md) |
 | 0255 | [Draft ADR: one platform seam for a desktop shell](0255-draft-adr-one-platform-seam-for-a-desktop-shell.md) |
+| 0256 | [Draft ADR: share one IS-Net across Method workers; do not tile the subject stage](0256-draft-adr-share-one-is-net-across-method-workers-do-not-tile.md) |

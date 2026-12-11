@@ -1,4 +1,4 @@
-# Draft ADR: share one IS-Net across Method workers; do not tile the subject stage
+# ADR 0256 — Draft ADR: share one IS-Net across Method workers; do not tile the subject stage
 
 Status: draft (lane w-memsharespike, design spike; no product change).
 
