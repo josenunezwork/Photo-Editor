@@ -58,6 +58,7 @@ describe('web host', () => {
     expect(webPlatformHost.background).toBeNull();
     expect(webPlatformHost.folders).toBeNull();
     expect(webPlatformHost.engine).toBeNull();
+    expect(webPlatformHost.image).toBeNull();
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 });
@@ -116,6 +117,7 @@ describe('bootPlatformHost', () => {
     expect(host.folders).not.toBeNull();
     expect(host.engine).toBeNull();
     expect(host.background).toBeNull();
+    expect(host.image).toBeNull();
     host.window.focus();
     expect(invoke).toHaveBeenCalledWith('window.focus', {});
     expect(await host.folders!.grants({})).toEqual({ ok: false, code: 'bad-reply' });
@@ -181,6 +183,19 @@ describe('desktop host', () => {
     expect(changes).toEqual([{ grantId: GRANT, paths: ['a/b.jpg'] }]);
     off();
     expect(listeners.has('folders.changed')).toBe(false);
+  });
+
+  it('wires the image section when listed and validates its reply', async () => {
+    const { bridge, invoke } = fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['window', 'image'] } }
+      : { ok: true, value: { png: PNG_3X2, width: 3, height: 2 } }));
+    const host = await createDesktopPlatformHost(bridge);
+    expect(await host.image!.decodeHeic({ bytes: BYTES })).toEqual({ ok: true, value: { png: PNG_3X2, width: 3, height: 2 } });
+    expect(invoke).toHaveBeenLastCalledWith('image.decodeHeic', { bytes: BYTES });
+    const lying = await createDesktopPlatformHost(fakeBridge((channel) => (channel === 'capabilities'
+      ? { ok: true, value: { version: 1, sections: ['image'] } }
+      : { ok: true, value: { png: PNG_3X2, width: 30, height: 20 } })).bridge);
+    expect(await lying.image!.decodeHeic({ bytes: BYTES })).toEqual({ ok: false, code: 'bad-reply' });
   });
 });
 
@@ -253,6 +268,9 @@ describe('contract primitives', () => {
 const BYTES = new Uint8Array([1, 2, 3]);
 const OVERSIZED = { byteLength: DESKTOP_MAX_TRANSFER_BYTES + 1 };
 const COMMON_BAD_REQUESTS: unknown[] = [null, undefined, [], 'x', 1, Object.create({ evil: true })];
+/** The signature and IHDR of a 3×2 PNG: all the response parser reads. */
+const PNG_3X2 = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 3, 0, 0, 0, 2, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+
 const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badRequests: unknown[]; goodReply: unknown; badReplies: unknown[] } } = {
   capabilities: {
     good: {}, badRequests: [{ extra: 1 }],
@@ -331,6 +349,21 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   },
   'awake.hold': { good: {}, badRequests: [{ reason: 'run' }], goodReply: { id: GRANT }, badReplies: [{ id: 'x' }] },
   'awake.release': { good: { id: GRANT }, badRequests: [{ id: 'nope' }, {}], goodReply: null, badReplies: [{ released: true }] },
+  'image.decodeHeic': {
+    good: { bytes: BYTES },
+    badRequests: [{}, { bytes: new Uint8Array(0) }, { bytes: Array.from(BYTES) }, { bytes: BYTES.buffer }, { bytes: BYTES, path: '/tmp/a.heic' }, { path: 'a.heic' }],
+    goodReply: { png: PNG_3X2, width: 3, height: 2 },
+    badReplies: [
+      { png: PNG_3X2, width: 2, height: 3 },
+      { png: PNG_3X2, width: 3, height: 2, path: '/tmp/out.png' },
+      { png: PNG_3X2.subarray(0, 20), width: 3, height: 2 },
+      { png: BYTES, width: 3, height: 2 },
+      { png: PNG_3X2, width: 0, height: 2 },
+      { png: PNG_3X2, width: 3.5, height: 2 },
+      { png: PNG_3X2, width: 70_000, height: 2 },
+      { width: 3, height: 2 },
+    ],
+  },
 };
 
 describe('channel parsers', () => {

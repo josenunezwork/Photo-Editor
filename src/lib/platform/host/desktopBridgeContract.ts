@@ -6,11 +6,12 @@
 // wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
 // Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
 // No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
+// `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
 export const DESKTOP_BRIDGE_VERSION = 1 as const;
-export const DESKTOP_SECTIONS = Object.freeze(['window', 'folders', 'engine', 'awake'] as const);
+export const DESKTOP_SECTIONS = Object.freeze(['window', 'folders', 'engine', 'awake', 'image'] as const);
 export type DesktopSection = (typeof DESKTOP_SECTIONS)[number];
 
 /** Largest single read or write that crosses the bridge. */
@@ -27,6 +28,8 @@ export const DESKTOP_MAX_NAME_LENGTH = 255;
 export const DESKTOP_MAX_GRANTS = 256;
 /** Most changed paths one `folders.changed` event may carry. */
 export const DESKTOP_MAX_CHANGED_PATHS = 1000;
+/** Widest or tallest picture `image.decodeHeic` may answer (HEIF's own grid limit is far below this). */
+export const DESKTOP_MAX_IMAGE_EDGE = 65_535;
 /** Longest engine pairing token. */
 export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 
@@ -147,6 +150,16 @@ function arrayOf<T>(value: unknown, max: number, item: (entry: unknown) => entry
   return Array.isArray(value) && value.length <= max && value.every(entry => item(entry));
 }
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+/** A PNG whose IHDR (the first chunk, as the format requires) states exactly `width` by `height`. */
+function isPngOfSize(bytes: Uint8Array, width: number, height: number): boolean {
+  if (bytes.byteLength < 33 || !PNG_SIGNATURE.every((byte, at) => bytes[at] === byte)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8) !== 13 || String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!) !== 'IHDR') return false;
+  return view.getUint32(16) === width && view.getUint32(20) === height;
+}
+
 // --- Request and response parsers ------------------------------------------------------------
 
 type Parse<T> = (input: unknown) => T | undefined;
@@ -261,6 +274,20 @@ export const DESKTOP_CHANNELS = Object.freeze({
       hasExactKeys(input, ['id']) && isGrantId(input.id) ? { id: input.id } : undefined
     ),
     response: nothing,
+  },
+  'image.decodeHeic': {
+    section: 'image',
+    request: (input: unknown): { readonly bytes: Uint8Array } | undefined => (
+      hasExactKeys(input, ['bytes']) && isBytes(input.bytes) && input.bytes.byteLength > 0 ? { bytes: input.bytes } : undefined
+    ),
+    // An sRGB PNG with the orientation already applied; its IHDR must agree with the stated size.
+    response: (input: unknown): { readonly png: Uint8Array; readonly width: number; readonly height: number } | undefined => (
+      hasExactKeys(input, ['png', 'width', 'height']) && isBytes(input.png)
+        && isPositiveCount(input.width, DESKTOP_MAX_IMAGE_EDGE) && isPositiveCount(input.height, DESKTOP_MAX_IMAGE_EDGE)
+        && isPngOfSize(input.png, input.width, input.height)
+        ? { png: input.png, width: input.width, height: input.height }
+        : undefined
+    ),
   },
 } as const);
 
