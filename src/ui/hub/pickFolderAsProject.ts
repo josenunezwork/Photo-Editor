@@ -1,4 +1,8 @@
+import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
+import { readLinkedFile } from '@/lib/library/linkedSource';
+import { pickFolderSource } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
+import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { projectImportFeedback } from '@/ui/projects/projectImportResultModel';
@@ -13,10 +17,118 @@ type FolderProjectPickerDeps = Pick<CanvasActions, 'showToast' | 'openFileList'>
 
 let pickingFolder = false;
 
+// The shell's listing caps: deepest level it enters and names it returns (folders included).
+const GRANT_MAX_DEPTH = 6;
+const GRANT_MAX_LISTED = 5000;
+
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** What a granted folder holds that the project import reads: names and paths only, nothing read yet. */
+async function listGrantPhotos(folders: PlatformFoldersSection, grantId: string, accept: (name: string) => boolean): Promise<{
+  readonly photos: { readonly path: string; readonly name: string; readonly modified: number }[];
+  /** The shell stopped at its cap, so names past it were never listed. */
+  readonly listingCut: boolean;
+  readonly skippedDirectoriesAtMaxDepth: number;
+}> {
+  // The shell counts 0 = the folder's own children; the browser scan counts 1.
+  const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
+  const listed = await folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED });
+  if (!listed.ok) throw new Error(`folder listing failed (${listed.code})`);
+  const photos: { path: string; name: string; modified: number }[] = [];
+  // The cap counts every name (folders and non-photos too) and a longer reply is refused, so a
+  // full reply is a cut one: count it truncated however few photos it held, as the browser scan does.
+  let listingCut = folderScanWasTruncated(listed.value.length, GRANT_MAX_LISTED);
+  let skippedDirectoriesAtMaxDepth = 0;
+  for (const entry of listed.value) {
+    if (entry.kind === 'folder') {
+      if (entry.path.split('/').length - 1 === hostDepth) skippedDirectoriesAtMaxDepth += 1;
+      continue;
+    }
+    const name = baseName(entry.path);
+    if (!accept(name)) continue;
+    if (photos.length < PROJECT_FOLDER_SCAN_MAX_FILES) photos.push({ path: entry.path, name, modified: entry.modified });
+    else listingCut = true;
+  }
+  return { photos, listingCut, skippedDirectoriesAtMaxDepth };
+}
+
+/**
+ * The desktop pick: the folder stays where it is and each photo is linked by the shell's grant and
+ * its path. Only names are listed here; the import reads each photo when its turn comes.
+ */
+async function pickGrantedFolderAsProject(
+  folders: PlatformFoldersSection,
+  deps: FolderProjectPickerDeps,
+): Promise<'requested' | 'cancelled' | 'empty'> {
+  const source = await pickFolderSource({ folders });
+  if (!source?.record) return 'cancelled';
+  const folderSource = source.record;
+  const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+  const { photos, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  if (skippedDirectoriesAtMaxDepth > 0) {
+    projectImportFeedback(() => deps.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+  }
+  const limitReached = listingCut;
+  if (limitReached) {
+    projectImportFeedback(() => deps.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
+  }
+  if (photos.length === 0) {
+    // A cut listing with no photos in it is not an empty folder: the limit notice already said why.
+    if (!limitReached) projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
+    return 'empty';
+  }
+  // Names only: these hold no bytes.
+  const files = photos.map((photo) => new File([], photo.name, { lastModified: photo.modified }));
+  const paths = photos.map((photo) => photo.path);
+  deps.beforeRequest?.();
+  requestDropProject({
+    files,
+    handles: files.map(() => null),
+    folderName: folderSource.name,
+    folderScan: { limitReached },
+    folderSource,
+    paths,
+    openInTabs: () => { void openGrantedInTabs(folderSource.grantId, paths, deps); },
+    onAlreadyInProject: (match) => {
+      const open = () => useLibraryStore.getState().selectHubProject(match.projectId);
+      projectImportFeedback(() => deps.showToast(HUB_FOLDER_MATCH_COPY.alreadyInProject(match.name), 'info', { label: HUB_FOLDER_MATCH_COPY.open, run: open }));
+    },
+  });
+  return 'requested';
+}
+
+/**
+ * "Open in tabs" for a granted folder: its photos are read only now, one at a time, and only as many
+ * as the tabs can hold; the rest are reported skipped, as the browser pick's list is. Unreadable ones
+ * are left out and the next photo takes their place.
+ */
+async function openGrantedInTabs(grantId: string, paths: readonly string[], deps: FolderProjectPickerDeps): Promise<void> {
+  const files: File[] = [];
+  let next = 0;
+  while (next < paths.length && files.length < MAX_DOCUMENT_TABS) {
+    const path = paths[next];
+    next += 1;
+    try {
+      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
+      if (read.ok) files.push(read.file);
+    } catch {
+      // Left out, as an unreadable file in a browser drop is.
+    }
+  }
+  if (files.length > 0) await deps.openFileList(files, {});
+  const unread = paths.length - next;
+  if (unread > 0) deps.showToast(`${unread.toString()} file${unread === 1 ? '' : 's'} skipped — document tab limit`, 'info');
+}
+
 export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promise<'requested' | 'cancelled' | 'empty' | 'failed' | 'busy'> {
   if (pickingFolder) return 'busy';
   pickingFolder = true;
   try {
+    // Desktop: the shell's own picker and a folder grant, so the photos stay linked where they are.
+    const folders = getPlatformHost().folders;
+    if (folders) return await pickGrantedFolderAsProject(folders, deps);
     // The native picker needs the click's user activation before loading the classifier.
     const directory = await pickDirectory();
     if (!directory) return 'cancelled';
