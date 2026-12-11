@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d26a1f3520132438f19def49c19560b2a7065118",
-  "editorRevision": "d26a1f3520132438f19def49c19560b2a7065118",
+  "qualifiedBase": "bbaed0690b55a08a2bdfa198340c897f15a3266b",
+  "editorRevision": "bbaed0690b55a08a2bdfa198340c897f15a3266b",
   "files": [
     {
       "path": "index.html",
@@ -696,8 +696,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "ba521b69a24d759da38bcf6e458e7e07d4d77eb2b26de1543adb39089196916e",
-      "bytes": 193360
+      "sha256": "136cdc9cffac3c82df168d6531c70edaf965f4a9d929bd7d855979b677759c27",
+      "bytes": 193810
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -8476,8 +8476,8 @@
     },
     {
       "path": "src/lib/export/encoding.ts",
-      "sha256": "c9d8ea0770fe5332f2548796fb259d35b8f3f68a9a4d1f9a382a3cc39132ba52",
-      "bytes": 18880
+      "sha256": "e7dad7f6be58b26eb8e5515bf96a15a4dd08e06b9d930a03e3bac1db85d22a69",
+      "bytes": 19346
     },
     {
       "path": "src/lib/export/exportCodecCopy.ts",
@@ -8533,6 +8533,11 @@
       "path": "src/lib/export/folderConflictWriter.ts",
       "sha256": "34acca136aeada4c0b4c570cf130ed79e95c6186d0cebf90f40cf8c5e9c93395",
       "bytes": 9661
+    },
+    {
+      "path": "src/lib/export/jpegWasmEncode.ts",
+      "sha256": "8cf7a7c93de1493dbcda6285e4ed41f2f22cccf597434deb311bd3d6c83cc07d",
+      "bytes": 7432
     },
     {
       "path": "src/lib/export/metadata.ts",
