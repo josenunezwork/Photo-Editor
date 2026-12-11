@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformEngineSection } from '@/lib/platform/host/platformHost';
-import { createDesktopEngineStart } from './desktopEngineStart';
+import { DESKTOP_ENGINE_STOP_TIMEOUT_MS, createDesktopEngineStart } from './desktopEngineStart';
 
 const host = vi.hoisted(() => ({ engine: null as unknown, focus: null as null | (() => void) }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
@@ -10,7 +10,8 @@ vi.mock('@/lib/platform/host/platformHost', () => ({
 
 const TOKEN = 'c'.repeat(64);
 
-function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'not-configured' | 'port-busy' | 'failed' }; status?: DesktopEngineState; pairing?: string | null } = {}) {
+type StopReply = DesktopEngineState | 'throw' | 'never' | { code: 'failed' };
+function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'not-configured' | 'port-busy' | 'failed' }; status?: DesktopEngineState; pairing?: string | null; stop?: StopReply } = {}) {
   let emit = null as ((status: { state: DesktopEngineState }) => void) | null;
   const engine = {
     status: vi.fn(async () => ({ ok: true as const, value: { state: options.status ?? 'stopped' } })),
@@ -20,7 +21,13 @@ function fakeEngine(options: { start?: DesktopEngineState | 'throw' | { code: 'n
       if (typeof start === 'object') return { ok: false as const, code: start.code };
       return { ok: true as const, value: { state: start } };
     }),
-    stop: vi.fn(async () => ({ ok: true as const, value: { state: 'stopped' as const } })),
+    stop: vi.fn(async () => {
+      const stop = options.stop ?? 'stopped';
+      if (stop === 'throw') throw Error('bridge gone');
+      if (stop === 'never') return new Promise<never>(() => undefined);
+      if (typeof stop === 'object') return { ok: false as const, code: stop.code };
+      return { ok: true as const, value: { state: stop } };
+    }),
     pairing: vi.fn(async () => (options.pairing === null ? { ok: false as const, code: 'unavailable' as const } : { ok: true as const, value: { token: options.pairing ?? TOKEN } })),
     onChanged: vi.fn((listener: (status: { state: DesktopEngineState }) => void) => { emit = listener; return () => { emit = null; }; }),
   } satisfies PlatformEngineSection;
@@ -46,7 +53,7 @@ describe('desktopEngineStart', () => {
     fake.emit('running');
     await flush();
     // A running engine reported by an event alone pairs nothing: only a click asks for pairing.
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
     expect(fake.engine.start).not.toHaveBeenCalled();
     expect(fake.engine.pairing).not.toHaveBeenCalled();
     expect(offered).toEqual([]);
@@ -65,7 +72,7 @@ describe('desktopEngineStart', () => {
     expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
     expect(offered).toEqual([TOKEN]);
     expect(paired).toHaveBeenCalledTimes(1);
-    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false });
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
     // The token is never kept in the view.
     expect(JSON.stringify(store.get())).not.toContain(TOKEN);
   });
@@ -141,7 +148,7 @@ describe('desktopEngineStart', () => {
     const store = createDesktopEngineStart({ engine: () => null, offer: () => true });
     store.subscribe(() => undefined);
     await store.start(click, vi.fn());
-    expect(store.get()).toEqual({ state: null, pending: false, pairingFailed: false });
+    expect(store.get()).toEqual({ state: null, pending: false, pairingFailed: false, stopping: false, stopFailed: false });
   });
 
   it('the editor-wide store writes the same tab storage as an engine link', async () => {
@@ -164,5 +171,125 @@ describe('desktopEngineStart', () => {
       generalImageSessionSetup.clear();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('desktopEngineStart restart', () => {
+  it('never stops or starts without a click', async () => {
+    const fake = fakeEngine({ status: 'running' });
+    const { store } = setup(fake);
+    await flush();
+    await store.restart({ type: 'focus' }, vi.fn());
+    await store.restart({ type: 'keydown' }, vi.fn());
+    await store.restart({ type: 'pointerdown' }, vi.fn());
+    await store.restart(undefined as unknown as { type: string }, vi.fn());
+    fake.emit('stopped');
+    await flush();
+    expect(fake.engine.stop).not.toHaveBeenCalled();
+    expect(fake.engine.start).not.toHaveBeenCalled();
+    expect(store.get()).toMatchObject({ stopping: false, pending: false });
+  });
+
+  it('a click stops, waits for stopped, then starts, pairs and rechecks', async () => {
+    const fake = fakeEngine({ status: 'running', stop: 'draining' });
+    const { store, offered } = setup(fake);
+    await flush();
+    const paired = vi.fn();
+    const restarting = store.restart(click, paired);
+    await flush();
+    expect(fake.engine.stop).toHaveBeenCalledTimes(1);
+    expect(store.get()).toMatchObject({ state: 'draining', stopping: true });
+    expect(fake.engine.start).not.toHaveBeenCalled();
+    fake.emit('running');
+    await flush();
+    expect(fake.engine.start).not.toHaveBeenCalled();
+    fake.emit('stopped');
+    await restarting;
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+    expect(store.get()).toMatchObject({ state: 'starting', pending: true, stopping: false });
+    fake.emit('running');
+    await flush();
+    expect(fake.engine.pairing).toHaveBeenCalledTimes(1);
+    expect(offered).toEqual([TOKEN]);
+    expect(paired).toHaveBeenCalledTimes(1);
+    expect(store.get()).toEqual({ state: 'running', pending: false, pairingFailed: false, stopping: false, stopFailed: false });
+    expect(JSON.stringify(store.get())).not.toContain(TOKEN);
+  });
+
+  it('starts at once when the stop reply already says stopped', async () => {
+    const fake = fakeEngine({ status: 'running', stop: 'stopped', start: 'running' });
+    const { store, offered } = setup(fake);
+    const paired = vi.fn();
+    await store.restart(click, paired);
+    await flush();
+    expect(fake.engine.stop).toHaveBeenCalledTimes(1);
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+    expect(offered).toEqual([TOKEN]);
+    expect(paired).toHaveBeenCalledTimes(1);
+  });
+
+  it('a double click stops once and starts once', async () => {
+    const fake = fakeEngine({ status: 'running', stop: 'draining' });
+    const { store } = setup(fake);
+    const first = store.restart(click, vi.fn());
+    const second = store.restart(click, vi.fn());
+    await flush();
+    await store.restart(click, vi.fn());
+    fake.emit('stopped');
+    await Promise.all([first, second]);
+    await store.restart(click, vi.fn());
+    expect(fake.engine.stop).toHaveBeenCalledTimes(1);
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('start is refused while a restart is stopping', async () => {
+    const fake = fakeEngine({ status: 'running', stop: 'draining' });
+    const { store } = setup(fake);
+    const restarting = store.restart(click, vi.fn());
+    await flush();
+    await store.start(click, vi.fn());
+    expect(fake.engine.start).not.toHaveBeenCalled();
+    fake.emit('stopped');
+    await restarting;
+    expect(fake.engine.start).toHaveBeenCalledTimes(1);
+  });
+
+  it(`gives up after ${DESKTOP_ENGINE_STOP_TIMEOUT_MS / 1000} seconds without a stopped state and never starts`, async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeEngine({ status: 'running', stop: 'never' });
+      const { store } = setup(fake);
+      const restarting = store.restart(click, vi.fn());
+      await vi.advanceTimersByTimeAsync(DESKTOP_ENGINE_STOP_TIMEOUT_MS - 1);
+      expect(store.get()).toMatchObject({ stopping: true, stopFailed: false });
+      await vi.advanceTimersByTimeAsync(1);
+      await restarting;
+      expect(store.get()).toMatchObject({ stopping: false, stopFailed: true, pending: false });
+      fake.emit('stopped');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.engine.start).not.toHaveBeenCalled();
+      // The button works again: a second click stops again.
+      void store.restart(click, vi.fn());
+      expect(fake.engine.stop).toHaveBeenCalledTimes(2);
+      expect(store.get()).toMatchObject({ stopping: true, stopFailed: false });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    ['an error reply', { code: 'failed' } as const],
+    ['a thrown bridge', 'throw' as const],
+  ])('reports %s from stop and never starts', async (_name, stop) => {
+    const fake = fakeEngine({ status: 'running', stop });
+    const { store } = setup(fake);
+    await store.restart(click, vi.fn());
+    expect(store.get()).toMatchObject({ stopping: false, stopFailed: true, pending: false });
+    expect(fake.engine.start).not.toHaveBeenCalled();
+  });
+
+  it('a start that fails after the stop leaves a plain message', async () => {
+    const fake = fakeEngine({ status: 'running', stop: 'stopped', start: { code: 'failed' } });
+    const { store } = setup(fake);
+    await store.restart(click, vi.fn());
+    expect(store.get()).toMatchObject({ state: 'failed', pending: false, stopping: false, stopFailed: false });
   });
 });
