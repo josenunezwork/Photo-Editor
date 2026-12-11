@@ -52,7 +52,7 @@ const exec = promisify(execFile);
  * cache identity (`colourDecoderIdentity`, scripts/catalogue/localMethod.ts) hashes this file: a rebuilt binary
  * changes this line and so retires every cached pixel. A binary that does not match is never run.
  */
-export const COLOUR_WASM_SHA256 = 'd04cb660621d3a10beeb70d5ed351d7efffac68f6a1a4d43eee47a0bb369a7e0';
+export const COLOUR_WASM_SHA256 = '7c786658a8d3a2ad6fc6edc2f3f1350c8b574117c8930b27b3aca8be2090ff8e';
 
 /** How many decodes each colour route converted in this process (receipts and tests read it; never reset). */
 export const colourDecodeRoutes = {

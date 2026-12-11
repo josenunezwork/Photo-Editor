@@ -279,6 +279,37 @@ fn clamp_u8(v: f32) -> u8 {
     }
 }
 
+/// True when an EOI marker follows the first scan. Entropy-coded data never holds FF D9 (an FF is always followed by
+/// 00 or a restart marker), so its absence means the scan was cut short. zune-jpeg fills a truncated scan; the old
+/// Pillow route (and libjpeg) refuse it, and so does this decoder.
+pub fn has_complete_scan(bytes: &[u8]) -> bool {
+    let mut at = 2usize;
+    // Find the first SOS by walking marker segments.
+    loop {
+        if at + 4 > bytes.len() {
+            return false;
+        }
+        if bytes[at] != 0xff {
+            at += 1;
+            continue;
+        }
+        let marker = bytes[at + 1];
+        if marker == 0xff || marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            at += if marker == 0xff { 1 } else { 2 };
+            continue;
+        }
+        if marker == 0xd9 {
+            return false;
+        }
+        let length = usize::from(bytes[at + 2]) << 8 | usize::from(bytes[at + 3]);
+        at += 2 + length;
+        if marker == 0xda {
+            break;
+        }
+    }
+    bytes.get(at..).is_some_and(|rest| rest.windows(2).any(|w| w == [0xff, 0xd9]))
+}
+
 /// Decodes a 4-component JPEG to ink amounts (ICC convention: 0 = no ink), one CMYK quadruple per pixel.
 pub fn decode_cmyk_ink(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), Fail> {
     use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -288,6 +319,9 @@ pub fn decode_cmyk_ink(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), Fail> {
         .set_max_width(65_535)
         .set_max_height(65_535)
         .set_strict_mode(false);
+    if !has_complete_scan(bytes) {
+        return Err(Fail::Decode);
+    }
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), base);
     decoder.decode_headers().map_err(|_| Fail::Decode)?;
     let input = decoder.input_colorspace().ok_or(Fail::Decode)?;
