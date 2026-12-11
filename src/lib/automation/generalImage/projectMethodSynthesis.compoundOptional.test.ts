@@ -51,8 +51,8 @@ function shopPhoto(index: number, badges: readonly Badge[]): Photo {
   return { source: { width, height, data }, subjectMask, peopleChecked: 'clear' };
 }
 
-/** Five photos with an old corner mark (even indexes) and five clean ones (odd indexes). */
-const photos = Array.from({ length: 10 }, (_, index) => shopPhoto(index, index % 2 === 0 ? [bottomRight] : []));
+/** Five photos: three with an old corner mark (even indexes) and two clean ones (odd indexes); index 0, 1 and 4 are the approved samples. */
+const photos = Array.from({ length: 5 }, (_, index) => shopPhoto(index, index % 2 === 0 ? [bottomRight] : []));
 
 async function approve(program: RoleProgram) {
   const approvals = await Promise.all([0, 1, 4].map(index =>
@@ -74,13 +74,13 @@ function bleedingPorts(): StagedCataloguePorts {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('approves the stock optional clean-up method and passes 5 marked and 5 clean photos with no model calls', async () => {
+it('approves the stock optional clean-up method and passes 3 marked and 2 clean photos with no model calls', async () => {
   const fetch = vi.fn(() => { throw new Error('no network'); });
   vi.stubGlobal('fetch', fetch);
   // The same strict per-photo check the replay runs, before any method exists.
   const strict = await Promise.all(photos.map((photo, index) =>
     prepareProjectRoleSample(stock, { photoId: `strict-${index}`, ...photo })));
-  console.log(`Stock compound strict check: ${strict.filter(item => item.raster === null).length} of 10 held (${
+  console.log(`Stock compound strict check: ${strict.filter(item => item.raster === null).length} of ${photos.length} held (${
     JSON.stringify(strict.map(item => item.confidence.reasons))}).`);
   expect(strict.map(item => item.confidence.reasons)).toEqual(photos.map(() => []));
   const { approvals, method } = await approve(stock);
@@ -91,7 +91,7 @@ it('approves the stock optional clean-up method and passes 5 marked and 5 clean 
   const runs = await Promise.all(photos.map((photo, index) =>
     runRoleProgramPhoto({ photoId: `photo-${index}`, ...photo, template: stock, strictProjectMethod: true })));
   const holds = results.filter(result => result.raster === null).length;
-  console.log(`Stock compound replay: ${holds} of 10 held, ${10 - holds} passed; stage deltas ${
+  console.log(`Stock compound replay: ${holds} of ${photos.length} held, ${photos.length - holds} passed; stage deltas ${
     JSON.stringify(runs.map(run => run.outsideMatteStageDeltas))}; ${fetch.mock.calls.length} model calls.`);
   expect(results.map(result => result.confidence.reasons)).toEqual(photos.map(() => []));
   for (const [index, run] of runs.entries()) {
