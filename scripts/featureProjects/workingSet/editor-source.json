@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "813102da3eee57b2b7aaf65ffd4948ee0a956fab",
-  "editorRevision": "813102da3eee57b2b7aaf65ffd4948ee0a956fab",
+  "qualifiedBase": "4f4af665786f4499e44aa308fb4e4f4232f10dcb",
+  "editorRevision": "4f4af665786f4499e44aa308fb4e4f4232f10dcb",
   "files": [
     {
       "path": "index.html",
@@ -5666,8 +5666,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "68e6c62b47b3d8f41c58550e144f378bea88494b27c7736c229dde77064529f2",
-      "bytes": 90333
+      "sha256": "5e0c43a59348c740a249a5631da22b0c7e5f95463dd20902a6af508cbb96ad88",
+      "bytes": 94797
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6443,6 +6443,11 @@
       "path": "src/lib/automation/generalImage/repairInputTypes.ts",
       "sha256": "4237e856438e30ac4837e95f42fcbd48dba8208519cb17630b4dd394dda2cfc3",
       "bytes": 3905
+    },
+    {
+      "path": "src/lib/automation/generalImage/residueMatte.ts",
+      "sha256": "91a23518864cc9b6d6a56b74ff46f9aa20a1947b5945691eed9e60ceb8f2606b",
+      "bytes": 6194
     },
     {
       "path": "src/lib/automation/generalImage/reviewContract.ts",
@@ -9023,6 +9028,11 @@
       "path": "src/lib/library/batchExportNames.ts",
       "sha256": "6fac94c0e33e435a2655093822cc045832eec8daccce224e4029a477b540ca6f",
       "bytes": 4663
+    },
+    {
+      "path": "src/lib/library/batchExportPresets.ts",
+      "sha256": "a0d387aedc2e7b6c5b2f9b116a7c07b63c347b674101e82c750b4d177eef5680",
+      "bytes": 6591
     },
     {
       "path": "src/lib/library/batchExportSettings.ts",
@@ -17446,8 +17456,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx",
-      "sha256": "25db13a89e739e29f1852efa132ba484392f16ec1c94c3f3ec4157fdebccc770",
-      "bytes": 40523
+      "sha256": "582b2d0c5fc16b01ed0c654777246a8faba732460f4f539db2cb4ef68fc0d4d4",
+      "bytes": 45171
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportAudit.ts",
@@ -17471,8 +17481,8 @@
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/batchExportReviewCopy.ts",
-      "sha256": "11ac73ac3ea8b4afc073d6cc756545a344efc679b8dec82f22bde4a402523a02",
-      "bytes": 10014
+      "sha256": "6bb9245251ec352332bd9d928f1915bebecbe9464da249784f9ce430e1fb35b8",
+      "bytes": 10539
     },
     {
       "path": "src/ui/projects/batch-export-review-lazy/catalogueQuickExport.ts",
