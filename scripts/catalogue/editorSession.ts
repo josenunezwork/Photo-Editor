@@ -20,7 +20,7 @@ export interface RenderedSizePayload extends RenderCandidateSizeResult {
   readonly shadowFootprint: Uint8Array;
 }
 
-export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 'renderedSizes'> {
+export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 'renderedSizes' | 'transferMs'> {
   readonly sizes: readonly RenderedSizePayload[];
 }
 

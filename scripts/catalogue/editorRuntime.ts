@@ -546,7 +546,7 @@ const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
  */
 async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]): Promise<void> {
   // Rendered views are never SharedArrayBuffer-backed, which is all BlobPart's ArrayBuffer typing excludes.
-  const body = new Blob(parts as readonly ArrayBufferView<ArrayBuffer>[]);
+  const body = new Blob(parts as ArrayBufferView<ArrayBuffer>[]);
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream', [OUTPUT_PART_LENGTHS_HEADER]: parts.map(part => part.byteLength).join(',') },
