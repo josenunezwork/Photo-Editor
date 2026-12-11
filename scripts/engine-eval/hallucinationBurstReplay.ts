@@ -53,7 +53,7 @@ if (!outDir || roots.length === 0 || refused(outDir)) throw new Error('usage: ha
 await mkdir(outDir, { recursive: true });
 const rows: Record<string, unknown>[] = [];
 let measured = 0, calls = 0, errors = 0;
-const flips = { acceptedNow: [] as string[], refusedNow: [] as string[] };
+const flips = { acceptedNow: [] as string[], refusedNow: [] as string[], checkChanged: [] as string[] };
 for (const root of roots) {
   for (const call of await findCalls(root)) {
     const id = relative(root, call).replaceAll('/', '__') || call;
@@ -72,7 +72,8 @@ for (const root of roots) {
       };
       rows.push(row);
       if (fixed.verdict !== chance.verdict || fixed.rejectedCheck !== chance.rejectedCheck) {
-        (chance.verdict === 'accepted' ? flips.acceptedNow : flips.refusedNow).push(label);
+        // Same verdict, different refusing check (both refused) is not a flip: it is listed apart.
+        (fixed.verdict === chance.verdict ? flips.checkChanged : chance.verdict === 'accepted' ? flips.acceptedNow : flips.refusedNow).push(label);
         const { width, height, source } = cassette.native;
         const name = label.replace(/[^\w.-]+/g, '_');
         await writeFile(join(outDir, `${name}__source.png`), Buffer.from(encodeRgba8Png({ width, height, data: source })));
@@ -91,6 +92,7 @@ for (const root of roots) {
   }
 }
 await writeFile(join(outDir, 'replay.json'), JSON.stringify({ calls, measured, errors, flips, rows }, null, 1));
-console.log(`calls=${calls} burstMeasured=${measured} errors=${errors} acceptedNow=${flips.acceptedNow.length} refusedNow=${flips.refusedNow.length}`);
+console.log(`calls=${calls} burstMeasured=${measured} errors=${errors} acceptedNow=${flips.acceptedNow.length} refusedNow=${flips.refusedNow.length} checkChanged=${flips.checkChanged.length}`);
 for (const call of flips.acceptedNow) console.log('FLIP refused->accepted', call);
 for (const call of flips.refusedNow) console.log('FLIP accepted->refused', call);
+for (const call of flips.checkChanged) console.log('CHECK CHANGED (refused on both arms)', call);
