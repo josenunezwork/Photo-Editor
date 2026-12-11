@@ -21,7 +21,7 @@ export const CATALOGUE_CHECK_COPY = {
   stopped: 'Check paused.',
   failed: 'The check could not finish on this device.',
   tryAgain: 'Try Again',
-  failedFindings: (checked: number, total: number) => `Findings so far, from ${checked} of ${total} photos.`,
+  failedFindings: (checked: number, total: number) => `Findings so far, from ${checked} of ${countNoun(total, 'photo')}.`,
   lookResultsFailed: 'Look results could not be read, so only the originals are shown.',
   partialFindings: 'Findings may change as more photos are checked.',
   noFindings: 'No groups of photos stand out.',
