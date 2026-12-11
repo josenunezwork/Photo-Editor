@@ -1,0 +1,301 @@
+// The `ai` section: runs the person's own installed AI command-line tools (codex, claude, agy) and local models
+// (ollama) for an Ask planner/critic turn, so a desktop person can use the CLIs they already signed in to.
+//
+// What leaves the device is what the chosen CLI sends to its own provider, under the login the person set up in
+// that CLI (docs/adr/draft-desk-localai.md). This section never reads a CLI's config or credentials.
+//
+// - `ai.list` answers the catalogue (aiCliCatalog.ts); paths never cross IPC.
+// - `ai.run` starts only a runner the catalogue found, with `spawn(path, args, { shell: false })` and a fixed
+//   argument array per runner. The prompt goes on stdin, never argv. The environment is an allowlist: no provider
+//   key variable is inherited, so a CLI uses its own login rather than an API key the app happens to have.
+// - Images are written as 0600 files inside a private `mkdtemp` folder (the run's working directory) and the folder
+//   is removed on every outcome.
+// - The child runs in its own process group. The timeout (`timeoutMs`) and `ai.cancel` send SIGTERM to that group,
+//   then SIGKILL after a grace. Nothing else is ever signalled.
+// - stdout is capped; stderr is drained and dropped. Every failure is a coded `DesktopSectionError`: no stderr, path,
+//   prompt or reply text crosses IPC or reaches a log.
+// - Which renderer code may call `ai.run` (a person's Ask turn only, under its own consent grant) is pinned in
+//   src/lib/automation/provider/desktopCliProviderTurn.ts.
+
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import * as nodeFs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+
+import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { detectAiCatalog, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
+import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+
+export const MAX_IN_FLIGHT = 2;
+/** Raw stdout a run may produce (claude's stream-json is wordier than its reply). */
+export const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
+/** Between SIGTERM and SIGKILL. */
+export const KILL_GRACE_MS = 2000;
+/** A catalogue older than this is detected again before a run. */
+export const CATALOG_TTL_MS = 60_000;
+const TEMP_PREFIX = 'gimpshop-ai-';
+const LAST_MESSAGE_FILE = 'reply.txt';
+
+export type SpawnLike = (file: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+
+export interface AiDeps {
+  readonly platform: NodeJS.Platform;
+  readonly detect: () => Promise<AiCatalog>;
+  readonly spawn: SpawnLike;
+  readonly env: () => Record<string, string>;
+  readonly makeTempDir: () => Promise<string>;
+  readonly removeDir: (path: string) => Promise<void>;
+  /** Signals a whole process group; never throws. */
+  readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
+  readonly now: () => number;
+}
+
+function nodeDeps(): AiDeps {
+  return {
+    platform: process.platform,
+    detect: () => detectAiCatalog(),
+    spawn: (file, args, options) => spawn(file, [...args], options),
+    env: () => scrubbedEnvironment(),
+    makeTempDir: () => nodeFs.mkdtemp(nodePath.join(tmpdir(), TEMP_PREFIX)),
+    removeDir: path => nodeFs.rm(path, { recursive: true, force: true }),
+    killGroup: (pid, signal) => { try { process.kill(-pid, signal); } catch { /* The group is already gone. */ } },
+    now: () => Date.now(),
+  };
+}
+
+// --- Images ---------------------------------------------------------------------------------------
+
+/** The file extension for PNG, JPEG or WebP bytes; null for anything else. */
+export function imageExtension(bytes: Uint8Array): 'png' | 'jpg' | 'webp' | null {
+  if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
+  if (bytes.byteLength >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP') return 'webp';
+  return null;
+}
+
+// --- Per-runner arguments and replies ----------------------------------------------------------------
+
+export interface RunPlan {
+  readonly args: readonly string[];
+  /** What is written to stdin. */
+  readonly stdin: string;
+  /** Turns the captured stdout (and, for codex, the last-message file) into the reply text; null when unusable. */
+  readonly reply: (stdout: string, lastMessage: string | null) => string | null;
+  /** codex writes its final message here (relative to the run folder). */
+  readonly lastMessageFile?: string;
+}
+
+/** Control and escape characters out, newlines and tabs kept. */
+export function cleanText(text: string): string {
+  // eslint-disable-next-line no-control-regex -- stripping terminal escapes and control characters is the point.
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/gu, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, '').trim();
+}
+
+/** The `result` text of claude's stream-json output; null unless it is one successful result event. */
+export function claudeStreamResult(stdout: string): string | null {
+  let result = null as string | null;
+  for (const line of stdout.split('\n')) {
+    if (!line.trim().startsWith('{')) continue;
+    try {
+      const event = JSON.parse(line) as { type?: unknown; subtype?: unknown; is_error?: unknown; result?: unknown };
+      if (event.type === 'result') {
+        if (event.subtype !== 'success' || event.is_error !== false || typeof event.result !== 'string') return null;
+        result = event.result;
+      }
+    } catch {
+      // Not an event line.
+    }
+  }
+  return result;
+}
+
+/** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
+export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'model' | 'prompt'>, imageNames: readonly string[]): RunPlan {
+  const model = request.model;
+  switch (entry.kind) {
+    case 'codex':
+      return {
+        args: [
+          'exec', '--ephemeral', '--skip-git-repo-check', '--color', 'never', '--sandbox', 'read-only',
+          '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+          ...(model ? ['-m', model] : []),
+          ...imageNames.flatMap(name => ['--image', name]),
+          '--output-last-message', LAST_MESSAGE_FILE,
+          '-',
+        ],
+        stdin: request.prompt,
+        lastMessageFile: LAST_MESSAGE_FILE,
+        reply: (stdout, lastMessage) => (lastMessage !== null ? lastMessage : stdout),
+      };
+    case 'claude':
+      return {
+        args: [
+          '--print', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands',
+          '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '1',
+          ...(model ? ['--model', model] : []),
+          '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+        ],
+        stdin: '', // Filled in by `run`, which has the image bytes.
+        reply: stdout => claudeStreamResult(stdout),
+      };
+    case 'agy':
+      return {
+        args: ['-p', '--output-format', 'text', '--sandbox', ...(imageNames.length ? ['--add-dir', '.'] : []), ...(model ? ['--model', model] : [])],
+        stdin: imageNames.length ? `${request.prompt}\n\nImages in this folder: ${imageNames.join(', ')}` : request.prompt,
+        reply: stdout => stdout,
+      };
+    case 'ollama':
+      return {
+        args: ['run', entry.model!, '--nowordwrap'],
+        stdin: imageNames.length ? `${request.prompt}\n${imageNames.map(name => `./${name}`).join(' ')}` : request.prompt,
+        reply: stdout => stdout,
+      };
+  }
+}
+
+/** claude's stream-json user message: the prompt and the images as base64 content blocks. */
+export function claudeInput(prompt: string, images: readonly Uint8Array[]): string {
+  const media = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
+  const content: unknown[] = images.map(bytes => ({
+    type: 'image', source: { type: 'base64', media_type: media[imageExtension(bytes)!], data: Buffer.from(bytes).toString('base64') },
+  }));
+  content.push({ type: 'text', text: prompt });
+  return `${JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } })}\n`;
+}
+
+// --- The section ------------------------------------------------------------------------------------
+
+interface ActiveRun {
+  stop(reason: 'cancelled' | 'shutdown'): void;
+}
+
+export function createSection(_context: SectionContext, overrides: Partial<AiDeps> = {}): DesktopSection {
+  const deps: AiDeps = { ...nodeDeps(), ...overrides };
+  const active = new Map<string, ActiveRun>();
+  let catalog = null as { at: number; value: AiCatalog } | null;
+  let detecting = null as Promise<AiCatalog> | null;
+
+  const currentCatalog = async (fresh: boolean): Promise<AiCatalog> => {
+    if (!fresh && catalog !== null && deps.now() - catalog.at < CATALOG_TTL_MS) return catalog.value;
+    detecting ??= deps.detect().then((value) => { catalog = { at: deps.now(), value }; return value; }).finally(() => { detecting = null; });
+    return detecting;
+  };
+
+  const run = async (request: DesktopAiRunRequest): Promise<{ text: string }> => {
+    if (deps.platform === 'win32') throw new DesktopSectionError('unavailable');
+    if (active.has(request.runId)) throw new DesktopSectionError('exists');
+    if (active.size >= MAX_IN_FLIGHT) throw new DesktopSectionError('unavailable');
+    const images = request.images ?? [];
+    const extensions = images.map(imageExtension);
+    if (extensions.some(extension => extension === null)) throw new DesktopSectionError('bad-request');
+
+    // Reserve the run id before the first await so a second run or a cancel sees it.
+    let stopReason = null as 'cancelled' | 'shutdown' | 'timeout' | 'too-large' | null;
+    let stopChild = (): void => undefined;
+    const handle: ActiveRun = { stop: (reason) => { stopReason ??= reason; stopChild(); } };
+    active.set(request.runId, handle);
+    let folder = null as string | null;
+    try {
+      const entry = (await currentCatalog(false).catch(() => { throw new DesktopSectionError('failed'); })).runnable.get(request.id);
+      if (!entry) throw new DesktopSectionError('not-found');
+      if (entry.kind === 'ollama' && request.model !== undefined && request.model !== entry.model) throw new DesktopSectionError('bad-request');
+      if (stopReason !== null) throw new DesktopSectionError('cancelled');
+      folder = await deps.makeTempDir().catch(() => { throw new DesktopSectionError('failed'); });
+      const names: string[] = [];
+      for (const [index, bytes] of images.entries()) {
+        const name = `image-${index + 1}.${extensions[index]!}`;
+        await nodeFs.writeFile(nodePath.join(folder, name), bytes, { flag: 'wx', mode: 0o600 }).catch(() => { throw new DesktopSectionError('failed'); });
+        names.push(name);
+      }
+      const plan = planRun(entry, request, names);
+      const stdin = entry.kind === 'claude' ? claudeInput(request.prompt, images) : plan.stdin;
+      if (stopReason !== null) throw new DesktopSectionError('cancelled');
+
+      const outcome = await new Promise<{ stdout: string; code: number | null }>((resolve, reject) => {
+        let child: ChildProcess;
+        try {
+          child = deps.spawn(entry.path, plan.args, {
+            cwd: folder!, env: deps.env(), shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+          });
+        } catch {
+          reject(new DesktopSectionError('failed'));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        let exited = false;
+        let killTimer = null as ReturnType<typeof setTimeout> | null;
+        const terminate = () => {
+          if (exited || child.pid === undefined) return;
+          deps.killGroup(child.pid, 'SIGTERM');
+          killTimer ??= setTimeout(() => { if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL'); }, KILL_GRACE_MS);
+        };
+        stopChild = terminate;
+        const deadline = setTimeout(() => { stopReason ??= 'timeout'; terminate(); }, request.timeoutMs);
+        child.stdout!.on('data', (chunk: Buffer) => {
+          bytes += chunk.byteLength;
+          if (bytes > MAX_STDOUT_BYTES) { stopReason ??= 'too-large'; terminate(); return; }
+          chunks.push(chunk);
+        });
+        child.stderr!.on('data', () => undefined);
+        child.stdin!.on('error', () => undefined);
+        child.on('error', () => {
+          // A spawn that never started emits no 'close'.
+          if (child.pid !== undefined) return;
+          clearTimeout(deadline);
+          reject(new DesktopSectionError('failed'));
+        });
+        child.on('close', (code) => {
+          exited = true;
+          clearTimeout(deadline);
+          if (killTimer !== null) clearTimeout(killTimer);
+          // Anything the CLI left running in its own group goes with it, at once.
+          if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL');
+          resolve({ stdout: Buffer.concat(chunks).toString('utf8'), code });
+        });
+        if (stopReason !== null) terminate();
+        child.stdin!.end(stdin);
+      });
+
+      if (stopReason === 'timeout') throw new DesktopSectionError('timeout');
+      if (stopReason === 'too-large') throw new DesktopSectionError('too-large');
+      if (stopReason !== null) throw new DesktopSectionError('cancelled');
+      if (outcome.code !== 0) throw new DesktopSectionError('failed');
+      let lastMessage = null as string | null;
+      if (plan.lastMessageFile !== undefined) {
+        const path = nodePath.join(folder, plan.lastMessageFile);
+        const size = await nodeFs.lstat(path).then(info => (info.isFile() ? info.size : -1), () => -1);
+        if (size > MAX_STDOUT_BYTES) throw new DesktopSectionError('too-large');
+        if (size >= 0) lastMessage = await nodeFs.readFile(path, 'utf8').catch(() => null);
+      }
+      const raw = plan.reply(outcome.stdout, lastMessage);
+      const text = raw === null ? '' : cleanText(raw);
+      if (text.length === 0) throw new DesktopSectionError('failed');
+      if (text.length > DESKTOP_MAX_AI_REPLY_LENGTH) throw new DesktopSectionError('too-large');
+      return { text };
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'desktopCode' in error) throw error;
+      throw new DesktopSectionError('failed');
+    } finally {
+      active.delete(request.runId);
+      if (folder !== null) await deps.removeDir(folder).catch(() => undefined);
+    }
+  };
+
+  return {
+    handlers: {
+      'ai.list': async () => {
+        const value = await currentCatalog(true).catch(() => { throw new DesktopSectionError('failed'); });
+        return { clis: value.clis, local: value.local };
+      },
+      'ai.run': request => run(request),
+      'ai.cancel': ({ runId }) => {
+        active.get(runId)?.stop('cancelled');
+        return null;
+      },
+    },
+    stop: () => {
+      for (const handle of active.values()) handle.stop('shutdown');
+    },
+  };
+}
