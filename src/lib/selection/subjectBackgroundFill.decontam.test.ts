@@ -247,7 +247,7 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function linearBackground(background: Rgb8): readonly [number, number, number] {
+function linearBackground(background: readonly [number, number, number]): readonly [number, number, number] {
   return [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!];
 }
 
