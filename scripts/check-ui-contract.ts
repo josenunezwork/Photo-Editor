@@ -607,6 +607,81 @@ interface ClassBinding {
 // ── 4. Class Text Expansion ──────────────────────────────────────────────────
 
 /**
+ * One parse per (file, text, script kind) for the length of one collect run.
+ *
+ * Five AST rules parse the same comment-blanked TSX text and two parse the raw
+ * source, so without this a shipping `.tsx` file was parsed six times per run.
+ * The key is the exact text as well as the file and kind: the `scannable` and
+ * raw variants are different texts and never share a tree. Outside a collect
+ * run (a rule called on its own) every call parses fresh, exactly as before.
+ */
+interface ParseCacheEntry {
+  readonly text: string;
+  readonly kind: ts.ScriptKind | undefined;
+  readonly sourceFile: ts.SourceFile;
+}
+
+interface ParseCache {
+  readonly trees: Map<string, ParseCacheEntry[]>;
+  readonly expanders: WeakMap<ts.SourceFile, (node: ts.Node) => string>;
+  /**
+   * Whether a LATER rule can still ask for this (file, text); a new tree is
+   * stored only then. Every rule asks for each tree once, so storing a tree no
+   * later rule reads only holds memory: keeping every raw `.ts` tree of the
+   * shipping tree for the whole run took peak memory from 0.4 GB to 1.5 GB.
+   */
+  store: (file: string, text: string) => boolean;
+}
+
+let activeParseCache = null as ParseCache | null;
+
+function newParseCache(): ParseCache {
+  return { trees: new Map(), expanders: new WeakMap(), store: () => true };
+}
+
+/** Drops every held tree `keep` no longer admits. */
+function narrowParseCache(cache: ParseCache, keep: (file: string, text: string) => boolean): void {
+  for (const [file, entries] of cache.trees) {
+    const kept = entries.filter((entry) => keep(file, entry.text));
+    if (kept.length > 0) cache.trees.set(file, kept);
+    else cache.trees.delete(file);
+  }
+}
+
+function inParseCache<T>(cache: ParseCache, body: () => T): T {
+  const outer = activeParseCache;
+  activeParseCache = cache;
+  try {
+    return body();
+  } finally {
+    activeParseCache = outer;
+  }
+}
+
+/** The kind `ts.createSourceFile` derives when none is passed, for the cache key only. */
+function parseKindKey(file: string, kind: ts.ScriptKind | undefined): ts.ScriptKind | undefined {
+  if (kind !== undefined) return kind;
+  if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (file.endsWith('.ts')) return ts.ScriptKind.TS;
+  return undefined;
+}
+
+function parseSource(file: string, text: string, kind?: ts.ScriptKind): ts.SourceFile {
+  const cache = activeParseCache;
+  if (!cache) return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const keyKind = parseKindKey(file, kind);
+  const entries = cache.trees.get(file) ?? [];
+  const hit = entries.find((entry) => entry.kind === keyKind && entry.text === text);
+  if (hit) return hit.sourceFile;
+  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  if (cache.store(file, text)) {
+    entries.push({ text, kind: keyKind, sourceFile });
+    cache.trees.set(file, entries);
+  }
+  return sourceFile;
+}
+
+/**
  * Expand a `className` expression into every class string it can reach.
  *
  * A control's classes are routinely split across a concatenation, a ternary and
@@ -620,6 +695,15 @@ interface ClassBinding {
  * rule that must see those bytes has to be line-based instead.
  */
 export function createClassTextExpander(sourceFile: ts.SourceFile): (node: ts.Node) => string {
+  const expanders = activeParseCache?.expanders;
+  const cached = expanders?.get(sourceFile);
+  if (cached) return cached;
+  const expander = buildClassTextExpander(sourceFile);
+  expanders?.set(sourceFile, expander);
+  return expander;
+}
+
+function buildClassTextExpander(sourceFile: ts.SourceFile): (node: ts.Node) => string {
   const classBindings: ClassBinding[] = [];
   const isSimpleClassInitializer = (node: ts.Expression): boolean => {
     if (
@@ -725,7 +809,7 @@ export function semanticActionFillViolations(
     if (!file.endsWith('.tsx')) continue;
 
     const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
     const expandedClassText = createClassTextExpander(sourceFile);
 
     type Opening = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
@@ -954,7 +1038,7 @@ export function deadColorUtilityViolations(
   for (const { file, source } of files) {
     if (!file.endsWith('.tsx')) continue;
     const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
     const expandedClassText = createClassTextExpander(sourceFile);
     const visit = (node: ts.Node): void => {
       if (
@@ -1061,7 +1145,7 @@ export function prohibitedNamingHostViolations(
   for (const { file, source } of files) {
     if (!file.endsWith('.tsx')) continue;
     const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
     const visit = (node: ts.Node): void => {
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         const tag = node.tagName.getText(sourceFile);
@@ -1199,7 +1283,7 @@ export function tooltipOverDisabledViolations(
     if (!file.endsWith('.tsx')) continue;
     if (TOOLTIP_OVER_DISABLED_SKIP_FILES.has(file.replaceAll('\\', '/'))) continue;
     const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
     const visit = (node: ts.Node): void => {
       if (ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === 'Tooltip') {
         let content: ts.JsxAttribute | null = null;
@@ -1299,7 +1383,7 @@ export function elevatedProseViolations(
   for (const { file, source } of files) {
     if (!file.endsWith('.tsx')) continue;
     const scannable = blankBlockComments(source);
-    const sourceFile = ts.createSourceFile(file, scannable, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
     const classTextOf = createClassTextExpander(sourceFile);
     const found: Violation[] = [];
 
@@ -1478,7 +1562,7 @@ export function barePluralAfterAdjectiveViolations(
 
   for (const { file, source } of files) {
     if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const sourceFile = parseSource(file, source, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const found: Violation[] = [];
 
     const flag = (run: string, node: ts.Node): void => {
@@ -1552,7 +1636,7 @@ function internalCopyTermViolations(files: ReadonlyArray<{ file: string; source:
   const violations: Violation[] = [];
   for (const { file, source } of files) {
     if (!COPY_MODULE.test(file)) continue;
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const sourceFile = parseSource(file, source);
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
         // A matching property name or a machine key never forms part of the sentence.
@@ -1589,21 +1673,53 @@ function internalCopyTermViolations(files: ReadonlyArray<{ file: string; source:
  */
 const AST_RULE_COUNT = 7;
 
-export function collectUiContractViolations(
+interface AstRuleStep {
+  readonly run: () => Violation[];
+  /** The (file, text) trees this step and every later step can still ask for. */
+  readonly keep: (file: string, text: string) => boolean;
+}
+
+/**
+ * The AST rules in report order, each deferred so a collector can choose when
+ * to run it. The first five read the comment-blanked TSX text; the plural rule
+ * reads every raw `.ts`/`.tsx` text and the copy rule only the raw copy
+ * modules, so each `keep` releases what no later rule will read. A wrong
+ * `keep` costs a second parse (counted by the parse-once test), never a
+ * different result.
+ */
+function astRuleSteps(
+  files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string,
+): AstRuleStep[] {
+  const raw = new Map(files.map(({ file, source }) => [file, source]));
+  const isRaw = (file: string, text: string): boolean => raw.get(file) === text;
+  const any = (): boolean => true;
+  return [
+    { run: () => semanticActionFillViolations(files), keep: any },
+    { run: () => deadColorUtilityViolations(files, configSource), keep: any },
+    { run: () => prohibitedNamingHostViolations(files), keep: any },
+    { run: () => tooltipOverDisabledViolations(files), keep: any },
+    { run: () => elevatedProseViolations(files), keep: any },
+    { run: () => barePluralAfterAdjectiveViolations(files), keep: isRaw },
+    {
+      run: () => internalCopyTermViolations(files),
+      keep: (file, text) => COPY_MODULE.test(file) && isRaw(file, text),
+    },
+  ];
+}
+
+/** Runs step `index`, holding only the trees it or a later step can ask for. */
+function runAstRuleStep(cache: ParseCache, steps: readonly AstRuleStep[], index: number): Violation[] {
+  narrowParseCache(cache, steps[index]!.keep);
+  cache.store = steps[index + 1]?.keep ?? ((): boolean => false);
+  return inParseCache(cache, steps[index]!.run);
+}
+
+function combineViolations(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
-  configSource: string = readTailwindConfigSource(),
+  astRules: readonly Violation[][],
 ): Violation[] {
-  const astRules = [
-    semanticActionFillViolations(files),
-    deadColorUtilityViolations(files, configSource),
-    prohibitedNamingHostViolations(files),
-    tooltipOverDisabledViolations(files),
-    elevatedProseViolations(files),
-    barePluralAfterAdjectiveViolations(files),
-    internalCopyTermViolations(files),
-  ];
-
   if (astRules.length !== AST_RULE_COUNT) {
     throw new Error(
       `check-ui-contract: ${astRules.length.toString()} AST rules run but AST_RULE_COUNT says `
@@ -1622,6 +1738,51 @@ export function collectUiContractViolations(
     seen.add(key);
     return true;
   });
+}
+
+export function collectUiContractViolations(
+  rules: readonly Rule[],
+  files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string = readTailwindConfigSource(),
+): Violation[] {
+  const cache = newParseCache();
+  const steps = astRuleSteps(files, configSource);
+  const astRules = steps.map((_, index) => runAstRuleStep(cache, steps, index));
+  return combineViolations(rules, files, astRules);
+}
+
+/**
+ * `collectUiContractViolations` with the same result, in steps that yield to the
+ * event loop: one step per `.tsx` file while the shared comment-blanked trees
+ * are parsed, then one per rule. The sync collector is a single 13 s+ call on
+ * the shipping tree, long enough under load to starve a test worker's RPC
+ * heartbeat; the longest step here is one rule's walk.
+ */
+export async function collectUiContractViolationsAsync(
+  rules: readonly Rule[],
+  files: ReadonlyArray<{ file: string; source: string }>,
+  configSource: string = readTailwindConfigSource(),
+): Promise<Violation[]> {
+  const cache = newParseCache();
+  const pause = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+
+  // Parse ahead exactly what the first five rules ask for. The raw trees are
+  // not parsed ahead: holding all of them at once is the memory the cache's
+  // `keep` exists to avoid, so the plural rule parses as it walks.
+  for (const { file, source } of files) {
+    if (!file.endsWith('.tsx')) continue;
+    await pause();
+    inParseCache(cache, () => parseSource(file, blankBlockComments(source), ts.ScriptKind.TSX));
+  }
+
+  const steps = astRuleSteps(files, configSource);
+  const astRules: Violation[][] = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    await pause();
+    astRules.push(runAstRuleStep(cache, steps, index));
+  }
+  await pause();
+  return combineViolations(rules, files, astRules);
 }
 
 export function collectViolations(
