@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "92d05c44acf4197366bfbe1c49df2ad0c038d683",
-  "editorRevision": "92d05c44acf4197366bfbe1c49df2ad0c038d683",
+  "qualifiedBase": "ddf2746490aa5e47c6b2e65046d1f87ad4126e72",
+  "editorRevision": "ddf2746490aa5e47c6b2e65046d1f87ad4126e72",
   "files": [
     {
       "path": "index.html",
@@ -6256,8 +6256,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/perspectiveStraightenRequest.ts",
-      "sha256": "a7c1adc5f5c83b52aae06511e4817793ca8480e62260ec677dbefdc01e6080ac",
-      "bytes": 11329
+      "sha256": "64f2fb545e5888a55bcb8bbf20bc0e27cd7473fe62282a45785cc7a80b5e0bae",
+      "bytes": 12150
     },
     {
       "path": "src/lib/automation/generalImage/photoPhysicsProfile.ts",
