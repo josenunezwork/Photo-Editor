@@ -152,7 +152,7 @@ describe('electron-builder config', () => {
     expect(config.asar).toBe(true);
     expect(config.appId).toBe('app.gimpshop.desktop');
     expect(config.directories).toEqual({ output: '../.tmp/desktop-out' });
-    expect(config.extraResources).toEqual([{ from: '../.tmp/desktop-web', to: 'web' }]);
+    expect(config.extraResources).toEqual([{ from: '../.tmp/desktop-web', to: 'web' }, { from: '../.tmp/desktop-native', to: 'native' }]);
   });
 
   it('carries every fuse value, and no other', () => {
