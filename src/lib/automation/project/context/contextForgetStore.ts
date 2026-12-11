@@ -4,7 +4,8 @@
  * longer count". Choices made after `at` count again, so repeating a choice re-teaches it. A missing, malformed,
  * other-version or unreadable value reads as nothing forgotten. A write sets only its own pair's key, so two tabs
  * forgetting different pairs at once can never overwrite each other; nothing here deletes stored data or touches
- * decisions, fixes, the ledger or notes.
+ * decisions, fixes, the ledger or notes. This is the store's first stored format, so there are no older records to
+ * read.
  */
 
 const KEY_PREFIX = 'gimpshop.projectContextForget.v1:';
