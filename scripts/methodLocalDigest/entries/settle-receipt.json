@@ -1,15 +1,14 @@
 {
-  "base": "6fdffd5bf22d38e3e8b6999e641fc9722e881fd3ea2b0692bfa21fed5e3ed68a",
-  "accepted": "e114201afe269b65e3bbee367ae225d6ec99cd99c1b4fbb10d3535d722321218",
+  "base": "e114201afe269b65e3bbee367ae225d6ec99cd99c1b4fbb10d3535d722321218",
+  "accepted": "010c3495ce062d28ac2b1aaa9d9831a8d2cbb2cf82c01b8208f287e90125a2e2",
   "declarations": [
     {
-      "lane": "es-tier0next",
+      "lane": "es-critickernel",
       "files": [
-        "src/lib/automation/generalImage/localFrameSubject.ts",
-        "src/tools/autoStraighten.ts"
+        "src/lib/automation/generalImage/criticCoverageKernel.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only: framingProductMatte uses typed threshold/keep loops and a per-id byte table instead of Uint8Array.from callbacks and a Set; proposeStraighten partitions edges by axis once and votes edge-major over each edge's admissible steps (exact per-step gate kept, same per-bin addition order), with window sums once per step. localFrameSubject.tier0Next.test.ts deep-equals main's verbatim copies on opaque, transparent, studio-spill, edge-touching, cast-shadow, comparable-pair and empty mattes and on level, 3-degree, forced-axis, round, out-of-window and texture straighten inputs (abstention counters equal); the serialised tier-0 scene model is byte-identical to main on all 12 engspeed1 captures."
+      "reason": "Speed only: the crop ranker shares one delta pass with its change atlas, one alpha pass per matte with the unchanged-target search, and one summed-area table per weight plane across its exclusion passes (exact for those planes' integer/quarter/float32>=64 weights); the atlas labels components by runs with a union-find in the same seed order; dilateSquare's vertical pass runs row-major. criticCoverageKernel.speed.test.ts pins ranked crops, coverage remainder, atlas and critic coverage on nine synthetic scenes to the digests main produced, and the offline bench on the 12 engspeed1 captures (84 rankings) was deep-equal to main."
     }
   ],
   "legacyIdentity": []
