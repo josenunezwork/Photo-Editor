@@ -199,6 +199,10 @@ browser it adds:
 
 - opening pictures from Finder (Open With or a double click), and dragging exported results back out
   to Finder;
+- linking a folder to a project (**Import Folder as Project…**): the photos stay where they are and are
+  read in place. Keep, Undo and versions never write into that folder; an edit is kept inside the app,
+  and Undo goes back to the file in the folder;
+- **Import from Photos…**, which copies the photos you pick from the Photos library into a project;
 - starting the local image engine for you, and running SAM 3.1 selections on the Mac GPU, once a
   `desktop.json` file points at them;
 - scheduling a saved Look to run on a project at a chosen time, with run progress on the Dock icon
@@ -255,9 +259,12 @@ compositor renders each visible layer bottom to top: source texture, effect stac
 opacity, layer styles, then the blend into a float accumulator, and finally conversion to sRGB for
 display. The UI uses React, Tailwind and Radix.
 
-The slowest CPU work loads WebAssembly on first use: Denoise, Retinex, Oil Paint, Total Variation
-Denoise and Anisotropic Smooth in the filter worker, and JPEG export at quality 90 or above. Each module is
-pinned by SHA-256, and the JavaScript path stays as the fallback. On the command line, Prepare runs
+The slowest CPU work loads WebAssembly on first use: Denoise, Median filter, Retinex, Oil Paint, Total
+Variation Denoise, Anisotropic Smooth, Ink Sketch, Surface Blur, Superpixel Mosaic and Match Color in the
+filter worker, export resizing, and JPEG export at quality 90 or above. Each module is pinned by
+SHA-256, and the JavaScript path stays as the fallback. The Healing brush stays quick with large
+brushes: a 511 px dab takes about a tenth of the time it used to. Project batch export can keep each
+JPEG or WebP file under a size you set. On the command line, Prepare runs
 several editor sessions sized to the machine, and decodes JPEG with libjpeg-turbo when its add-on
 has been built (`npm run native:jpeg-turbo`).
 
