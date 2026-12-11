@@ -42,6 +42,8 @@ import type { ContextNoteV1, ContextWhyV1 } from '@/lib/automation/project/conte
 import { reasonPhrase } from '@/lib/automation/project/context/contextWhyCopy';
 import { buildPhotoContext, type PhotoContextInput } from '@/lib/automation/project/context/photoContext';
 import { adjustmentFor, type ProjectAdjustmentV1 } from '@/lib/automation/project/context/projectInference';
+import { recordReleasedScene as recordReleasedSceneInLog } from '@/lib/automation/project/context/photoSceneLog';
+import type { PhotoSceneV1 } from '@/lib/automation/project/context/contextTypes';
 
 const MARK_SET_CACHE_LIMIT = 8;
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -183,7 +185,18 @@ export interface ProjectMethodExecutionPorts {
    */
   readonly contextShadow?: (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string })
     => Promise<ProjectMethodContextShadow | null>;
+  /**
+   * Shadow scene log: with `contextShadow` set, the serial path records each released (written) photo's scene class
+   * through this after the photo's own write, only while the run's lease is live. Defaults to `photoSceneLog`
+   * (localStorage). Nothing it returns or throws reaches a status, receipt or candidate.
+   */
+  readonly recordReleasedScene?: (run: { readonly projectId: string; readonly lookId: string; readonly jobId: string },
+    entry: { readonly ordinal: number; readonly scene: PhotoSceneV1 }) => void;
 }
+
+const defaultRecordReleasedScene: NonNullable<ProjectMethodExecutionPorts['recordReleasedScene']> = (run, entry) => {
+  recordReleasedSceneInLog(run.projectId, run.lookId, run.jobId, entry, Date.now());
+};
 
 function requireWrite(result: AutomationJobMutationResult): AutomationJobRecord {
   if (result.status !== 'updated') throw new Error(COPY.checkpointRefused);
@@ -633,6 +646,13 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           else if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
           else {
             requireWrite(stored);
+            const released = photoContext as PhotoContextInput | null;
+            if (contextShadow && released?.scene && released.holdReason === undefined) {
+              const entry = { ordinal, scene: released.scene };
+              const record = ports.recordReleasedScene ?? defaultRecordReleasedScene;
+              const run = { projectId, lookId: job.plan.recipeId, jobId: job.id };
+              contextNotes = contextNotes.then(() => { if (contextNotesAllowed()) record(run, entry); }).catch(() => undefined);
+            }
             if (!firstReady) {
               firstReady = true;
               markProjectMethodTiming('prepare.first-ready');
