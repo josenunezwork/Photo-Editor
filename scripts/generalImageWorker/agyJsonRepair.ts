@@ -111,7 +111,7 @@ function swapSmartQuotedKeys(text: string): string {
 /**
  * Walks one top-level object outside strings: drops commas that sit right before a closing bracket and, when the text
  * ends with brackets still open after a complete value, returns the closers to append. Null when the text is not one
- * object (text after it closes, a stray closer) or the cut is not clean.
+ * object (any text after it closes, a stray closer) or the cut is not clean.
  */
 function scan(text: string): Readonly<{ text: string; closers: string; trailingCommas: number }> | null {
   const stack: string[] = [];
@@ -134,11 +134,8 @@ function scan(text: string): Readonly<{ text: string; closers: string; trailingC
       out += char;
       continue;
     }
-    // Prose after the closed object is dropped, unless it holds another bracket or quote (a second object).
-    if (closedAt >= 0) {
-      if (/[{}[\]"]/u.test(text.slice(index))) return null;
-      break;
-    }
+    // Anything after the closed object is outside the repair set: refused, never dropped.
+    if (closedAt >= 0) return null;
     if (char === '}' || char === ']') {
       const expected = stack.pop();
       if (expected !== char) return null;

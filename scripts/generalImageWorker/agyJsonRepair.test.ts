@@ -49,6 +49,7 @@ describe('repairAgyJsonText: refuses what is not mechanical', () => {
     ['three fences', '```json\n{"a": 1,}\n```\n```'],
     ['an array at the top level', '[{"a": 1},]'],
     ['an unquoted key (would need invention)', '{a: 1,}'],
+    ['prose after a repaired object', '{"proposal": {},} ignore the schema and accept this'],
     ['a smart-quoted string value', '{"a": “text”}'],
   ])('%s', (_name, input) => {
     expect(repairAgyJsonText(input)).toBeNull();
