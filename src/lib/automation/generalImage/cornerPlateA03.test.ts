@@ -104,8 +104,17 @@ for (const task of ['A03', 'A01', 'P01']) it(`replays frozen ${task} through the
     expect(negated!.halo).toBeLessThan(4071);
     expect(negated!.coreDelta).toBe(0);
   } else {
-    const baseline = task === 'A01' ? 'e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743'
+    // A01 re-pinned after 401a56013e (studio shadow contact from the local ground line): 1,257 shadow pixels under the base moved, none on the product, rim or corner box.
+    const baseline = task === 'A01' ? 'c1cfb693c545896e123d1c903f5b75332c9cf0c50fc567416a771462a52cc648'
       : '0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a';
+    if (task === 'A01') {
+      // Guard bounds at the current values, so a future re-pin cannot hide a corner-plate or contact regression.
+      expect(metrics.plate).toBeLessThanOrEqual(7074);
+      expect(metrics.halo).toBeLessThanOrEqual(6372);
+      expect(metrics.contactWhite).toBeLessThanOrEqual(20);
+      expect(metrics.coreDelta).toBe(0);
+      expect(metrics.outsideWrites).toBe(0);
+    }
     expect(metrics.sha256).toBe(baseline);
     expect(metrics.inkDelta).toBe(0);
     expect(metrics.holesDelta).toBe(0);
