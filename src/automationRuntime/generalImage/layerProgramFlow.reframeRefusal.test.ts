@@ -75,9 +75,10 @@ describe('runLayerProgramFlow: a refused reframe the planner cannot meet', () =>
     const attempts = attemptsOf(calls.programs.at(-1));
     expect(attempts.filter(item => item.endsWith(':refused')), 'refused attempts').toEqual(['reframe:refused']);
     expect(calls.propose, 'plan + one repair turn').toBe(2);
-    expect(outcome.status).not.toBe('cannot-meet');
-    expect(attempts, 'the adjust layer rendered').toContain('tone:applied');
-    expect(attempts.filter(item => item.startsWith('tone:') && item !== 'tone:applied'), 'no refusal blamed on the adjust layer').toEqual([]);
+    expect(outcome.status).toBe('completed');
+    expect(attempts.filter(item => item.startsWith('tone:')), 'no refusal blamed on the adjust layer').toEqual([]);
+    expect(outcome.execution?.retainedAdjustments.map(layer => layer.layerId), 'the adjust layer rendered').toEqual(['tone']);
+    expect(outcome.execution?.reframeFrame ?? null).toBeNull();
     const final = outcome.program;
     expect(final?.reframe ?? null).toBeNull();
     expect(final?.post.map(layer => layer.id)).toEqual(['tone']);
