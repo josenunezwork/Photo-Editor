@@ -27,6 +27,23 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   // Matches rememberLookExportChoices: naming and both CSV choices are saved when the export starts.
   lookDescription: 'Naming and the list and audit CSV choices are remembered on this device when you export. Size and format follow this export only.',
   groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write', moreOptions: 'More options' },
+  presets: {
+    label: 'Preset',
+    none: 'No Preset',
+    changed: (name: string) => `${name} (changed)`,
+    save: 'Save as Preset…',
+    update: 'Update',
+    remove: 'Remove',
+    nameLabel: 'Preset name',
+    nameSave: 'Save',
+    nameCancel: 'Cancel',
+    problems: {
+      empty: 'Type a name for the preset.',
+      'too-long': 'Use 40 characters or fewer.',
+      duplicate: 'A preset with that name already exists. Use another name.',
+      full: 'You can keep up to 24 presets. Remove one first.',
+    },
+  },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
