@@ -1471,6 +1471,8 @@ export function useAskSetController(options: {
           readonly project: LibraryProject;
           readonly ref: LibraryDocumentRef;
           readonly file: File;
+          /** The file's sha256 when the stamp needed it (folder sources), so Keep does not hash it twice. */
+          readonly byteHash: string | null;
         }
     > => {
       const actions = actionsRef.current;
@@ -1529,6 +1531,7 @@ export function useAskSetController(options: {
             project,
             ref,
             file,
+            byteHash: stampDigest,
           };
         }
       }
@@ -3213,6 +3216,24 @@ export function useAskSetController(options: {
         // Undo writes this thumbnail back after the save below has replaced its stored record, so keep its bytes.
         const beforeThumbnail = await libraryThumbnailDataUrl(beforeRef.thumbnail);
         const boundSource = await reviewedSource();
+        // Undo relinks only the bytes Keep read: a linked file edited after ingest is checked against what was kept
+        // from, not the ingest digest. An open-tab Keep did not read the file, so it falls back to the ref's digest.
+        // Read before the Library write, so nothing that can throw runs between the write and the undo receipt; a
+        // failed read records no digest and Undo then checks readability and size only.
+        let keptFromFile: { beforeSourceByteHash: string | undefined; beforeFileSize: number | undefined } = {
+          beforeSourceByteHash: beforeRef.sourceByteHash, beforeFileSize: undefined,
+        };
+        if (boundSource.kind === 'handle') {
+          let byteHash: string | undefined = boundSource.byteHash ?? undefined;
+          if (!byteHash) {
+            try {
+              byteHash = await (await import('@/lib/automation/core/digest')).sha256Bytes(new Uint8Array(await boundSource.file.arrayBuffer()));
+            } catch {
+              byteHash = undefined;
+            }
+          }
+          keptFromFile = { beforeSourceByteHash: byteHash, beforeFileSize: boundSource.file.size };
+        }
         let savedRef: LibraryDocumentRef;
         let tabUndoReceipt: AskSetUndoReceipt['tabUndo'] | undefined;
         const persistProjectDraft = async (beforePhoto: Document | null, expectedDocumentId: string | null, open: boolean) => {
@@ -3323,6 +3344,7 @@ export function useAskSetController(options: {
             beforeLayerCount: beforeRef.layerCount,
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
+            ...keptFromFile,
           };
         } else if (beforeRef.source.kind === 'folder' && savedRef.source.kind === 'snapshot') {
           projectRestore = {
@@ -3340,6 +3362,7 @@ export function useAskSetController(options: {
             beforeLayerCount: beforeRef.layerCount,
             beforeRevisionAtAdd: beforeRef.revisionAtAdd,
             beforeStorageBytes: beforeRef.storageBytes,
+            ...keptFromFile,
           };
         }
 
@@ -3438,6 +3461,7 @@ export function useAskSetController(options: {
     );
 
     const originTabId = useDocumentTabsStore.getState().activeTabId;
+    let linkChangedNote = null as string | null;
     try {
       let restoredDocument: ReturnType<typeof useEditorStore.getState>['document'] = null;
       let liveUndo: Readonly<{ apply: () => void; release: (commit: boolean) => void }> | undefined;
@@ -3497,6 +3521,8 @@ export function useAskSetController(options: {
         let committed = false;
         let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
         try {
+          // A linked photo goes back to its file only while that file still holds the bytes it was kept from.
+          if (!await revert.askSetRevertLinkHoldsOriginal(pr)) throw new Error(linkChangedNote = revert.ASK_SET_REVERT_LINK_CHANGED_NOTE);
           // Undo moves the head too, so it is refused under an editor open in another tab like Keep.
           const locked = await withProjectPhotoWrite(pr.projectId, pr.refId, () => mutateProjectTileReferences(pr.projectId, fresh => {
             // The write point: a new set pending or committed since the Undo began refuses it, the stored photo untouched.
@@ -3570,7 +3596,7 @@ export function useAskSetController(options: {
     } catch (error) {
       const note = error instanceof StorageFullError ? error.message
         : error instanceof Error && (error.message === COPY.noteUndoRefused || error.message === COPY.noteUndoNoSlot
-          || isPhotoWriteRefusalNote(error.message))
+          || error.message === linkChangedNote || isPhotoWriteRefusalNote(error.message))
           ? error.message : COPY.noteUndoFailed;
       if (internalMapRef.current.get(tileId) === internal) {
         if (error instanceof StorageFullError) actions?.showToast?.(note, 'error', {
