@@ -7,7 +7,6 @@ import {
   nextRepairWithContext,
   RESIDUE_MATTE_RUNG,
   residueMattePartId,
-  type NextRepairContext,
 } from './layerProgramRepair';
 
 // Programs and attempt histories as recorded by the 2026-12-10 agency runs (text receipts only, no pixels).
