@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "447390659b38d179a5e771cf27b4f5fa48e596db",
-  "editorRevision": "447390659b38d179a5e771cf27b4f5fa48e596db",
+  "qualifiedBase": "624a39b0679caf1f07b9353777732fa025606c95",
+  "editorRevision": "624a39b0679caf1f07b9353777732fa025606c95",
   "files": [
     {
       "path": "index.html",
@@ -14686,8 +14686,8 @@
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/SamSelectionHost.tsx",
-      "sha256": "30fb17b25930d083654e0b054308185798155a80a79227d56b171f4594d37329",
-      "bytes": 17484
+      "sha256": "7f82d6223d8d0c129a51beb000b16819c3b93357e72d7825b42d06ec18c70aa5",
+      "bytes": 17814
     },
     {
       "path": "src/ui/canvas/segmentation-lazy/askObjectSelector.ts",
