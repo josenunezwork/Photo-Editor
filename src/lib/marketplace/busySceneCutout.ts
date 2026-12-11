@@ -1,7 +1,7 @@
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
-import { contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
+import { allPixelsOpaque, contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
 import { cutoutBorderStatistics } from './cutoutDetails';
 import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
 
@@ -47,6 +47,31 @@ export type BusySceneCutoutResult =
 // ── 2. Colour Distance and Background Models ───────────────────────────────────────────────────────────────────────
 
 const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, index) => srgbToLinearChannel(index / 255));
+
+// Plain-loop mask copies: Uint8Array.from with a map callback costs several times a loop on these grids.
+function maskOfLabel(labels: Int32Array, id: number): Uint8Array {
+  const out = new Uint8Array(labels.length);
+  for (let i = 0; i < labels.length; i += 1) out[i] = labels[i] === id ? 1 : 0;
+  return out;
+}
+
+function maskAtLeast(values: Uint8Array, threshold: number): Uint8Array {
+  const out = new Uint8Array(values.length);
+  for (let i = 0; i < values.length; i += 1) out[i] = values[i]! >= threshold ? 1 : 0;
+  return out;
+}
+
+function invertedMask(mask: Uint8Array): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) out[i] = mask[i] ? 0 : 1;
+  return out;
+}
+
+function maskTo255(mask: Uint8Array): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) out[i] = mask[i]! * 255;
+  return out;
+}
 
 function srgbToLab(r: number, g: number, b: number, out: Float32Array, offset: number): void {
   const rl = SRGB_TO_LINEAR[r]!;
@@ -432,7 +457,7 @@ function splitPinchedComponents(
 ): Uint8Array {
   const n = width * height;
   const filled = fillEnclosedInterior(mask, width, height);
-  const bg = Uint8Array.from(filled, v => (v ? 0 : 1));
+  const bg = invertedMask(filled);
   const dist2 = squaredDistanceTransform(bg, width, height);
 
   const coreRadius = Math.max(4, Math.round(Math.min(width, height) * 0.026));
@@ -743,7 +768,7 @@ function computeConvexSolidity(mask: Uint8Array, width: number, height: number, 
   return area / hullArea;
 }
 
-function otsuThreshold(values: readonly number[]): number {
+function otsuThreshold(values: Float64Array): number {
   if (values.length === 0) return 20;
   let minV = Infinity;
   let maxV = -Infinity;
@@ -864,7 +889,8 @@ function buildWorkingLabGrid(rgba: Uint8Array, srcW: number, srcH: number, maxWo
   const grad = new Float32Array(n);
   const sharp = new Float32Array(n);
   let totalSharp = 0;
-  const gradSorted: number[] = [];
+  // Numeric typed sort orders non-negative, non-NaN values exactly as the (a, b) => a - b comparator did.
+  const gradSorted = new Float64Array(n);
   for (let y = 0; y < h; y += 1) {
     const ym = Math.max(0, y - 1);
     const yp = Math.min(h - 1, y + 1);
@@ -880,13 +906,13 @@ function buildWorkingLabGrid(rgba: Uint8Array, srcW: number, srcH: number, maxWo
       const gyB = sB[yp * w + x]! - sB[ym * w + x]!;
       const g = Math.sqrt(gxL * gxL + gyL * gyL + 0.65 * (gxA * gxA + gyA * gyA + gxB * gxB + gyB * gyB));
       grad[i] = g;
-      gradSorted.push(g);
+      gradSorted[i] = g;
       const lap = Math.abs(4 * L[i]! - L[ym * w + x]! - L[yp * w + x]! - L[y * w + xm]! - L[y * w + xp]!);
       sharp[i] = lap;
       totalSharp += lap;
     }
   }
-  gradSorted.sort((a, b) => a - b);
+  gradSorted.sort();
   const p95Grad = gradSorted[Math.floor(gradSorted.length * 0.95)]!;
   const meanSharp = Math.max(1, totalSharp / n);
   return { w, h, n, L, A, B, sL, sA, sB, grad, sharp, p95Grad, meanSharp };
@@ -1087,7 +1113,7 @@ export function guidedMaskIsolatesSingleProduct(
   const targetId = labels[py * w + px]!;
   if (!targetId) return false;
   const targetPart = components.find(c => c.id === targetId)!;
-  const targetMask = Uint8Array.from(labels, id => (id === targetId ? 1 : 0));
+  const targetMask = maskOfLabel(labels, targetId);
 
   if (components.length > 1) {
     const nearTarget = dilate(targetMask, w, h, 2);
@@ -1144,7 +1170,7 @@ export function guidedMaskIsolatesSingleProduct(
 
 function isMatchedProductPair(source: PixelBuffer, candidate: ContrastSubjectCutout): boolean {
   const { width, height, alpha } = candidate;
-  const binary = Uint8Array.from(alpha, v => v >= 128 ? 1 : 0);
+  const binary = maskAtLeast(alpha, 128);
   const { labels, components } = labelComponents(binary, width, height, 8);
   const parts = components.filter(part => part.pixels >= Math.max(16, alpha.length * 0.005));
   if (parts.length !== 2 || parts.some(part => part.touchesFrame)) return false;
@@ -1257,7 +1283,7 @@ function classifyBusySubjectScene(
   }
 
   // Inspect the candidate mask's own components and border span even when the outer rim happens to be dark/uniform.
-  const binary = Uint8Array.from(contrastCandidate.alpha, v => (v >= 128 ? 1 : 0));
+  const binary = maskAtLeast(contrastCandidate.alpha, 128);
   let topT = 0;
   let botT = 0;
   let leftT = 0;
@@ -1405,9 +1431,7 @@ export function segmentBusySceneSubject(
   ) {
     return null;
   }
-  for (let i = 3; i < rgba.length; i += 4) {
-    if (rgba[i] !== 255) return null;
-  }
+  if (!allPixelsOpaque(rgba)) return null;
 
   if (!hint?.point && !hint?.regionMask) {
     const pair = contrastSubjectCutout(source, modelAlpha);
@@ -1505,7 +1529,7 @@ export function segmentBusySceneSubject(
         const { labels, components } = labelComponents(closed, w, h, 8);
         const targetId = labels[py * w + px]!;
         if (!targetId) continue;
-        const single = Uint8Array.from(labels, id => (id === targetId ? 1 : 0));
+        const single = maskOfLabel(labels, targetId);
         const filled = fillEnclosedInterior(single, w, h);
         const comp = components.find(c => c.id === targetId)!;
         let filledPixels = 0;
@@ -1555,7 +1579,7 @@ export function segmentBusySceneSubject(
           }
         }
       }
-      const coarseAlpha = Uint8Array.from(bestMask, v => v * 255);
+      const coarseAlpha = maskTo255(bestMask);
       const refined = refineSubjectCutout({ width: srcW, height: srcH, rgba }, coarseAlpha, { width: w, height: h });
       return {
         status: 'cutout',
@@ -1601,14 +1625,20 @@ export function segmentBusySceneSubject(
     const dB = computeLabMbd(sL, sA, sB, w, h, bgModel.seedB);
     const dL = computeLabMbd(sL, sA, sB, w, h, bgModel.seedL);
     const dR = computeLabMbd(sL, sA, sB, w, h, bgModel.seedR);
-    const vals = [0, 0, 0, 0];
     for (let i = 0; i < n; i += 1) {
-      vals[0] = dT[i]!;
-      vals[1] = dB[i]!;
-      vals[2] = dL[i]!;
-      vals[3] = dR[i]!;
-      vals.sort((a, b) => a - b);
-      const barrier = 0.52 * dAll[i]! + 0.48 * vals[1]!;
+      // Second smallest of the four side distances (was a per-pixel sort of four values; same value picked).
+      const t = dT[i]!;
+      const b = dB[i]!;
+      const l = dL[i]!;
+      const r = dR[i]!;
+      const lo1 = t < b ? t : b;
+      const hi1 = t < b ? b : t;
+      const lo2 = l < r ? l : r;
+      const hi2 = l < r ? r : l;
+      const maxLo = lo1 > lo2 ? lo1 : lo2;
+      const minHi = hi1 < hi2 ? hi1 : hi2;
+      const secondSide = maxLo < minHi ? maxLo : minHi;
+      const barrier = 0.52 * dAll[i]! + 0.48 * secondSide;
       const supp = multiSideSuppression[i]!;
       const chroma = Math.hypot(sA[i]!, sB[i]!);
       if (supp < 0.5 && chroma > 20) {
@@ -1638,12 +1668,16 @@ export function segmentBusySceneSubject(
     }
   }
 
-  const activeVals: number[] = [];
+  let activeCount = 0;
   for (let i = 0; i < n; i += 1) {
-    if (!regionOn || regionOn[i]) activeVals.push(mbd[i]!);
+    if (!regionOn || regionOn[i]) activeCount += 1;
   }
-  if (activeVals.length < 16) return null;
-  activeVals.sort((a, b) => a - b);
+  if (activeCount < 16) return null;
+  const activeVals = new Float64Array(activeCount);
+  for (let i = 0, k = 0; i < n; i += 1) {
+    if (!regionOn || regionOn[i]) activeVals[k++] = mbd[i]!;
+  }
+  activeVals.sort();
   const p98 = activeVals[Math.floor(activeVals.length * 0.98)]!;
   if (p98 < (regionOn ? 10 : 14)) return null;
 
@@ -1850,7 +1884,7 @@ export function segmentBusySceneSubject(
       continue;
     }
 
-    const core = Uint8Array.from(labels, id => (id === best.id ? 1 : 0));
+    const core = maskOfLabel(labels, best.id);
     const coreSmooth = erode(dilate(core, w, h, 1), w, h, 1);
     const coreFilled = fillEnclosedInterior(coreSmooth, w, h);
     const expanded = regionOn
@@ -1974,7 +2008,7 @@ export function segmentBusySceneSubject(
     }
   }
 
-  const coarseAlpha = Uint8Array.from(bestEval.mask, v => v * 255);
+  const coarseAlpha = maskTo255(bestEval.mask);
   const refined = refineSubjectCutout({ width: srcW, height: srcH, rgba }, coarseAlpha, { width: w, height: h });
   return {
     status: 'cutout',

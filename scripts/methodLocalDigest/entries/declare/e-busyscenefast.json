@@ -1,0 +1,6 @@
+{
+  "lane": "e-busyscenefast",
+  "files": ["src/lib/marketplace/busySceneCutout.ts", "src/lib/marketplace/contrastSubjectCutout.ts"],
+  "kind": "equivalent",
+  "reason": "Speed-only rewrite: Uint8Array.from map callbacks, per-pixel four-value sort, number[] sorts, per-pixel sample-index arithmetic and the byte-wise opacity scan replaced by plain loops, a second-smallest selection, Float64Array numeric sorts, hoisted indices and a 32-bit word scan with a byte fallback. busySceneCutout.fast.test.ts freezes sha256 of segmentBusySceneSubject and contrastSubjectCutout output on 8 synthetic scenes (cutout, ambiguous, pair, point and region hints, one-side touch) recorded before the change and goes red on four mutants; 13 busy 12 MP development photos gave identical output sha before and after."
+}

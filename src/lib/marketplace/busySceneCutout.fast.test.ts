@@ -123,4 +123,22 @@ describe('busy-scene speed-up keeps every output byte', () => {
       expect(got).toEqual(FROZEN[c.name]);
     });
   }
+
+  it('refuses a raster with one translucent pixel and reads an unaligned view the same as an aligned one', () => {
+    const scene = CASES[0]!.build();
+    const translucent = scene.data.slice();
+    translucent[(450 * W + 600) * 4 + 3] = 254;
+    expect(segmentBusySceneSubject({ width: W, height: H, data: translucent })).toBeNull();
+    expect(contrastSubjectCutout({ width: W, height: H, data: translucent })).toBeNull();
+    // A view at byte offset 1 cannot take the 32-bit word path; it must give the frozen bytes too.
+    const shifted = new Uint8Array(scene.data.length + 1);
+    shifted.set(scene.data, 1);
+    const view = shifted.subarray(1);
+    expect(view.byteOffset % 4).toBe(1);
+    const result = segmentBusySceneSubject({ width: W, height: H, data: view });
+    expect(digest(result)).toBe(FROZEN['plaid-central-product']!.segment);
+    const shiftedTranslucent = new Uint8Array(translucent.length + 1);
+    shiftedTranslucent.set(translucent, 1);
+    expect(segmentBusySceneSubject({ width: W, height: H, data: shiftedTranslucent.subarray(1) })).toBeNull();
+  });
 });
