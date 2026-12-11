@@ -3993,8 +3993,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
           const grounding = activeProgram.pre.find(isGroundCompositeLayer) ?? activeProgram.post.find(isGroundCompositeLayer);
-          // Pre runs on the source grid, so a ground-composite under a plain frame keeps its product protected there.
-          const product = grounding && (!activeProgram.reframe || section === 'pre')
+          const product = grounding && !activeProgram.reframe
             ? resolveCompositeProduct(sectionAtlas, grounding, [...activeProgram.pre, ...activeProgram.post], input.writePermissionMask) : null;
           const sourcePermission = conservativeWritePermission(product?.interior.size ?? atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame

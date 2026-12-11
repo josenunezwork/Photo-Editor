@@ -148,16 +148,16 @@ describe('ground-composite under a plain frame', () => {
     }
   });
 
-  it.each([
-    ['expand', { ...squareFrame, square: false, expand: { left: 4, top: 0, right: 0, bottom: 0 } } as ReframeSpec, [], [grounding], 'expand'],
-    ['perspective', { kind: 'perspective', width: 0, height: 0 } as ReframeSpec, [], [grounding], 'perspective'],
-    ['post-section', squareFrame, [grounding], [], 'post-section'],
-    ['post-layers', squareFrame, [{ id: 'tone', kind: 'adjust', where: { part: 'floor' }, node: { type: 'exposure', params: { exposure: 0.2 } } }],
-      [grounding], 'post-layers'],
-  ] as const)('still refuses ground-composite under a %s reframe', async (_label, reframe, post, pre) => {
+  const tone: Layer = { id: 'tone', kind: 'adjust', where: { part: 'floor' }, node: { type: 'exposure', params: { exposure: 0.2 } } };
+  const refused: readonly (readonly [string, ReframeSpec, readonly Layer[], readonly Layer[]])[] = [
+    ['expand', { ...squareFrame, square: false, expand: { left: 4, top: 0, right: 0, bottom: 0 } } as ReframeSpec, [], [grounding]],
+    ['perspective', { kind: 'perspective', width: 0, height: 0 }, [], [grounding]],
+    ['post-section', squareFrame, [grounding], []],
+    ['post-layers', squareFrame, [tone], [grounding]],
+  ];
+  it.each(refused)('still refuses ground-composite under a %s reframe', async (_label, reframe, post, pre) => {
     const source = photo(96, 60);
-    await expect(run(source, source, program(reframe, post as readonly Layer[], pre as readonly Layer[])))
-      .rejects.toThrow();
+    await expect(run(source, source, program(reframe, post, pre))).rejects.toThrow();
   });
 
   it('leaves a ground-composite with no reframe on its source-grid restore path', async () => {
