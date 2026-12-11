@@ -213,6 +213,8 @@ export interface GeneralImageModelReceipt {
   readonly model: string;
   readonly reservedMicros: number;
   readonly usage: GeneralImageModelUsage | null;
+  /** Asset ids of the reference previews this call sent (e.g. the person's approved reference photo); absent when none went. */
+  readonly referenceAssetIds?: readonly string[];
 }
 export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt; readonly workingAcceptedReview?: GeneralImageWorkingAcceptedReview; readonly workingRepairReview?: GeneralImageRepairReviewReceipt }
 export interface GeneralImageImageServiceDescriptor { readonly provider: string; readonly model: string; readonly maxCostMicrosPerCall: number; readonly executionRevision: string }

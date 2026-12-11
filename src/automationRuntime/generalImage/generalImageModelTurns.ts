@@ -152,9 +152,14 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
     }
     modelReserved -= reservation.ceiling - receipt.reservedMicros;
     taskModelReserved -= reservation.ceiling - receipt.reservedMicros;
+    // The receipt records which reference previews left with this call, so a planner reference send is on the record too.
+    const referenceAssetIds = request.previews.filter(preview => preview.role === 'reference').map(preview => preview.assetId);
+    // Only the request decides this field; a worker-claimed value is dropped.
+    const { referenceAssetIds: _claimed, ...reported } = receipt;
     const retained: GeneralImageModelReceipt = Object.freeze({
-      ...receipt,
+      ...reported,
       usage: receipt.usage === null ? null : Object.freeze({ ...receipt.usage }),
+      ...(referenceAssetIds.length > 0 ? { referenceAssetIds: Object.freeze(referenceAssetIds) } : {}),
     });
     ports.set({
       modelCostMicros: modelReserved,

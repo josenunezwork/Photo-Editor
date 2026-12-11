@@ -23,10 +23,12 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   plannerRecipientLabel: 'Planner',
   imageServiceRecipientLabel: 'Image service',
   /** What the planner gets; paid APIs add one short limit clause. Its display name is shown beside the row label. */
-  plannerRecipient: (paidApiLimit: string | null = null) =>
-    paidApiLimit
-      ? `Your words and a small preview, up to ${paidApiLimit}.`
-      : 'Your words and a small preview.',
+  plannerRecipient: (paidApiLimit: string | null = null, approvedReferenceCount = 0) => {
+    const references = approvedReferenceCount > 0 ? `, plus ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
+    return paidApiLimit
+      ? `Your words and a small preview${references}, up to ${paidApiLimit}.`
+      : `Your words and a small preview${references}.`;
+  },
   /** The planner row while the words-only send is pointed at or focused: the planner gets no preview. */
   plannerRecipientWordsOnly: (paidApiLimit: string | null = null) =>
     paidApiLimit
@@ -57,6 +59,7 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   fromThisProject: 'From this project',
   loadingProjectPhotos: 'Loading project photos…',
   noProjectPhotos: 'No photos in this project yet.',
+  /** Ticking also shows the planner a small preview of it when the photo preview is shared (the planner row says so). */
   sendReferenceToService: (name: string | null, noun: 'logo' | 'reference' = 'reference') =>
     `Let ${name ?? 'the image service'} see this ${noun}`,
   /** Shown under an unticked reference while the image service is on; the tick itself stays off by default. */
@@ -119,7 +122,8 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
     : Object.freeze([] as string[]);
   const count = approvedNames.length;
   return Object.freeze({
-    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerPaidLimit),
+    // Approved references also go to the planner as previews (with the photo preview), so its row names them too.
+    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerPaidLimit, count),
     plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.plannerPaidLimit),
     imageServiceSentence: input.imageServiceActive
       ? (input.cropFirst
