@@ -870,7 +870,7 @@ const ATTACHED_SHADOW_PART = 'attached-shadow\u0000';
 const REVIEW_UNFINISHED_NOTE = 'The review of the repair could not finish, so the last reviewed draft is kept.';
 /** Journal line when a re-ask on the target alone contradicts a reviewer's "still there" finding the measurements also contradict. */
 const STILL_PRESENT_DROPPED_NOTE = 'A second look at the removed area alone found it gone, so the review finding that it was still there is dropped.';
-/** Journal line and trace reason when a measured-flat first draft is delivered with the review findings as advice. */
+/** Journal line and trace reason when a measured-flat first draft is delivered and its review findings are recorded as advice. */
 export const MEASURED_FLAT_ADVISORY_NOTE = 'The removed area measures as even as its surroundings, so the review finding is kept as advice and the draft is delivered without further repair.';
 /**
  * Witness scores that must all read ~0, with the retained contour exactly 0, for a removal draft to measure featureless:
@@ -5884,18 +5884,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           continue;
         }
         // Clean first draft: when the witness measures every reviewed removal featureless (measuredFlatAdvisory), the
-        // draft is delivered now with the review findings kept as advice. Mined live receipts: every later rung on such
+        // draft is delivered now and the review findings are recorded as advice. Mined live receipts: every later rung on such
         // drafts (retry sources, a repair turn, a second review, a paid call) was superseded and the first draft delivered.
         const flatReads = verdict.state !== 'clean' && !measured.fastFailed && bestExecution === execution
           && !activeOpenMemoryCandidate && !startingProgramActive
           ? measuredFlatAdvisory(verdict.doubts, activeProgram, execution) : null;
         if (flatReads) {
-          verdict = Object.freeze({
-            ...verdict,
-            state: 'look' as const,
-            doubts: Object.freeze(verdict.doubts.map(doubt => doubt.from === 'review' && doubt.gating
-              ? Object.freeze({ ...doubt, gating: false }) : doubt)),
-          });
+          // The review findings stay in the receipt (trace and journal) as advice, not in the verdict: the measurements
+          // contradict them, and a kept finding would report a Ready draft as keepable-with-doubts (CLI exit 2) where the
+          // ladder ended Ready on every mined case.
+          const remaining = Object.freeze(verdict.doubts.filter(doubt => doubt.from !== 'review'));
+          verdict = Object.freeze({ ...verdict, state: remaining.length ? 'look' as const : 'clean' as const, doubts: remaining });
           workingVerdict = verdict;
           bestVerdict = verdict;
           for (const [layerId, read] of flatReads) {

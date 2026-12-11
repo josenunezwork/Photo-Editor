@@ -8,7 +8,7 @@ import { createFixture, rect, size } from './layerProgramFlow.unionPaid.fixture'
 // Live t1-cornerlogo (2026-12-10, 2 of 2 runs): a corner logo on a plain backdrop was removed cleanly on the first draft
 // (every witness score 0), the critic failed it anyway ("the logo is still in the lower-right"), and the flow then ran
 // donor and LaMa retries, a repair turn, a paid call and a second review, all superseded: the first draft was delivered
-// 41 s later. A first draft the witness measures featureless is delivered at once, the finding kept as advice.
+// 41 s later. A first draft the witness measures featureless is delivered at once, the finding recorded as advice.
 
 const removal: Extract<Layer, { kind: 'patch' }> = { id: 's1', kind: 'patch', where: { part: 's1' }, detail: 'none', source: { inpaint: 'donor' } };
 const plan = { kind: 'layer-program-plan' as const, reframe: null, post: [], pre: [removal],
@@ -77,7 +77,7 @@ function setup(surface: Surface, finding: Doubt | null) {
 const advisory = (trace: readonly RegionalRepairTraceEvent[]) => trace.filter(event => event.reason === MEASURED_FLAT_ADVISORY_NOTE);
 const sourcesAfterFirstReview = (calls: ReturnType<typeof setup>['calls'], ranBeforeReview: number) => calls.ran.slice(ranBeforeReview);
 
-it('delivers a featureless first draft with the critic finding as advice: no retry, repair turn, paid call or second review', async () => {
+it('delivers a featureless first draft Ready with the critic finding as receipt advice: no retry, repair turn, paid call or second review', async () => {
   const { input, calls } = setup('flat', stillThere(INSIDE));
   let ranAtReview = -1;
   const review = input.review;
@@ -95,8 +95,10 @@ it('delivers a featureless first draft with the critic finding as advice: no ret
   expect(sourcesAfterFirstReview(calls, ranAtReview)).toEqual([]);
   expect(outcome.status).toBe('completed');
   if (outcome.status !== 'completed') return;
-  expect(outcome.verdict.state).toBe('look');
-  expect(outcome.verdict.doubts).toEqual([expect.objectContaining({ findingId: 'f1', from: 'review', gating: false })]);
+  // The measured-false finding is advice in the receipt, not a doubt on the delivered draft: Ready, as main's second
+  // review ended on t1.
+  expect(outcome.verdict).toMatchObject({ state: 'clean', doubts: [] });
+  expect(outcome.externalPhase).toBe('ready');
 });
 
 it('delivers the same bytes as a run whose critic accepts the first draft', async () => {
@@ -108,6 +110,7 @@ it('delivers the same bytes as a run whose critic accepts the first draft', asyn
   expect(b.status).toBe('completed');
   if (a.status !== 'completed' || b.status !== 'completed') return;
   expect(Buffer.from(a.execution.raster.data).equals(Buffer.from(b.execution.raster.data))).toBe(true);
+  expect([a.externalPhase, a.exitCode]).toEqual([b.externalPhase, b.exitCode]);
   expect(advisory(accepted.calls.trace), 'an accepted draft never reaches the rule').toHaveLength(0);
 });
 
