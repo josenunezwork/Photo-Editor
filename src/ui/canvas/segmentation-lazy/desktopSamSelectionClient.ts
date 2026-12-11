@@ -89,12 +89,13 @@ export function createDesktopSamSelectionClient(host: Pick<PlatformHost, 'models
       if (!reply.ok) throw new Error('The desktop model refused the request.');
       const { value } = reply;
       if (value.width !== width || value.height !== height || value.alpha.byteLength !== width * height) throw new Error('The desktop model returned an invalid mask.');
-      const masks = value.masks ?? [{ alpha: value.alpha, score: 1 }];
+      // A reply without `masks` carries no model score: mark it unscored rather than inventing 100%.
+      const masks = value.masks?.map(mask => ({ ...mask, scoreKind: 'predicted-iou' as const })) ?? [{ alpha: value.alpha, score: 0, scoreKind: 'none' as const }];
       if (masks.length === 0 || masks.length > DESKTOP_SAM_MAX_MASKS || masks.some(mask => mask.alpha.byteLength !== width * height || !validScore(mask.score))) throw new Error('The desktop model returned an invalid mask.');
       return {
         version: SAM_SELECTION_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width, height,
         modelId: SAM_SELECTION_MODEL_ID, checkpointSha256: SAM_SELECTION_CHECKPOINT_SHA256, backend: 'mps',
-        masks: masks.map(mask => ({ alpha8Base64: bytesBase64(mask.alpha), score: mask.score, scoreKind: 'predicted-iou' as const })),
+        masks: masks.map(mask => ({ alpha8Base64: bytesBase64(mask.alpha), score: mask.score, scoreKind: mask.scoreKind })),
         elapsedMs: { encode: 0, decode: Math.max(0, performance.now() - started) },
       };
     },

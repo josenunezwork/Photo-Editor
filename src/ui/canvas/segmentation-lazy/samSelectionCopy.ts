@@ -23,6 +23,11 @@ export const samSelectionCopy = {
   tooLarge: 'SAM supports documents up to 4,194,304 pixels, with each side at most 8,192 pixels.',
   cancel: 'Cancel', use: 'Use Selection', selectionLabel: 'Select SAM 3.1 Object',
   candidate: (index: number) => `Candidate ${index + 1}`,
-  /** Worded per score kind: an interactive SAM score is the model's predicted overlap with the object. */
-  score: { 'predicted-iou': (value: number) => `Predicted mask quality: ${Math.round(value * 100)}%` } satisfies Record<SamSelectionScoreKind, (value: number) => string>,
+  /** Worded per score kind: an interactive SAM score is the model's predicted overlap with the object. An unscored mask gets no title. */
+  score: { 'predicted-iou': (value: number) => `Predicted mask quality: ${Math.round(value * 100)}%`, none: () => '' } satisfies Record<SamSelectionScoreKind, (value: number) => string>,
+  /** Lines for the desktop app's built-in model, which has no image engine address. */
+  desktop: {
+    description: 'Runs on this Mac in the app. Mark an object, review its mask, then apply an editable selection.',
+    unavailable: 'SAM 3.1 is unavailable in this app right now. Quit and reopen the app, then try again.',
+  },
 } as const;

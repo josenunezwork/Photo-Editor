@@ -26,7 +26,7 @@ New error code: `timeout` (an `ai.run` or `models.segment` that ran out of time)
 | `notify.show` | `{title, body, tag}` | `null` | title 1-128, body 0-1,024 (newlines only), no control or format characters, no URL; tag `[A-Za-z0-9._:-]{1,64}` |
 | `notify.progress` | `{done, total, held}` or `null` | `null` | counts 0-1,000,000, `done` and `held` at most `total`; `null` clears |
 | `models.status` | `{}` | `{available, reason?}` | `isnet`, `sam31`; `reason` is a contract error code, never text |
-| `models.segment` | `{model, width, height, rgba, points?}` | `{width, height, alpha}` | edges 1-16,384, `rgba` exactly width x height x 4 bytes, 512 MB; at most 64 points inside the image; `alpha` exactly width x height |
+| `models.segment` | `{model, width, height, rgba, points?, box?}` (box: whole-pixel edges, 0 <= x0 < x1 <= width, 0 <= y0 < y1 <= height) | `{width, height, alpha, masks?}`, masks 1-4 `{alpha, score 0-1}` in the model's order | edges 1-16,384, `rgba` exactly width x height x 4 bytes, 512 MB; at most 64 points inside the image; `alpha` exactly width x height; alpha + masks within the transfer cap. The editor SAM dialog uses it when `models.status` lists `sam31`; saved methods keep the paired worker. A reply with masks shows each score as predicted mask quality; a one-alpha reply has no model score and is shown with none (score kind `none`). |
 | `files.dragOut` | `{name, bytes}` | `null` | a single safe file name (no slash, colon, backslash, control or format character, device name, trailing dot or space), 1 byte to 512 MB |
 | `files.takeOpened` | `{}` | `{files: {name, bytes}[]}` | at most 100 files, 512 MB in all |
 | `memory.limits` | `{}` | `{heapLimitBytes, deviceMemoryBytes}` | positive safe integers |
