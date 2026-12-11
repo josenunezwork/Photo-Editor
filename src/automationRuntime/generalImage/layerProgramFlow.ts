@@ -153,6 +153,7 @@ import {
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, paidZoneWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { ablateLayerBlame, blameAblationEligible, describeLayerBlame } from './layerBlameAblation';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import { measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
@@ -2472,6 +2473,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
   };
   const findings = createFindingLedger();
+  /** Findings whose layer blame was measured (once each), and the measured culprit when it is not the blamed layer. */
+  const blameMeasured = new Set<string>();
+  const blameCulprits = new Map<string, string>();
   let workingVerdict: Verdict | null = null;
   const unavailableSources = new Set([
     ...(!scene.inpaintDonorAvailable ? ['source:inpaint:donor'] : []),
@@ -5893,6 +5897,48 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         reviewCalls,
         repairSteps,
       });
+    }
+
+    // A finding the critic reports again against the same adjust layer after a repair may come from another layer:
+    // switch each adjust layer off in local previews, measure the finding in its box, and repair the layer whose
+    // removal cuts it most (layerBlameAblation). Only programs made of two or more adjust layers enter.
+    if (!input.nextRepair && program && repairDoubt.findingId && !namedRepairFor(repairDoubt)
+      && !blameMeasured.has(repairDoubt.findingId)
+      && blameAblationEligible(program, repairDoubt, findings.tried(repairDoubt))) {
+      blameMeasured.add(repairDoubt.findingId);
+      const measured = program;
+      const blameCache = createLayerRenderCache();
+      const product = atlas.listPartMeta?.().find(part => part.kind === 'product');
+      const blame = await ablateLayerBlame({
+        program: measured,
+        doubt: repairDoubt,
+        source: workingSource,
+        matte: product ? atlas.getMask({ part: product.id }, 'working') : null,
+        render: async ablated => (await executeLayerProgram({
+          program: ablated, atlas: shadowAtlas(ablated, atlas), cache: blameCache,
+          target: 'preview', goal: input.goal, steerDirection: input.steerDirection, recolorTargets: resolveProgramRecolorTargets(ablated, atlas, recolorGoal), workingSource, nativeSource,
+          readNativeRoi, resolveMatte: shadowResolve(ablated, resolveMatte), runSource, readToneReference: input.readToneReference,
+          requireGenerativeProtection, userPermissionMask, writePermissionMask: input.writePermissionMask,
+          retainedReframe: input.retainedReframe, upscaleReframe: input.upscaleReframe, signal, isSteerEpochCurrent,
+        })).raster,
+      });
+      const halted = checkLive(program);
+      if (halted) return halted;
+      if (blame) {
+        input.onJournal?.('experiment', describeLayerBlame(blame), 'observation');
+        if (blame.culpritLayerId) blameCulprits.set(repairDoubt.findingId, blame.culpritLayerId);
+      }
+    }
+    const culprit = repairDoubt.findingId ? blameCulprits.get(repairDoubt.findingId) : undefined;
+    if (culprit && program && culprit !== repairDoubt.layerId
+      && [...program.pre, ...program.post].some(layer => layer.id === culprit)) {
+      // The retargeted finding keeps its own ledger entry, so rungs tried on the blamed layer do not close the culprit's
+      // repair; once that entry is exhausted the finding goes back to the blamed layer, as on main.
+      const retargeted: Doubt = Object.freeze({ ...repairDoubt, layerId: culprit, findingId: `${repairDoubt.findingId}-blame-${culprit}`,
+        note: `${repairDoubt.note} Measured: switching off layer "${culprit}" removes most of this defect; `
+          + `switching off "${repairDoubt.layerId}" does not.` });
+      blameMeasured.add(retargeted.findingId!);
+      if (!findings.exhausted(retargeted, program)) repairDoubt = retargeted;
     }
 
     // ── 4. Layer repair ────────────────────────────────────────────────────
