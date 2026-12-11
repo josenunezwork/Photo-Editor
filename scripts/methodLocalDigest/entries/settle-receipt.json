@@ -1,15 +1,25 @@
 {
-  "base": "3b2387e3bdb119e2bba23d39dd90f9402a818cfcd4d1a7b39d3b06a0bc7b4716",
-  "accepted": "462ef290b1b9ba25161a532f37ea36ac599c458fccd02cddfc241b02d869ceef",
+  "base": "462ef290b1b9ba25161a532f37ea36ac599c458fccd02cddfc241b02d869ceef",
+  "accepted": "08911313b0aed69285d89052b68c44223533ae691f62e37d61d2790280a89376",
   "declarations": [
     {
-      "lane": "p-settlecost",
+      "lane": "e-morphfast",
       "files": [
-        "src/lib/automation/project/jobs/database.ts",
-        "src/lib/automation/project/jobs/types.ts"
+        "src/lib/marketplace/morphology.ts"
       ],
       "kind": "equivalent",
-      "reason": "Job-record storage only: a per-photo settle reuses a plan it already proved strictly equal to a fully decoded stored plan instead of re-decoding it; types.ts adds decodeAutomationJobRecordWithDecodedPlan by splitting decodeAutomationJobRecord (same checks, existing callers unchanged). No Method output, proof, hold or stored shape changes; database.settleCost.test.ts shows the rows written match the full-decode path."
+      "reason": "dilate, erode and squaredDistanceTransformInto rewritten for speed with byte-identical outputs (morphology.fast.test.ts compares them against frozen copies over every radius 0..64 and edge cases)."
+    },
+    {
+      "lane": "revert-6522fa77f",
+      "files": [
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/rawSource.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/rawImageDecode.ts"
+      ],
+      "kind": "identity-change",
+      "reason": "Automatic revert of 6522fa77f (Merge branch cx/desk-heic) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
     }
   ],
   "legacyIdentity": []
