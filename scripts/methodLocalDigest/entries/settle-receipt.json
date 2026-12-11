@@ -1,22 +1,14 @@
 {
-  "base": "0a57a8ab0b792b81d0dd95f1d31481d19578d9c7b83149b3ffd589343b462df7",
-  "accepted": "db16797e1e8a58ca5abcdc4a1441f73f5b5e6e9b6d459dfb0d0cab7cfc832f29",
+  "base": "db16797e1e8a58ca5abcdc4a1441f73f5b5e6e9b6d459dfb0d0cab7cfc832f29",
+  "accepted": "f8f050cd3eeb2b826d34d2f2f9a4824e9e6c5ef7353a17a352a6bda151aa72f6",
   "declarations": [
     {
-      "lane": "ag-planeadmit",
+      "lane": "es-measureaxis",
       "files": [
-        "src/lib/automation/generalImage/sources/opSource.ts"
-      ],
-      "kind": "identity-change",
-      "reason": "wholeWhereBackdropAlpha (whole-photo where on cutout-background/replace-background) now leaves out a product part with >= 60% of its pixels on grounded floor/wall parts (row-split Tier-0 planes and unreliable planes not admitted; all kept if none would remain). A saved Look or Method can reach a whole-photo where on these ops with plane parts present (Tier-0 grounds floor/wall on every scene photo), so the subject matte can differ when a grounded non-split floor/wall is also present. Measured 0 changes on the 8 saved t3 whole-where programs."
-    },
-    {
-      "lane": "es-trimspill",
-      "files": [
-        "src/lib/marketplace/cutoutDetails.ts"
+        "src/lib/automation/generalImage/compressionRepair.ts"
       ],
       "kind": "equivalent",
-      "reason": "trimStudioWhiteMatteSpill speed cut only: fused first pass (same alpha early exit over the full frame, same paper map and thresholds), byte table instead of Set for frame-touching ids (ids run 1..n), keep pass and output conversion bounded to the subject bounding box (outside it main writes 0 into fresh arrays; removeEnclosedBackground only zeroes), Uint8Array.from closure replaced by a typed loop with the same ToUint8 store. cutoutDetails.trimSpill.test.ts deep-equals main's verbatim copy on 11 synthetic cells including the input-identity return; trimmed mattes deep-equal main on all 6 engspeed1 captures that reach it and the serialised tier-0 scene model is identical on all 12. No other export changed."
+      "reason": "measureAxis for both axes is replaced by measureAxes, one row-major pass: horizontal sums keep main's order; vertical sums are added row by row, which is bit-identical because toPlanes luma steps are multiples of 2^-27 below 24 and float64 sums them exactly under 2^26 (frames past that bound fall back to main's per-axis walk). measureBleed inlines chromaStep's closure with the same neighbours, order and max. No threshold, phase choice, score formula, sample count or tie-break change. compressionRepair.measureAxis.test.ts keeps main's measureAxis/measureBleed as oracles and asserts exact AxisPhase, bleed { score, samples } and measureCompressionArtefacts report equality on clean, flat, noise, 8x8 blocking at phases 0-7, odd sizes, 16x16 chroma blocking, chroma bleed, transparent holes, 1xN, Nx1, 1x1 and the fallback; on the 12 engspeed1 captures the full measure() output is deep-equal to main."
     }
   ],
   "legacyIdentity": []
