@@ -8,6 +8,9 @@ const MIN_LINE_EVIDENCE = 100 * .05;
 /** How often each angled-product abstention fired (replay and study counts). */
 export const straightenAbstentions = { outOfWindow: 0, weakOtherAxis: 0, noLine: 0 };
 
+/** How often `proposeStraighten` partitioned its edges by axis (once per call that reaches voting); tests read it. */
+export const straightenWork = { edgePartitions: 0 };
+
 function bestAxisPeak(scores: readonly number[]) {
   let best = 0;
   let sum = scores[0]!;
@@ -40,35 +43,79 @@ export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxi
     edges[edge] = x; edges[edge + 1] = y; edges[edge + 2] = gx / weight; edges[edge + 3] = gy / weight; edges[edge + 4] = Math.min(100, weight);
   }
   if (edgeCount < 20) return null;
+  straightenWork.edgePartitions++;
+  // The alignment gates (|cos| > .96 vertical, < .28 horizontal) admit normals within ~16.3 degrees of each axis
+  // and the window turns by at most 15 degrees, so an edge whose normal sits more than ~31.3 degrees off an axis
+  // never votes for it at any step. Partition once, with margin (|n| > .83 is ~33.9 degrees), in edge order so
+  // every bin receives the same additions in the same order; the exact per-step test still decides each vote.
+  const verticalEdges = new Int32Array(edgeCount), horizontalEdges = new Int32Array(edgeCount);
+  let verticalCount = 0, horizontalCount = 0;
+  for (let edge = 0; edge < edgeCount * 5; edge += 5) {
+    const y = edges[edge + 1]!;
+    if (Math.abs(edges[edge + 2]!) > .83) verticalEdges[verticalCount++] = edge;
+    else if (Math.abs(edges[edge + 3]!) > .83 && y > height * .15 && y < height * .8) horizontalEdges[horizontalCount++] = edge;
+  }
   const radius = Math.ceil(Math.hypot(width, height));
   const horizontalScores: number[] = [], verticalScores: number[] = [];
   const horizontalLines: number[][] = [], verticalLines: number[][] = [];
+  const windowSums = new Float64Array(radius * 2 + 1);
+  const scoreLines = (votes: Float32Array) => {
+    // The three-bin window sum at each bin, computed once per step instead of once per selected line.
+    for (let i = 2; i < votes.length - 2; i++) windowSums[i] = votes[i - 1]! + votes[i]! + votes[i + 1]!;
+    const selected: number[] = [];
+    let score = 0;
+    for (let line = 0; line < 3; line++) {
+      let bestValue = 0, bestIndex = -1;
+      const first = line > 0 ? selected[0]! : -100, second = line > 1 ? selected[1]! : -100;
+      for (let i = 2; i < votes.length - 2; i++) {
+        if (Math.abs(first - i) < 8 || Math.abs(second - i) < 8) continue;
+        const value = windowSums[i]!;
+        if (value > bestValue) { bestValue = value; bestIndex = i; }
+      }
+      if (bestIndex < 0) break;
+      selected.push(bestIndex);
+      score += bestValue;
+    }
+    return { score, selected };
+  };
+  // Edge-major voting: each edge votes only across the steps its normal can pass the gate at (the gate admits
+  // ~16.3 degrees, the range adds 2 steps of margin), and the exact per-step test still decides each vote. Edges
+  // stay in order, so each (step, bin) receives the same additions in the same order as a step-major scan.
+  const bins = radius * 2 + 1;
+  const verticalVotes = new Float32Array(121 * bins), horizontalVotes = new Float32Array(121 * bins);
+  const cosines = new Float64Array(121), sines = new Float64Array(121);
   for (let step = -60; step <= 60; step++) {
     const angle = step * Math.PI / 720;
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const horizontal = new Float32Array(radius * 2 + 1), vertical = new Float32Array(radius * 2 + 1);
-    for (let edge = 0; edge < edgeCount * 5; edge += 5) {
-      const x = edges[edge]!, y = edges[edge + 1]!, weight = edges[edge + 4]!;
-      const alignment = Math.abs(edges[edge + 2]! * c + edges[edge + 3]! * s);
-      if (alignment > .96) vertical[Math.round(x * c + y * s) + radius]! += weight;
-      if (alignment < .28 && y > height * .15 && y < height * .8) horizontal[Math.round(-x * s + y * c) + radius]! += weight;
+    cosines[step + 60] = Math.cos(angle);
+    sines[step + 60] = Math.sin(angle);
+  }
+  const gateSteps = Math.acos(.96) * 720 / Math.PI;
+  const stepRange = (offAxis: number) => {
+    const centre = offAxis * 720 / Math.PI;
+    return [Math.max(-60, Math.ceil(centre - gateSteps) - 2) + 60, Math.min(60, Math.floor(centre + gateSteps) + 2) + 60] as const;
+  };
+  for (let k = 0; k < verticalCount; k++) {
+    const edge = verticalEdges[k]!, x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!;
+    const weight = edges[edge + 4]!;
+    const [first, last] = stepRange(nx < 0 ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx));
+    for (let index = first; index <= last; index++) {
+      const c = cosines[index]!, s = sines[index]!;
+      if (Math.abs(nx * c + ny * s) > .96) verticalVotes[index * bins + Math.round(x * c + y * s) + radius]! += weight;
     }
-    const scoreLines = (votes: Float32Array) => {
-      const selected: number[] = [];
-      let score = 0;
-      for (let line = 0; line < 3; line++) {
-        let bestValue = 0, bestIndex = -1;
-        for (let i = 2; i < votes.length - 2; i++) {
-          if (selected.some(index => Math.abs(index - i) < 8)) continue;
-          const value = votes[i - 1]! + votes[i]! + votes[i + 1]!;
-          if (value > bestValue) { bestValue = value; bestIndex = i; }
-        }
-        if (bestIndex < 0) break;
-        selected.push(bestIndex);
-        score += bestValue;
-      }
-      return { score, selected };
-    };
+  }
+  for (let k = 0; k < horizontalCount; k++) {
+    const edge = horizontalEdges[k]!, x = edges[edge]!, y = edges[edge + 1]!, nx = edges[edge + 2]!, ny = edges[edge + 3]!;
+    const weight = edges[edge + 4]!;
+    const [first, last] = stepRange((ny < 0 ? Math.atan2(-ny, -nx) : Math.atan2(ny, nx)) - Math.PI / 2);
+    for (let index = first; index <= last; index++) {
+      const c = cosines[index]!, s = sines[index]!;
+      if (Math.abs(nx * c + ny * s) < .28) horizontalVotes[index * bins + Math.round(-x * s + y * c) + radius]! += weight;
+    }
+  }
+  for (let step = -60; step <= 60; step++) {
+    const index = step + 60;
+    const horizontal = horizontalVotes.subarray(index * bins, (index + 1) * bins);
+    const vertical = verticalVotes.subarray(index * bins, (index + 1) * bins);
     const prior = Math.exp(-Math.abs(step) / 240);
     const horizontalLinesAtStep = scoreLines(horizontal), verticalLinesAtStep = scoreLines(vertical);
     horizontalScores.push(horizontalLinesAtStep.score / width * prior);
