@@ -1,0 +1,254 @@
+// A scheduled run: a person picks a project, a saved Look (Method) and a local time, and the app starts that
+// run at the time while it is open. There is no system scheduler: one timer, re-armed on every wake, checks the
+// wall clock. Only a person's click in the schedule dialog creates a schedule (docs/adr/0268 pattern, held by a
+// test): nothing in automation, Ask or MCP imports this module.
+//
+// This module knows nothing about React, the library or the Method code: the caller passes the run entry, the
+// awake hold, the clock and the timers in as `RunSchedulerDeps`, so tests drive it with fakes.
+//
+// Safety: a run is written as `starting` BEFORE it starts, so a crash between the two writes can never start it
+// twice (the next launch shows it as interrupted). A run that is late by more than the grace time (the app was
+// closed, or the Mac slept through it) starts only if the person ticked "run when the app next opens"; otherwise
+// it is shown as missed. Scheduling approves nothing: the run uses the same device-only policy as a watched folder.
+
+export const RUN_SCHEDULE_STORAGE_KEY = 'gimpshop.runSchedule.v1';
+/** A run this late (or less) still starts on time; later is "missed" unless the person asked to catch up. */
+export const RUN_SCHEDULE_GRACE_MS = 5 * 60_000;
+/** The timer never sleeps longer than this, so a clock change or a wake is noticed within a minute. */
+export const RUN_SCHEDULE_MAX_TICK_MS = 60_000;
+/** Most schedules kept; the oldest finished ones go first. */
+export const RUN_SCHEDULE_MAX_ENTRIES = 50;
+
+export type ScheduledRunState = 'waiting' | 'starting' | 'started' | 'missed' | 'not-started' | 'interrupted';
+
+export interface ScheduledRun {
+  /** The idempotent run key: one entry starts at most one run, ever. */
+  readonly id: string;
+  readonly projectId: string;
+  readonly methodId: string;
+  /** The wall-clock instant to start, as epoch milliseconds. */
+  readonly at: number;
+  /** The person ticked "run when the app next opens". */
+  readonly runIfMissed: boolean;
+  readonly state: ScheduledRunState;
+}
+
+export interface ScheduleInput {
+  readonly projectId: string;
+  readonly methodId: string;
+  readonly at: number;
+  readonly runIfMissed: boolean;
+}
+
+export interface ScheduleStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const STATES: readonly ScheduledRunState[] = ['waiting', 'starting', 'started', 'missed', 'not-started', 'interrupted'];
+
+function parseEntry(value: unknown): ScheduledRun | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { id, projectId, methodId, at, runIfMissed, state } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || !id || typeof projectId !== 'string' || !projectId || typeof methodId !== 'string' || !methodId) return null;
+  if (typeof at !== 'number' || !Number.isFinite(at) || typeof runIfMissed !== 'boolean') return null;
+  if (!STATES.includes(state as ScheduledRunState)) return null;
+  return { id, projectId, methodId, at, runIfMissed, state: state as ScheduledRunState };
+}
+
+/** Every saved schedule; an unreadable or damaged record reads as none (a damaged entry is skipped, not rewritten). */
+export function readRunSchedule(storage: ScheduleStorage | null): readonly ScheduledRun[] {
+  try {
+    const raw = storage?.getItem(RUN_SCHEDULE_STORAGE_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw) as unknown;
+    if (!Array.isArray(list)) return [];
+    return list.map(parseEntry).filter((entry): entry is ScheduledRun => entry !== null);
+  } catch {
+    return [];
+  }
+}
+
+function writeRunSchedule(storage: ScheduleStorage | null, list: readonly ScheduledRun[]): boolean {
+  try {
+    if (!storage) return false;
+    const finished = (entry: ScheduledRun) => entry.state !== 'waiting' && entry.state !== 'starting';
+    let kept = list;
+    while (kept.length > RUN_SCHEDULE_MAX_ENTRIES) {
+      const oldest = kept.findIndex(finished);
+      if (oldest < 0) break;
+      kept = kept.filter((_, index) => index !== oldest);
+    }
+    storage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify(kept));
+    return true;
+  } catch {
+    return false; // Storage full or blocked: the schedule is not kept, and the caller says so.
+  }
+}
+
+/** What a run start gave. `busy`: a run for that project is already reading photos. */
+export type ScheduledRunStartResult = 'started' | 'busy' | 'failed';
+
+export interface RunSchedulerDeps {
+  readonly storage: ScheduleStorage | null;
+  /** The wall clock, read afresh at every wake. */
+  now(): number;
+  setTimer(callback: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
+  /** The existing run entry for the project and Look. Called at most once per schedule entry. */
+  start(entry: ScheduledRun): Promise<ScheduledRunStartResult>;
+  /** Takes an awake hold; the returned function gives it back and is safe to call twice. Null: no desktop shell. */
+  hold(): Promise<(() => void) | null>;
+  /** Tells the scheduler about wake-like events (window focus, page visible); returns an unsubscribe. */
+  onWake?(listener: () => void): () => void;
+  /** Called after the stored schedule changed, for screens that show it. */
+  onChange?(): void;
+  newId?(): string;
+}
+
+export interface RunScheduler {
+  /** Looks at the clock now: starts what is due, marks what was missed, re-arms the timer. */
+  wake(): Promise<void>;
+  /** A person's click: saves a schedule. Null when storage could not keep it or the time is not a time. */
+  schedule(input: ScheduleInput): ScheduledRun | null;
+  cancel(id: string): void;
+  list(): readonly ScheduledRun[];
+  /** Stops the timer and the wake listener. A run already starting is not interrupted. */
+  stop(): void;
+}
+
+let counter = 0;
+const defaultId = (): string => `sr-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
+  const newId = deps.newId ?? defaultId;
+  let timer = null as unknown;
+  let stopped = false;
+  let evaluating = null as Promise<void> | null;
+  let again = false;
+  const inFlight = new Set<string>();
+  const unsubscribe = deps.onWake?.(() => { void wake(); });
+
+  const save = (list: readonly ScheduledRun[]): boolean => {
+    const ok = writeRunSchedule(deps.storage, list);
+    deps.onChange?.();
+    return ok;
+  };
+  const patch = (id: string, state: ScheduledRunState): void => {
+    save(readRunSchedule(deps.storage).map(entry => (entry.id === id ? { ...entry, state } : entry)));
+  };
+
+  const arm = (): void => {
+    if (timer !== null) { deps.clearTimer(timer); timer = null; }
+    if (stopped) return;
+    const waiting = readRunSchedule(deps.storage).filter(entry => entry.state === 'waiting');
+    if (!waiting.length) return;
+    const next = Math.min(...waiting.map(entry => entry.at));
+    const ms = Math.max(1000, Math.min(next - deps.now(), RUN_SCHEDULE_MAX_TICK_MS));
+    timer = deps.setTimer(() => { timer = null; void wake(); }, ms);
+  };
+
+  const runOne = async (entry: ScheduledRun): Promise<void> => {
+    // Written first: a crash after this line leaves `starting`, never `waiting`, so the run is never started twice.
+    patch(entry.id, 'starting');
+    let release = null as (() => void) | null;
+    try { release = await deps.hold(); } catch { /* No hold: the run still starts. */ }
+    let result: ScheduledRunStartResult = 'failed';
+    try {
+      result = await deps.start(entry);
+    } catch {
+      result = 'failed';
+    } finally {
+      try { release?.(); } catch { /* A hold the shell already dropped has nothing left to release. */ }
+    }
+    patch(entry.id, result === 'started' ? 'started' : 'not-started');
+  };
+
+  const evaluate = async (): Promise<void> => {
+    // A run left `starting` by a closed app is shown, never repeated.
+    const stored = readRunSchedule(deps.storage);
+    if (stored.some(entry => entry.state === 'starting' && !inFlight.has(entry.id))) {
+      save(stored.map(entry => (entry.state === 'starting' && !inFlight.has(entry.id) ? { ...entry, state: 'interrupted' as const } : entry)));
+    }
+    for (const entry of readRunSchedule(deps.storage)) {
+      if (stopped) break;
+      if (entry.state !== 'waiting' || entry.at > deps.now() || inFlight.has(entry.id)) continue;
+      if (deps.now() - entry.at > RUN_SCHEDULE_GRACE_MS && !entry.runIfMissed) { patch(entry.id, 'missed'); continue; }
+      inFlight.add(entry.id);
+      try { await runOne(entry); } finally { inFlight.delete(entry.id); }
+    }
+  };
+  async function wake(): Promise<void> {
+    if (stopped) return;
+    if (evaluating) { again = true; return evaluating; }
+    evaluating = (async () => {
+      try {
+        do { again = false; await evaluate(); } while (again && !stopped);
+      } finally {
+        evaluating = null;
+        arm();
+      }
+    })();
+    return evaluating;
+  }
+
+  return {
+    wake,
+    schedule(input) {
+      if (!Number.isFinite(input.at) || !input.projectId || !input.methodId) return null;
+      const entry: ScheduledRun = { id: newId(), projectId: input.projectId, methodId: input.methodId, at: input.at, runIfMissed: input.runIfMissed, state: 'waiting' };
+      if (!save([...readRunSchedule(deps.storage), entry])) return null;
+      arm();
+      return entry;
+    },
+    cancel(id) {
+      const list = readRunSchedule(deps.storage);
+      const target = list.find(entry => entry.id === id);
+      if (!target || target.state === 'starting') return;
+      save(list.filter(entry => entry.id !== id));
+      arm();
+    },
+    list: () => readRunSchedule(deps.storage),
+    stop() {
+      stopped = true;
+      if (timer !== null) { deps.clearTimer(timer); timer = null; }
+      unsubscribe?.();
+    },
+  };
+}
+
+// ── The app's one scheduler ──────────────────────────────────────────────────────────────────
+// Kept outside React so it keeps its timer when the project page is closed.
+
+let shared = null as RunScheduler | null;
+const listeners = new Set<() => void>();
+
+export function subscribeRunSchedule(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** The app's scheduler, made on first use; `deps` for a later call are ignored. Starts by looking at the clock. */
+export function ensureRunScheduler(deps: Omit<RunSchedulerDeps, 'onChange'>): RunScheduler {
+  if (!shared) {
+    shared = createRunScheduler({ ...deps, onChange: () => { for (const listener of listeners) listener(); } });
+    void shared.wake();
+  }
+  return shared;
+}
+
+/** Test seam: forgets the app's scheduler. */
+export function resetRunSchedulerForTests(): void {
+  shared?.stop();
+  shared = null;
+}
+
+/** The local-time instant for a `<input type="datetime-local">` value like `2026-12-12T02:30`; null if it is not one. */
+export function parseLocalDateTime(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/u.exec(value);
+  if (!match) return null;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
+  const date = new Date(year, month - 1, day, hour, minute);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date.getTime();
+}
