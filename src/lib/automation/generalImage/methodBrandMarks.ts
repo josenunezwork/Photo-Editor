@@ -171,6 +171,9 @@ export function measureReplacementLogoVisibility(
 
 const CORNERS: readonly BrandMarkCorner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
+/** Counts for tests: full analyses run, and analyses `buildLocalMethodMarkEvidence` took from its caller. */
+export const methodBrandMarkAnalysisProbe = { analyses: 0, reused: 0 };
+
 /**
  * Runs set-level brand-mark matching, frame-relative repeated-overlay verification, and single-photo overlay-text
  * detection on one decoded photo.
@@ -182,6 +185,7 @@ const CORNERS: readonly BrandMarkCorner[] = ['top-left', 'top-right', 'bottom-le
  * for those, and an engine-written capability is the planned route.
  */
 export function analyzePhotoForBrandMarks(image: BrandMarkRaster, markSet: BrandMarkSet): PhotoBrandMarkAnalysis {
+  methodBrandMarkAnalysisProbe.analyses++;
   const mark = findBrandMark(image, markSet);
   const singleOverlay = detectOverlayText(image, mark ? { box: mark.box, ink: mark.ink } : null);
   const repeatedOverlay = findRepeatedOverlay(image, markSet, mark?.box ?? null);
@@ -195,15 +199,30 @@ export function analyzePhotoForBrandMarks(image: BrandMarkRaster, markSet: Brand
   return { mark, overlayText };
 }
 
-/** Computes digest-bound per-photo brand-mark and overlay-text evidence outside the digested runner files. */
+/** An `analyzePhotoForBrandMarks` answer with the raster and set it was computed from. */
+export interface PrecomputedPhotoBrandMarkAnalysis {
+  readonly image: BrandMarkRaster;
+  readonly markSet: BrandMarkSet;
+  readonly analysis: PhotoBrandMarkAnalysis;
+}
+
+/**
+ * Computes digest-bound per-photo brand-mark and overlay-text evidence outside the digested runner files.
+ * `precomputed` is used only when it was computed from this very pixel buffer (same `rgba` object, same dimensions)
+ * and this very set object; anything else analyses again. The caller must not have written the buffer since.
+ */
 export async function buildLocalMethodMarkEvidence(
   source: BrandMarkRaster,
   markSet: BrandMarkSet | null | undefined,
   pixelDigest?: string,
+  precomputed?: PrecomputedPhotoBrandMarkAnalysis | null,
 ): Promise<LocalMethodMarkEvidence | undefined> {
   if (!markSet) return undefined;
   const digest = pixelDigest ?? await sha256Bytes(source.rgba);
-  const { mark, overlayText } = analyzePhotoForBrandMarks(source, markSet);
+  const reuse = !!precomputed && precomputed.markSet === markSet && precomputed.image.rgba === source.rgba
+    && precomputed.image.width === source.width && precomputed.image.height === source.height;
+  if (reuse) methodBrandMarkAnalysisProbe.reused++;
+  const { mark, overlayText } = reuse ? precomputed.analysis : analyzePhotoForBrandMarks(source, markSet);
   const distinctPhotos = markSet.distinctPhotos ?? markSet.photos;
   const notCheckedReason: LocalMethodMarkNotCheckedReason | undefined =
     !mark && markSet.templates.length === 0 && distinctPhotos < BRAND_MARK_RULES.minimumWitnesses
