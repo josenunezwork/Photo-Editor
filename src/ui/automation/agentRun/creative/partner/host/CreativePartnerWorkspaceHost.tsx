@@ -1,6 +1,7 @@
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
+import { askPerspectiveServedOnDevice } from './askPerspectiveFaceRoute';
 import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
@@ -1753,7 +1754,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const photo = photoNow();
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
-      || readPerspectiveStraightenRequest(text) !== null)
+      || askPerspectiveServedOnDevice(text, activeArea.hasArea))
       || autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
       || readSubjectCorrectionV1(text) !== null
       || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true
