@@ -10,6 +10,12 @@ interface CompiledModel extends Disposable { run(input: Disposable): Promise<Ten
 /** Cache Storage bucket for downloaded model files; entries are keyed by their pinned URL and re-hashed on every load. */
 export const LOCAL_MODEL_CACHE = 'gimpshop-local-models-v1';
 
+/** Asks the page's object-segmentation worker to load and compile the model ahead of the first request (see `warm`). */
+export interface ObjectSegmentationWarm { readonly kind: 'warm' }
+
+/** A warm found no intact model in this browser's cache; it never downloads. */
+class ModelNotCachedError extends Error {}
+
 export class LocalObjectModelCorruptError extends Error {
   constructor(message = 'The local object segmentation model failed its integrity check.') { super(message); this.name = 'LocalObjectModelCorruptError'; }
 }
@@ -61,6 +67,22 @@ async function readModelBody(response: Response, onProgress?: (progress: ObjectM
   return bytes;
 }
 
+async function openModelCache(caches_: Pick<CacheStorage, 'open'> | null | undefined): Promise<Cache | null> {
+  const storage = caches_ === undefined ? (typeof caches === 'undefined' ? null : caches) : caches_;
+  try { return storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { return null; }
+}
+
+/** The cached model when it is intact; a cached copy that fails the hash is deleted. Never downloads. */
+async function cachedModelBytes(cache: Cache | null): Promise<Uint8Array | null> {
+  if (!cache) return null;
+  const hit = await cache.match(SALIENT_OBJECT_MODEL.url).catch(() => undefined);
+  if (!hit) return null;
+  const bytes = new Uint8Array(await hit.arrayBuffer());
+  if (await intact(bytes)) return bytes;
+  await cache.delete(SALIENT_OBJECT_MODEL.url).catch(() => false);
+  return null;
+}
+
 /**
  * The model bytes: from this browser's cache when they are intact, otherwise one download from the pinned URL. The
  * request carries no credentials, no referrer and nothing about any photograph. Bytes that fail the hash are never
@@ -68,17 +90,9 @@ async function readModelBody(response: Response, onProgress?: (progress: ObjectM
  * reports nothing) and always ends with `null`, whether the download succeeded or not.
  */
 export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly onProgress?: (progress: ObjectModelDownload | null) => void } = {}): Promise<Uint8Array> {
-  const storage = options.caches === undefined ? (typeof caches === 'undefined' ? null : caches) : options.caches;
-  let cache: Cache | null = null;
-  try { cache = storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { cache = null; }
-  if (cache) {
-    const hit = await cache.match(SALIENT_OBJECT_MODEL.url).catch(() => undefined);
-    if (hit) {
-      const bytes = new Uint8Array(await hit.arrayBuffer());
-      if (await intact(bytes)) return bytes;
-      await cache.delete(SALIENT_OBJECT_MODEL.url).catch(() => false);
-    }
-  }
+  const cache = await openModelCache(options.caches);
+  const cached = await cachedModelBytes(cache);
+  if (cached) return cached;
   options.signal?.throwIfAborted();
   const { onProgress } = options;
   let bytes: Uint8Array<ArrayBuffer>;
@@ -93,27 +107,40 @@ export async function loadSalientObjectModelBytes(options: { readonly fetch?: ty
   return bytes;
 }
 
+/** `bytes` is kept until the first WebGPU answer is checked; `cpu` is the WASM model a warm compiled for that check. */
+interface CompiledState { readonly module: LiteRtModule; readonly model: CompiledModel; readonly bytes: Uint8Array | null; readonly cpu?: Promise<CompiledModel> }
+
 /**
  * Runs the on-device object model on the LiteRT runtime the editor already ships. It loads on the first call only,
  * prefers WebGPU and falls back to WASM, and runs one inference at a time.
  */
 export class ObjectSegmentationRuntime {
-  private compiled: Promise<{ module: LiteRtModule; model: CompiledModel; bytes: Uint8Array | null }> | null = null;
+  private compiled: Promise<CompiledState> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private disposed = false;
   constructor(private readonly options: ObjectSegmentationRuntimeOptions = {}) {}
 
-  private ready(signal?: AbortSignal): Promise<{ module: LiteRtModule; model: CompiledModel; bytes: Uint8Array | null }> {
+  private ready(signal?: AbortSignal, cachedOnly = false): Promise<CompiledState> {
     if (this.disposed) return Promise.reject(new Error('Local object segmentation runtime is disposed.'));
     this.compiled ??= (async () => {
       const module = await (this.options.loadModule ?? (async () => (await import('@litertjs/core')) as unknown as LiteRtModule))();
       await loadWasmOnce(module, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
-      const bytes = this.options.loadModelBytes ? await this.options.loadModelBytes(signal) : await loadSalientObjectModelBytes({ ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}), ...(signal ? { signal } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) });
+      // A warm reads the cache only; a test loader stands in for the cache as it does for the download.
+      const cached = cachedOnly && !this.options.loadModelBytes ? await cachedModelBytes(await openModelCache(this.options.caches)) : null;
+      if (cachedOnly && !this.options.loadModelBytes && !cached) throw new ModelNotCachedError();
+      const bytes = cached ?? await (this.options.loadModelBytes ? this.options.loadModelBytes(signal) : loadSalientObjectModelBytes({
+        ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}),
+        ...(signal ? { signal } : {}), ...(this.options.onDownloadProgress ? { onProgress: this.options.onDownloadProgress } : {}) }));
       let model: CompiledModel | null = null, backend: 'webgpu' | 'wasm' = 'wasm';
       if (module.isWebGPUSupported()) { try { model = await module.loadAndCompile(bytes, { accelerator: 'webgpu' }) as unknown as CompiledModel; backend = 'webgpu'; } catch { model = null; } }
       model ??= await module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
       if (this.disposed) { model.delete(); throw new Error('Local object segmentation runtime is disposed.'); }
-      return { module, model, bytes: backend === 'webgpu' ? bytes : null };
+      if (backend !== 'webgpu') return { module, model, bytes: null };
+      // A warm also compiles the CPU model the first WebGPU answer is checked against, so that check only infers.
+      if (!cachedOnly) return { module, model, bytes };
+      const cpu = module.loadAndCompile(bytes, { accelerator: 'wasm' }) as unknown as Promise<CompiledModel>;
+      void cpu.catch(() => undefined);
+      return { module, model, bytes, cpu };
     })();
     void this.compiled.catch(() => { this.compiled = null; });
     return this.compiled;
@@ -133,6 +160,16 @@ export class ObjectSegmentationRuntime {
     } finally { outputs?.forEach(output => output.delete()); tensor.delete(); }
   }
 
+  /**
+   * Loads and compiles the model before the first request, when this browser already holds an intact copy. It never
+   * downloads and never runs the model, so every answer (the first one's CPU check included) is the one a cold runtime
+   * gives; it only moves the load and compile earlier. Resolves false when nothing was warmed.
+   */
+  warm(): Promise<boolean> {
+    if (this.disposed) return Promise.resolve(false);
+    return (this.compiled ?? this.ready(undefined, true)).then(() => true, () => false);
+  }
+
   segment(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal?: AbortSignal): Promise<SalientObjectProbability> {
     return this.enqueue(() => preprocessForSalientObject(source.rgba, source.width, source.height), signal);
   }
@@ -147,7 +184,8 @@ export class ObjectSegmentationRuntime {
   private enqueue(prepareInput: () => Float32Array, signal?: AbortSignal): Promise<SalientObjectProbability> {
     const work = async () => {
       signal?.throwIfAborted();
-      const state = await this.ready(signal);
+      // A warm that found no cached model leaves this request to load (and download) exactly as a cold runtime does.
+      const state = await this.ready(signal).catch(error => error instanceof ModelNotCachedError ? this.ready(signal) : Promise.reject(error));
       signal?.throwIfAborted();
       const input = prepareInput();
       if (state.bytes === null) return this.infer(state.module, state.model, input);
@@ -158,12 +196,12 @@ export class ObjectSegmentationRuntime {
       const gpu = await this.infer(state.module, state.model, input).catch(() => null);
       let cpuModel: CompiledModel | undefined;
       try {
-        cpuModel = await state.module.loadAndCompile(state.bytes, { accelerator: 'wasm' }) as unknown as CompiledModel;
+        cpuModel = await (state.cpu ?? state.module.loadAndCompile(state.bytes, { accelerator: 'wasm' }) as unknown as Promise<CompiledModel>);
         const cpu = await this.infer(state.module, cpuModel, input);
         let agree = !!gpu;
         if (gpu) for (let i = 0; i < cpu.alpha.length && agree; i++) agree = Math.abs(cpu.alpha[i]! - gpu.alpha[i]!) <= 2;
-        if (agree) { cpuModel.delete(); this.compiled = Promise.resolve({ ...state, bytes: null }); }
-        else { state.model.delete(); this.compiled = Promise.resolve({ ...state, model: cpuModel, bytes: null }); }
+        if (agree) { cpuModel.delete(); this.compiled = Promise.resolve({ module: state.module, model: state.model, bytes: null }); }
+        else { state.model.delete(); this.compiled = Promise.resolve({ module: state.module, model: cpuModel, bytes: null }); }
         return cpu;
       } catch (error) {
         // A failed parity check leaves no verified backend to reuse on the next call.
@@ -183,7 +221,7 @@ export class ObjectSegmentationRuntime {
     this.disposed = true;
     void this.queue.then(async () => {
       const pending = this.compiled; this.compiled = null;
-      await pending?.then(({ model }) => model.delete(), () => undefined);
+      await pending?.then(({ model, cpu }) => { model.delete(); void cpu?.then(unused => unused.delete(), () => undefined); }, () => undefined);
     });
   }
 }

@@ -20,6 +20,7 @@ import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects
 import { projectMethodSettingsName, projectMethodSettingsSummary } from '@/ui/projects/project-methods-lazy/ProjectMethodRequest';
 import { createProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
+import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
 import type { ImportedProjectLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix,
@@ -382,6 +383,9 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const inSampleSetup = view === 'samples' || view === 'request' || view === 'proof';
   // Warm one trial worker while samples are being picked, so the first Try skips the worker module load.
   useEffect(() => inSampleSetup ? prewarmProjectMethodSampleTrials() : undefined, [inSampleSetup]);
+  // And start the cached object model the first sample's subject evidence needs, so that sample only infers.
+  const warmObjectModel = shouldWarmLookObjectModel({ inSampleSetup, photoCount: projectPhotos.length, newLook: !base && !reproof && !importedLook });
+  useEffect(() => warmObjectModel ? warmLookObjectModel() : undefined, [warmObjectModel]);
   const selectedSamples = manualSamples ?? continuedSuggestions?.ids ?? null;
   const failedSuggestedTrials = view === 'proof' && version
     && trialProgress === null && continuedSuggestions

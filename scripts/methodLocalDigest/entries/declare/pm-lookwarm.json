@@ -1,0 +1,6 @@
+{
+  "lane": "pm-lookwarm",
+  "files": ["src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"],
+  "kind": "equivalent",
+  "reason": "Adds ObjectSegmentationRuntime.warm(): a cache-only load and compile ahead of the first request (never downloads, never infers). loadSalientObjectModelBytes is split into helpers with the same steps. Every answer, including the first request's CPU parity check and its returned CPU answer, is unchanged: projectMethodSampleTrialClient.modelWarm.test.ts compares six warm answers with six cold-runtime answers byte for byte (WebGPU agreeing and disagreeing) and the same run order; the existing objectSegmentationRuntime.test.ts passes unchanged."
+}

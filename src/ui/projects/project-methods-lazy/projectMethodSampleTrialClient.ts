@@ -142,6 +142,58 @@ export function prewarmProjectMethodSampleTrials(pool: SampleTrialWorkerPool = d
   return () => clearTimeout(handle);
 }
 
+/** How the page asks whether the object model is on this device and starts its session; tests pass fakes. */
+export interface LookObjectModelWarmPorts {
+  /** True only when this browser's model cache already holds the object model; never fetches. */
+  cached(): Promise<boolean>;
+  /** Loads and compiles the cached model in the page's object-segmentation worker, which sample subject evidence uses. */
+  warm(): void;
+}
+const pageLookObjectModel: LookObjectModelWarmPorts = {
+  async cached() {
+    if (typeof caches === 'undefined') return false;
+    const [{ LOCAL_MODEL_CACHE }, { SALIENT_OBJECT_MODEL }] = await Promise.all([
+      import('@/ui/canvas/segmentation-lazy/objectSegmentationRuntime'),
+      import('@/lib/segmentation/salientObjectModel'),
+    ]);
+    return Boolean(await caches.match(SALIENT_OBJECT_MODEL.url, { cacheName: LOCAL_MODEL_CACHE }));
+  },
+  warm() { void import('@/ui/canvas/segmentation-lazy/objectSegmentationClient').then(client => client.warmPageObjectSegmentation()).catch(() => undefined); },
+};
+
+/** A new look on fewer photos than this has no suggested samples to try, so its model is not warmed. */
+export const LOOK_OBJECT_MODEL_WARM_MIN_PHOTOS = 3;
+
+/**
+ * Whether a look being authored should start the object model ahead of its first sample: a new look (not an edit of a
+ * saved one, a reproof or an import) on at least three photos, while its samples are being set up.
+ */
+export function shouldWarmLookObjectModel(state: { readonly inSampleSetup: boolean; readonly photoCount: number; readonly newLook: boolean }): boolean {
+  return state.inSampleSetup && state.newLook && state.photoCount >= LOOK_OBJECT_MODEL_WARM_MIN_PHOTOS;
+}
+
+/**
+ * At the next idle moment, starts the object model's load and compile (about 1.2 s measured on the first sample) when
+ * the model is already on this device, so the first sample's subject evidence only infers. Never downloads: a device
+ * without the model is left to the first sample, exactly as before. Returns a cancel for a warm that has not started.
+ */
+export function warmLookObjectModel(ports: LookObjectModelWarmPorts = pageLookObjectModel, scope: IdleScope = globalThis as IdleScope): () => void {
+  let cancelled = false;
+  const run = () => {
+    if (cancelled || scope.document?.visibilityState === 'hidden') return;
+    void ports.cached().then(cached => { if (cached && !cancelled) ports.warm(); }, () => undefined);
+  };
+  let cancelIdle: () => void;
+  if (typeof scope.requestIdleCallback === 'function') {
+    const handle = scope.requestIdleCallback(run, { timeout: SAMPLE_TRIAL_PREWARM_TIMEOUT_MS });
+    cancelIdle = () => scope.cancelIdleCallback?.(handle);
+  } else {
+    const handle = setTimeout(run, 0);
+    cancelIdle = () => clearTimeout(handle);
+  }
+  return () => { cancelled = true; cancelIdle(); };
+}
+
 /**
  * Runs one sample trial off the page. The page keeps every acceptance decision: a worker reply is admitted only after
  * `admitWorkerMethodSampleTrial` recomputes its digests. Live run options (sandbox sessions) cannot cross threads, so those
