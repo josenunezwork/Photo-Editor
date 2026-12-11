@@ -27,8 +27,11 @@ const PREFIX = 'native:jpeg-turbo:';
 const INSTALL_HINT = 'brew install jpeg-turbo, then npm run native:jpeg-turbo';
 
 /** @typedef {{ ok: true } | { ok: false, reason: string }} ProbeResult */
+
 /** @typedef {{ ok: true, prefix: string } | { ok: false, reason: string }} ToolchainResult */
+
 /** @typedef {{ status: number | null, timedOut: boolean, stderr: string }} BuildResult */
+
 /**
  * @typedef {object} EnsureDeps
  * @property {Record<string, string | undefined>} env
@@ -41,6 +44,7 @@ const INSTALL_HINT = 'brew install jpeg-turbo, then npm run native:jpeg-turbo';
  * @property {(buildScript: string, addonPath: string, prefix: string, timeoutMs: number) => BuildResult} runBuild
  * @property {(line: string) => void} log
  */
+
 /** @typedef {'skipped-env' | 'ready' | 'built' | 'no-toolchain' | 'build-failed' | 'build-timeout' | 'built-unloadable' | 'error'} EnsureOutcome */
 
 /** @param {Record<string, string | undefined>} env */
