@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contextForgetKey, readContextForget } from '@/lib/automation/project/context/contextForgetStore';
+import { isContextForgetKey, readContextForget } from '@/lib/automation/project/context/contextForgetStore';
 import { recordContextNote } from '@/lib/automation/project/context/contextNotesStore';
 import { writeContextPreselect } from '@/lib/automation/project/context/contextPreselectSetting';
 import { MIN_PHOTOS_TO_RELAX, MIN_RUNS_TO_RELAX } from '@/lib/automation/project/context/projectInference';
@@ -129,7 +129,7 @@ describe('ProjectContextLearnedPanel', () => {
     localStorage.setItem('gimpshop.projectReviewLedger.v1:["learned-project","job-1"]', '{"v":1,"entries":[]}');
     localStorage.setItem('gimpshop.projectMethodGroupDecisions.v1:learned-project', '[{"jobId":"job-1"}]');
     localStorage.setItem('gimpshop.projectMethodFixes.v1:learned-project', '[{"jobId":"job-1"}]');
-    const snapshot = () => Object.fromEntries(Object.keys(localStorage).filter(key => key !== contextForgetKey(project.id))
+    const snapshot = () => Object.fromEntries(Object.keys(localStorage).filter(key => !isContextForgetKey(key, project.id))
       .map(key => [key, localStorage.getItem(key)]));
     const before = snapshot();
     const removeItem = vi.spyOn(localStorage, 'removeItem');
@@ -164,6 +164,6 @@ describe('ProjectContextLearnedPanel', () => {
     fireEvent.click(forget);
     await screen.findByText(COPY.forgetFailed);
     expect(screen.getByText(SIZE_LINE, { exact: false })).toBeTruthy();
-    expect(localStorage.getItem(contextForgetKey(project.id))).toBeNull();
+    expect(Object.keys(localStorage).filter(key => isContextForgetKey(key, project.id))).toEqual([]);
   });
 });

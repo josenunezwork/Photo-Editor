@@ -68,11 +68,14 @@ describe('readProjectContextEvents with forgotten choices', () => {
 
   it('reads the stored forget entries by default, keyed by project', async () => {
     const map = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); } });
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => { map.set(k, v); },
+      key: (i: number) => [...map.keys()][i] ?? null, get length() { return map.size; },
+    });
     expect(writeContextForget('another-project', { lookId: LOOK, reason: 'source-enlargement-required', at: 100 })).toBe(true);
     expect(summary(await readProjectContextEvents(project, LOOK, deps()))).toHaveLength(4);
     expect(writeContextForget(project.id, { lookId: LOOK, reason: 'margin-text', at: 100 })).toBe(true);
-    expect(map.has(contextForgetKey(project.id))).toBe(true);
+    expect(map.has(contextForgetKey(project.id, LOOK, 'margin-text'))).toBe(true);
     expect(summary(await readProjectContextEvents(project, LOOK, deps()))).toEqual([
       'job-1:source-enlargement-required:30', 'job-1:source-enlargement-required:40', 'job-2:source-enlargement-required:60',
     ]);
