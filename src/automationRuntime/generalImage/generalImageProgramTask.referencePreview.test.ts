@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { AGY_CLI_MAX_IMAGES, projectAgyRequest } from '../../../scripts/generalImageWorker/agyCliProtocol';
+import { AGY_CLI_MAX_IMAGES, projectAgyRequest } from '@/../scripts/generalImageWorker/agyCliProtocol';
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
