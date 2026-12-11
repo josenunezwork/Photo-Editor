@@ -19,6 +19,7 @@ import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocal
 import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { applyLiteRtThreadsForWorkers } from '../marketplaceBatch/liteRtNode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
@@ -750,6 +751,14 @@ export function methodRunSharesObjectModel(input: { readonly workers: number; re
   return !input.inProcess && input.workers > 1 && input.objectModel && input.env.GIMPSHOP_SHARED_OBJECT_MODEL !== 'off';
 }
 
+/**
+ * How many processes run the object model for `workers` forked Method workers: one per shared group of
+ * SHARED_SAM_MAX_WORKERS when the run shares it (`methodRunSharesObjectModel`), otherwise one per worker.
+ */
+export function methodRunObjectModelProcesses(workers: number, sharedObjectModel: boolean) {
+  return sharedObjectModel ? Math.ceil(workers / SHARED_SAM_MAX_WORKERS) : workers;
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   // An explicit job count is final and is refused before any path is read; the automatic count waits for the sources.
   const requestedJobs = options.jobs === undefined ? undefined : methodWorkerCount(options.jobs);
@@ -763,6 +772,9 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // The same groups share one object model (IS-Net) each, started on the group's first object-model photo. A run of
   // one worker keeps its own, as do in-process runs and GIMPSHOP_SHARED_OBJECT_MODEL=off.
   let objectModels = null as ReturnType<typeof shareObjectModels> | undefined | null;
+  // Processes fork lazily and inherit the environment, so the object-model thread count set before the first one
+  // holds for the whole run: the cores split across the processes that run the model (`methodRunObjectModelProcesses`).
+  let restoreThreads = () => {};
   try {
     return await runMethodFilesWithWorkers(options, requestedJobs, count => {
       if (segmenters === null) {
@@ -773,6 +785,10 @@ export async function runMethodFiles(options: MethodRunOptions) {
         objectModels = methodRunSharesObjectModel({ workers: count, inProcess: Boolean(options.execute), objectModel: Boolean(shared.subject?.support.objectModel), env: process.env })
           ? shareObjectModels(SHARED_SAM_MAX_WORKERS) : undefined;
       }
+      if (!workers.length && !options.execute) {
+        restoreThreads();
+        restoreThreads = applyLiteRtThreadsForWorkers(methodRunObjectModelProcesses(count, Boolean(objectModels)));
+      }
       while (workers.length < count) {
         const segmenter = segmenters?.forWorker(workers.length);
         const objectModel = objectModels?.forWorker(workers.length);
@@ -781,6 +797,7 @@ export async function runMethodFiles(options: MethodRunOptions) {
       return workers;
     }, shared);
   } finally {
+    restoreThreads();
     await Promise.all(workers.map(worker => worker?.close()));
     await segmenters?.close();
     await objectModels?.close();
