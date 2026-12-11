@@ -1,5 +1,5 @@
 import type { RestoreProjectDocumentVersionExpectationV1 } from '@/lib/library/libraryDb';
-import { earlierVersionCount, projectPhotoProductLabel } from './projectPhotoCardMeta';
+import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, useCatalogueDelivery } from './catalogue-flow/CatalogueBand';
@@ -3241,7 +3241,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               </p>
                             ) : (
                               <ul className="flex flex-col gap-1">
-                                {ref.originalHandle ? <li className="rounded border border-border bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
+                                {hasLinkedOriginal(ref) ? <li className="rounded border border-border bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
                                   <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
                                   <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
                                 </li> : null}
