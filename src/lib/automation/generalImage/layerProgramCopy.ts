@@ -139,3 +139,30 @@ export function layerProgramPartialDraftNote(
   if (findings.length) return findings.join(' ');
   return stop === 'cannot-meet' || doubts.length ? copy.partialDraftUnfinished : copy.partialDraftRetained;
 }
+
+/** Model text as one plain line: no markup, collapsed whitespace, no closing punctuation. */
+function declinedPlainText(text: string): string {
+  return text.replace(/<[^>]*>/gu, ' ').replace(/[`*#]+/gu, '').replace(/\s+/gu, ' ').trim().replace(/[\s.!?…;:,]+$/u, '');
+}
+
+/** "Add the badge" reads as "add the badge" mid-sentence; an acronym ("UL mark") or "I" keeps its case. */
+function declinedMidSentence(text: string): string {
+  const plain = declinedPlainText(text);
+  return /^\p{Lu}\p{Ll}/u.test(plain) ? plain[0]!.toLowerCase() + plain.slice(1) : plain;
+}
+
+/** One sentence for a part the planner declined: "I didn't <say>: <reason>." */
+export function layerProgramDeclinedLine(part: Readonly<{ say: string; reason: string }>): string {
+  return `I didn’t ${declinedMidSentence(part.say)}: ${declinedMidSentence(part.reason)}.`;
+}
+
+/** A finished or partial summary followed by one sentence per declined part; with none, the summary unchanged. */
+export function layerProgramSummaryWithDeclined(
+  summary: string,
+  declined: readonly Readonly<{ say: string; reason: string }>[] | undefined,
+): string {
+  if (!declined?.length) return summary;
+  const lead = summary.trim();
+  const closed = !lead || /[.!?…]$/u.test(lead) ? lead : `${lead}.`;
+  return [closed, ...declined.map(layerProgramDeclinedLine)].filter(Boolean).join(' ');
+}

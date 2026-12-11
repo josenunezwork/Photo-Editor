@@ -453,6 +453,14 @@ export interface GeneralImageLayerProgramContext {
   readonly review?: LayerProgramReviewContext;
 }
 
+/** Why the planner will not do one asked part while it still does the rest. */
+export type LayerProgramDeclinedKind = 'unsafe' | 'no-capability' | 'contradiction';
+export const LAYER_PROGRAM_DECLINED_KINDS: readonly LayerProgramDeclinedKind[] = /*#__PURE__*/ Object.freeze(['unsafe', 'no-capability', 'contradiction']);
+export const LAYER_PROGRAM_DECLINED_LIMITS = /*#__PURE__*/ Object.freeze({ maxEntries: 4, maxChars: 200 });
+
+/** One asked part the plan leaves out: `say` names the part as a verb phrase, `reason` says why. */
+export type LayerProgramDeclinedPart = Readonly<{ say: string; reason: string; kind: LayerProgramDeclinedKind }>;
+
 export type GeneralImageLayerProgramPlanReply = Readonly<{
   kind: 'layer-program-plan';
   intent: readonly LayerIntent[];
@@ -461,6 +469,8 @@ export type GeneralImageLayerProgramPlanReply = Readonly<{
   reframe: ReframeSpec | null;
   post: readonly Layer[];
   summary: string;
+  /** Present only when the planner declined at least one asked part; absent keeps the reply identical to a plan without it. */
+  declined?: readonly LayerProgramDeclinedPart[];
 }>;
 
 export type GeneralImageLayerProgramRepairReply = Readonly<{
@@ -569,6 +579,38 @@ const finiteNum = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
 // ── 2. Payload parsers ────────────────────────────────────────────────────
+/**
+ * Reads a plan's optional `declined` list. Absent or null (the strict-envelope spelling of absent) and an empty list read as
+ * none (`undefined`); a malformed list is `null`. `describeDeclinedRejection` names the field for the same inputs.
+ */
+function parseDeclinedParts(value: unknown): readonly LayerProgramDeclinedPart[] | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (describeDeclinedRejection(value) !== null) return null;
+  const rows = readDenseDataArray(value, LAYER_PROGRAM_DECLINED_LIMITS.maxEntries)!;
+  if (rows.length === 0) return undefined;
+  return Object.freeze(rows.map(row => {
+    const entry = row as Record<string, unknown>;
+    return Object.freeze({ say: entry.say as string, reason: entry.reason as string, kind: entry.kind as LayerProgramDeclinedKind });
+  }));
+}
+
+function describeDeclinedRejection(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const { maxEntries, maxChars } = LAYER_PROGRAM_DECLINED_LIMITS;
+  const rows = readDenseDataArray(value, maxEntries);
+  if (!rows) return `declined must be a list of at most ${maxEntries} entries`;
+  for (let i = 0; i < rows.length; i++) {
+    const entry = readExactDataRecord(rows[i], { required: ['say', 'reason', 'kind'] });
+    if (!entry) return `declined[${i}] must have exactly say, reason and kind`;
+    if (!nonEmptyText(entry.say, maxChars)) return `declined[${i}].say must be 1..${maxChars} chars`;
+    if (!nonEmptyText(entry.reason, maxChars)) return `declined[${i}].reason must be 1..${maxChars} chars`;
+    if (typeof entry.kind !== 'string' || !(LAYER_PROGRAM_DECLINED_KINDS as readonly string[]).includes(entry.kind)) {
+      return `declined[${i}].kind must be one of ${LAYER_PROGRAM_DECLINED_KINDS.join(', ')}`;
+    }
+  }
+  return null;
+}
+
 function parseSize(value: unknown): Size | null {
   const v = readExactDataRecord(value, { required: ['width', 'height'] });
   if (!v || !safeInt(v.width, 1, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 1, MAX_PROJECT_DIMENSION)) return null;
@@ -1834,9 +1876,11 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       return 'decisions invalid';
     }
     case 'layer-program-plan': {
-      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined'] });
       if (!v) return 'unexpected or missing top-level keys';
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
+      const declinedErr = describeDeclinedRejection(v.declined);
+      if (declinedErr) return declinedErr;
       if (!parseLayerIntents(v.intent)) return 'intent invalid';
       if (!parseNamedPartQueries(v.queries)) return describeQueriesRejection(v.queries);
       const preErr = describeLayerList('pre', v.pre, LIMIT.maxPreLayers);
@@ -1871,8 +1915,10 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
     case 'layer-program-plan': {
-      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'], optional: ['declined'] });
       if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const declined = parseDeclinedParts(v.declined);
+      if (declined === null) return null;
       const intent = parseLayerIntents(v.intent);
       const queries = parseNamedPartQueries(v.queries);
       const rawPre = readDenseDataArray(v.pre, LIMIT.maxPreLayers);
@@ -1890,6 +1936,7 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
         reframe,
         post: Object.freeze(post as Layer[]),
         summary: v.summary,
+        ...(declined ? { declined } : {}),
       });
     }
     case 'layer-program-repair': {
@@ -3408,6 +3455,22 @@ const CANNOT_MEET_NEEDS_NEW_PIXELS_SCHEMA = Object.freeze({
   },
 });
 
+/** Optional on a plan: each asked part the plan leaves out, so the rest still runs. */
+const DECLINED_SCHEMA = Object.freeze({
+  type: 'array',
+  maxItems: LAYER_PROGRAM_DECLINED_LIMITS.maxEntries,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['say', 'reason', 'kind'],
+    properties: {
+      say: { type: 'string', minLength: 1, maxLength: LAYER_PROGRAM_DECLINED_LIMITS.maxChars },
+      reason: { type: 'string', minLength: 1, maxLength: LAYER_PROGRAM_DECLINED_LIMITS.maxChars },
+      kind: { type: 'string', enum: LAYER_PROGRAM_DECLINED_KINDS },
+    },
+  },
+});
+
 const QUESTION_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -3494,6 +3557,7 @@ export function generalImageLayerProgramSchema(
           reframe: reframeSchema,
           post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
           summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
+          declined: DECLINED_SCHEMA,
         },
       });
     }
