@@ -87,6 +87,29 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         onChanged: (listener: (status: DesktopEventTable['engine.changed']) => void) => subscribe(bridge, 'engine.changed', listener),
       })
       : null,
+    image: has('image') ? Object.freeze({ decodeHeic: call('image.decodeHeic') }) : null,
+    keys: has('keys')
+      ? Object.freeze({ list: call('keys.list'), get: call('keys.get'), set: call('keys.set'), forget: call('keys.forget') })
+      : null,
+    notify: has('notify')
+      ? Object.freeze({
+        show: call('notify.show'),
+        progress: call('notify.progress'),
+        onClicked: (listener: (click: DesktopEventTable['notify.clicked']) => void) => subscribe(bridge, 'notify.clicked', listener),
+      })
+      : null,
+    models: has('models') ? Object.freeze({ status: call('models.status'), segment: call('models.segment') }) : null,
+    files: has('files')
+      ? Object.freeze({
+        dragOut: call('files.dragOut'),
+        takeOpened: call('files.takeOpened'),
+        onOpened: (listener: (opened: DesktopEventTable['files.opened']) => void) => subscribe(bridge, 'files.opened', listener),
+      })
+      : null,
+    memory: has('memory') ? Object.freeze({ limits: call('memory.limits') }) : null,
+    ai: has('ai') ? Object.freeze({ list: call('ai.list'), run: call('ai.run'), cancel: call('ai.cancel') }) : null,
+    photos: has('photos') ? Object.freeze({ pick: call('photos.pick') }) : null,
+    login: has('login') ? Object.freeze({ get: call('login.get'), set: call('login.set') }) : null,
   } satisfies PlatformHost;
   return Object.freeze(host);
 }

@@ -11,7 +11,8 @@ import { posix } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { DESKTOP_CHANNELS } from './desktopBridgeContract';
+import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_SECTIONS } from './desktopBridgeContract';
+import { webPlatformHost } from './platformHost';
 
 export interface SeamFile {
   readonly path: string;
@@ -106,6 +107,21 @@ describe('platform seam drift check', () => {
       expect(typeof entry.request, channel).toBe('function');
       expect(typeof entry.response, channel).toBe('function');
     }
+  });
+
+  it('every section has channels, every channel and event names a section, and the web host offers none of them', () => {
+    const sections = new Set<string>(DESKTOP_SECTIONS);
+    const withChannels = new Set<string>();
+    for (const [channel, entry] of Object.entries(DESKTOP_CHANNELS)) {
+      if (entry.section === null) continue;
+      expect(sections.has(entry.section), channel).toBe(true);
+      expect(channel.startsWith(`${entry.section}.`), channel).toBe(true);
+      withChannels.add(entry.section);
+    }
+    expect([...withChannels].sort()).toEqual([...DESKTOP_SECTIONS].sort());
+    for (const [event, entry] of Object.entries(DESKTOP_EVENTS)) expect(sections.has(entry.section), event).toBe(true);
+    const offered = Object.entries(webPlatformHost).filter(([name, value]) => name !== 'window' && value !== null);
+    expect(offered).toEqual([]);
   });
 
   const clean: SeamFile[] = [
