@@ -63,8 +63,7 @@ async function compile(): Promise<WebAssembly.Module | null> {
     const digest = toHex(await globalThis.crypto.subtle.digest('SHA-256', bytes));
     if (digest !== expectedSha256) throw new Error(`sha256 ${digest} does not match the pinned ${expectedSha256}`);
     return await WebAssembly.compile(bytes);
-  } catch (error) {
-    console.warn(`jpeg-wasm: using jpeg-js (${error instanceof Error ? error.message : String(error)})`);
+  } catch {
     return null;
   }
 }
@@ -81,8 +80,7 @@ async function readyInstance(): Promise<JpegExports | null> {
     }
     instance = exports as unknown as JpegExports;
     return instance;
-  } catch (error) {
-    console.warn(`jpeg-wasm: using jpeg-js (${error instanceof Error ? error.message : String(error)})`);
+  } catch {
     return null;
   }
 }
@@ -108,10 +106,9 @@ export async function encodeJpegWasm(data: Uint8Array | Uint8ClampedArray, width
     } finally {
       wasm.free(ptr, data.length);
     }
-  } catch (error) {
+  } catch {
     // A trap leaves the instance in an unknown state: drop it; the compiled module rebuilds one next time.
     instance = null;
-    console.warn(`jpeg-wasm: using jpeg-js (${error instanceof Error ? error.message : String(error)})`);
     return null;
   } finally {
     if (instance && instance.memory.buffer.byteLength > RETAIN_MEMORY_BYTES) instance = null;

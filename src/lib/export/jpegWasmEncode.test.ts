@@ -9,7 +9,7 @@ import { decode as decodeJpeg } from 'jpeg-js';
 import { encodePixelsToBlob } from './encoding';
 import { JPEG_WASM_SHA256, encodeJpegWasm, jpegWasmEncodeCalls, setJpegWasmSourceForTests } from './jpegWasmEncode';
 import { encodeRgba8PngFastBytes } from './pngWriter';
-import { JPEG_WASM_SHA256 as CLI_JPEG_WASM_SHA256 } from '../../../scripts/marketplaceBatch/jpegWasmEncoder';
+import { JPEG_WASM_SHA256 as CLI_JPEG_WASM_SHA256 } from '@/../scripts/marketplaceBatch/jpegWasmEncoder';
 
 const WASM_PATH = new URL('../../../native/jpeg-wasm/jpeg_encoder.wasm', import.meta.url);
 
@@ -133,7 +133,7 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
 
   it('uses the CLI\'s mode: the same JPEG bytes as the CLI encoder for the same pixels', async () => {
     const image = synthetic(64, 48);
-    const { instantiateJpegWasm, jpegWasmMode } = await import('../../../scripts/marketplaceBatch/jpegWasmEncoder');
+    const { instantiateJpegWasm, jpegWasmMode } = await import('@/../scripts/marketplaceBatch/jpegWasmEncoder');
     const cli = instantiateJpegWasm(new Uint8Array(readFileSync(WASM_PATH))).encodeRgba8(image.data, 64, 48, jpegWasmMode(95));
     expect(cli).not.toBeNull();
     expect(same(await bytesOf(await exportJpeg(image, 0.95)), cli!)).toBe(true);
@@ -155,18 +155,15 @@ describe('full-quality JPEG export through the jpeg-encoder WASM module', () => 
       }) as unknown as typeof WebAssembly.instantiate);
     }],
   ])('falls back to jpeg-js bytes identical to main\'s on %s', async (_label, arm) => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     arm();
     const image = synthetic(80, 60);
     for (const quality of [0.9, 0.95, 1]) {
       const out = await bytesOf(await exportJpeg(image, quality));
       expect(same(out, jpegJsBytes(image, Math.round(quality * 100)))).toBe(true);
     }
-    expect(console.warn).toHaveBeenCalled();
   });
 
   it('recovers after a trap: the next export uses a fresh instance', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const image = synthetic(40, 30);
     const real = WebAssembly.instantiate.bind(WebAssembly) as (module: WebAssembly.Module, imports: object) => Promise<WebAssembly.Instance>;
     let traps = 1;
