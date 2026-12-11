@@ -185,28 +185,49 @@
   }
 
   /*
-   * Hub: the notice seat row is 0 while the seat is empty, so the page sits right
-   * under the top bar. A notice arriving opens the row over 200 ms. In the editor the
-   * seat is a floating overlay (below), so none of this applies outside the hub.
+   * Hub: the seat floats too, so a Keep, rename or failure notice never moves the page
+   * under the pointer. It sits in the empty middle of the header row under the top bar,
+   * between Ask and Search library, and is narrow enough to clear both at 1280 px.
+   * The notice grid row stays 0px; the page takes the third row explicitly because the
+   * floating seat no longer holds the second one.
    */
   .app-chrome[data-hub-open='true'] {
     --hub-notice-row: 0px;
-    transition: grid-template-rows 200ms ease-out;
   }
 
-  .app-chrome[data-hub-open='true']:has(> .editor-notice-seat > :not(.sr-only)) {
-    --hub-notice-row: var(--editor-notice-h);
+  .app-chrome[data-hub-open='true'] > main {
+    grid-row: 3;
   }
 
-  /* The seat always holds a polite live region (sr-only); only visible children count. */
-  .app-chrome[data-hub-open='true'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat {
+    align-content: flex-start;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    inset-inline: 0;
+    justify-content: flex-start;
+    margin-inline: auto;
+    max-height: 8rem;
+    overflow-x: hidden;
     padding: 0;
+    pointer-events: none;
+    position: absolute;
+    scrollbar-gutter: auto;
+    top: calc(var(--topbar-h) + 0.25rem);
+    width: min(40rem, calc(100% - 33rem));
+    z-index: 30;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .app-chrome[data-hub-open='true'] {
-      transition: none;
-    }
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
+    align-self: center;
+    border-radius: 0.625rem;
+    box-shadow: 0 6px 20px var(--shadow-floating);
+    flex: none;
+    height: 2.25rem;
+    pointer-events: auto;
+  }
+
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat > .sr-only {
+    box-shadow: none;
   }
 
   @media (pointer: coarse) {
