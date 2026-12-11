@@ -1,0 +1,6 @@
+{
+  "lane": "e-framefill",
+  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
+  "kind": "equivalent",
+  "reason": "Frame render: the nearest-site colour fill and the kept-shadow distance transform run on the foreground box grown by their reach (8 steps; maxReach) instead of the whole output frame, with the whole-frame path kept when the box covers over half the frame or a cast shadow is present. Every pixel the breadth-first fill claims lies in the box and keeps its site; the boxed distance is exact inside the box and above maxReach squared outside, the only threshold any reader compares it with. subjectBackgroundFill.frameFill.test.ts proves the frame output byte-identical to the whole-frame path for products touching each frame edge, a product smaller than the reach, a cast shadow and a frame-filling product, and compares both helpers pixel by pixel with the whole-frame functions; a box 1 px short goes red."
+}
