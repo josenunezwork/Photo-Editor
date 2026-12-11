@@ -535,6 +535,33 @@ describe('IPC router', () => {
     expect(isPayloadWithinCaps(Object.assign(['a'], { small: 'b' }))).toBe(true);
   });
 
+  it('gives every slot, key and value a minimum cost, so no element type is free', async () => {
+    // Review round 3 repro: 100 arrays of 60,000 empty strings (6M entries) once cost a flat 8 bytes each.
+    const emptyStrings = Array.from({ length: 100 }, () => new Array<string>(60_000).fill(''));
+    expect(isPayloadWithinCaps(emptyStrings)).toBe(false);
+    expect(payloadCapFailure(emptyStrings)).toBe('too-large');
+    expect(await route('folders.read', trusted, { grantId: GRANT, path: 'a', extra: emptyStrings })).toEqual({ ok: false, code: 'too-large' });
+    // One array of 10,000 empty strings alone is over budget too (each slot costs at least 8 bytes).
+    expect(isPayloadWithinCaps(new Array<string>(10_000).fill(''))).toBe(false);
+    // Sparse arrays are sized by length: holes carry no entries but still count as slots.
+    expect(isPayloadWithinCaps(new Array(60_000))).toBe(false);
+    expect(isPayloadWithinCaps(Array.from({ length: 100 }, () => new Array(60_000)))).toBe(false);
+    // Empty arrays, empty objects and zero-length buffers are not free either.
+    expect(isPayloadWithinCaps(Array.from({ length: 10_000 }, () => []))).toBe(false);
+    expect(isPayloadWithinCaps(Array.from({ length: 10_000 }, () => ({})))).toBe(false);
+    expect(isPayloadWithinCaps(Array.from({ length: 10_000 }, () => new Uint8Array(0)))).toBe(false);
+    // An object with many short keys pays per key, even with empty-string values (5,000 keys of 1-4
+    // characters cost about 38 KB by key length alone; the per-key and per-value minimums push it over).
+    const emptyKeys: Record<string, string> = {};
+    for (let index = 0; index < 5_000; index += 1) emptyKeys[`${index}`] = '';
+    expect(isPayloadWithinCaps(emptyKeys)).toBe(false);
+    const nested = Array.from({ length: 5_000 }, () => ({ '': '' }));
+    expect(isPayloadWithinCaps(nested)).toBe(false);
+    // Ordinary payloads stay well inside the budget.
+    expect(isPayloadWithinCaps(new Array(100).fill(''))).toBe(true);
+    expect(isPayloadWithinCaps({ grantId: GRANT, path: 'a', entries: Array.from({ length: 200 }, (_, index) => ({ name: `f${index}.png` })) })).toBe(true);
+  });
+
   it('returns a throwing handler as a code with no message text', async () => {
     const reply = await route('folders.grants', trusted, {});
     expect(reply).toEqual({ ok: false, code: 'failed' });

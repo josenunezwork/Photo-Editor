@@ -105,18 +105,31 @@ function isArrayIndex(key: string, length: number): boolean {
 }
 
 /**
+ * Minimum structured cost of every walked value, array slot and object key, so no element type
+ * is free: an empty string, an empty array, a hole or a zero-length buffer still costs 8 bytes,
+ * and the count of anything the walk visits is bounded by the budget.
+ */
+const SLOT_COST = 8;
+
+/**
  * Checks a payload against the caps: binary bytes within the 512 MB transfer cap, everything else
  * within 64 KB, at most 8 levels deep (`too-large`), and only plain objects, arrays, primitives and
  * binary buffers (`bad-request`). Null when it fits. Stops walking at the first failure.
+ *
+ * Costs: every value 8 bytes plus its content (strings 2 bytes per code unit); every object key and
+ * every non-index array key 8 bytes plus 2 per code unit; every array slot 8 bytes, charged by
+ * `length` before the walk, so sparse holes (which carry no entry) still count.
  */
 export function payloadCapFailure(payload: unknown): 'too-large' | 'bad-request' | null {
   let structured = 0;
   let binary = 0;
   let failure: 'too-large' | 'bad-request' = 'too-large';
+  const overBudget = (): boolean => structured > MAX_STRUCTURED_PAYLOAD || binary > DESKTOP_MAX_TRANSFER_BYTES;
   const walk = (value: unknown, depth: number): boolean => {
     if (depth > MAX_PAYLOAD_DEPTH) return false;
+    structured += SLOT_COST;
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') {
-      structured += 8;
+      // The flat value cost above covers it.
     } else if (typeof value === 'string') {
       structured += value.length * 2;
     } else if (ArrayBuffer.isView(value)) {
@@ -124,28 +137,28 @@ export function payloadCapFailure(payload: unknown): 'too-large' | 'bad-request'
     } else if (value instanceof ArrayBuffer) {
       binary += value.byteLength;
     } else if (Array.isArray(value)) {
-      // Structured clone carries an array's own non-index properties too, so walk every own key
-      // (holes have none); non-index keys are sized like object keys.
-      structured += 8;
-      if (value.length > MAX_STRUCTURED_PAYLOAD) return false;
+      // Slots are charged by length up front (holes included), then every own key is walked:
+      // structured clone carries an array's non-index properties too, sized like object keys.
+      structured += value.length * SLOT_COST;
+      if (overBudget()) return false;
       const keys = Object.keys(value);
-      if (keys.length > MAX_STRUCTURED_PAYLOAD) return false;
       for (const key of keys) {
-        if (!isArrayIndex(key, value.length)) structured += key.length * 2;
+        if (!isArrayIndex(key, value.length)) structured += SLOT_COST + key.length * 2;
+        if (overBudget()) return false;
         if (!walk((value as unknown as Record<string, unknown>)[key], depth + 1)) return false;
       }
     } else if (isPlainObject(value)) {
       const keys = Object.keys(value);
-      if (keys.length > MAX_STRUCTURED_PAYLOAD) return false;
       for (const key of keys) {
-        structured += key.length * 2;
+        structured += SLOT_COST + key.length * 2;
+        if (overBudget()) return false;
         if (!walk((value as Record<string, unknown>)[key], depth + 1)) return false;
       }
     } else {
       failure = 'bad-request';
       return false;
     }
-    return structured <= MAX_STRUCTURED_PAYLOAD && binary <= DESKTOP_MAX_TRANSFER_BYTES;
+    return !overBudget();
   };
   return walk(payload, 0) ? null : failure;
 }
