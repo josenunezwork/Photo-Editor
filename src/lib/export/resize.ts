@@ -1,11 +1,24 @@
 import type { PixelBuffer } from './encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
+import { resizeExportPixelsWasm } from '@/lib/pixelOps/filtersWasm';
 
 const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
 /** Linearised source rows kept for one resize; beyond this each row is converted per use. */
 const LINEAR_ROW_CACHE_BYTES = 48 * 1024 * 1024;
 const encodeLinear = (linear: number) => Math.round(linearToSrgbChannel(linear) * 255);
+/**
+ * Tables for the WASM path: the 256 byte-to-linear values, then 255 thresholds where byte k is the
+ * encoding once linear >= threshold[k - 1] (the inverse of `encodeLinear`'s rounding).
+ */
+let wasmTables = null as Float32Array | null;
+function resizeWasmTables(): Float32Array {
+  if (wasmTables) return wasmTables;
+  const tables = new Float32Array(511);
+  tables.set(SRGB8_TO_LINEAR);
+  for (let k = 1; k < 256; k++) tables[255 + k] = srgbToLinearChannel((k - .5) / 255);
+  return (wasmTables = tables);
+}
 
 interface Weights {
   start: number;
@@ -50,7 +63,11 @@ function bound(value: number, low: number, high: number): number {
 /** Filter premultiplied linear light so edges do not pick up hidden RGB. */
 export function resizeExportPixels(source: PixelBuffer, width: number, height: number): PixelBuffer {
   if (width === source.width && height === source.height) return source;
-  const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Export image'));
+  const byteLength = checkedRgba8BufferByteLength(width, height, 'Export image');
+  // WASM-SIMD path (Float32, within 1/255 of this one, alpha exact on opaque images) when loaded.
+  const fast = resizeExportPixelsWasm(source.data, source.width, source.height, width, height, resizeWasmTables());
+  if (fast) return { width, height, data: fast };
+  const data = new Uint8Array(byteLength);
   const xWeights = weights(source.width, width), yWeights = weights(source.height, height);
   const row = new Float64Array(source.width * 4);
   const verticalBounds = height < source.height ? { low: new Float64Array(row.length), high: new Float64Array(row.length) } : null;
