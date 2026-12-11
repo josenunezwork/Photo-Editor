@@ -42,7 +42,7 @@ function run(post: readonly Layer[]) {
             ...post.map(layer => ({ id: `i-${layer.id}`, layerId: layer.id, say: 'Brighten.' }))],
           summary: 'Correct the perspective.' };
       }
-      if (context.mode === 'repair') calls.repairTargets.push(context.repair.targetLayerId);
+      if (context.mode === 'repair') calls.repairTargets.push(context.repair?.targetLayerId ?? '?');
       return { kind: 'layer-program-cannot-meet', layerId: 'reframe', reason: PLANNER_REASON, deliverBestDraft: true, summary: PLANNER_REASON };
     },
     review: async () => ({ state: 'clean', doubts: [] }),
@@ -76,13 +76,12 @@ describe('runLayerProgramFlow: a refused reframe the planner cannot meet', () =>
     expect(attempts.filter(item => item.endsWith(':refused')), 'refused attempts').toEqual(['reframe:refused']);
     expect(calls.propose, 'plan + one repair turn').toBe(2);
     expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
     expect(attempts.filter(item => item.startsWith('tone:')), 'no refusal blamed on the adjust layer').toEqual([]);
-    expect(outcome.execution?.retainedAdjustments.map(layer => layer.layerId), 'the adjust layer rendered').toEqual(['tone']);
-    expect(outcome.execution?.reframeFrame ?? null).toBeNull();
-    const final = outcome.program;
-    expect(final?.reframe ?? null).toBeNull();
-    expect(final?.post.map(layer => layer.id)).toEqual(['tone']);
-    expect(outcome.execution).not.toBeNull();
+    expect(outcome.execution.retainedAdjustments.map(layer => layer.layerId), 'the adjust layer rendered').toEqual(['tone']);
+    expect(outcome.execution.reframeFrame ?? null).toBeNull();
+    expect(outcome.program.reframe).toBeNull();
+    expect(outcome.program.post.map(layer => layer.id)).toEqual(['tone']);
   });
 });
 
@@ -128,12 +127,12 @@ describe('runLayerProgramFlow: a refused patch layer with a sibling (rule 12 cou
       propose: async context => {
         proposals++;
         if (proposals > CALL_BUDGET) throw new Error('model-call budget exhausted');
-        trace.push(`propose ${context.mode}${context.mode === 'repair' ? ` ${context.repair.targetLayerId}` : ''}`);
+        trace.push(`propose ${context.mode}${context.mode === 'repair' ? ` ${context.repair?.targetLayerId ?? '?'}` : ''}`);
         if (context.mode === 'plan') {
           return { kind: 'layer-program-plan', queries: [], reframe: null, post: [], pre: layers,
             intent: layers.map(layer => ({ id: `i-${layer.id}`, layerId: layer.id, say: 'Remove the mark.' })), summary: 'Remove marks.' };
         }
-        return { kind: 'layer-program-cannot-meet', layerId: context.mode === 'repair' ? context.repair.targetLayerId : 's1',
+        return { kind: 'layer-program-cannot-meet', layerId: context.repair?.targetLayerId ?? 's1',
           reason: 'Cannot.', deliverBestDraft: true, summary: 'Cannot.' };
       },
       // s1's matte spans rows 30-39 and s2's rows 42-51: the crop's centre row tells which layer's Source is running.
