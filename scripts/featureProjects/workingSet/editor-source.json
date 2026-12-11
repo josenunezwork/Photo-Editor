@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b319828fc8813670daa14107fb930add7ccc2a02",
-  "editorRevision": "b319828fc8813670daa14107fb930add7ccc2a02",
+  "qualifiedBase": "8b75d20231b1434ce912d4fd22770b4db0b56158",
+  "editorRevision": "8b75d20231b1434ce912d4fd22770b4db0b56158",
   "files": [
     {
       "path": "index.html",
@@ -8346,8 +8346,8 @@
     },
     {
       "path": "src/lib/document/documentTabs.ts",
-      "sha256": "4c0cda5d9caf164a169d01e9dc2119cbd3c848110bc7ca463d81048f2efe2ab7",
-      "bytes": 12908
+      "sha256": "46b8b119a59846250a93b13f27a5c2228983e02ee3ab3b9004660e5ffde12b9e",
+      "bytes": 17318
     },
     {
       "path": "src/lib/document/imageImportIntent.ts",
@@ -10951,13 +10951,13 @@
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
-      "sha256": "1f2d29ed64636b3a2317b65d9959af7708947da5af50fa2ed0ce61fabaa877fe",
-      "bytes": 7601
+      "sha256": "3f838b11074d4fa6d528469b77f2f8f52155d2c0f3bc878ac156d72e21984eee",
+      "bytes": 7626
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "0961246d318057ec47ea43954d8c7b149be2791a3dc12f011fd24133fd7a7b84",
-      "bytes": 338269
+      "sha256": "8d7b9042ec80f93440170666924e7bb83dc521c27d4c2e775e19353ea8a6a889",
+      "bytes": 340890
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -14071,8 +14071,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "41110b92fa7f003325c54bf0060eb91112cace6c16f46c59689077cc1fb87917",
-      "bytes": 227794
+      "sha256": "26f92964e02f838c35f183b99c7cae787ab0598d8a2378b8232fbed27d844b22",
+      "bytes": 229402
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
