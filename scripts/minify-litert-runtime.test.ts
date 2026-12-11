@@ -75,11 +75,11 @@ describe('LiteRT production loader formatting', () => {
       }
       const untouched = { 'unreviewed.js': '// untouched', 'pair.wasm': 'binary placeholder' };
       for (const [name, bytes] of Object.entries(untouched)) await writeFile(resolve(directory, name), bytes);
-      const plugin = minifyLiteRtRuntime(outDir);
+      const plugin = minifyLiteRtRuntime();
       expect(plugin.apply).toBe('build');
       const hook = plugin.writeBundle;
       if (typeof hook !== 'function') throw new Error('Expected writeBundle hook');
-      await hook.call({} as ThisParameterType<typeof hook>, {} as Parameters<typeof hook>[0], {});
+      await hook.call({} as ThisParameterType<typeof hook>, { dir: outDir } as Parameters<typeof hook>[0], {});
       for (const name of names) {
         expect(digest(await readFile(resolve(directory, name), 'utf8')))
           .toBe(APPROVED_LITERT_RUNTIME_ARTIFACTS[`litert-wasm/${name}`]);
@@ -87,6 +87,48 @@ describe('LiteRT production loader formatting', () => {
           .toBe(LITERT_LOADER_SOURCE_SHA256[name]);
       }
       for (const [name, bytes] of Object.entries(untouched)) expect(await readFile(resolve(directory, name), 'utf8')).toBe(bytes);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  async function stage(outDir: string, bytes?: (name: (typeof names)[number]) => Promise<string>): Promise<string> {
+    const directory = resolve(outDir, 'litert-wasm');
+    await mkdir(directory);
+    for (const name of names) {
+      await writeFile(resolve(directory, name), bytes ? await bytes(name) : await readFile(resolve(root, 'public/litert-wasm', name)));
+    }
+    return directory;
+  }
+  const run = async (plugin: ReturnType<typeof minifyLiteRtRuntime>, dir: string) => {
+    const hook = plugin.writeBundle;
+    if (typeof hook !== 'function') throw new Error('Expected writeBundle hook');
+    await hook.call({} as ThisParameterType<typeof hook>, { dir } as Parameters<typeof hook>[0], {});
+  };
+
+  it('uses the directory Vite wrote to, not a config-time one, and tolerates a re-run', async () => {
+    const outDir = await mkdtemp(resolve(tmpdir(), 'litert-minify-'));
+    const stale = await mkdtemp(resolve(tmpdir(), 'litert-stale-'));
+    try {
+      const directory = await stage(outDir);
+      const plugin = minifyLiteRtRuntime(stale);
+      await run(plugin, outDir);
+      const first = await Promise.all(names.map((n) => readFile(resolve(directory, n), 'utf8')));
+      await run(plugin, outDir);
+      const second = await Promise.all(names.map((n) => readFile(resolve(directory, n), 'utf8')));
+      expect(second).toEqual(first);
+      names.forEach((n, i) => expect(digest(first[i]!)).toBe(APPROVED_LITERT_RUNTIME_ARTIFACTS[`litert-wasm/${n}`]));
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+      await rm(stale, { recursive: true, force: true });
+    }
+  });
+
+  it('still fails when the built copy is neither the pinned source nor its minified form', async () => {
+    const outDir = await mkdtemp(resolve(tmpdir(), 'litert-minify-'));
+    try {
+      await stage(outDir, async (name) => `${await readFile(resolve(root, 'public/litert-wasm', name), 'utf8')}\n// tampered`);
+      await expect(run(minifyLiteRtRuntime(), outDir)).rejects.toThrow('differs from the reviewed upstream file');
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
