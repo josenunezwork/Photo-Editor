@@ -860,6 +860,8 @@ function filterKeptStudioShadowField(input: {
   readonly refractiveTrimap?: boolean;
   readonly width: number;
   readonly height: number;
+  /** `reachBounds(distSq, width, height, maxReach²)` when the caller already has it. */
+  readonly reach?: CoverageBox;
 }): { readonly shadowStrokeDetected: boolean } {
   const { darkening, srgbDrop, alpha, distSq, maxReach, productTop, productBottom, refractiveTrimap = false, width, height } = input;
   const maxReachSq = maxReach * maxReach;
@@ -868,7 +870,7 @@ function filterKeptStudioShadowField(input: {
   const refractiveGroundTop = refractiveTrimap
     ? Math.floor(productTop + Math.max(0, productBottom - productTop) * 0.90)
     : height;
-  const reach = reachBounds(distSq, width, height, maxReachSq);
+  const reach = input.reach ?? reachBounds(distSq, width, height, maxReachSq);
   if (reach.y0 > reach.y1) return { shadowStrokeDetected: false };
   const { x0: bx0, x1: bx1, y0: by0, y1: by1 } = reach;
   const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
@@ -1090,11 +1092,13 @@ const SOFT_EDGE_SHADE_REACH = 4;
  * outside in across that band, one pixel per pass, never from a pixel the matte covers more.
  */
 function carryShadeUnderSoftEdge(darkening: Float32Array, alpha: Float32Array, distSq: Int32Array | Float64Array | Float32Array,
-  width: number, height: number): void {
+  width: number, height: number, within?: CoverageBox): void {
+  // Only pixels with `distSq <= SOFT_EDGE_SHADE_BAND_SQ` change, so `within` (when given) must hold all of them.
+  const { x0: wx0, x1: wx1, y0: wy0, y1: wy1 } = within ?? fullBox(width, height);
   for (let pass = 0; pass < SOFT_EDGE_SHADE_PASSES; pass += 1) {
     const before = darkening.slice();
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
+    for (let y = wy0; y <= wy1; y += 1) {
+      for (let x = wx0; x <= wx1; x += 1) {
         const i = y * width + x, a = alpha[i]!;
         if (a >= 0.999 || distSq[i]! > SOFT_EDGE_SHADE_BAND_SQ) continue;
         let shade = before[i]!;
@@ -1129,17 +1133,20 @@ function applyShadowToBackground(
   height: number,
   allowNearBottom = false,
   castDarkening?: Uint8Array,
+  within?: CoverageBox,
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
   const bgLin = linearBackground(background);
   const borderFade = Math.max(8, Math.round(Math.min(width, height) * 0.045));
+  // `within` (when given) must hold every pixel with darkening or cast darkening above zero.
+  const { x0: wx0, x1: wx1, y0: wy0, y1: wy1 } = within ?? fullBox(width, height);
 
-  for (let y = 0; y < height; y += 1) {
+  for (let y = wy0; y <= wy1; y += 1) {
     const topFade = smoothstep(borderFade * 0.6, borderFade * 1.5, y);
     const fadeY = allowNearBottom ? topFade
       : Math.min(topFade, smoothstep(borderFade * 0.6, borderFade * 1.5, height - 1 - y));
-    for (let x = 0; x < width; x += 1) {
+    for (let x = wx0; x <= wx1; x += 1) {
       const i = y * width + x;
       const rawDark = darkening[i]!;
       const cast = castDarkening ? Math.max(castDarkening[i * 3]!, castDarkening[i * 3 + 1]!, castDarkening[i * 3 + 2]!) / 255 : 0;
@@ -1344,9 +1351,13 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
     const srgbDrop = filterStrokes ? new Float32Array(n) : null;
     const bPix = new Float64Array(3), measured = new Float64Array(3);
     const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
-    for (let y = 0; y < height; y += 1) {
+    // Darkening is written only where `d <= maxReach` (maxReach and distSq are integers, so `distSq <= maxReach²`):
+    // the fast path walks that reach box only, here and in the shade carry and compositing below.
+    const reach = frameFastPaths ? reachBounds(distSq, width, height, maxReach * maxReach) : undefined;
+    const { x0: rx0, x1: rx1, y0: ry0, y1: ry1 } = reach ?? fullBox(width, height);
+    for (let y = ry0; y <= ry1; y += 1) {
       const wy = Math.min(sweep.height - 1, Math.floor((y + 0.5) * sweep.height / height));
-      for (let x = 0; x < width; x += 1) {
+      for (let x = rx0; x <= rx1; x += 1) {
         const i = y * width + x;
         if (alpha[i]! >= 0.5) continue;
         const d = Math.sqrt(distSq[i]!);
@@ -1383,11 +1394,12 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
         refractiveTrimap: options.refractiveTrimap,
         width,
         height,
+        ...(reach ? { reach } : {}),
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
-    if (filterStrokes) carryShadeUnderSoftEdge(darkening, alpha, distSq, width, height);
-    footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height);
+    if (filterStrokes) carryShadeUnderSoftEdge(darkening, alpha, distSq, width, height, reach);
+    footprint = applyShadowToBackground(out, alpha, foreground, darkening, background, width, height, false, undefined, reach);
   }
   return {
     width,
@@ -1599,8 +1611,12 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       if (cast) castColumn[dx] = Math.floor((sx + 0.5) * cast.width / sw);
     }
     const sweepShadowCells = sweep ? sweep.sweepShadow : null, sweepWidth = sweep ? sweep.width : 0;
+    // Without a cast shadow, darkening and srgbDrop are written only where `d <= maxReach` (integers, so
+    // `distSq <= maxReach²`): the fast path walks that reach box only, here and in the shade carry and compositing below.
+    const reach = frameFastPaths && !cast ? reachBounds(distSq, dw, dh, maxReach * maxReach) : undefined;
+    const { x0: rx0, x1: rx1, y0: ry0, y1: ry1 } = reach ?? fullBox(dw, dh);
 
-    for (let dy = 0; dy < dh; dy += 1) {
+    for (let dy = ry0; dy <= ry1; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
       if (sy < 0 || sy >= sh) continue;
       // A glass wall can carry sweep tint right up to the foot. Ease in the grounded
@@ -1612,7 +1628,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       const sweepRow = wy * sweepWidth;
       const castRow = cast ? Math.floor((sy + 0.5) * cast.height / sh) * cast.width : 0;
       const sourceRow = sy * sw, outRow = dy * dw;
-      for (let dx = 0; dx < dw; dx += 1) {
+      for (let dx = rx0; dx <= rx1; dx += 1) {
         const di = outRow + dx;
         if (outAlpha[di]! >= alphaCut) continue;
         const d = Math.sqrt(distSq[di]!);
@@ -1657,11 +1673,13 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
         refractiveTrimap: input.refractiveTrimap,
         width: dw,
         height: dh,
+        ...(reach ? { reach } : {}),
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
-    if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh);
-    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false, castDarkening ?? undefined);
+    if (filterStrokes) carryShadeUnderSoftEdge(darkening, outAlpha, distSq, dw, dh, reach);
+    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false,
+      castDarkening ?? undefined, reach);
   }
 
   const result = {
