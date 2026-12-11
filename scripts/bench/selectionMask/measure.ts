@@ -1,5 +1,5 @@
 // Hand-run bench (not in any gate): where selection-mask bytes live in a selection session, and what an 8-bit
-// history snapshot would save. Spike for the w-selection8bit card; the numbers feed docs/adr/draft-w-selection8bit.md.
+// history snapshot would save. Spike for the w-selection8bit card; the numbers feed docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md.
 // Usage: NODE_OPTIONS=--expose-gc npx vite-node scripts/bench/selectionMask/measure.ts [--mp 24] [--steps 10]
 //
 // The session mirrors editorStore.setSelectionDirect: every selection change makes a new Selection, and the history

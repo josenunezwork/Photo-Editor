@@ -13,7 +13,7 @@ import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from '@
 import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from './editorStore';
 import { createHistoryState } from './history';
 
-// 8-bit selection history at 24 MP (docs/adr/draft-w-selection8bit.md, phase 1).
+// 8-bit selection history at 24 MP (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 1).
 const WIDTH = 6000;
 const HEIGHT = 4000;
 const MASK_BYTES = WIDTH * HEIGHT * 4;

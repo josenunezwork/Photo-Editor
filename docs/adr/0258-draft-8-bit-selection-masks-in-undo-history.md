@@ -1,4 +1,4 @@
-# Draft — 8-bit selection masks in undo history
+# ADR 0258 — Draft — 8-bit selection masks in undo history
 
 ## Status
 

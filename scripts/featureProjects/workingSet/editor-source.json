@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a39705c0a21879fb9573d5f1fd89b8ef3d570fe1",
-  "editorRevision": "a39705c0a21879fb9573d5f1fd89b8ef3d570fe1",
+  "qualifiedBase": "180266b724151e711f4050e5c93427d38b0987ee",
+  "editorRevision": "180266b724151e711f4050e5c93427d38b0987ee",
   "files": [
     {
       "path": "index.html",
@@ -10900,6 +10900,11 @@
       "bytes": 15689
     },
     {
+      "path": "src/model/selectionMask8.ts",
+      "sha256": "ff74f1236a034fb9ae2607a2cf438fdac2b71fe3dcbd0bd1784894fe281f00c8",
+      "bytes": 8898
+    },
+    {
       "path": "src/model/toolRegistry.ts",
       "sha256": "d6e6bba1b5d02df58747084d51176e648ead8fff688c81c17161190c489a80a5",
       "bytes": 16137
@@ -10951,8 +10956,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "566ff4398c5bee10d169a056e7be649e6b980ac3c40923e98af30d5fb003c9f0",
-      "bytes": 336537
+      "sha256": "0961246d318057ec47ea43954d8c7b149be2791a3dc12f011fd24133fd7a7b84",
+      "bytes": 338269
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -11011,8 +11016,8 @@
     },
     {
       "path": "src/state/selectionMemoryBilling.ts",
-      "sha256": "8c72bbffa8ff391ea1a820cac4f501ae2800c904d1eb045128a1b19576d07a4e",
-      "bytes": 993
+      "sha256": "8063ac0993f8dc9bfb737ed93d1978edc605de197aee0c3a3401cd70ff0e46de",
+      "bytes": 2782
     },
     {
       "path": "src/state/slices/annotationSlice.ts",
@@ -18461,8 +18466,8 @@
     },
     {
       "path": "src/ui/projects/projectCollectionSaveState.ts",
-      "sha256": "dc7063773610259e5874cc2b58d57a0ef937870ae7afdebf4896c994ffc03885",
-      "bytes": 7147
+      "sha256": "21ddf464fc9eeabade026679db6b4422874bde92127a1cff32669a212e1a768d",
+      "bytes": 7225
     },
     {
       "path": "src/ui/projects/projectCollectionSaveStatus.ts",
@@ -18531,8 +18536,8 @@
     },
     {
       "path": "src/ui/projects/projectDocumentLinkState.ts",
-      "sha256": "758bbad8e04443843c8873c34d0a88051227b62cb58389f0f00d1e90501e7ca9",
-      "bytes": 5573
+      "sha256": "1439a5df0630aff728c90a30c5a6b57d0a129a7faf2e3d9d62a8cf73e0a9acf0",
+      "bytes": 5645
     },
     {
       "path": "src/ui/projects/projectDocumentLinkage.ts",

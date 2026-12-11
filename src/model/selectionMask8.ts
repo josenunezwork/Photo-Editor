@@ -6,7 +6,7 @@ import {
   type SelectionBlockSummary,
 } from './selectionBlockSummary';
 
-// 8-bit selection snapshots for undo history (docs/adr/draft-w-selection8bit.md, phase 1).
+// 8-bit selection snapshots for undo history (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 1).
 //
 // A live selection stays a Float32 mask. Once a selection command's endpoint document stops being the live document,
 // its mask is held as one byte per pixel (round to nearest, the same rounding the canvas uses for its R8 upload), so

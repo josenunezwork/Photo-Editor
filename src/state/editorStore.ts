@@ -2497,7 +2497,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     });
   };
 
-  // Selection history (docs/adr/draft-w-selection8bit.md). The command holds its endpoints through shared
+  // Selection history (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md). The command holds its endpoints through shared
   // `SelectionHistoryEndpoint`s rather than the Documents. When a document a selection command produced becomes the
   // Undo endpoint of the next one, it has left the live document for good, so its mask is compacted to an 8-bit
   // snapshot (one encode, here, before billing) and the Float32 is released from both commands. A document any other
