@@ -1411,10 +1411,20 @@ export function withoutAttachedSurface(
   return best ? best.mask : winner;
 }
 
+/**
+ * A `contrastSubjectCutout(source)` result the caller already measured. It stands in for the recomputation only
+ * when it was measured on this very raster object and the call passes no model alpha; anything else recomputes.
+ */
+export interface MeasuredContrastCandidate {
+  readonly source: PixelBuffer;
+  readonly cutout: ContrastSubjectCutout | null;
+}
+
 export function segmentBusySceneSubject(
   source: PixelBuffer,
   modelAlpha: Uint8Array | null = null,
   hint?: SubjectCutoutHint,
+  measured?: MeasuredContrastCandidate,
 ): BusySceneCutoutResult {
   const srcW = source.width;
   const srcH = source.height;
@@ -1434,7 +1444,8 @@ export function segmentBusySceneSubject(
   if (!allPixelsOpaque(rgba)) return null;
 
   if (!hint?.point && !hint?.regionMask) {
-    const pair = contrastSubjectCutout(source, modelAlpha);
+    const pair = measured && measured.source === source && modelAlpha === null
+      ? measured.cutout : contrastSubjectCutout(source, modelAlpha);
     if (pair && isMatchedProductPair(source, pair)) {
       const alpha = refineSubjectCutout({ width: srcW, height: srcH, rgba }, pair.alpha, pair);
       return { status: 'cutout', alpha, width: srcW, height: srcH, coverage: pair.coverage,

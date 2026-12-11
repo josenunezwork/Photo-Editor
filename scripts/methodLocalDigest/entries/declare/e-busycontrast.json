@@ -1,0 +1,9 @@
+{
+  "lane": "e-busycontrast",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/marketplace/busySceneCutout.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "deriveClassicalSubject passes its contrastSubjectCutout(working) result to segmentBusySceneSubject, which reuses it only for the same raster object with no model alpha and no hint, where the recomputation is a pure function of identical inputs. busySceneCutout.contrastReuse.test.ts freezes segment and deriveClassicalSubject digests recorded on main for 6 synthetic scenes (4 busy) and they hold; busySceneCutout.fast.test.ts frozen digests hold; 82 photos from two named development folders give identical deriveClassicalSubject digests before and after. Every other caller passes no candidate and keeps today's path."
+}
