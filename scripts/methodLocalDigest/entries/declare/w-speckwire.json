@@ -1,0 +1,9 @@
+{
+  "lane": "w-speckwire",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/marketplace/outlineSpecks.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "The Method now drops tiny detached outline specks (under 0.05% of the product, 4 px to two wide gaps from it; refused for frame contact, any badge-sized piece, or detached candidates over 0.5% of the product) from one-product mattes made by the device's classical cutout routes, before framing. Photos whose matte kept base flecks are framed and written instead of held as detached-ink-islands (receipt records specksDropped). outlineSpecks.ts joins the digest list. Photos without such specks keep the same mask instance and output; every methodLocalRunner*/layerProgramFlow* test passes unchanged. Saved Looks must be qualified again."
+}

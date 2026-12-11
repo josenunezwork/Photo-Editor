@@ -87,4 +87,106 @@ describe('dropOutlineSpecks', () => {
     // Loose bound so a busy machine does not flake; the report quotes the measured figure.
     expect(ms).toBeLessThan(1000);
   });
+  describe('size-tiered gap and badge gate', () => {
+    const S = 1536;
+    /** A 600x600 product (area 360,000) centred in a 1536x1536 frame; the wide gap there is 15 px. */
+    function big(): Uint8Array {
+      const mask = new Uint8Array(S * S);
+      fill(mask, S, 468, 468, 600, 600);
+      return mask;
+    }
+
+    it('drops tiny base flecks 5-14 px from the product (only the 4 px floor applies under 0.05%)', () => {
+      const mask = big();
+      fill(mask, S, 600, 1073, 3, 3); // 9 px = 0.0025%, 5 px below the product
+      fill(mask, S, 700, 1078, 9, 9); // 81 px = 0.0225%, 10 px below
+      fill(mask, S, 800, 1082, 5, 4); // 20 px, 14 px below
+      const result = dropOutlineSpecks(mask, S, S);
+      expect(result.dropped).toBe(3);
+      expect(result.droppedArea).toBe(110);
+      expect(result.mask.reduce((s, v) => s + (v ? 1 : 0), 0)).toBe(360_000);
+    });
+
+    it('keeps a 0.04% part 3 px from the product (under the 4 px floor)', () => {
+      const mask = big();
+      fill(mask, S, 600, 1070, 12, 12); // 144 px = 0.04%, 3 px from the product's bottom row (y = 1067)
+      expect(dropOutlineSpecks(mask, S, S).mask).toBe(mask);
+    });
+
+    it('keeps a 1% part 2 px from the product, and a 0.1% part 8 px away (wide gap for larger pieces)', () => {
+      const near = big();
+      fill(near, S, 1070, 700, 60, 60); // 3,600 px = 1%, 2 px right
+      expect(dropOutlineSpecks(near, S, S).mask).toBe(near);
+      const mid = big();
+      fill(mid, S, 700, 1076, 19, 19); // 361 px = 0.1%, 8 px below: under the 15 px wide gap
+      expect(dropOutlineSpecks(mid, S, S).mask).toBe(mid);
+    });
+
+    /** An 800x800 product (640,000 px) in a 1000x1000 frame: 0.2% of the frame (2,000 px) is under the 0.5% cap (3,200 px). */
+    function wide(): Uint8Array {
+      const mask = new Uint8Array(1000 * 1000);
+      fill(mask, 1000, 100, 100, 800, 800);
+      return mask;
+    }
+
+    it('refuses the drop when a badge-sized candidate sits in a corner', () => {
+      const mask = wide();
+      fill(mask, 1000, 20, 20, 48, 48); // 2,304 px: 0.23% of the frame, 0.36% of the product
+      fill(mask, 1000, 500, 950, 3, 3); // a real speck beside it is kept too
+      const result = dropOutlineSpecks(mask, 1000, 1000);
+      expect(result.mask).toBe(mask);
+      expect(result.dropped).toBe(0);
+    });
+
+    it('refuses the drop when any candidate is at least 0.2% of the frame', () => {
+      const mask = wide();
+      fill(mask, 1000, 20, 476, 48, 48); // same size, mid left edge, outside the corner zones
+      const result = dropOutlineSpecks(mask, 1000, 1000);
+      expect(result.mask).toBe(mask);
+      expect(result.dropped).toBe(0);
+    });
+
+    it('drops the four release badge shapes never (1.5-1.9% of the product, each corner)', () => {
+      for (const [x, y] of [[40, 40], [1400, 40], [40, 1400], [1400, 1400]] as const) {
+        for (const side of [74, 83]) { // 5,476 and 6,889 px: 1.52% and 1.91% of the product
+          const mask = big();
+          fill(mask, S, x, y, side, side);
+          expect(dropOutlineSpecks(mask, S, S).mask).toBe(mask);
+        }
+      }
+    });
+
+    it('nearTinyOnly drops only tiny pieces within two wide gaps (30 px here)', () => {
+      const mask = big();
+      fill(mask, S, 600, 1073, 3, 3); // tiny, 6 px below: dropped
+      fill(mask, S, 900, 1110, 3, 3); // tiny, 43 px below: kept
+      fill(mask, S, 1090, 700, 19, 19); // 0.1%, 23 px right: not tiny, kept
+      fill(mask, S, 200, 200, 8, 12); // tiny hook far off the product: kept
+      const result = dropOutlineSpecks(mask, S, S, { nearTinyOnly: 2 });
+      expect(result.dropped).toBe(1);
+      expect(result.droppedArea).toBe(9);
+      expect(result.mask[1074 * S + 601]).toBe(0);
+      expect(result.mask[1111 * S + 901]).toBe(255);
+      expect(result.mask[701 * S + 1091]).toBe(255);
+      expect(result.mask[201 * S + 201]).toBe(255);
+      // Without the option all four go.
+      expect(dropOutlineSpecks(mask, S, S).dropped).toBe(4);
+    });
+
+    it('nearTinyOnly still counts far candidates toward the cap', () => {
+      const mask = big();
+      fill(mask, S, 600, 1073, 3, 3); // near tiny speck
+      for (let k = 0; k < 20; k += 1) fill(mask, S, 100 + k * 60, 200, 1, 97); // 1,940 px far away: over the 1,800 px cap
+      expect(dropOutlineSpecks(mask, S, S, { nearTinyOnly: 2 }).mask).toBe(mask);
+    });
+
+    it('leaves a fleck cluster over the cap unchanged (22 flecks, 0.59% of the product)', () => {
+      const mask = big();
+      // 22 flecks of 97 px (0.027% each) spread below and beside the product: 2,134 px = 0.59%.
+      for (let k = 0; k < 22; k += 1) fill(mask, S, 300 + (k % 11) * 80, k < 11 ? 1150 : 300, 1, 97);
+      const result = dropOutlineSpecks(mask, S, S);
+      expect(result.mask).toBe(mask);
+      expect(result.dropped).toBe(0);
+    });
+  });
 });
