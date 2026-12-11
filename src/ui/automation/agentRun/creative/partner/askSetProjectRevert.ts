@@ -37,6 +37,8 @@ export type AskSetProjectRevertReceipt =
       readonly beforeSourceByteHash?: string;
       /** The byte length of the file Keep read; Undo relinks only a file of this size. */
       readonly beforeFileSize?: number;
+      /** Keep could not read the file's bytes: beforeSourceByteHash is the ingest digest, and Undo refuses without one. */
+      readonly keepReadFailed?: true;
     }
   /** The 'handle' receipt's twin for a photo linked through a desktop folder grant. */
   | {
@@ -58,12 +60,17 @@ export type AskSetProjectRevertReceipt =
       readonly beforeSourceByteHash?: string;
       /** The byte length of the file Keep read; Undo relinks only a file of this size. */
       readonly beforeFileSize?: number;
+      /** Keep could not read the file's bytes: beforeSourceByteHash is the ingest digest, and Undo refuses without one. */
+      readonly keepReadFailed?: true;
     };
 
 /** Shown when Undo of a linked photo finds its file gone, unreadable or different from the one kept from. */
 export const ASK_SET_REVERT_LINK_CHANGED_NOTE = 'Not undone: the original file changed or is no longer in its folder, so the kept version stays.';
 
 let linkedRevertChecks = 0;
+let archiveLookups = 0;
+/** How many times a snapshot Keep looked up the version it archived: a guard test proves Keep reaches it once per Keep. */
+export function askSetArchiveLookupCount(): number { return archiveLookups; }
 /** How many linked-file checks Undo ran: a guard test proves the production Undo reaches the check, and only for linked photos. */
 export function askSetLinkedRevertCheckCount(): number { return linkedRevertChecks; }
 
@@ -84,7 +91,7 @@ export async function askSetRevertLinkHoldsOriginal(receipt: AskSetProjectRevert
     const read = await readLinkedFile(source, { prompt: false });
     if (!read.ok) return false;
     if (receipt.beforeFileSize !== undefined && read.file.size !== receipt.beforeFileSize) return false;
-    if (receipt.beforeSourceByteHash === undefined) return true;
+    if (receipt.beforeSourceByteHash === undefined) return receipt.keepReadFailed !== true;
     const { sha256Bytes } = await import('@/lib/automation/core/digest');
     return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === receipt.beforeSourceByteHash;
   } catch {
@@ -100,6 +107,7 @@ export type AskSetProjectRevertPlan =
 
 /** The version a Keep archived is the one holding the item's previous head, wherever the sort put it. */
 export function findArchivedHeadVersion(before: LibraryDocumentRef, saved: LibraryDocumentRef): LibraryDocumentVersion | null {
+  archiveLookups++;
   if (before.source.kind !== 'snapshot') return null;
   const previousHead = before.source.tileDocumentId;
   const priorIds = new Set((before.versions ?? []).map(version => version.id));
