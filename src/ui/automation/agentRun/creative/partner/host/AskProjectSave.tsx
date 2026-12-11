@@ -37,12 +37,14 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   const currentIndex = ref ? openableDocs.findIndex(item => item.id === ref.id) : -1;
   const nextRef = currentIndex >= 0 && currentIndex + 1 < openableDocs.length ? openableDocs[currentIndex + 1]! : null;
   const [busy, setBusy] = useState(false);
+  const [pressed, setPressed] = useState<'save' | 'next' | 'retry' | null>(null);
+  const [nextFailed, setNextFailed] = useState<{ refId: string; title: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const owner = useRef(0);
   const running = useRef(false);
   useEffect(() => {
     const generation = owner; // Counter, not a DOM node: cleanup must bump the same live value.
-    generation.current++; setNotice(null);
+    generation.current++; setNotice(null); setNextFailed(null);
     return () => { generation.current++; };
   }, [document, active]);
   if (!active || !document || !project || !ref || ref.source.kind === 'placeholder' || !actions) return null;
@@ -77,7 +79,8 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
   };
   const save = async (expectedHead?: ProjectPhotoHead, openNextRefId?: string) => {
     if (running.current) return;
-    running.current = true; setBusy(true); setNotice(null);
+    running.current = true; setBusy(true); setNotice(null); setNextFailed(null);
+    setPressed(openNextRefId ? 'next' : 'save');
     const ticket = owner.current;
     const mayPublish = () => owner.current === ticket && !useEditorStore.getState().hubOpen;
     try {
@@ -89,21 +92,39 @@ export function AskProjectSave({ actions, active }: Readonly<{ actions: CanvasAc
       if (openNextRefId && !useEditorStore.getState().hubOpen) {
         const openedNext = await openNextPhoto(project.id, openNextRefId).catch(() => false);
         if (openedNext) return;
+        if (owner.current === ticket) {
+          const title = useLibraryStore.getState().projects.find(item => item.id === project.id)?.documents.find(item => item.id === openNextRefId)?.title ?? '';
+          setNextFailed({ refId: openNextRefId, title });
+          setNotice(COPY.nextNotOpened(title));
+        }
+        return;
       }
       if (owner.current === ticket) setNotice(PROJECT_LINKED_COPY.saved);
     } catch (error) {
       if (owner.current !== ticket) return;
       const message = error instanceof Error ? error.message : '';
       setNotice(isProjectPhotoConflictMessage(message) || message === PROJECT_LINKED_COPY.full || message === PROJECT_LINKED_COPY.changed ? message : PROJECT_LINKED_COPY.failed);
-    } finally { running.current = false; setBusy(false); }
+    } finally { running.current = false; setBusy(false); setPressed(null); }
+  };
+  const retryNext = async (refId: string) => {
+    if (running.current) return;
+    running.current = true; setBusy(true); setPressed('retry');
+    const ticket = owner.current;
+    try {
+      const opened = await openNextPhoto(project.id, refId).catch(() => false);
+      if (opened) return;
+    } finally { running.current = false; if (owner.current === ticket) { setBusy(false); setPressed(null); } }
   };
   return <section data-ask-project-save="true" className="grid shrink-0 gap-1.5 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
     {dirtyInProject || stale ? <p className="text-primary">{COPY.keptDirty(project.name)}</p> : null}
     {stale && noticeOnCanvas && canvasConflictTarget ? <ProjectPhotoConflictLink className={`${ASK_CONTROL_CLASS} w-fit`} /> : stale ? <ProjectPhotoConflictNotice actions={actions} project={project} photo={ref} document={document} tabId={tabId}
       busy={busy} forced onSaveAsNew={head => { void save(head); }} /> : dirtyInProject ? <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={PRIMARY_SAVE_CLASS} disabled={busy} onClick={() => { void save(); }}>{busy ? COPY.saving : COPY.saveToProject(project.name)}</button>
-        {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} disabled={busy} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{COPY.saveAndNext}</button> : null}
+        <button type="button" className={PRIMARY_SAVE_CLASS} disabled={busy} onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}</button>
+        {nextRef ? <button type="button" className={SECONDARY_SAVE_CLASS} disabled={busy} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
       </div> : null}
-    {notice && !isProjectPhotoConflictMessage(notice) ? <p role="status">{notice}</p> : null}
+    {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">
+      <p role="status">{notice}</p>
+      <button type="button" className={SECONDARY_SAVE_CLASS} disabled={busy} onClick={() => { void retryNext(nextFailed.refId); }}>{COPY.openNext}</button>
+    </div> : notice && !isProjectPhotoConflictMessage(notice) ? <p role="status">{notice}</p> : null}
   </section>;
 }
