@@ -127,3 +127,16 @@ it.each([
   expect(advisory(calls.trace)).toHaveLength(0);
   if (ladder) expect(calls.repairTurns + calls.paid.length + calls.reviews - 1, 'main\'s ladder ran after the first review').toBeGreaterThan(0);
 });
+
+// layerProgramFlow.test.ts 'keeps uncalibrated non-generative review findings advisory (look)' pins main's verdict on
+// this shape; here only that the rule stays out of it.
+it('a finding that is already advice (not gating) is left to main\'s path', async () => {
+  const { input, calls } = setup('flat', { ...stillThere(INSIDE), gating: false });
+  const review = input.review;
+  await runLayerProgramFlow({ ...input, review: async (...args) => {
+    const verdict = await review(...args);
+    return verdict.state === 'partial' ? { ...verdict, state: 'look' } : verdict;
+  } });
+  expect(calls.reviews).toBeGreaterThan(0);
+  expect(advisory(calls.trace)).toHaveLength(0);
+});

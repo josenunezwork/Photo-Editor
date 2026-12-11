@@ -3178,8 +3178,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   /**
    * The clean-first-draft rule: the witness reads that back delivering a first draft with its review findings as advice,
-   * or null to keep today's path. Holds only before any rung ran on the program (no attempts), with no gating measured
-   * doubt and no removal layer the witness flags, when every review finding sits on a removal layer whose draft the
+   * or null to keep today's path. Holds only before any rung ran on the program (no attempts), with at least one gating
+   * review finding, no gating measured doubt and no removal layer the witness flags, when every review finding sits on a removal layer whose draft the
    * witness measures featureless (removalDraftMeasuresFlat) and actually edited, with its box centred inside that
    * layer's witnessed matte. A protected-detail finding, a finding without a box, or a named next repair keep today's path.
    */
@@ -3187,7 +3187,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     doubts: readonly Doubt[], active: LayerProgram, draft: LayerProgramExecutionResult,
   ): ReadonlyMap<string, RegionalRepairWitnessRead> | null => {
     const review = doubts.filter(doubt => doubt.from === 'review');
-    if (input.nextRepair || active.attempts.length > 0 || review.length === 0
+    if (input.nextRepair || active.attempts.length > 0 || !review.some(doubt => doubt.gating)
       || doubts.some(doubt => doubt.from !== 'review' && doubt.gating)) return null;
     if ([...active.pre, ...active.post].some(layer => removalDraftWitness(active, layer.id, draft)?.escalate === true)) return null;
     const reads = new Map<string, RegionalRepairWitnessRead>();
@@ -5890,10 +5890,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           && !activeOpenMemoryCandidate && !startingProgramActive
           ? measuredFlatAdvisory(verdict.doubts, activeProgram, execution) : null;
         if (flatReads) {
-          // The review findings stay in the receipt (trace and journal) as advice, not in the verdict: the measurements
-          // contradict them, and a kept finding would report a Ready draft as keepable-with-doubts (CLI exit 2) where the
-          // ladder ended Ready on every mined case.
-          const remaining = Object.freeze(verdict.doubts.filter(doubt => doubt.from !== 'review'));
+          // The gating review findings stay in the receipt (trace and journal) as advice, not in the verdict: the
+          // measurements contradict them, and a kept finding would report a Ready draft as keepable-with-doubts (CLI
+          // exit 2) where the ladder ended Ready on every mined case. Findings that were already advice stay as they are.
+          const remaining = Object.freeze(verdict.doubts.filter(doubt => doubt.from !== 'review' || !doubt.gating));
           verdict = Object.freeze({ ...verdict, state: remaining.length ? 'look' as const : 'clean' as const, doubts: remaining });
           workingVerdict = verdict;
           bestVerdict = verdict;
