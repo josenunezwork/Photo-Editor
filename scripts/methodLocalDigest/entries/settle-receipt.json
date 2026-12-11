@@ -1,16 +1,14 @@
 {
-  "base": "f90fa78e5c9a3f392ec7534ebd3bf550de78df59ff8105f1689304dfd33cce31",
-  "accepted": "508cb7728bfb30d8f58756de1391089447f80369adfe857ae79216d2bb29a73d",
+  "base": "508cb7728bfb30d8f58756de1391089447f80369adfe857ae79216d2bb29a73d",
+  "accepted": "72f2e27db61d555994bba953411f7359041a2f580c64af1d11b33e316ebabf27",
   "declarations": [
     {
-      "lane": "desk-folder-keep",
+      "lane": "bs-checkermorph",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodKeep.ts",
-        "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-        "src/lib/automation/project/jobs/projectMethodLibrary.ts"
+        "src/lib/marketplace/morphology.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the Keep source-revalidation gate changes, and only for folder-linked photos: projectMethodSourceMatches compares link, size, byte sha256 and pixels instead of the read-time lastModified. readProjectMethodPixels, the witness fields and every decode are byte-identical; projectMethodLibrary.ts changes only its foreground Keep revalidation the same way and imports the size helper it already had; the added helpers are pure comparisons not called by any run, proof or Look output path."
+      "reason": "nearestSiteIndex now keeps its breadth-first frontier in one Int32Array queue (same seeds, same pop order, same dy/dx neighbour order); morphology.checkerFast.test.ts compares it element-wise with main's copy on synthetic masks (empty, full, one pixel, ring, noise, 1xN, Nx1, 1x1, two 2000x2000 product masks) at step limits 1, 64 and unbounded. No other function in the file changed."
     }
   ],
   "legacyIdentity": []

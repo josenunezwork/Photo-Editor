@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a3ec990eab30376f9da9418e9cda2a867b7e77ef",
-  "editorRevision": "a3ec990eab30376f9da9418e9cda2a867b7e77ef",
+  "qualifiedBase": "3450e5a375a2e5347a2ae27338e48c878843fb88",
+  "editorRevision": "3450e5a375a2e5347a2ae27338e48c878843fb88",
   "files": [
     {
       "path": "index.html",
@@ -9501,8 +9501,8 @@
     },
     {
       "path": "src/lib/marketplace/checker.ts",
-      "sha256": "0c72d23a873bd07338ae840b112436727bdb98b3108ff61605a9e04780bb5688",
-      "bytes": 42521
+      "sha256": "c7344a048073d7c371d4e81afcdec0b2a9a0571281d9c1cf61b9f2325893b40d",
+      "bytes": 44738
     },
     {
       "path": "src/lib/marketplace/color.ts",
@@ -9541,8 +9541,8 @@
     },
     {
       "path": "src/lib/marketplace/morphology.ts",
-      "sha256": "209d2a8a3ff18b1606424598c333ec854b0ac78b257c954f5a2c04043bd305a1",
-      "bytes": 15718
+      "sha256": "1631f7fb07f9a921063d08629a9df6a14f9277c5aecea0d0cd5e0b4b7f297e9a",
+      "bytes": 17136
     },
     {
       "path": "src/lib/marketplace/outlineSpecks.ts",
