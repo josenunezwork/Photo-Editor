@@ -5,6 +5,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { programsForNode, sharedPreviewPrograms, type ProgramRecipe } from '@/engine/ops/programPreparation';
 import type { ProgramCache } from './programCache';
 import { programDiagnostics } from './programDiagnostics';
+import { pollIssuedPrograms } from './program';
 
 /** Kept separate from the canvas: no textures, draws, document edits or history writes. */
 export class IdleProgramWarmup {
@@ -119,7 +120,8 @@ export class IdleProgramWarmup {
     this.task = null;
     if (this.stopped || this.gl.isContextLost()) return;
     if (this.pointerHeld || performance.now() - this.lastInput < 150 || this.isBusy()) { this.schedule(); return; }
-    this.pending = this.cache.poll();
+    // Built-in programs issued without a link check settle here once their parallel link is done.
+    this.pending = this.cache.poll() || pollIssuedPrograms(this.gl) > 0;
     let count = 0;
     for (const [key, recipe] of this.queue) {
       if (count >= 2 || (deadline.timeRemaining() < 2 && (!deadline.didTimeout || count > 0))) break;
