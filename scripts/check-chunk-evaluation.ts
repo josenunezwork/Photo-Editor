@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import type { Manifest } from 'vite';
 
 export interface ChunkEvaluationOrder {
@@ -120,6 +120,92 @@ export const EVALUATION_SAFE_IMPORT_CYCLES: readonly (readonly string[])[] = [
 export function isEvaluationSafeCycle(cycle: readonly string[], allowList: readonly (readonly string[])[] = EVALUATION_SAFE_IMPORT_CYCLES): boolean {
   const names = [...new Set(cycle.map(chunkName))].sort();
   return allowList.some(entry => entry.length === names.length && [...entry].sort().every((name, index) => name === names[index]));
+}
+
+/** Rule 12 evidence for the load-time proof: allowed cycles proven and cross-chunk value imports scanned. */
+export const loadTimeProofCounters = { cycles: 0, crossImports: 0 };
+
+export interface LoadTimeProof {
+  readonly cycle: readonly string[];
+  /** Cross-chunk value imports the scan reached, in both directions. */
+  readonly crossImports: number;
+  /** `<module>:<line> reads <symbol> imported from <module> (chunk <name>)`, or why no proof was possible. */
+  readonly failures: readonly string[];
+}
+
+/**
+ * Proves an allow-listed cycle evaluation-safe from the build output: each chunk's modules come from its hidden
+ * sourcemap (`<file>.map` `sources`; the manifest does not list modules), each module is parsed with the TypeScript
+ * AST, and any read, outside a function body, of a binding imported from a module of the other chunk fails. That
+ * read is the TDZ shape of w-fixchunkeval (`new Set(CREATIVE_ASSIGNMENT_REFUSALS_V1)` at providerStageComposition.ts
+ * top level); type-only imports, re-export names and reads inside functions are fine. Same rule as `loadTimeReadsOf`
+ * in scripts/vite.config.chunk-policy.test.ts. Not followed: a same-chunk barrel that re-exports the other chunk.
+ */
+export async function proveCycleLoadTimeSafe(dist: string, manifest: Manifest, cycle: readonly string[], root: string = process.cwd()): Promise<LoadTimeProof> {
+  const ts = (await import('typescript')).default;
+  const files = [...new Set(cycle)];
+  const failures: string[] = [];
+  const chunkOf = new Map<string, string>();
+  for (const file of files) {
+    const map = resolve(dist, `${file}.map`);
+    let sources: string[];
+    try { sources = (JSON.parse(readFileSync(map, 'utf8')) as { sources?: string[] }).sources ?? []; } catch {
+      failures.push(`no sourcemap to prove from: ${relative(root, map)}`);
+      continue;
+    }
+    for (const source of sources) {
+      const module = resolve(dirname(map), source);
+      if (/\.tsx?$/u.test(module) && !module.includes(`${sep}node_modules${sep}`)) chunkOf.set(module, file);
+    }
+  }
+  if (failures.length > 0) return { cycle, crossImports: 0, failures };
+  const resolveSpecifier = (from: string, specifier: string): string | undefined => {
+    const base = specifier.startsWith('@/') ? resolve(root, 'src', specifier.slice(2))
+      : specifier.startsWith('.') ? resolve(dirname(from), specifier) : undefined;
+    if (base === undefined) return undefined;
+    const stem = base.replace(/\.js$/u, '');
+    return [base, `${stem}.ts`, `${stem}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find(candidate => chunkOf.has(candidate) || (/\.tsx?$/u.test(candidate) && existsSync(candidate)));
+  };
+  let crossImports = 0;
+  for (const [module, file] of [...chunkOf].sort(([a], [b]) => a.localeCompare(b))) {
+    let text: string;
+    try { text = readFileSync(module, 'utf8'); } catch { failures.push(`cannot read ${relative(root, module)}`); continue; }
+    const source = ts.createSourceFile(module, text, ts.ScriptTarget.Latest, true, module.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const imported = new Map<string, string>();
+    for (const statement of source.statements) {
+      if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
+      const dependency = resolveSpecifier(module, (statement.moduleSpecifier as ts.StringLiteral).text);
+      const other = dependency === undefined ? undefined : chunkOf.get(dependency);
+      if (dependency === undefined || other === undefined || other === file) continue;
+      const clause = statement.importClause;
+      const names: string[] = [];
+      if (clause?.name) names.push(clause.name.text);
+      const bindings = clause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) names.push(bindings.name.text);
+      if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) if (!element.isTypeOnly) names.push(element.name.text);
+      crossImports += names.length;
+      for (const name of names) imported.set(name, `${relative(root, dependency)} (chunk ${chunkName(other)})`);
+    }
+    if (imported.size === 0) continue;
+    const visit = (node: import('typescript').Node): void => {
+      if (ts.isFunctionLike(node) && !ts.isClassStaticBlockDeclaration(node)) return;
+      if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node)) return;
+      if (ts.isPropertyDeclaration(node) && !node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.StaticKeyword)) return;
+      if (ts.isIdentifier(node) && imported.has(node.text)) {
+        const parent = node.parent;
+        const isName = (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
+          || ts.isExportSpecifier(parent) || ts.isImportSpecifier(parent);
+        if (!isName) failures.push(`${relative(root, module)}:${String(source.getLineAndCharacterOfPosition(node.getStart()).line + 1)} reads ${node.text} imported from ${imported.get(node.text)!}`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  // A chunk-level cycle the scan cannot see at module level proves nothing.
+  if (crossImports === 0 && failures.length === 0) failures.push('no cross-chunk value import found in the sourcemapped modules; cannot prove evaluation-safe');
+  loadTimeProofCounters.cycles++;
+  loadTimeProofCounters.crossImports += crossImports;
+  return { cycle, crossImports, failures };
 }
 
 /** Reads only the emitted manifest; returns the chunk count and every static cycle. */
@@ -319,8 +405,23 @@ export async function runChunkEvaluationCli(
       deps.log(`Static import cycles across the manifest (${String(blocking.length)}):\n${blocking.map(cycle => cycle.join(' → ')).join('\n')}`);
       return 1;
     }
+    // Each allowed cycle must still prove itself: no load-time read across it (w-chunkevalproof).
+    const started = performance.now();
+    const manifest = cycles.length > 0 ? JSON.parse(readFileSync(resolve(args.dist, '.vite/manifest.json'), 'utf8')) as Manifest : {};
+    const proofs = await Promise.all(cycles.map(cycle => proveCycleLoadTimeSafe(args.dist, manifest, cycle)));
+    const present = cycles.map(cycle => [...new Set(cycle.map(chunkName))].sort().join(' + '));
+    const absent = allowList.map(entry => [...entry].sort().join(' + ')).filter(entry => !present.includes(entry));
+    const lines = proofs.map(proof => proof.failures.length === 0
+      ? `allowed (0 load-time reads): ${proof.cycle.join(' → ')} (${String(proof.crossImports)} cross-chunk imports scanned)`
+      : `NOT evaluation-safe (${String(proof.failures.length)} load-time reads): ${proof.cycle.join(' → ')}\n${proof.failures.map(failure => `  ${failure}`).join('\n')}`);
+    lines.push(...absent.map(entry => `allow-listed cycle not in this build: ${entry}`));
+    if (cycles.length > 0) lines.push(`Load-time proof: ${String(cycles.length)} allowed cycles in ${(performance.now() - started).toFixed(0)} ms`);
+    if (proofs.some(proof => proof.failures.length > 0)) {
+      deps.log(`Allow-listed import cycles read across the cycle while loading:\n${lines.join('\n')}`);
+      return 1;
+    }
     const allowed = cycles.length > 0 ? ` (${String(cycles.length)} allow-listed evaluation-safe)` : '';
-    deps.log(`Chunk evaluation (whole manifest): no static import cycle across ${String(chunks)} chunks${allowed} in ${args.dist}`);
+    deps.log(`Chunk evaluation (whole manifest): no static import cycle across ${String(chunks)} chunks${allowed} in ${args.dist}${lines.length > 0 ? `\n${lines.join('\n')}` : ''}`);
     return 0;
   }
   const cycle = staticEditorCoreImportCycle(args.dist);
