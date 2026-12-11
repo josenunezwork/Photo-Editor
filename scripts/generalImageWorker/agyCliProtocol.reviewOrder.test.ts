@@ -71,7 +71,6 @@ const requests = {
 type Name = keyof typeof requests;
 
 const blockDigest = (block: AgyPromptBlock) => createHash('sha256').update(JSON.stringify(block)).digest('hex').slice(0, 16);
-const blocksDigest = (blocks: readonly AgyPromptBlock[]) => createHash('sha256').update(JSON.stringify(blocks)).digest('hex').slice(0, 16);
 const multisetDigest = (blocks: readonly AgyPromptBlock[]) => createHash('sha256').update(blocks.map(blockDigest).sort().join(',')).digest('hex').slice(0, 16);
 const blockBytes = (block: AgyPromptBlock) => block.type === 'text' ? Buffer.byteLength(block.text) : Buffer.byteLength(block.data);
 const sharedBlocks = (a: readonly AgyPromptBlock[], b: readonly AgyPromptBlock[]) => {
