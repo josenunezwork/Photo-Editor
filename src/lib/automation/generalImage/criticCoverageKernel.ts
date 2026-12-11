@@ -50,6 +50,80 @@ export function sampleResolvedMatteBuffer(
   return 0;
 }
 
+/** 1 = ROI-packed, 2 = full-frame, 0 = neither (reads 0): the layout `sampleResolvedMatteBuffer` picks for an in-frame, in-ROI pixel. */
+function resolvedMatteLayout(buffer: Uint8Array, roi: PixelRect, fullWidth: number, fullHeight: number): 0 | 1 | 2 {
+  const roiLen = roi.width * roi.height;
+  if (buffer.length === roiLen && roiLen > 0) return 1;
+  if (buffer.length === fullWidth * fullHeight) return 2;
+  return 0;
+}
+
+export interface ResolvedMatteMasks {
+  readonly insideAnyMatte: Uint8Array; readonly combinedBand: Uint8Array; readonly layerIndexAt: Int16Array;
+  readonly anyBand: boolean; readonly strongAlpha: readonly Uint8Array[];
+}
+
+/**
+ * Combined matte and band masks, per-pixel layer attribution (last matte wins) and each matte's `alpha >= 128` mask over
+ * its frame-clipped ROI. Equal to sampling every clipped-ROI pixel with `sampleResolvedMatteBuffer`; the layout of alpha and
+ * band is chosen once per buffer and rows are walked with hoisted offsets.
+ */
+export function resolveMatteMasks(
+  mattes: readonly { readonly matte: ResolvedMatte }[],
+  width: number,
+  height: number,
+): ResolvedMatteMasks {
+  const N = width * height;
+  const insideAnyMatte = new Uint8Array(N);
+  const combinedBand = new Uint8Array(N);
+  const layerIndexAt = new Int16Array(N).fill(-1);
+  let anyBand = false;
+  const strongAlpha: Uint8Array[] = [];
+  for (let m = 0; m < mattes.length; m += 1) {
+    const { matte } = mattes[m]!;
+    const { roi, alpha, band } = matte;
+    const x0 = Math.max(0, roi.x);
+    const y0 = Math.max(0, roi.y);
+    const x1 = Math.min(width, roi.x + roi.width);
+    const y1 = Math.min(height, roi.y + roi.height);
+    const rw = Math.max(0, x1 - x0);
+    const active = new Uint8Array(rw * Math.max(0, y1 - y0));
+    strongAlpha.push(active);
+    criticKernelReductionStats.matteAlphaPasses++;
+    criticKernelReductionStats.matteDirectPasses++;
+    const alphaLayout = resolvedMatteLayout(alpha, roi, width, height);
+    const bandLayout = resolvedMatteLayout(band, roi, width, height);
+    // Index = rowOffset + (x - colOrigin): ROI-packed uses `(y - roi.y) * roi.width` and `roi.x`, full-frame `y * width` and 0.
+    const alphaCol = alphaLayout === 1 ? roi.x : 0;
+    const bandCol = bandLayout === 1 ? roi.x : 0;
+    for (let y = y0; y < y1; y += 1) {
+      const row = y * width;
+      if (alphaLayout !== 0) {
+        const off = alphaLayout === 1 ? (y - roi.y) * roi.width : row;
+        const activeRow = (y - y0) * rw;
+        for (let x = x0; x < x1; x += 1) {
+          const a = alpha[off + (x - alphaCol)] ?? 0;
+          if (a > 0) {
+            insideAnyMatte[row + x] = 1;
+            layerIndexAt[row + x] = m;
+            if (a >= 128) active[activeRow + (x - x0)] = 1;
+          }
+        }
+      }
+      if (bandLayout !== 0) {
+        const off = bandLayout === 1 ? (y - roi.y) * roi.width : row;
+        for (let x = x0; x < x1; x += 1) {
+          if ((band[off + (x - bandCol)] ?? 0) > 0) {
+            combinedBand[row + x] = 1;
+            anyBand = true;
+          }
+        }
+      }
+    }
+  }
+  return { insideAnyMatte, combinedBand, layerIndexAt, anyBand, strongAlpha };
+}
+
 // ── 2. Change atlas and rim sweep ────────────────────────────────────────
 /**
  * Critic coverage for generative candidates (pure, CPU only): a change atlas of every changed component outside the views the
@@ -137,7 +211,7 @@ function tileRects(box: GeneralImageInspectionRect, width: number, height: numbe
  * the sharing. `deltaPasses`: per-pixel before/after delta scans; `peakIntegrals`: summed-area tables built for the
  * peak-box search; `matteAlphaPasses`: per-matte alpha sampling passes.
  */
-export const criticKernelReductionStats = { deltaPasses: 0, peakIntegrals: 0, matteAlphaPasses: 0 };
+export const criticKernelReductionStats = { deltaPasses: 0, peakIntegrals: 0, matteAlphaPasses: 0, matteDirectPasses: 0 };
 
 export function generalImageChangeAtlas(input: Pick<GeneralImageCriticCoverageInput, 'source' | 'candidate' | 'width' | 'height' | 'views'>): Readonly<{ tiles: readonly GeneralImageChangeAtlasTile[]; componentsInViews: number }> {
   const { source, candidate, width, height } = input, N = width * height;
@@ -1617,40 +1691,8 @@ export function rankCropsWithOptions(
   }
 
   // Build combined matte and band masks, plus per-pixel layer attribution.
-  const insideAnyMatte = new Uint8Array(N);
-  const combinedBand = new Uint8Array(N);
-  const layerIndexAt = new Int16Array(N).fill(-1);
-  let anyBand = false;
   // The same pass keeps each matte's `alpha >= 128` mask over its clipped box for the unchanged-target search (step 1).
-  const strongAlpha: Uint8Array[] = [];
-
-  for (let m = 0; m < mattes.length; m += 1) {
-    const { matte } = mattes[m]!;
-    const x0 = Math.max(0, matte.roi.x);
-    const y0 = Math.max(0, matte.roi.y);
-    const x1 = Math.min(width, matte.roi.x + matte.roi.width);
-    const y1 = Math.min(height, matte.roi.y + matte.roi.height);
-    const rw = Math.max(0, x1 - x0);
-    const active = new Uint8Array(rw * Math.max(0, y1 - y0));
-    strongAlpha.push(active);
-    criticKernelReductionStats.matteAlphaPasses++;
-    for (let y = y0; y < y1; y += 1) {
-      const row = y * width;
-      for (let x = x0; x < x1; x += 1) {
-        const a = sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height);
-        const b = sampleResolvedMatteBuffer(matte.band, matte.roi, x, y, width, height);
-        if (a > 0) {
-          insideAnyMatte[row + x] = 1;
-          layerIndexAt[row + x] = m;
-        }
-        if (a >= 128) active[(y - y0) * rw + (x - x0)] = 1;
-        if (b > 0) {
-          combinedBand[row + x] = 1;
-          anyBand = true;
-        }
-      }
-    }
-  }
+  const { insideAnyMatte, combinedBand, layerIndexAt, anyBand, strongAlpha } = resolveMatteMasks(mattes, width, height);
 
   if (!anyBand) {
     const autoRing = generalImageEditBoundaryRing(
