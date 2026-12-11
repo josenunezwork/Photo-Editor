@@ -1,14 +1,14 @@
 {
-  "base": "e7421392921750c8d72f40743668e726ea7a7021cb595e243d8217bb21c95c37",
-  "accepted": "265fd7d3b5c02334d63fd92574737eca7076f48da47615badd20753c51bbfa9f",
+  "base": "265fd7d3b5c02334d63fd92574737eca7076f48da47615badd20753c51bbfa9f",
+  "accepted": "73227e23e0617e512ca87ccc8619882d465969f10e07a197f804b01e433abbb3",
   "declarations": [
     {
-      "lane": "e-sweepfield2",
+      "lane": "e-decontamfast",
       "files": [
-        "src/lib/marketplace/plainBackgroundCutout.ts"
+        "src/lib/selection/subjectBackgroundFill.ts"
       ],
       "kind": "equivalent",
-      "reason": "estimateStudioSweepField fit sped up byte-identically (per-grid-row blend cache in markNearSweep with the same operand order, run-based border flood giving the same reached set, histogram quantiles equal to the sorted order statistic, typed-array numeric sorts, shadow growth seeded only from clean-region edges with order-independent result). plainBackgroundCutout.sweepField.test.ts compares every field member byte for byte with a frozen copy of the pre-change fit on captioned and plain synthetic sweeps at 1024x768, odd sizes and 12 MP, both profiles; sweepFast.test.ts (pre-w-sweepfit reference) stays green."
+      "reason": "Byte-identical speed-up of decontaminateSubjectForeground and findEnclosedBackdrop: passes visit only the box around the covered pixels (pixels outside it are uncovered and were skipped first), each studio-sweep cell is sampled once per sweep row by the same expressions, and the look runner's body check stamps discs along the outline instead of a distance transform (exactly the pixels within reach; transform kept as fallback). subjectBackgroundFill.decontam.test.ts compares foreground, alpha, glassModified, bodyAltered and the enclosed-backdrop mask with a frozen copy of the old functions on 400 seeded cases (glass and opaque, rim on and off, sweep fitted at full and working size, noisy mattes), and the disc stamps with the transform directly; frameSweep (216 frames) and leanPlanes (200 frames vs their own frozen copy) stay green."
     }
   ],
   "legacyIdentity": []

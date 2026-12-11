@@ -1,6 +1,0 @@
-{
-  "lane": "e-decontamfast",
-  "files": ["src/lib/selection/subjectBackgroundFill.ts"],
-  "kind": "equivalent",
-  "reason": "Byte-identical speed-up of decontaminateSubjectForeground and findEnclosedBackdrop: passes visit only the box around the covered pixels (pixels outside it are uncovered and were skipped first), each studio-sweep cell is sampled once per sweep row by the same expressions, and the look runner's body check stamps discs along the outline instead of a distance transform (exactly the pixels within reach; transform kept as fallback). subjectBackgroundFill.decontam.test.ts compares foreground, alpha, glassModified, bodyAltered and the enclosed-backdrop mask with a frozen copy of the old functions on 400 seeded cases (glass and opaque, rim on and off, sweep fitted at full and working size, noisy mattes), and the disc stamps with the transform directly; frameSweep (216 frames) and leanPlanes (200 frames vs their own frozen copy) stay green."
-}
