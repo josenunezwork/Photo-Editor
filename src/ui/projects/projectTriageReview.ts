@@ -1,5 +1,6 @@
 import { photoMeasurementSourceKey, photoMeasurementFileKey } from '@/lib/library/photoMeasurementCache';
 import { loadProjectStrict, mutateProject } from '@/lib/library/libraryDb';
+import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
 import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { applyTriageFlagChange, captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
@@ -64,7 +65,12 @@ export async function flagProjectTriage(undo = false): Promise<void> {
     for (const photo of project.documents) refsById.set(photo.id, refsById.has(photo.id) ? null : photo);
     for (const target of change.targets) {
       const ref = refsById.get(target.id);
-      if (!ref || (ref.source.kind === 'handle' && photoMeasurementFileKey(await ref.source.handle.getFile()) !== target.fileKey)) throw new Error('Photo changed.');
+      if (!ref) throw new Error('Photo changed.');
+      if (!isLinkedSource(ref.source)) continue;
+      // No read check here: the photo's file is compared, never shown, and a failed read refuses the change.
+      const read = await readLinkedFile(ref.source, { prompt: false, permission: null });
+      if (!read.ok) throw read.reason === 'missing' || read.reason === 'no-access' ? read.error : new Error('Photo changed.');
+      if (photoMeasurementFileKey(read.file) !== target.fileKey) throw new Error('Photo changed.');
     }
     if (useProjectTriageStore.getState().view?.token !== view.token) return;
     const result = await mutateProject(view.projectId, current => applyTriageFlagChange(current, change, undo));
