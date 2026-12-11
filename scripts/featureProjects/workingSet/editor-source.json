@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "624a39b0679caf1f07b9353777732fa025606c95",
-  "editorRevision": "624a39b0679caf1f07b9353777732fa025606c95",
+  "qualifiedBase": "2ab93e46f710741dfa82fb696dac7b384ee62ad3",
+  "editorRevision": "2ab93e46f710741dfa82fb696dac7b384ee62ad3",
   "files": [
     {
       "path": "index.html",
@@ -1791,8 +1791,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Native.py",
-      "sha256": "edc30500b78128bb34d10f02b5d325cbb8dc897749fce2c504f8008e6ef4c6d5",
-      "bytes": 28772
+      "sha256": "829ab70c294ef09b6b38396cfa1339f8a05e449e376b472e5275f321f5bb8b76",
+      "bytes": 29010
     },
     {
       "path": "scripts/generalImageWorker/sam31Native_scores_test.py",
@@ -18106,8 +18106,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "1e2f1bd695c1a4f9f180d50fd127400c8aa9f076326a483f5a1599d8809252a3",
-      "bytes": 143917
+      "sha256": "36e1e55c2e7c00c97134de721e254bac171328f6d7daf6a6201887b185ed24d8",
+      "bytes": 144347
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReviewMoreMenu.tsx",

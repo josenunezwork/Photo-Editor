@@ -144,16 +144,18 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.querySelectorAll('f
 
 const tileNames = () => Array.from(document.querySelectorAll<HTMLElement>('[data-project-method-result]')).map(card => `Photo ${card.dataset.projectMethodResult}`);
 const status = () => document.querySelector('[data-project-method-difference-status]')?.textContent;
+const turnOnMostDifferent = () => fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.mostDifferentFirst }));
 /** Scrolls all six into view and waits until every visible preview loaded. */
 async function loadVisible() {
   await screen.findByRole('region', { name: COPY.readySection(6) });
   fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.storefrontGrid }));
   await waitFor(() => expect(tileNames()).toHaveLength(6));
+  // Visible rows are measured only while Most Different First reads them.
+  turnOnMostDifferent();
   showAll();
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-storefront-tile]')).toHaveLength(6));
   await waitFor(() => expect(readCandidate).toHaveBeenCalledTimes(6));
 }
-const turnOnMostDifferent = () => fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.mostDifferentFirst }));
 const RANKED = ['Photo e', 'Photo a', 'Photo b', 'Photo c', 'Photo d', 'Photo f'];
 
 it('sends one task per visible row with a copied buffer, never measures on the page, and ranks as main', async () => {
@@ -165,7 +167,6 @@ it('sends one task per visible row with a copied buffer, never measures on the p
   // Identity: no posted buffer is a preview's, and every preview still holds its pixels.
   for (const buffer of workers.posted) expect(previews.some(preview => preview.rgba.buffer === buffer)).toBe(false);
   for (const preview of previews) expect(preview.rgba.byteLength).toBe(EDGE * EDGE * 4);
-  turnOnMostDifferent();
   await waitFor(() => expect(status()).toBe(REVIEW_COPY.differenceFound(1, 6)));
   expect(tileNames()).toEqual(RANKED);
   // The idle pass found nothing left to read or measure.
@@ -177,7 +178,6 @@ it('measures visible rows on the page when no worker can start, and ranks as mai
   renderReview();
   await loadVisible();
   await waitFor(() => expect(measured.page).toBe(6));
-  turnOnMostDifferent();
   await waitFor(() => expect(status()).toBe(REVIEW_COPY.differenceFound(1, 6)));
   expect(tileNames()).toEqual(RANKED);
   expect({ worker: measured.worker, page: measured.page, reads: readCandidate.mock.calls.length }).toEqual({ worker: 0, page: 6, reads: 6 });
@@ -188,7 +188,6 @@ it('falls back to the page when the worker fails, without reading the row again'
   renderReview();
   await loadVisible();
   await waitFor(() => expect(measured.page).toBe(6));
-  turnOnMostDifferent();
   await waitFor(() => expect(status()).toBe(REVIEW_COPY.differenceFound(1, 6)));
   expect(tileNames()).toEqual(RANKED);
   expect({ created: workers.created, worker: measured.worker, page: measured.page, reads: readCandidate.mock.calls.length }).toEqual({ created: 1, worker: 0, page: 6, reads: 6 });
