@@ -156,6 +156,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       return `${countNoun(names.length, 'photo is', 'photos are')} over ${capKb.toLocaleString('en-US')} KB: ${list}.`;
     },
   },
+  fileMetadata: {
+    authorLabel: 'Author in each file',
+    copyrightLabel: 'Copyright in each file',
+    placeholder: 'None',
+    help: 'Written into every JPEG and PNG. Nothing else from the original photos is kept.',
+    webpNote: 'WebP files carry no author or copyright. Choose JPEG or PNG to include them.',
+  },
   backgroundLabel: 'Background',
   backgrounds: {
     auto: 'Automatic',
