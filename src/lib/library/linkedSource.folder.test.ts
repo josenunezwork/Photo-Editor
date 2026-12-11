@@ -80,6 +80,30 @@ describe('readLinkedFile on a folder ref', () => {
     expect(counts.read).toBe(0);
   });
 
+  it('refuses an already-opened file once the grant is forgotten, without reading', async () => {
+    const { counts } = fakeFolders({ grants: [] });
+    const opened = new File(['x'], 'shelf.jpg');
+    expect(await readLinkedFile(SOURCE, { prompt: false, opened })).toEqual({ ok: false, reason: 'denied' });
+    expect(counts.read).toBe(0);
+    expect(counts.grants).toBe(1);
+  });
+
+  it('refuses an already-opened file when the grant list cannot be read', async () => {
+    const { counts } = fakeFolders({});
+    const folders = (await import('@/lib/platform/host/platformHost')).getPlatformHost().folders!;
+    installPlatformHost({ ...webPlatformHost, folders: { ...folders, grants: async () => ({ ok: false as const, code: 'failed' as const }) } });
+    expect(await readLinkedFile(SOURCE, { prompt: false, opened: new File(['x'], 'shelf.jpg') })).toEqual({ ok: false, reason: 'denied' });
+    expect(counts.read).toBe(0);
+  });
+
+  it('types the File from its extension, like a handle getFile()', async () => {
+    fakeFolders({});
+    const read = await readLinkedFile({ kind: 'folder', grantId: GRANT, path: 'shoots/a.jpg' }, { prompt: false });
+    expect(read.ok && read.file.type).toBe('image/jpeg');
+    const png = await readLinkedFile({ kind: 'folder', grantId: GRANT, path: 'b.PNG' }, { prompt: false });
+    expect(png.ok && png.file.type).toBe('image/png');
+  });
+
   it('feeds the Method reader the same handle-shaped input', async () => {
     const { counts } = fakeFolders({});
     const input = await projectMethodSourceInput({ documents: [ref()] }, 'folder-doc', async () => { throw new Error('no handle check for a grant'); });

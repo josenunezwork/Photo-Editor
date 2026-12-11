@@ -1,3 +1,4 @@
+import { mimeForName } from '@/lib/platform/desktopFileOpen';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryDocumentSource } from '@/lib/library/types';
@@ -86,18 +87,35 @@ async function folderGrantKnown(folders: PlatformFoldersSection, grantId: string
   }
 }
 
+// For a file this tab already opened: the grant must still be listed, and a failed `grants`
+// call counts as revoked, so a forgotten folder never keeps feeding bytes already in memory.
+async function folderGrantStillListed(folders: PlatformFoldersSection, grantId: string): Promise<boolean> {
+  try {
+    const grants = await folders.grants({});
+    return grants.ok && grants.value.some(grant => grant.id === grantId);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A folder-granted file, read through the host's `folders.read`. No browser permission check
- * applies (the grant is the permission), so `prompt` and `permission` are ignored; `opened` and
- * `stillWanted` behave as for a handle. The web has no `folders` section: `unavailable`.
+ * applies (the grant is the permission), so `prompt` and `permission` are ignored. With `opened`
+ * the grant is checked first (forgotten: `denied`) and the file is not read again; `stillWanted`
+ * behaves as for a handle. The File is typed from its extension, as a handle's `getFile()` is.
+ * The web has no `folders` section: `unavailable`.
  */
 async function readFolderLinkedFile(source: LibraryDocumentFolderSource, options: ReadLinkedFileOptions): Promise<LinkedReadResult> {
   const folders = getPlatformHost().folders;
   if (!folders) return { ok: false, reason: 'unavailable' };
+  if (options.opened && !await folderGrantStillListed(folders, source.grantId)) return { ok: false, reason: 'denied' };
   if (options.stillWanted && !options.stillWanted()) return { ok: false, reason: 'cancelled' };
   if (options.opened) return { ok: true, file: options.opened };
   const read = await folders.read({ grantId: source.grantId, path: source.path });
-  if (read.ok) return { ok: true, file: new File([read.value as Uint8Array<ArrayBuffer>], folderFileName(source.path)) };
+  if (read.ok) {
+    const name = folderFileName(source.path);
+    return { ok: true, file: new File([read.value as Uint8Array<ArrayBuffer>], name, { type: mimeForName(name) }) };
+  }
   if (read.code === 'not-found') {
     return await folderGrantKnown(folders, source.grantId)
       ? { ok: false, reason: 'missing', error: new DOMException('The linked file is gone from its folder.', 'NotFoundError') }
